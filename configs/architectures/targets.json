@@ -1,0 +1,41 @@
+{
+  "architecture_targets": [
+    {
+      "id": "qwen3_dense_600m",
+      "family": "qwen3_dense",
+      "status": "smoke_enabled",
+      "profile": "bridge_arch_smoke_local",
+      "run_id": "qwen3_dense_600m",
+      "recipe": "qwen3_600m_pretrain_config",
+      "notes": "From-scratch Qwen3-0.6B dense architecture using the Qwen3 tokenizer."
+    },
+    {
+      "id": "qwen3_30b_a3b_moe_proxy",
+      "family": "qwen3_moe",
+      "status": "smoke_enabled_proxy",
+      "profile": "bridge_arch_smoke_local",
+      "run_id": "qwen3_30b_a3b_moe_proxy",
+      "recipe": "qwen3_30b_a3b_moe_proxy_pretrain_config",
+      "inspired_by": "Qwen/Qwen3-30B-A3B",
+      "notes": "Small local MoE proxy with Qwen3 decoder conventions and allgather routing."
+    },
+    {
+      "id": "qwen3_235b_a22b_moe_proxy",
+      "family": "qwen3_moe",
+      "status": "smoke_enabled_proxy",
+      "profile": "bridge_arch_smoke_local",
+      "run_id": "qwen3_235b_a22b_moe_proxy",
+      "recipe": "qwen3_235b_a22b_moe_proxy_pretrain_config",
+      "inspired_by": "Qwen/Qwen3-235B-A22B",
+      "notes": "Larger local MoE proxy with more experts and a wider top-k router."
+    },
+    {
+      "id": "qwen3_next_80b_a3b",
+      "family": "qwen3_next",
+      "status": "planned_native",
+      "bridge_recipe": "qwen3_next_80b_a3b_pretrain_config",
+      "inspired_by": "Qwen/Qwen3-Next-80B-A3B-Instruct",
+      "notes": "High-upside hybrid/MoE target. Do not add to local smoke until native hybrid support and dependencies are wired."
+    }
+  ]
+}
