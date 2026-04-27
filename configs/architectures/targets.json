@@ -36,6 +36,36 @@
       "bridge_recipe": "qwen3_next_80b_a3b_pretrain_config",
       "inspired_by": "Qwen/Qwen3-Next-80B-A3B-Instruct",
       "notes": "High-upside hybrid/MoE target. Do not add to local smoke until native hybrid support and dependencies are wired."
+    },
+    {
+      "id": "nemotron_h_nano_hybrid_proxy",
+      "family": "nemotron_h",
+      "status": "smoke_enabled_proxy",
+      "profile": "bridge_arch_smoke_local",
+      "run_id": "nemotron_h_nano_hybrid_proxy",
+      "recipe": "nemotron_h_nano_hybrid_proxy_pretrain_config",
+      "inspired_by": "Nemotron-H / Nemotron Nano v2 / Nemotron 3 Nano",
+      "bridge_native_recipes": [
+        "nemotron_nano_9b_v2_pretrain_config",
+        "nemotron_nano_12b_v2_pretrain_config",
+        "nemotron_3_nano_pretrain_config"
+      ],
+      "notes": "Small local Mamba/attention hybrid proxy for single-H100 pipeline validation; native Bridge recipes cover Nano v2 / Nemotron 3 Nano cluster-scale variants."
+    },
+    {
+      "id": "deepseek_v3_mla_moe_mtp_proxy",
+      "family": "deepseek",
+      "status": "smoke_enabled_proxy",
+      "profile": "bridge_arch_smoke_local",
+      "run_id": "deepseek_v3_mla_moe_mtp_proxy",
+      "recipe": "deepseek_v3_mla_moe_mtp_proxy_pretrain_config",
+      "inspired_by": "DeepSeek-V2 / DeepSeek-V3",
+      "bridge_native_recipes": [
+        "deepseek_v2_lite_pretrain_config",
+        "deepseek_v2_pretrain_config",
+        "deepseek_v3_pretrain_config"
+      ],
+      "notes": "Small local MLA + MoE + MTP proxy; native Bridge recipes remain cluster-scale targets."
     }
   ]
 }
