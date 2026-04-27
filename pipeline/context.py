@@ -29,14 +29,9 @@ class PipelineContext:
     tokenize_cfg: dict[str, Any]
     audit_cfg: dict[str, Any]
     train_cfg: dict[str, Any]
-    tokenizer_extension_cfg: dict[str, Any]
-    embedding_init_cfg: dict[str, Any]
-    embedding_training_cfg: dict[str, Any]
     summary_cfg: dict[str, Any]
-    final_eval_loss_cfg: dict[str, Any]
     benchmark_cfg: dict[str, Any]
     baseline_eval_cfg: dict[str, Any]
-    report_cfg: dict[str, Any]
     wandb_cfg: dict[str, Any]
 
     env: dict[str, str]
@@ -51,21 +46,8 @@ class PipelineContext:
     train_root: Path
     summary_path: Path
     gate_path: Path
-    final_eval_loss_root: Path
     benchmark_root: Path
     baseline_cache_root: Path
-    report_xlsx: Path
-    lpr_contract_path: Path
-    extension_root: Path
-    extension_pipeline_root: Path
-    extension_prepared_dir: Path
-    extension_prepared_manifest: Path
-    extension_manifest_path: Path
-    extended_tokenizer_dir: Path
-    embedding_init_output_dir: Path
-    embedding_init_manifest_path: Path
-    embedding_verify_root: Path
-    embedding_verify_summary_path: Path
     lineage_manifest_path: Path
     logs_root: Path
 

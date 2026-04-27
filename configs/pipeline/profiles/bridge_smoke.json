@@ -8,14 +8,21 @@
       "conda_env": "bridge-pipeline"
     },
     "sample": {
-      "enabled": false,
-      "output_dir": "sample_data/fixtures/multilingual_4lang"
-    },
-    "tokenizer_extension": {
-      "enabled": false
-    },
-    "embedding_init": {
-      "enabled": false
+      "enabled": true,
+      "output_dir": "outputs/pipeline_runs/bridge_smoke_local/sampled",
+      "source_type": "json",
+      "data_files": "sample_data/fixtures/multilingual_4lang/arb_Arab.jsonl,sample_data/fixtures/multilingual_4lang/hun_Latn.jsonl,sample_data/fixtures/multilingual_4lang/xho_Latn.jsonl,sample_data/fixtures/multilingual_4lang/zul_Latn.jsonl",
+      "languages": [
+        "arb_Arab",
+        "hun_Latn",
+        "xho_Latn",
+        "zul_Latn"
+      ],
+      "sampling_mode": "equal_documents",
+      "per_language_target": 4096,
+      "max_scan": 10000,
+      "allow_upsample": true,
+      "fail_on_missing": true
     },
     "tokenization": {
       "enabled": true,
@@ -31,7 +38,7 @@
       "blend_weight_policy": "equal"
     },
     "audit": {
-      "enabled": false
+      "enabled": true
     },
     "training": {
       "enabled": true,
@@ -44,12 +51,12 @@
       "launcher": "uv",
       "runs": [
         {
-          "id": "vanilla_gpt_tiny",
+          "id": "dense_gpt_tiny",
           "kind": "megatron_bridge",
           "backend": "megatron_bridge",
           "recipe": "vanilla_gpt_pretrain_config",
           "train": {
-            "train_iters": 10,
+            "train_iters": 5,
             "global_batch_size": 4,
             "micro_batch_size": 1,
             "log_interval": 1
@@ -60,10 +67,41 @@
           },
           "overrides": [
             "model.num_layers=2",
-            "model.hidden_size=256",
+            "model.hidden_size=128",
             "model.num_attention_heads=4",
-            "model.ffn_hidden_size=1024",
+            "model.ffn_hidden_size=512",
             "model.vocab_size=32000",
+            "tokenizer.tokenizer_type=HuggingFaceTokenizer",
+            "tokenizer.tokenizer_model=hf-internal-testing/tiny-random-LlamaForCausalLM",
+            "ddp.use_distributed_optimizer=false"
+          ]
+        },
+        {
+          "id": "moe_gpt_tiny_top1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "vanilla_gpt_pretrain_config",
+          "train": {
+            "train_iters": 5,
+            "global_batch_size": 4,
+            "micro_batch_size": 1,
+            "log_interval": 1
+          },
+          "eval": {
+            "eval_interval": 10,
+            "eval_iters": 1
+          },
+          "overrides": [
+            "model.num_layers=2",
+            "model.hidden_size=128",
+            "model.num_attention_heads=4",
+            "model.ffn_hidden_size=512",
+            "model.vocab_size=32000",
+            "model.num_moe_experts=4",
+            "model.moe_router_topk=1",
+            "model.moe_layer_freq=1",
+            "model.moe_aux_loss_coeff=0.01",
+            "model.moe_token_dispatcher_type=allgather",
             "tokenizer.tokenizer_type=HuggingFaceTokenizer",
             "tokenizer.tokenizer_model=hf-internal-testing/tiny-random-LlamaForCausalLM",
             "ddp.use_distributed_optimizer=false"
@@ -71,26 +109,19 @@
         }
       ]
     },
-    "final_eval_loss": {
-      "enabled": false
-    },
-    "embedding_training": {
-      "enabled": false
-    },
     "benchmark": {
-      "enabled": false
+      "enabled": true,
+      "backend": "bridge_artifacts",
+      "output_dir": "outputs/pipeline_runs/bridge_smoke_local/benchmarks"
     },
     "baseline_eval": {
       "enabled": false
     },
     "summary": {
-      "baseline_id": "vanilla_gpt_tiny",
+      "baseline_id": "dense_gpt_tiny",
       "primary_metric": "train_runtime",
       "summary_csv": "outputs/pipeline_runs/bridge_smoke_local/summary.csv",
       "gate_json": "outputs/pipeline_runs/bridge_smoke_local/gate.json"
-    },
-    "report": {
-      "enabled": false
     }
   }
 }

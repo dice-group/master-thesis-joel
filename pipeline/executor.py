@@ -25,10 +25,6 @@ from typing import Any, Protocol, Sequence
 LOGGER = logging.getLogger("proof_pipeline")
 
 
-def _is_llamafactory_train_cmd(cmd: Sequence[str]) -> bool:
-    return len(cmd) >= 4 and cmd[1:4] == ["-m", "llamafactory.cli", "train"]
-
-
 class Executor(Protocol):
     """
         Minimal contract every executor backend must satisfy
@@ -109,10 +105,7 @@ class LocalExecutor:
             else:
                 LOGGER.warning("[SIGNAL] Received %s; forwarding to child process.", sig_name)
             try:
-                if _is_llamafactory_train_cmd(cmd):
-                    proc.send_signal(forward_signum)
-                else:
-                    os.killpg(proc.pid, forward_signum)
+                os.killpg(proc.pid, forward_signum)
             except Exception:
                 try:
                     proc.terminate()
@@ -724,19 +717,7 @@ def _job_name_from_log(log_path: Path) -> str:
     if size_match:
         model_tag = f"l{size_match.group(1)}B"
 
-    approach_map = {
-        "hydralora": "hydra",
-        "lora": "lora",
-        "moelora": "moelora",
-        "mtllora": "mtllora",
-        "mixlora": "mixlora",
-        "adamole": "adamole",
-        "adamoe_1": "adamoe1",
-        "mola": "adamoe1",
-        "mov": "mov",
-        "movlora": "mov",
-    }
-    approach = approach_map.get(run_id, run_id or "run")
+    approach = run_id or "run"
     if not approach:
         approach = "run"
 

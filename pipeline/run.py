@@ -27,22 +27,17 @@ from .training import build_training_cmd, describe_training_run, resolve_trainin
 
 STAGES = [
     "sample",
-    "tokenizer_extend",
-    "embedding_init",
     "tokenize",
     "audit",
     "train",
-    "final_eval_loss",
-    "embedding_verify",
     "benchmark",
     "baseline_eval",
     "summary",
-    "report",
 ]
 
 
 def _parse_run_ids(raw_values: list[str]) -> list[str]:
-    """ This enables to run different approaches form a bigger configu individually by using its run id (e.g. hmora)"""
+    """Enable running one or more selected training run IDs from a profile."""
     run_ids: list[str] = []
     seen: set[str] = set()
     for raw in raw_values:
@@ -88,17 +83,12 @@ def _stage_profile_cfg(profile: dict[str, Any], stage: str) -> dict[str, Any]:
     """Map pipeline stage names to their profile config blocks."""
     stage_to_profile_key = {
         "sample": "sample",
-        "tokenizer_extend": "tokenizer_extension",
-        "embedding_init": "embedding_init",
         "tokenize": "tokenization",
         "audit": "audit",
         "train": "training",
-        "final_eval_loss": "final_eval_loss",
-        "embedding_verify": "embedding_training",
         "benchmark": "benchmark",
         "baseline_eval": "baseline_eval",
         "summary": "summary",
-        "report": "report",
     }
     key = stage_to_profile_key.get(stage, "")
     cfg = profile.get(key, {})
@@ -193,23 +183,6 @@ def _configure_pipeline_logger(logs_root: Path, run_timestamp: str) -> logging.L
     return logger
 
 
-def _resolve_report_xlsx_path(
-    *,
-    repo_root: Path,
-    output_root: Path,
-    report_cfg: dict[str, Any],
-    profile_name: str,
-) -> Path:
-    configured = str(report_cfg.get("output_xlsx", "")).strip()
-    if configured:
-        report_xlsx = _abs(repo_root, configured)
-        # Treat the legacy generic filename as an instruction to use the profile-derived default.
-        if report_xlsx.name != "report.xlsx":
-            return report_xlsx
-        return report_xlsx.with_name(f"{profile_name}.xlsx")
-    return output_root / f"{profile_name}.xlsx"
-
-
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run multilingual proof pipeline.")
     parser.add_argument("--profile", default="local_mini", help="Profile key in proof config.")
@@ -219,14 +192,10 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--force-stage", action="append", default=[], choices=STAGES, help="Force rerun of a stage even if cached (e.g tokenization)")
     parser.add_argument("--start-at", choices=STAGES, default="sample")
     parser.add_argument("--stop-after", choices=STAGES, default="summary")
-    parser.add_argument("--run-id", action="append", default=[], help="Run only selected training run ids (e.g hmora, cola)")
+    parser.add_argument("--run-id", action="append", default=[], help="Run only selected training run ids")
     parser.add_argument("--submit-chain", action="store_true", help="Submit stage-wise Slurm jobs with dependencies.")
     parser.add_argument("--executor-type", choices=["local", "slurm"], default="", help="Override executor type from profile.")
     parser.add_argument("--cuda-visible-devices", default="", help="Override CUDA_VISIBLE_DEVICES for pipeline subprocesses.",)
-    parser.add_argument("--pycharm-debug", action="store_true", help="Attach train subprocesses to a PyCharm debug server.",)
-    parser.add_argument("--pycharm-debug-host", default="127.0.0.1")
-    parser.add_argument("--pycharm-debug-port", type=int, default=12345)
-    parser.add_argument("--pycharm-debug-suspend", action="store_true", help="Suspend training subprocess at debugger attach point.")
     return parser.parse_args()
 
 
@@ -303,25 +272,9 @@ def _build_context(args: argparse.Namespace) -> PipelineContext:
         train_cfg = dict(train_cfg)
         train_cfg["runs"] = selected
         profile["training"] = train_cfg
-    if args.pycharm_debug:
-        train_cfg = dict(train_cfg)
-        debugger_cfg_raw = train_cfg.get("debugger", {})
-        debugger_cfg = dict(debugger_cfg_raw) if isinstance(debugger_cfg_raw, dict) else {}
-        debugger_cfg["enabled"] = True
-        debugger_cfg["kind"] = "pycharm"
-        debugger_cfg["host"] = str(args.pycharm_debug_host).strip() or "127.0.0.1"
-        debugger_cfg["port"] = int(args.pycharm_debug_port)
-        debugger_cfg["suspend"] = bool(args.pycharm_debug_suspend)
-        train_cfg["debugger"] = debugger_cfg
-        profile["training"] = train_cfg
-    tokenizer_extension_cfg = profile.get("tokenizer_extension", {})
-    embedding_init_cfg = profile.get("embedding_init", {})
-    embedding_training_cfg = profile.get("embedding_training", {})
     summary_cfg = profile.get("summary", {})
-    final_eval_loss_cfg = profile.get("final_eval_loss", {})
     benchmark_cfg = profile.get("benchmark", {})
     baseline_eval_cfg = profile.get("baseline_eval", {})
-    report_cfg = profile.get("report", {})
     wandb_cfg = profile.get("wandb", {})
     run_naming_cfg = profile.get("run_naming", {})
     run_timestamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -349,8 +302,6 @@ def _build_context(args: argparse.Namespace) -> PipelineContext:
             env["CUDA_VISIBLE_DEVICES"] = cuda_visible_devices
     if run_ids:
         env["PROOF_PIPELINE_SELECTED_RUN_IDS"] = ",".join(run_ids)
-    if args.pycharm_debug:
-        env["PROOF_PIPELINE_PYCHARM_DEBUG"] = "1"
     env.setdefault("WANDB_MODE", str(profile.get("wandb_mode", "disabled")))
     if bool(wandb_cfg.get("enabled", False)):
         project = str(wandb_cfg.get("project", "")).strip()
@@ -370,36 +321,9 @@ def _build_context(args: argparse.Namespace) -> PipelineContext:
     train_root = _abs(repo_root, train_cfg.get("output_dir", str(output_root / "runs")))
     summary_path = _abs(repo_root, summary_cfg.get("summary_csv", str(output_root / "summary.csv")))
     gate_path = _abs(repo_root, summary_cfg.get("gate_json", str(output_root / "gate.json")))
-    final_eval_loss_output_dir = ""
-    if isinstance(final_eval_loss_cfg, dict):
-        final_eval_loss_output_dir = str(final_eval_loss_cfg.get("output_dir", "")).strip()
-    final_eval_loss_root = (
-        _abs(repo_root, final_eval_loss_output_dir)
-        if final_eval_loss_output_dir
-        else (output_root / "final_eval_loss")
-    )
     benchmark_root = _abs(repo_root, benchmark_cfg.get("output_dir", str(output_root / "benchmarks")))
     baseline_cache_root = _abs(repo_root, baseline_eval_cfg.get("output_root", "outputs/baselines"))
-    report_xlsx = _resolve_report_xlsx_path(
-        repo_root=repo_root,
-        output_root=output_root,
-        report_cfg=report_cfg,
-        profile_name=args.profile,
-    )
-    lpr_contract_path = output_root / "audit" / "lpr_contract.json"
-
-    extension_root = _abs(repo_root, tokenizer_extension_cfg.get("output_dir", str(output_root / "tokenizer_extension")))
-    extension_pipeline_root = _abs(repo_root, tokenizer_extension_cfg.get("pipeline_output_dir", str(extension_root / "pipeline")))
-    extension_prepared_dir = _abs(repo_root, tokenizer_extension_cfg.get("prepared_data_dir", str(extension_root / "prepared_shards")))
-    extension_prepared_manifest = extension_root / "prepared_manifest.json"
-    extension_manifest_path = extension_root / "extension_manifest.json"
-    extended_tokenizer_dir = _abs(repo_root, tokenizer_extension_cfg.get("extended_tokenizer_dir", str(extension_pipeline_root / "extended_tokenizer")))
-
-    embedding_init_output_dir = _abs(repo_root, embedding_init_cfg.get("output_dir", str(extension_root / "initialized_model")),)
-    embedding_init_manifest_path = extension_root / "embedding_init_manifest.json"
-    embedding_verify_root = output_root / "audit" / "embedding_verify"
-    embedding_verify_summary_path = output_root / "audit" / "embedding_verify_summary.json"
-    lineage_manifest_path = output_root / "lineage" / "tokenizer_embedding_lineage.json"
+    lineage_manifest_path = output_root / "lineage" / "run_lineage.json"
 
     logs_root = _abs(repo_root, profile.get("logs_dir", str(output_root / "logs")))
     logs_root.mkdir(parents=True, exist_ok=True)
@@ -432,14 +356,9 @@ def _build_context(args: argparse.Namespace) -> PipelineContext:
         tokenize_cfg=tokenize_cfg,
         audit_cfg=audit_cfg,
         train_cfg=train_cfg,
-        tokenizer_extension_cfg=tokenizer_extension_cfg,
-        embedding_init_cfg=embedding_init_cfg,
-        embedding_training_cfg=embedding_training_cfg,
         summary_cfg=summary_cfg,
-        final_eval_loss_cfg=final_eval_loss_cfg if isinstance(final_eval_loss_cfg, dict) else {},
         benchmark_cfg=benchmark_cfg,
         baseline_eval_cfg=baseline_eval_cfg,
-        report_cfg=report_cfg,
         wandb_cfg=wandb_cfg,
         env=env,
         logger=logger,
@@ -451,21 +370,8 @@ def _build_context(args: argparse.Namespace) -> PipelineContext:
         train_root=train_root,
         summary_path=summary_path,
         gate_path=gate_path,
-        final_eval_loss_root=final_eval_loss_root,
         benchmark_root=benchmark_root,
         baseline_cache_root=baseline_cache_root,
-        report_xlsx=report_xlsx,
-        lpr_contract_path=lpr_contract_path,
-        extension_root=extension_root,
-        extension_pipeline_root=extension_pipeline_root,
-        extension_prepared_dir=extension_prepared_dir,
-        extension_prepared_manifest=extension_prepared_manifest,
-        extension_manifest_path=extension_manifest_path,
-        extended_tokenizer_dir=extended_tokenizer_dir,
-        embedding_init_output_dir=embedding_init_output_dir,
-        embedding_init_manifest_path=embedding_init_manifest_path,
-        embedding_verify_root=embedding_verify_root,
-        embedding_verify_summary_path=embedding_verify_summary_path,
         executor=build_executor(profile),
         lineage_manifest_path=lineage_manifest_path,
         logs_root=logs_root,
@@ -532,15 +438,10 @@ def _submit_chain(args: argparse.Namespace) -> int:
 
     stage_short = {
         "sample": "samp",
-        "tokenizer_extend": "tokx",
-        "embedding_init": "embi",
         "tokenize": "tok",
         "audit": "audit",
-        "embedding_verify": "embv",
         "summary": "sum",
-        "report": "rpt",
         "train": "train",
-        "final_eval_loss": "fevl",
         "benchmark": "bench",
         "baseline_eval": "beval",
     }
@@ -560,16 +461,16 @@ def _submit_chain(args: argparse.Namespace) -> int:
             raise SystemExit(f"submit-chain requires Slurm executor for stage '{stage}'")
         stage_tag = stage_short.get(stage, stage)
         dependency_source_ids = dependency_ids
-        if stage in {"final_eval_loss", "benchmark"}:
+        if stage == "benchmark":
             dependency_source_ids = stage_job_ids_by_stage.get("train", dependency_ids)
         elif stage == "summary":
             combined: list[str] = []
-            for dep_stage in ("final_eval_loss", "benchmark"):
+            for dep_stage in ("benchmark",):
                 combined.extend(stage_job_ids_by_stage.get(dep_stage, []))
             if combined:
                 dependency_source_ids = combined
         dependency_mode = "afterok"
-        if stage in {"final_eval_loss", "benchmark"}:
+        if stage == "benchmark":
             dependency_mode = "afterany"
         dependency = f"{dependency_mode}:{':'.join(dependency_source_ids)}" if dependency_source_ids else None
         stage_job_ids: list[str] = []
@@ -596,7 +497,6 @@ def _submit_chain(args: argparse.Namespace) -> int:
                     common=train_cfg_for_stage,
                     language_map_path=train_ctx.language_map_path,
                     tokenized_path=train_ctx.tokenized_dir,
-                    embedding_training_cfg=train_ctx.embedding_training_cfg,
                     run_name=run_name_label,
                 )
                 job_id = executor.submit(
@@ -618,7 +518,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
                 stage_job_ids_by_stage[stage] = list(stage_job_ids)
             continue
 
-        if stage in {"train", "benchmark", "final_eval_loss"} and len(run_ids) > 1:
+        if stage in {"train", "benchmark"} and len(run_ids) > 1:
             for run_id in run_ids:
                 cmd = [
                     sys.executable,
@@ -645,7 +545,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
                 slurm_output = chain_slurm_root / f"chain_{stage}.{run_id}.{chain_timestamp}.slurm.log"
                 job_name = f"{stage_tag}{lang_tag}_{run_id}"
                 job_dependency = dependency
-                if stage in {"final_eval_loss", "benchmark"}:
+                if stage == "benchmark":
                     prior_job = last_stage_job_ids_by_run.get(run_id)
                     if prior_job:
                         job_dependency = f"afterany:{prior_job}" # use afterany dependency to allow benchmark to run even after training is aborted due to time limit
@@ -687,7 +587,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
                 cmd.extend(["--run-id", run_id])
             log_path = chain_logs_root / f"chain_{stage}.{chain_timestamp}.log"
             slurm_output = chain_slurm_root / f"chain_{stage}.{chain_timestamp}.slurm.log"
-            if stage in {"train", "benchmark", "final_eval_loss", "baseline_eval"}:
+            if stage in {"train", "benchmark", "baseline_eval"}:
                 if len(run_ids) == 1:
                     approach = run_ids[0]
                 elif run_ids:

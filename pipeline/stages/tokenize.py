@@ -6,7 +6,6 @@ import statistics
 from pathlib import Path
 
 from .runtime import (
-    _load_json,
     _missing_modules,
     _run_stage_cmd,
     _save_stage_state,
@@ -475,9 +474,6 @@ def stage_tokenize(ctx: PipelineContext) -> None:
         if missing:
             raise SystemExit(f"Missing Python modules for tokenize stage: {missing}")
         tokenize_model_name = str(ctx.tokenize_cfg["model_name"])
-        if bool(ctx.tokenizer_extension_cfg.get("enabled", False)) and ctx.extension_manifest_path.exists():
-            extension_manifest = _load_json(ctx.extension_manifest_path)
-            tokenize_model_name = str(extension_manifest.get("extended_tokenizer_dir", tokenize_model_name))
         signature = _stage_signature(
             {
                 "stage": "tokenize",

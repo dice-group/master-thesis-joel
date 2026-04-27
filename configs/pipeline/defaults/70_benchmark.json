@@ -2,8 +2,9 @@
   "benchmark": {
     "allow_missing_lm_eval": true,
     "batch_size": "1",
+    "backend": "bridge_artifacts",
     "enabled": false,
-    "eval_script": "scripts/eval/lm_eval_checkpoint_adapter_only.sh",
+    "eval_script": "scripts/eval/run_megatron_checkpoint_eval.sh",
     "extra_args": "",
     "fail_if_no_tasks": false,
     "flores_mode": "both",
@@ -17,6 +18,6 @@
     "tasks_file": "configs/lm_eval_tasks.txt",
     "wandb_mode": "disabled",
     "wandb_prefix": "eval/benchmark",
-    "wandb_project": "moe-study-pipeline"
+    "wandb_project": "multilingual-megatron-study"
   }
 }

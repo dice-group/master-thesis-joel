@@ -17,17 +17,12 @@ Megatron Bridge fork:
 Reuse the proven multilingual pipeline shape from `moe-study`:
 
 1. sample
-2. tokenizer_extend
-3. embedding_init
-4. tokenize
-5. audit
-6. train
-7. final_eval_loss
-8. embedding_verify
-9. benchmark
-10. baseline_eval
-11. summary
-12. report
+2. tokenize
+3. audit
+4. train
+5. benchmark
+6. baseline_eval
+7. summary
 
 The main change is the training backend. This repo targets Megatron Bridge
 pretraining recipes rather than LLaMA-Factory adapter training.
@@ -65,6 +60,5 @@ Megatron GPT `bin/idx` prefixes, and launches a tiny
 - `training.backend = "megatron_bridge"` calls
   `pipeline_tools/run_megatron_bridge_training.py`, which executes
   `external/Megatron-Bridge/scripts/training/run_recipe.py`.
-- The copied LLaMA-Factory profiles are legacy references until they are
-  removed or translated.
-
+- Legacy LLaMA-Factory adapter-training profiles and checks are intentionally
+  removed from the orchestration layer.

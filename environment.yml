@@ -1,0 +1,19 @@
+name: bridge-pipeline
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  - git
+  - zstd
+  - pip:
+      - uv
+      - datasets
+      - transformers
+      - pandas
+      - pyarrow
+      - datatrove
+      - omegaconf
+      - pyyaml
+      - tqdm
+      - openpyxl

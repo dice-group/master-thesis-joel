@@ -1,65 +1,83 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from .runtime import (
     _dump_json,
-    _missing_modules,
-    _run_stage_cmd,
+    _load_json,
     _save_stage_state,
     _should_skip_stage,
     _stage_signature,
-    _validate_lpr_contract,
 )
 from ..context import PipelineContext
 
 
+def _prefix_path(prefix: str, suffix: str) -> Path:
+    path = Path(f"{prefix}{suffix}")
+    return path
+
+
+def _audit_megatron_gpt(ctx: PipelineContext) -> dict[str, object]:
+    manifest_path = ctx.tokenized_dir / "megatron_data_manifest.json"
+    if not manifest_path.exists():
+        raise SystemExit(f"audit: missing Megatron data manifest: {manifest_path}")
+    manifest = _load_json(manifest_path)
+    if manifest.get("format") != "megatron_gpt":
+        raise SystemExit(f"audit: unsupported manifest format: {manifest.get('format')!r}")
+
+    prefixes = [str(item) for item in manifest.get("prefixes", []) if str(item).strip()]
+    missing: list[str] = []
+    for prefix in prefixes:
+        for suffix in (".bin", ".idx"):
+            candidate = _prefix_path(prefix, suffix)
+            if not candidate.exists():
+                missing.append(str(candidate))
+
+    payload = {
+        "stage": "audit",
+        "backend": "megatron_gpt",
+        "pass": not missing,
+        "manifest": str(manifest_path),
+        "languages": manifest.get("languages", []),
+        "num_prefixes": len(prefixes),
+        "documents_per_language": manifest.get("documents_per_language", {}),
+        "missing_files": missing,
+    }
+    if missing:
+        raise SystemExit(f"audit: missing Megatron bin/idx files: {missing[:5]}")
+    return payload
+
+
 def stage_audit(ctx: PipelineContext) -> None:
-    if "audit" in ctx.active_stages and bool(ctx.audit_cfg.get("enabled", True)):
-        missing = _missing_modules(["datasets"])
-        if missing:
-            raise SystemExit(f"Missing Python modules for audit stage: {missing}")
-        signature = _stage_signature(
-            {
-                "stage": "audit",
-                "cfg": ctx.audit_cfg,
-                "tokenized_dir": str(ctx.tokenized_dir),
-                "train_cfg": ctx.train_cfg,
-                "language_map_path": str(ctx.language_map_path),
-                "sample_languages": ctx.sample_cfg.get("languages", []),
-            }
-        )
-        artifacts = [ctx.tokenized_dir, ctx.lpr_contract_path]
-        if _should_skip_stage(
-            state_path=ctx.state_path,
-            stage="audit",
-            signature=signature,
-            expected_artifacts=artifacts,
-            force_stages=ctx.force_stages,
-            dry_run=ctx.args.dry_run,
-        ):
-            ctx.logger.info("[SKIP] audit stage (cache hit)")
-        else:
-            cmd = [
-                "python3",
-                str(ctx.repo_root / "pipeline_tools" / "audit_pad_label_mask.py"),
-                "--dataset-path",
-                str(ctx.tokenized_dir),
-                "--split",
-                str(ctx.audit_cfg.get("split", "all")),
-                "--pad-label-id",
-                str(int(ctx.audit_cfg.get("pad_label_id", -100))),
-                "--max-rows",
-                str(int(ctx.audit_cfg.get("max_rows", 1024))),
-            ]
-            if bool(ctx.audit_cfg.get("strict", True)):
-                cmd.append("--strict")
-            _run_stage_cmd(cmd=cmd, env=ctx.env, dry_run=ctx.args.dry_run, logs_root=ctx.logs_root, stage="audit", executor=ctx.executor)
-            lpr_contract = _validate_lpr_contract(
-                train_cfg=ctx.train_cfg,
-                sample_cfg=ctx.sample_cfg,
-                language_map_path=ctx.language_map_path,
-            )
-            if not ctx.args.dry_run:
-                _dump_json(ctx.lpr_contract_path, lpr_contract)
-                ctx.logger.info("[OK] lpr_contract=%s", ctx.lpr_contract_path)
-            if not ctx.args.dry_run:
-                _save_stage_state(ctx.state_path, "audit", signature, [str(ctx.tokenized_dir), str(ctx.lpr_contract_path)])
+    if "audit" not in ctx.active_stages or not bool(ctx.audit_cfg.get("enabled", True)):
+        return
+
+    backend = str(ctx.tokenize_cfg.get("backend", "megatron_gpt")).strip().lower()
+    if backend != "megatron_gpt":
+        raise SystemExit(f"audit: unsupported tokenization backend in this repo: {backend!r}")
+
+    audit_path = ctx.output_root / "audit" / "tokenization_audit.json"
+    signature = _stage_signature(
+        {
+            "stage": "audit",
+            "cfg": ctx.audit_cfg,
+            "tokenized_dir": str(ctx.tokenized_dir),
+            "backend": backend,
+        }
+    )
+    if _should_skip_stage(
+        state_path=ctx.state_path,
+        stage="audit",
+        signature=signature,
+        expected_artifacts=[audit_path],
+        force_stages=ctx.force_stages,
+        dry_run=ctx.args.dry_run,
+    ):
+        ctx.logger.info("[SKIP] audit stage (cache hit)")
+        return
+
+    payload = _audit_megatron_gpt(ctx)
+    if not ctx.args.dry_run:
+        _dump_json(audit_path, payload)
+        _save_stage_state(ctx.state_path, "audit", signature, [str(audit_path)])
+    ctx.logger.info("[OK] tokenization_audit=%s", audit_path)

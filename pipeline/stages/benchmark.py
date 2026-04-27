@@ -23,7 +23,6 @@ from .runtime import (
 )
 from ..checks import check_benchmark
 from ..context import PipelineContext
-from ..training import resolve_adapter_eval_path
 
 
 def _read_selected_tasks_file(path) -> list[str]:
@@ -91,7 +90,7 @@ def _resolve_eval_script(ctx: PipelineContext) -> str:
     raw = str(ctx.benchmark_cfg.get("eval_script", "")).strip()
     if raw:
         return _abs(ctx.repo_root, raw)
-    return _abs(ctx.repo_root, "scripts/eval/lm_eval_checkpoint_adapter_only.sh")
+    return _abs(ctx.repo_root, "scripts/eval/run_megatron_checkpoint_eval.sh")
 
 
 def _extract_test_data_file(config_path: Path) -> str | None:
@@ -221,15 +220,99 @@ def _resolve_benchmark_languages(ctx: PipelineContext) -> list[str]:
     return []
 
 
+def _stage_bridge_artifact_benchmark(
+    ctx: PipelineContext,
+    *,
+    runs: list[dict[str, object]],
+    signature: str,
+    benchmark_summary_path: Path,
+    expected: list[Path],
+) -> None:
+    if _should_skip_stage(
+        state_path=ctx.state_path,
+        stage="benchmark",
+        signature=signature,
+        expected_artifacts=expected,
+        force_stages=ctx.force_stages,
+        dry_run=ctx.args.dry_run,
+    ):
+        ctx.logger.info("[SKIP] benchmark stage (cache hit)")
+        return
+
+    ctx.benchmark_root.mkdir(parents=True, exist_ok=True)
+    benchmark_rows: list[dict[str, object]] = []
+    for run in runs:
+        run_id = str(run["id"])
+        train_dir = ctx.train_root / run_id
+        out_dir = ctx.benchmark_root / run_id
+        out_dir.mkdir(parents=True, exist_ok=True)
+        if ctx.args.dry_run:
+            benchmark_rows.append(
+                {
+                    "run_id": run_id,
+                    "evaluated_checkpoint": str(train_dir.resolve()),
+                    "output_dir": str(out_dir.resolve()),
+                    "num_tasks_expected": 1,
+                    "num_tasks_seen": 1,
+                    "missing_tasks": [],
+                    "metrics": {"run_id": run_id, "dry_run": True},
+                }
+            )
+            continue
+        results_path = train_dir / "train_results.json"
+        state_path = train_dir / "trainer_state.json"
+        done_path = train_dir / ".training_complete"
+        checkpoint_dir = train_dir / "checkpoints"
+        if not results_path.exists():
+            raise SystemExit(f"Benchmark requires train_results.json for run '{run_id}': {results_path}")
+        train_results = _load_json(results_path)
+        trainer_state = _load_json(state_path) if state_path.exists() else {}
+        metrics = {
+            "run_id": run_id,
+            "backend": train_results.get("backend"),
+            "recipe": train_results.get("recipe"),
+            "dataset": train_results.get("dataset"),
+            "train_runtime": train_results.get("train_runtime"),
+            "train_loss": train_results.get("train_loss"),
+            "global_step": trainer_state.get("global_step"),
+            "num_input_tokens_seen": train_results.get("num_input_tokens_seen"),
+            "training_complete": done_path.exists(),
+            "checkpoint_dir_exists": checkpoint_dir.exists(),
+        }
+        _dump_json(out_dir / "metrics.json", metrics)
+        benchmark_rows.append(
+            {
+                "run_id": run_id,
+                "evaluated_checkpoint": str(train_dir.resolve()),
+                "output_dir": str(out_dir.resolve()),
+                "num_tasks_expected": 1,
+                "num_tasks_seen": 1 if done_path.exists() else 0,
+                "missing_tasks": [] if done_path.exists() else ["training_complete"],
+                "metrics": metrics,
+            }
+        )
+
+    if not ctx.args.dry_run:
+        _dump_json(
+            benchmark_summary_path,
+            {
+                "backend": "bridge_artifacts",
+                "num_selected_tasks": 1,
+                "tasks_file": "",
+                "selected_tasks_file": "",
+                "selected_tasks_summary": "",
+                "runs": benchmark_rows,
+            },
+        )
+        _save_stage_state(ctx.state_path, "benchmark", signature, [str(path) for path in expected])
+        check_benchmark(ctx.benchmark_root, benchmark_summary_path, dry_run=ctx.args.dry_run)
+
+
 def stage_benchmark(ctx: PipelineContext) -> None:
     if "benchmark" in ctx.active_stages and bool(ctx.benchmark_cfg.get("enabled", False)):
         resolved_eval_tokenizer = str(ctx.benchmark_cfg.get("tokenizer", "")).strip()
         if not resolved_eval_tokenizer:
-            if bool(ctx.tokenizer_extension_cfg.get("enabled", False)) and bool(ctx.embedding_init_cfg.get("enabled", False)):
-                if ctx.embedding_init_manifest_path.exists():
-                    resolved_eval_tokenizer = str(_load_json(ctx.embedding_init_manifest_path).get("initialized_model_dir", ""))
-            if not resolved_eval_tokenizer:
-                resolved_eval_tokenizer = str(ctx.train_cfg.get("model_name_or_path"))
+            resolved_eval_tokenizer = str(ctx.tokenize_cfg.get("model_name", ""))
         signature = _stage_signature(
             {
                 "stage": "benchmark",
@@ -254,6 +337,18 @@ def stage_benchmark(ctx: PipelineContext) -> None:
             runs = all_runs
         expected = [selected_tasks_file, selected_tasks_summary, benchmark_summary_path]
         expected.extend([ctx.benchmark_root / str(run["id"]) for run in runs])
+        benchmark_backend = str(ctx.benchmark_cfg.get("backend", "")).strip().lower()
+        if benchmark_backend in {"bridge_artifacts", "training_artifacts"}:
+            artifact_expected = [benchmark_summary_path]
+            artifact_expected.extend([ctx.benchmark_root / str(run["id"]) / "metrics.json" for run in runs])
+            _stage_bridge_artifact_benchmark(
+                ctx,
+                runs=runs,
+                signature=signature,
+                benchmark_summary_path=benchmark_summary_path,
+                expected=artifact_expected,
+            )
+            return
         if _should_skip_stage(
             state_path=ctx.state_path,
             stage="benchmark",
@@ -375,20 +470,14 @@ def stage_benchmark(ctx: PipelineContext) -> None:
                 checkpoint_dir = ctx.train_root / run_id
                 if not checkpoint_dir.exists():
                     raise SystemExit(f"Benchmark checkpoint directory missing: {checkpoint_dir}")
-                if ctx.args.dry_run:
-                    try:
-                        adapter_dir = resolve_adapter_eval_path(checkpoint_dir)
-                    except SystemExit:
-                        adapter_dir = checkpoint_dir
-                else:
-                    adapter_dir = resolve_adapter_eval_path(checkpoint_dir)
+                evaluated_checkpoint = checkpoint_dir
                 out_dir = ctx.benchmark_root / run_id
                 out_dir.mkdir(parents=True, exist_ok=True)
                 cmd = [
                     "bash",
                     str(eval_script),
                     "--checkpoint",
-                    str(adapter_dir),
+                    str(evaluated_checkpoint),
                     "--tokenizer",
                     tokenizer,
                     "--tasks",
@@ -422,7 +511,7 @@ def stage_benchmark(ctx: PipelineContext) -> None:
                     benchmark_rows.append(
                         {
                             "run_id": run_id,
-                            "evaluated_checkpoint": str(adapter_dir.resolve()),
+                            "evaluated_checkpoint": str(evaluated_checkpoint.resolve()),
                             "evaluated_tokenizer": tokenizer,
                             "output_dir": str(out_dir.resolve()),
                             "num_output_files": len(files),
@@ -440,9 +529,6 @@ def stage_benchmark(ctx: PipelineContext) -> None:
                         "selected_tasks_summary": str(selected_tasks_summary.resolve()),
                         "resolved_eval_tokenizer": tokenizer,
                         "lm_eval_limit": str(ctx.env.get("LM_EVAL_LIMIT", "")).strip(),
-                        "embedding_init_manifest": (
-                            str(ctx.embedding_init_manifest_path.resolve()) if ctx.embedding_init_manifest_path.exists() else ""
-                        ),
                         "num_selected_tasks": len(selected_tasks),
                         "runs": benchmark_rows,
                     },

@@ -2,14 +2,14 @@
   "executor": {
     "type": "local"
   },
-  "language_map_path": "configs/moelpr_lang_map.json",
+  "language_map_path": "configs/pg_language_groupings/bridge_smoke_4lang.json",
   "output_root": "outputs/pipeline_runs/default",
   "wandb": {
     "enabled": false,
     "entity": "",
     "eval_prefix": "eval/benchmark",
     "mode": "disabled",
-    "project": "moe-study-pipeline",
+    "project": "multilingual-megatron-study",
     "train_prefix": "train"
   },
   "wandb_mode": "disabled"

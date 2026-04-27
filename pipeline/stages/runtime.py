@@ -19,7 +19,6 @@ from ..runtime import (
     _should_skip_stage,
     _stage_log_path,
     _stage_signature,
-    _validate_lpr_contract,
     build_executor,
 )
 
@@ -41,6 +40,5 @@ __all__ = [
     "_should_skip_stage",
     "_stage_log_path",
     "_stage_signature",
-    "_validate_lpr_contract",
     "build_executor",
 ]

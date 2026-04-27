@@ -19,14 +19,10 @@ REQUIRED_MERGED_PROFILE_KEYS = (
     "tokenization",
     "training",
     "summary",
-    "tokenizer_extension",
-    "embedding_init",
-    "embedding_training",
     "benchmark",
-    "report",
 )
 
-ALLOWED_RUN_KINDS = {"lora", "cola", "hydralora", "adamole", "mola", "moelpr", "moelora", "mtllora", "movlora", "mixlora", "hmora"}
+ALLOWED_RUN_KINDS = {"megatron_bridge", "bridge"}
 ALLOWED_SAMPLE_SOURCE_TYPES = {"hf", "json", "fineweb_datatrove"}
 ALLOWED_FLORES_MODES = {"both", "into_en", "from_en"}
 ALLOWED_PROFILE_EXTRA_KEYS = {"run_naming", "logs_dir", "extends"}
@@ -168,15 +164,7 @@ def _validate_profile(profile_name: str, merged_profile: dict[str, Any], errors:
     tokenization = _check_dict(merged_profile.get("tokenization"), f"{prefix}.tokenization", errors)
     training = _check_dict(merged_profile.get("training"), f"{prefix}.training", errors)
     summary = _check_dict(merged_profile.get("summary"), f"{prefix}.summary", errors)
-    tokenizer_extension = _check_dict(
-        merged_profile.get("tokenizer_extension"), f"{prefix}.tokenizer_extension", errors
-    )
-    embedding_init = _check_dict(merged_profile.get("embedding_init"), f"{prefix}.embedding_init", errors)
-    embedding_training = _check_dict(
-        merged_profile.get("embedding_training"), f"{prefix}.embedding_training", errors
-    )
     benchmark = _check_dict(merged_profile.get("benchmark"), f"{prefix}.benchmark", errors)
-    report = _check_dict(merged_profile.get("report"), f"{prefix}.report", errors)
 
     source_type = _check_non_empty_string(sample.get("source_type"), f"{prefix}.sample.source_type", errors)
     if source_type and source_type not in ALLOWED_SAMPLE_SOURCE_TYPES:
@@ -191,14 +179,11 @@ def _validate_profile(profile_name: str, merged_profile: dict[str, Any], errors:
 
     training_enabled = _check_bool(training.get("enabled", True), f"{prefix}.training.enabled", errors)
     _check_non_empty_string(training.get("output_dir"), f"{prefix}.training.output_dir", errors)
-    _check_non_empty_string(
-        training.get("model_name_or_path"),
-        f"{prefix}.training.model_name_or_path",
-        errors,
-    )
-    num_experts = training.get("num_experts")
-    if not _is_int(num_experts) or int(num_experts) <= 0:
-        errors.append(f"{prefix}.training.num_experts must be a positive integer")
+    backend = str(training.get("backend", "megatron_bridge")).strip().lower()
+    if backend not in {"megatron_bridge", "bridge"}:
+        errors.append(f"{prefix}.training.backend must be megatron_bridge")
+    _check_non_empty_string(training.get("bridge_root"), f"{prefix}.training.bridge_root", errors)
+    _check_non_empty_string(training.get("recipe"), f"{prefix}.training.recipe", errors)
     run_ids = _validate_training_runs(training, f"{prefix}.training", errors)
 
     _check_non_empty_string(summary.get("summary_csv"), f"{prefix}.summary.summary_csv", errors)
@@ -214,45 +199,6 @@ def _validate_profile(profile_name: str, merged_profile: dict[str, Any], errors:
             f"{prefix}.summary.baseline_id '{baseline_id}' is not present in {prefix}.training.runs ids"
         )
 
-    tokenizer_extension_enabled = _check_bool(
-        tokenizer_extension.get("enabled", False),
-        f"{prefix}.tokenizer_extension.enabled",
-        errors,
-    )
-    _check_non_empty_string(
-        tokenizer_extension.get("output_dir"),
-        f"{prefix}.tokenizer_extension.output_dir",
-        errors,
-    )
-
-    embedding_init_enabled = _check_bool(
-        embedding_init.get("enabled", False),
-        f"{prefix}.embedding_init.enabled",
-        errors,
-    )
-    _check_non_empty_string(embedding_init.get("output_dir"), f"{prefix}.embedding_init.output_dir", errors)
-
-    embedding_training_enabled = _check_bool(
-        embedding_training.get("enabled", False),
-        f"{prefix}.embedding_training.enabled",
-        errors,
-    )
-    _check_bool(
-        embedding_training.get("verify_after_train", True),
-        f"{prefix}.embedding_training.verify_after_train",
-        errors,
-    )
-    _check_bool(
-        embedding_training.get("require_weight_change", True),
-        f"{prefix}.embedding_training.require_weight_change",
-        errors,
-    )
-    _check_non_empty_string(
-        embedding_training.get("additional_target"),
-        f"{prefix}.embedding_training.additional_target",
-        errors,
-    )
-
     benchmark_enabled = _check_bool(benchmark.get("enabled", False), f"{prefix}.benchmark.enabled", errors)
     _check_non_empty_string(benchmark.get("tasks_file"), f"{prefix}.benchmark.tasks_file", errors)
     _check_non_empty_string(benchmark.get("output_dir"), f"{prefix}.benchmark.output_dir", errors)
@@ -264,28 +210,10 @@ def _validate_profile(profile_name: str, merged_profile: dict[str, Any], errors:
                 f"(got '{flores_mode}')"
             )
 
-    report_enabled = _check_bool(report.get("enabled", False), f"{prefix}.report.enabled", errors)
-    if "output_xlsx" in report and report.get("output_xlsx") is not None:
-        _check_non_empty_string(report.get("output_xlsx"), f"{prefix}.report.output_xlsx", errors)
-
-    if embedding_init_enabled and not tokenizer_extension_enabled:
-        errors.append(
-            f"{prefix} stage dependency failed: embedding_init.enabled requires tokenizer_extension.enabled"
-        )
-    if embedding_training_enabled and not tokenizer_extension_enabled:
-        errors.append(
-            f"{prefix} stage dependency failed: embedding_training.enabled requires tokenizer_extension.enabled"
-        )
-    if embedding_training_enabled and not embedding_init_enabled:
-        errors.append(
-            f"{prefix} stage dependency failed: embedding_training.enabled requires embedding_init.enabled"
-        )
     if benchmark_enabled and not training_enabled:
         errors.append(f"{prefix} stage dependency failed: benchmark.enabled requires training.enabled")
     if benchmark_enabled and not run_ids:
         errors.append(f"{prefix} stage dependency failed: benchmark.enabled requires training.runs")
-    if report_enabled and not run_ids:
-        errors.append(f"{prefix} stage dependency failed: report.enabled requires training.runs")
 
 
 def validate_proof_pipeline_config(payload: Any) -> list[str]:
