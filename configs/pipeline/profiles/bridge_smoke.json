@@ -7,6 +7,15 @@
       "cuda_visible_devices": "0",
       "conda_env": "bridge-pipeline"
     },
+    "runtime": {
+      "env": {
+        "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
+        "BRIDGE_SKIP_JIT_WARMUP": "1",
+        "TMPDIR": "/local/joeldag/tmp",
+        "TMP": "/local/joeldag/tmp",
+        "TEMP": "/local/joeldag/tmp"
+      }
+    },
     "sample": {
       "enabled": true,
       "output_dir": "outputs/pipeline_runs/bridge_smoke_local/sampled",
@@ -30,7 +39,7 @@
       "output_dir": "outputs/pipeline_runs/bridge_smoke_local/tokenized_megatron",
       "model_name": "hf-internal-testing/tiny-random-LlamaForCausalLM",
       "tokenizer_type": "HuggingFaceTokenizer",
-      "launcher": "python",
+      "launcher": "uv",
       "num_proc": 2,
       "workers": 2,
       "max_length": 128,
@@ -71,9 +80,18 @@
             "model.num_attention_heads=4",
             "model.ffn_hidden_size=512",
             "model.vocab_size=32000",
+            "mixed_precision=null",
+            "model.bf16=false",
+            "optimizer.bf16=false",
+            "model.params_dtype=float32",
+            "optimizer.params_dtype=float32",
+            "model.cuda_graph_impl=none",
+            "dist.distributed_backend=nccl",
+            "profiling.record_memory_history=false",
             "tokenizer.tokenizer_type=HuggingFaceTokenizer",
             "tokenizer.tokenizer_model=hf-internal-testing/tiny-random-LlamaForCausalLM",
-            "ddp.use_distributed_optimizer=false"
+            "ddp.use_distributed_optimizer=false",
+            "optimizer.use_distributed_optimizer=false"
           ]
         },
         {
@@ -97,14 +115,25 @@
             "model.num_attention_heads=4",
             "model.ffn_hidden_size=512",
             "model.vocab_size=32000",
+            "mixed_precision=null",
+            "model.bf16=false",
+            "optimizer.bf16=false",
+            "model.params_dtype=float32",
+            "optimizer.params_dtype=float32",
+            "model.cuda_graph_impl=none",
+            "dist.distributed_backend=nccl",
+            "profiling.record_memory_history=false",
             "model.num_moe_experts=4",
+            "model.add_bias_linear=false",
             "model.moe_router_topk=1",
+            "model.moe_router_pre_softmax=true",
             "model.moe_layer_freq=1",
             "model.moe_aux_loss_coeff=0.01",
             "model.moe_token_dispatcher_type=allgather",
             "tokenizer.tokenizer_type=HuggingFaceTokenizer",
             "tokenizer.tokenizer_model=hf-internal-testing/tiny-random-LlamaForCausalLM",
-            "ddp.use_distributed_optimizer=false"
+            "ddp.use_distributed_optimizer=false",
+            "optimizer.use_distributed_optimizer=false"
           ]
         }
       ]

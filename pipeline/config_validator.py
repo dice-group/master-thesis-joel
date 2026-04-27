@@ -25,7 +25,7 @@ REQUIRED_MERGED_PROFILE_KEYS = (
 ALLOWED_RUN_KINDS = {"megatron_bridge", "bridge"}
 ALLOWED_SAMPLE_SOURCE_TYPES = {"hf", "json", "fineweb_datatrove"}
 ALLOWED_FLORES_MODES = {"both", "into_en", "from_en"}
-ALLOWED_PROFILE_EXTRA_KEYS = {"run_naming", "logs_dir", "extends"}
+ALLOWED_PROFILE_EXTRA_KEYS = {"run_naming", "logs_dir", "runtime", "extends"}
 
 
 def _deep_merge(base: Any, override: Any) -> Any:
@@ -165,6 +165,12 @@ def _validate_profile(profile_name: str, merged_profile: dict[str, Any], errors:
     training = _check_dict(merged_profile.get("training"), f"{prefix}.training", errors)
     summary = _check_dict(merged_profile.get("summary"), f"{prefix}.summary", errors)
     benchmark = _check_dict(merged_profile.get("benchmark"), f"{prefix}.benchmark", errors)
+    runtime = merged_profile.get("runtime", {})
+    if runtime is not None:
+        runtime_cfg = _check_dict(runtime, f"{prefix}.runtime", errors)
+        runtime_env = runtime_cfg.get("env", {})
+        if runtime_env is not None:
+            _check_dict(runtime_env, f"{prefix}.runtime.env", errors)
 
     source_type = _check_non_empty_string(sample.get("source_type"), f"{prefix}.sample.source_type", errors)
     if source_type and source_type not in ALLOWED_SAMPLE_SOURCE_TYPES:

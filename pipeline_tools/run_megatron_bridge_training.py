@@ -75,7 +75,7 @@ def main() -> int:
         raise SystemExit(f"Missing Bridge training entrypoint: {run_recipe}")
 
     if args.launcher == "uv":
-        cmd = ["uv", "run", "python"]
+        cmd = ["uv", "run", "--no-sync", "python"]
     else:
         cmd = [str(args.python_executable)]
     cmd.extend(
@@ -114,7 +114,6 @@ def main() -> int:
     cmd.extend(str(item) for item in args.extra_override)
 
     env = dict(os.environ)
-    env.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
     env["NEMO_EXPERIMENTS_DIR"] = str(output_dir / "nemo_experiments")
     env["PYTHONPATH"] = f"{bridge_root / 'src'}:{bridge_root / '3rdparty' / 'Megatron-LM'}:{env.get('PYTHONPATH', '')}"
 

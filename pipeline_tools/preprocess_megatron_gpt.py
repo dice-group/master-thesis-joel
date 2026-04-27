@@ -174,7 +174,7 @@ def main() -> int:
             docs[language] = int(info["documents"])
             if not ((Path(final_prefix + ".bin")).exists() and (Path(final_prefix + ".idx")).exists()):
                 if args.launcher == "uv":
-                    cmd = ["uv", "run", "python", str(preprocess)]
+                    cmd = ["uv", "run", "--no-sync", "python", str(preprocess)]
                 else:
                     cmd = [str(args.python_executable), str(preprocess)]
                 cmd.extend(

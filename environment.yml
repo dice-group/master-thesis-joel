@@ -1,11 +1,16 @@
 name: bridge-pipeline
 channels:
+  - nvidia
   - conda-forge
 dependencies:
   - python=3.12
   - pip
   - git
   - zstd
+  - cuda-cupti
+  - cuda-cupti-dev
+  - cuda-cudart-dev
+  - cuda-driver-dev
   - pip:
       - uv
       - datasets

@@ -79,6 +79,22 @@ def _configure_temp_env(
     env["TEMP"] = tmp_dir_str
 
 
+def _apply_profile_env(env: dict[str, str], profile: dict[str, Any]) -> None:
+    runtime_cfg = profile.get("runtime", {})
+    runtime_cfg = runtime_cfg if isinstance(runtime_cfg, dict) else {}
+    env_cfg = runtime_cfg.get("env", {})
+    if not isinstance(env_cfg, dict):
+        return
+    for key, value in env_cfg.items():
+        key_text = str(key).strip()
+        if not key_text:
+            continue
+        value_text = str(value)
+        for env_key, env_value in env.items():
+            value_text = value_text.replace(f"${{{env_key}}}", env_value)
+        env[key_text] = value_text
+
+
 def _stage_profile_cfg(profile: dict[str, Any], stage: str) -> dict[str, Any]:
     """Map pipeline stage names to their profile config blocks."""
     stage_to_profile_key = {
@@ -293,6 +309,7 @@ def _build_context(args: argparse.Namespace) -> PipelineContext:
     )
     env["PROOF_PIPELINE_RUN_TIMESTAMP"] = run_timestamp
     env["PROOF_PIPELINE_CODE_SIG"] = _compute_pipeline_code_signature(repo_root)
+    _apply_profile_env(env, profile)
     _configure_temp_env(repo_root=repo_root, env=env, profile=profile, tokenize_cfg=tokenize_cfg)
     os.environ["PROOF_PIPELINE_CODE_SIG"] = env["PROOF_PIPELINE_CODE_SIG"]
     executor_cfg = profile.get("executor", {})
