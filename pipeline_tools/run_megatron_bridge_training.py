@@ -68,11 +68,12 @@ def main() -> int:
     args = parser.parse_args()
 
     bridge_root = Path(args.bridge_root).resolve()
+    repo_root = Path(__file__).resolve().parents[1]
     output_dir = Path(args.output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
-    run_recipe = bridge_root / "scripts" / "training" / "run_recipe.py"
+    run_recipe = repo_root / "pipeline_tools" / "run_study_bridge_recipe.py"
     if not run_recipe.exists():
-        raise SystemExit(f"Missing Bridge training entrypoint: {run_recipe}")
+        raise SystemExit(f"Missing study Bridge training entrypoint: {run_recipe}")
 
     if args.launcher == "uv":
         cmd = ["uv", "run", "--no-sync", "python"]
@@ -115,7 +116,12 @@ def main() -> int:
 
     env = dict(os.environ)
     env["NEMO_EXPERIMENTS_DIR"] = str(output_dir / "nemo_experiments")
-    env["PYTHONPATH"] = f"{bridge_root / 'src'}:{bridge_root / '3rdparty' / 'Megatron-LM'}:{env.get('PYTHONPATH', '')}"
+    env["PYTHONPATH"] = (
+        f"{repo_root}:"
+        f"{bridge_root / 'src'}:"
+        f"{bridge_root / '3rdparty' / 'Megatron-LM'}:"
+        f"{env.get('PYTHONPATH', '')}"
+    )
 
     started = time.time()
     (output_dir / "bridge_command.json").write_text(
