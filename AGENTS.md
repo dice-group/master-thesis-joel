@@ -5,12 +5,54 @@
 This repository is the orchestration layer for massively multilingual
 pretraining experiments with Megatron Bridge.
 
+The study goal is to find and validate strong pretraining approaches for
+massively multilingual foundation models. The intended scale is 500+ languages;
+the first practical study tiers may start at smaller milestones such as 200
+languages before expanding upward.
+
+This is a pretraining study, not a LoRA-adapter extension study. The earlier
+`moe-study` pipeline trained LoRA-style adapters for multilingual extension
+after a base model already existed. This repo reuses that proven orchestration
+shape, but redirects it toward from-scratch or continued pretraining recipes
+and architecture comparisons in Megatron Bridge.
+
 It intentionally keeps experiment code separate from the upstream-oriented
 Megatron Bridge fork:
 
 - `external/Megatron-Bridge/` is the training engine submodule.
 - `data_prep/merlin_data_prep/` is the scalable tokenization helper submodule.
 - `pipeline/` and `pipeline_tools/` are copied/adapted from `moe-study`.
+
+## Research Intent
+
+Agents should treat this repo as a study harness for evaluating frontier
+multilingual pretraining directions at small smoke scale first, then cluster
+scale. The core questions are:
+
+- Which current dense, sparse MoE, hybrid, and other state-of-the-art
+  pretraining architectures are most promising for 200-to-500+ language
+  multilingual modeling?
+- Can each approach be represented as a Megatron Bridge recipe with a
+  reproducible sampling, tokenization, audit, training, benchmark, and summary
+  path?
+- Which approaches remain practical when scaled beyond toy fixtures to real
+  multilingual corpora such as FineWeb2?
+
+Prefer experiments that improve the study's ability to compare modern
+pretraining approaches fairly. Avoid reintroducing adapter-training assumptions
+unless a task explicitly asks for an adapter baseline.
+
+## Data Strategy
+
+Data preparation is a primary research workstream in this repo. The target is
+not only to launch Bridge recipes, but to build a high-quality multilingual
+pretraining corpus that can eventually support 500+ languages and multi-trillion
+token budgets.
+
+When changing sampling, filtering, tokenization, or corpus manifests, read
+`docs/multilingual_corpus_strategy.md` first. Preserve document-level sampling
+and auditable per-language manifests so data quality, language balance,
+deduplication, and contamination decisions remain reproducible.
 
 ## Initial Direction
 
@@ -27,6 +69,14 @@ Reuse the proven multilingual pipeline shape from `moe-study`:
 The main change is the training backend. This repo targets Megatron Bridge
 pretraining recipes rather than LLaMA-Factory adapter training.
 
+The pipeline should therefore be read as:
+
+```text
+multilingual corpus -> sampled language-balanced shards -> Megatron GPT
+bin/idx prefixes -> Megatron Bridge pretraining recipe -> training artifacts
+-> benchmark/export checks -> summary/report
+```
+
 ## Boundaries
 
 - Do not edit `external/Megatron-Bridge/3rdparty/Megatron-LM/`.
@@ -35,6 +85,9 @@ pretraining recipes rather than LLaMA-Factory adapter training.
   framework.
 - Keep cluster/account/local paths in profiles, not hard-coded in Python.
 - Run `python -m pipeline.run`, not `python pipeline/run.py`.
+- Keep study-specific recipes, profile wiring, and comparison logic in this
+  orchestration repo when possible.
+- Do not add LLaMA-Factory or PEFT/LoRA assumptions back into the default path.
 
 ## Current Smoke Profile
 

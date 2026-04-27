@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "blend_id": "fixture_low_resource_boosted_4lang",
+  "description": "Fixture proxy for a low-resource-boosted multilingual blend.",
+  "target": {
+    "unit": "documents",
+    "total": 32,
+    "min_documents_per_language": 8
+  },
+  "language_policy": {
+    "mode": "language_map",
+    "allocation": "equal_documents",
+    "max_languages": 0
+  },
+  "sampling": {
+    "allow_upsample": true,
+    "max_upsample_factor": 2.0,
+    "seed": 42,
+    "dedup": {
+      "mode": "report_only"
+    },
+    "decontamination": {
+      "mode": "report_only"
+    }
+  },
+  "sources": [
+    {
+      "source_id": "fixture_fineweb2_proxy",
+      "weight": 0.7
+    },
+    {
+      "source_id": "fixture_capability_proxy",
+      "weight": 0.3
+    }
+  ]
+}

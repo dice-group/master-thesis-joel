@@ -3,6 +3,13 @@
 Experiment orchestration for massively multilingual pretraining with Megatron
 Bridge.
 
+The goal is to compare modern pretraining approaches for massively multilingual
+foundation models, scaling from small smoke tests toward 200-language and then
+500+ language studies. This repo is no longer centered on LoRA-adapter
+extension; it reuses the old multilingual pipeline shape while replacing the
+training target with Megatron Bridge pretraining recipes and architecture
+comparisons.
+
 This repo combines:
 
 - multilingual sampling/tokenization/evaluation scaffolding from `moe-study`

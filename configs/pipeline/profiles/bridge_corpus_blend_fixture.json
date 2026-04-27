@@ -1,0 +1,158 @@
+{
+  "bridge_corpus_blend_fixture_local": {
+    "extends": "bridge_smoke_local",
+    "output_root": "outputs/pipeline_runs/bridge_corpus_blend_fixture_local",
+    "sample": {
+      "enabled": true,
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_fixture_local/sampled",
+      "source_type": "corpus_blend",
+      "source_inventory": "configs/data_sources/source_inventory.json",
+      "corpus_blend": "configs/corpus_blends/fixture_capability_anchor_4lang.json",
+      "languages": [
+        "arb_Arab",
+        "hun_Latn",
+        "xho_Latn",
+        "zul_Latn"
+      ],
+      "fail_on_missing": true
+    },
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_fixture_local/tokenized_megatron",
+      "shard_counts_from_sampled": true,
+      "include_english_key": false
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_fixture_local/runs"
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_fixture_local/benchmarks"
+    },
+    "summary": {
+      "summary_csv": "outputs/pipeline_runs/bridge_corpus_blend_fixture_local/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_corpus_blend_fixture_local/gate.json"
+    }
+  },
+  "bridge_corpus_blend_multilingual_fixture_local": {
+    "extends": "bridge_corpus_blend_fixture_local",
+    "output_root": "outputs/pipeline_runs/bridge_corpus_blend_multilingual_fixture_local",
+    "sample": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_multilingual_fixture_local/sampled",
+      "corpus_blend": "configs/corpus_blends/fixture_multilingual_heavy_4lang.json"
+    },
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_multilingual_fixture_local/tokenized_megatron"
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_multilingual_fixture_local/runs"
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_multilingual_fixture_local/benchmarks"
+    },
+    "summary": {
+      "summary_csv": "outputs/pipeline_runs/bridge_corpus_blend_multilingual_fixture_local/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_corpus_blend_multilingual_fixture_local/gate.json"
+    }
+  },
+  "bridge_corpus_blend_balanced_fixture_local": {
+    "extends": "bridge_corpus_blend_fixture_local",
+    "output_root": "outputs/pipeline_runs/bridge_corpus_blend_balanced_fixture_local",
+    "sample": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_balanced_fixture_local/sampled",
+      "corpus_blend": "configs/corpus_blends/fixture_balanced_frontier_4lang.json"
+    },
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_balanced_fixture_local/tokenized_megatron"
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_balanced_fixture_local/runs"
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_balanced_fixture_local/benchmarks"
+    },
+    "summary": {
+      "summary_csv": "outputs/pipeline_runs/bridge_corpus_blend_balanced_fixture_local/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_corpus_blend_balanced_fixture_local/gate.json"
+    }
+  },
+  "bridge_corpus_blend_low_resource_fixture_local": {
+    "extends": "bridge_corpus_blend_fixture_local",
+    "output_root": "outputs/pipeline_runs/bridge_corpus_blend_low_resource_fixture_local",
+    "sample": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_low_resource_fixture_local/sampled",
+      "corpus_blend": "configs/corpus_blends/fixture_low_resource_boosted_4lang.json"
+    },
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_low_resource_fixture_local/tokenized_megatron"
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_low_resource_fixture_local/runs"
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_low_resource_fixture_local/benchmarks"
+    },
+    "summary": {
+      "summary_csv": "outputs/pipeline_runs/bridge_corpus_blend_low_resource_fixture_local/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_corpus_blend_low_resource_fixture_local/gate.json"
+    }
+  },
+  "bridge_corpus_blend_domain_fixture_local": {
+    "extends": "bridge_corpus_blend_fixture_local",
+    "output_root": "outputs/pipeline_runs/bridge_corpus_blend_domain_fixture_local",
+    "sample": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_domain_fixture_local/sampled",
+      "corpus_blend": "configs/corpus_blends/fixture_domain_heavy_reasoning_4lang.json"
+    },
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_domain_fixture_local/tokenized_megatron"
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_domain_fixture_local/runs"
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_domain_fixture_local/benchmarks"
+    },
+    "summary": {
+      "summary_csv": "outputs/pipeline_runs/bridge_corpus_blend_domain_fixture_local/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_corpus_blend_domain_fixture_local/gate.json"
+    }
+  },
+  "bridge_corpus_blend_train_fixture_local": {
+    "extends": "bridge_corpus_blend_fixture_local",
+    "output_root": "outputs/pipeline_runs/bridge_corpus_blend_train_fixture_local",
+    "sample": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_train_fixture_local/sampled",
+      "corpus_blend": "configs/corpus_blends/fixture_capability_anchor_train_smoke_4lang.json"
+    },
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_train_fixture_local/tokenized_megatron"
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_train_fixture_local/runs",
+      "overrides": [
+        "dataset.split='1,0,0'"
+      ],
+      "runs": [
+        {
+          "id": "dense_gpt_tiny",
+          "train": {
+            "train_iters": 1,
+            "global_batch_size": 4,
+            "micro_batch_size": 1,
+            "log_interval": 1
+          },
+          "eval": {
+            "eval_interval": 10,
+            "eval_iters": 0
+          }
+        }
+      ]
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_train_fixture_local/benchmarks"
+    },
+    "summary": {
+      "summary_csv": "outputs/pipeline_runs/bridge_corpus_blend_train_fixture_local/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_corpus_blend_train_fixture_local/gate.json"
+    }
+  }
+}

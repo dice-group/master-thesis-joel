@@ -32,7 +32,130 @@ def stage_sample(ctx: PipelineContext) -> None:
             ctx.logger.info("[SKIP] sample stage (cache hit)")
         else:
             source_type = str(ctx.sample_cfg.get("source_type", "hf"))
-            if source_type == "fineweb_datatrove":
+            if source_type == "corpus_blend":
+                source_inventory = _abs(
+                    ctx.repo_root,
+                    str(ctx.sample_cfg.get("source_inventory", "configs/data_sources/source_inventory.json")),
+                )
+                corpus_blend = _abs(ctx.repo_root, str(ctx.sample_cfg.get("corpus_blend", "")))
+                if not str(corpus_blend).strip():
+                    raise SystemExit("sample.corpus_blend is required when sample.source_type='corpus_blend'")
+
+                availability_json = ctx.sampled_dir / "source_availability.json"
+                availability_tsv = ctx.sampled_dir / "source_availability.tsv"
+                corpus_manifest = ctx.sampled_dir / "corpus_manifest.json"
+                sampling_plan_tsv = ctx.sampled_dir / "corpus_sampling_plan.tsv"
+                audit_json = ctx.sampled_dir / "corpus_audit.json"
+                audit_tsv = ctx.sampled_dir / "corpus_audit.tsv"
+                langs = ",".join(ctx.sample_cfg.get("languages", []))
+
+                source_ids = str(ctx.sample_cfg.get("source_ids", "")).strip()
+
+                availability_cmd = [
+                    "python3",
+                    str(ctx.repo_root / "pipeline_tools" / "build_source_availability.py"),
+                    "--source-inventory",
+                    str(source_inventory),
+                    "--corpus-blend",
+                    str(corpus_blend),
+                    "--output-json",
+                    str(availability_json),
+                    "--output-tsv",
+                    str(availability_tsv),
+                    "--repo-root",
+                    str(ctx.repo_root),
+                ]
+                if source_ids:
+                    availability_cmd.extend(["--source-ids", source_ids])
+                _run_stage_cmd(
+                    cmd=availability_cmd,
+                    env=ctx.env,
+                    dry_run=ctx.args.dry_run,
+                    logs_root=ctx.logs_root,
+                    stage="sample",
+                    suffix="availability",
+                    executor=ctx.executor,
+                )
+
+                manifest_cmd = [
+                    "python3",
+                    str(ctx.repo_root / "pipeline_tools" / "build_corpus_manifest.py"),
+                    "--source-inventory",
+                    str(source_inventory),
+                    "--corpus-blend",
+                    str(corpus_blend),
+                    "--availability-json",
+                    str(availability_json),
+                    "--language-map",
+                    str(ctx.language_map_path),
+                    "--output-json",
+                    str(corpus_manifest),
+                    "--output-plan-tsv",
+                    str(sampling_plan_tsv),
+                    "--repo-root",
+                    str(ctx.repo_root),
+                ]
+                if langs:
+                    manifest_cmd.extend(["--languages", langs])
+                _run_stage_cmd(
+                    cmd=manifest_cmd,
+                    env=ctx.env,
+                    dry_run=ctx.args.dry_run,
+                    logs_root=ctx.logs_root,
+                    stage="sample",
+                    suffix="manifest",
+                    executor=ctx.executor,
+                )
+
+                sample_cmd = [
+                    "python3",
+                    str(ctx.repo_root / "pipeline_tools" / "sample_corpus_release.py"),
+                    "--source-inventory",
+                    str(source_inventory),
+                    "--corpus-manifest",
+                    str(corpus_manifest),
+                    "--output-dir",
+                    str(ctx.sampled_dir),
+                    "--repo-root",
+                    str(ctx.repo_root),
+                ]
+                if bool(ctx.sample_cfg.get("fail_on_missing", True)):
+                    sample_cmd.append("--fail-on-missing")
+                if bool(ctx.sample_cfg.get("fail_on_shortfall", True)):
+                    sample_cmd.append("--fail-on-shortfall")
+                _run_stage_cmd(
+                    cmd=sample_cmd,
+                    env=ctx.env,
+                    dry_run=ctx.args.dry_run,
+                    logs_root=ctx.logs_root,
+                    stage="sample",
+                    suffix="release",
+                    executor=ctx.executor,
+                )
+
+                audit_cmd = [
+                    "python3",
+                    str(ctx.repo_root / "pipeline_tools" / "audit_corpus_release.py"),
+                    "--manifest",
+                    str(ctx.sampled_manifest),
+                    "--output-json",
+                    str(audit_json),
+                    "--output-tsv",
+                    str(audit_tsv),
+                    "--repo-root",
+                    str(ctx.repo_root),
+                    "--fail-on-empty",
+                ]
+                _run_stage_cmd(
+                    cmd=audit_cmd,
+                    env=ctx.env,
+                    dry_run=ctx.args.dry_run,
+                    logs_root=ctx.logs_root,
+                    stage="sample",
+                    suffix="audit",
+                    executor=ctx.executor,
+                )
+            elif source_type == "fineweb_datatrove":
                 missing = _missing_modules(["pandas", "datatrove"])
                 if missing and (not ctx.args.dry_run):
                     raise SystemExit(f"Missing Python modules for datatrove planning: {missing}")

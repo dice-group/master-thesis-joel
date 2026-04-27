@@ -23,9 +23,9 @@ REQUIRED_MERGED_PROFILE_KEYS = (
 )
 
 ALLOWED_RUN_KINDS = {"megatron_bridge", "bridge"}
-ALLOWED_SAMPLE_SOURCE_TYPES = {"hf", "json", "fineweb_datatrove"}
+ALLOWED_SAMPLE_SOURCE_TYPES = {"hf", "json", "fineweb_datatrove", "corpus_blend"}
 ALLOWED_FLORES_MODES = {"both", "into_en", "from_en"}
-ALLOWED_PROFILE_EXTRA_KEYS = {"run_naming", "logs_dir", "runtime", "extends"}
+ALLOWED_PROFILE_EXTRA_KEYS = {"run_naming", "logs_dir", "runtime", "extends", "stage_executors"}
 
 
 def _deep_merge(base: Any, override: Any) -> Any:
