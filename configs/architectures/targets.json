@@ -30,6 +30,19 @@
       "notes": "Larger local MoE proxy with more experts and a wider top-k router."
     },
     {
+      "id": "gemma3_1b_native_proxy",
+      "family": "gemma3",
+      "status": "smoke_enabled_native_provider_proxy",
+      "profile": "bridge_arch_smoke_local",
+      "run_id": "gemma3_1b_native_proxy",
+      "recipe": "gemma3_1b_native_proxy_pretrain_config",
+      "bridge_native_recipes": [
+        "gemma3_1b_pretrain_config"
+      ],
+      "inspired_by": "google/gemma-3-1b",
+      "notes": "Uses the native Bridge Gemma3-1B provider and Gemma dimensions, with local Megatron Core layers for the no-TE single-H100 smoke environment."
+    },
+    {
       "id": "qwen3_next_80b_a3b",
       "family": "qwen3_next",
       "status": "planned_native",
@@ -51,6 +64,19 @@
         "nemotron_3_nano_pretrain_config"
       ],
       "notes": "Small local Mamba/attention hybrid proxy for single-H100 pipeline validation; native Bridge recipes cover Nano v2 / Nemotron 3 Nano cluster-scale variants."
+    },
+    {
+      "id": "kimi_k25_mla_moe_proxy",
+      "family": "kimi_k25",
+      "status": "smoke_enabled_proxy",
+      "profile": "bridge_arch_smoke_local",
+      "run_id": "kimi_k25_mla_moe_proxy",
+      "recipe": "kimi_k25_mla_moe_proxy_pretrain_config",
+      "inspired_by": "moonshotai/Kimi-K2.5",
+      "bridge_native_recipes": [
+        "kimi_k25_vl_sft_config"
+      ],
+      "notes": "Small text-backbone MLA + MoE proxy inspired by Kimi K2.5; Bridge currently exposes Kimi K2.5 as a native VLM/SFT target rather than a local pretraining smoke."
     },
     {
       "id": "deepseek_v3_mla_moe_mtp_proxy",

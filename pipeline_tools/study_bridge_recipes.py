@@ -22,7 +22,13 @@ repo while keeping the reusable Bridge fork import-light.
 
 from __future__ import annotations
 
+import copy
+import importlib.util
 import inspect
+import sys
+from functools import lru_cache
+from pathlib import Path
+
 import torch
 import torch.nn.functional as F
 from megatron.core.activations import squared_relu
@@ -35,9 +41,11 @@ from megatron.core.models.hybrid.hybrid_block import HybridStack, HybridStackSub
 from megatron.core.ssm.mamba_layer import MambaLayer, MambaLayerSubmodules
 from megatron.core.ssm.mamba_mixer import MambaMixer, MambaMixerSubmodules
 from megatron.core.tensor_parallel.layers import ColumnParallelLinear, RowParallelLinear
+from megatron.core.transformer.attention import SelfAttentionSubmodules
 from megatron.core.transformer.dot_product_attention import DotProductAttention
 from megatron.core.transformer.enums import AttnMaskType
 from megatron.core.transformer.identity_op import IdentityOp
+from megatron.core.transformer.mlp import MLP, MLPSubmodules
 from megatron.core.transformer.multi_latent_attention import (
     MLASelfAttention,
     MLASelfAttentionSubmodules,
@@ -55,6 +63,23 @@ from megatron.bridge.models.mla_provider import MLAModelProvider
 from megatron.bridge.models import gpt_provider as bridge_gpt_provider
 from megatron.bridge.recipes.gpt.vanilla_gpt import vanilla_gpt_pretrain_config
 from megatron.bridge.training.config import ConfigContainer
+
+
+@lru_cache(maxsize=1)
+def _gemma3_provider_module():
+    import megatron.bridge
+
+    module_name = "_study_bridge_gemma3_provider"
+    if module_name in sys.modules:
+        return sys.modules[module_name]
+    module_path = Path(megatron.bridge.__file__).resolve().parent / "models" / "gemma" / "gemma3_provider.py"
+    spec = importlib.util.spec_from_file_location(module_name, module_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Could not load Gemma3 provider module from {module_path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def _finish_qwen_tokenized_local_config(cfg: ConfigContainer) -> ConfigContainer:
@@ -97,6 +122,77 @@ def _local_mamba_hybrid_stack_spec() -> ModuleSpec:
                 ),
             ),
             attention_layer=get_gpt_layer_local_spec(normalization="RMSNorm"),
+        ),
+    )
+
+
+def _is_gemma3_local_attn_layer(layer_number: int, layer_pattern: tuple[int, int]) -> bool:
+    return layer_number % sum(layer_pattern) != 0
+
+
+class _LocalGemma3DotProductAttention(DotProductAttention):
+    """Local Gemma3 attention core with global/local window switching."""
+
+    def __init__(
+        self,
+        config,
+        layer_number: int,
+        attn_mask_type: AttnMaskType,
+        attention_type: str,
+        attention_dropout: float | None = None,
+        **kwargs,
+    ):
+        config = copy.deepcopy(config)
+        if _is_gemma3_local_attn_layer(layer_number, config.interleaved_attn_pattern):
+            config.window_size = (config.window_size - 1, 0)
+        else:
+            config.window_size = None
+        if getattr(config, "is_vision_language", False):
+            attn_mask_type = AttnMaskType.arbitrary
+        super().__init__(
+            config=config,
+            layer_number=layer_number,
+            attn_mask_type=attn_mask_type,
+            attention_type=attention_type,
+            attention_dropout=attention_dropout,
+            **kwargs,
+        )
+
+
+def _local_gemma3_layer_spec(config: ConfigContainer) -> ModuleSpec:
+    backend = LocalSpecProvider()
+    gemma3 = _gemma3_provider_module()
+    layer_norm = backend.layer_norm(
+        rms_norm=config.normalization == "RMSNorm",
+        for_qk=False,
+        has_residual=True,
+    )
+    qk_norm = backend.layer_norm(rms_norm=config.normalization == "RMSNorm", for_qk=True)
+    return ModuleSpec(
+        module=TransformerLayer,
+        submodules=TransformerLayerSubmodules(
+            input_layernorm=layer_norm,
+            self_attention=ModuleSpec(
+                module=gemma3.Gemma3SelfAttention,
+                params={"attn_mask_type": AttnMaskType.causal},
+                submodules=SelfAttentionSubmodules(
+                    linear_qkv=backend.column_parallel_linear(),
+                    core_attention=_LocalGemma3DotProductAttention,
+                    q_layernorm=qk_norm if config.qk_layernorm else IdentityOp,
+                    k_layernorm=qk_norm if config.qk_layernorm else IdentityOp,
+                    linear_proj=backend.row_parallel_linear(),
+                ),
+            ),
+            self_attn_bda=get_bias_dropout_add,
+            pre_mlp_layernorm=layer_norm,
+            mlp=ModuleSpec(
+                module=MLP,
+                submodules=MLPSubmodules(
+                    linear_fc1=backend.column_parallel_linear(),
+                    linear_fc2=backend.row_parallel_linear(),
+                ),
+            ),
+            mlp_bda=get_bias_dropout_add,
         ),
     )
 
@@ -303,6 +399,30 @@ def qwen3_235b_a22b_moe_proxy_pretrain_config() -> ConfigContainer:
     )
 
 
+def gemma3_1b_native_proxy_pretrain_config() -> ConfigContainer:
+    """Return a Gemma3-1B native-provider proxy for local smoke testing.
+
+    Bridge natively supports Gemma3-1B. The production recipe uses Transformer
+    Engine kernels; this study-local variant keeps the native Gemma3 provider,
+    dimensions, embedding scaling, and global/local RoPE behavior while using
+    Megatron Core local layer modules so it runs in the current no-TE smoke env.
+    """
+    gemma3 = _gemma3_provider_module()
+    cfg = vanilla_gpt_pretrain_config()
+    cfg.model = gemma3.Gemma3ModelProvider1B(
+        tensor_model_parallel_size=1,
+        pipeline_model_parallel_size=1,
+        context_parallel_size=1,
+        sequence_parallel=False,
+        transformer_impl="local",
+        transformer_layer_spec=_local_gemma3_layer_spec,
+        layernorm_zero_centered_gamma=False,
+        cuda_graph_impl="none",
+        cross_entropy_loss_fusion=False,
+    )
+    return _finish_qwen_tokenized_local_config(cfg)
+
+
 def nemotron_h_nano_hybrid_proxy_pretrain_config() -> ConfigContainer:
     """Return a small Nemotron-H/Nano-style hybrid Mamba-Transformer proxy.
 
@@ -342,6 +462,84 @@ def nemotron_h_nano_hybrid_proxy_pretrain_config() -> ConfigContainer:
         cross_entropy_loss_fusion=False,
         apply_rope_fusion=False,
         mamba_stack_spec=_local_mamba_hybrid_stack_spec,
+    )
+    return _finish_qwen_tokenized_local_config(cfg)
+
+
+def kimi_k25_mla_moe_proxy_pretrain_config() -> ConfigContainer:
+    """Return a small Kimi-K2.5-style MLA + MoE language proxy.
+
+    Kimi K2.5 is exposed in Bridge as a native VLM/SFT target. This proxy
+    focuses on the text backbone mechanisms relevant to pretraining pipeline
+    validation: MLA, one dense warmup layer followed by MoE layers, shared
+    experts, Kimi-style top-k sparse routing, and a Kimi-sized vocabulary.
+    """
+    cfg = vanilla_gpt_pretrain_config()
+    cfg.model = MLAModelProvider(
+        num_layers=6,
+        hidden_size=512,
+        ffn_hidden_size=1536,
+        num_attention_heads=8,
+        num_query_groups=8,
+        q_lora_rank=128,
+        kv_lora_rank=128,
+        qk_head_dim=48,
+        qk_pos_emb_head_dim=16,
+        v_head_dim=64,
+        multi_latent_attention=True,
+        vocab_size=164352,
+        seq_length=4096,
+        position_embedding_type="rope",
+        rope_type="yarn",
+        rotary_base=10000.0,
+        rotary_scaling_factor=1,
+        original_max_position_embeddings=4096,
+        mscale=1.0,
+        mscale_all_dim=1.0,
+        rotary_percent=1.0,
+        normalization="RMSNorm",
+        layernorm_epsilon=1e-6,
+        activation_func=F.silu,
+        gated_linear_unit=True,
+        add_bias_linear=False,
+        add_qkv_bias=False,
+        qk_layernorm=True,
+        hidden_dropout=0.0,
+        attention_dropout=0.0,
+        share_embeddings_and_output_weights=False,
+        should_pad_vocab=True,
+        num_moe_experts=16,
+        moe_ffn_hidden_size=384,
+        moe_shared_expert_intermediate_size=1024,
+        moe_layer_freq=[0, 1, 1, 1, 1, 1],
+        moe_router_topk=8,
+        moe_router_num_groups=1,
+        moe_router_group_topk=1,
+        moe_router_topk_scaling_factor=1.0,
+        moe_router_pre_softmax=True,
+        moe_router_score_function="sigmoid",
+        moe_router_enable_expert_bias=True,
+        moe_router_load_balancing_type="seq_aux_loss",
+        moe_router_dtype="fp32",
+        moe_aux_loss_coeff=1e-3,
+        moe_grouped_gemm=False,
+        moe_token_dispatcher_type="allgather",
+        moe_permute_fusion=False,
+        moe_shared_expert_overlap=False,
+        moe_router_force_load_balancing=False,
+        tensor_model_parallel_size=1,
+        pipeline_model_parallel_size=1,
+        context_parallel_size=1,
+        expert_model_parallel_size=1,
+        expert_tensor_parallel_size=1,
+        sequence_parallel=False,
+        init_method_std=0.02,
+        transformer_impl="local",
+        transformer_layer_spec=_local_mla_layer_spec,
+        attention_backend="unfused",
+        cuda_graph_impl="none",
+        cross_entropy_loss_fusion=False,
+        apply_rope_fusion=False,
     )
     return _finish_qwen_tokenized_local_config(cfg)
 
