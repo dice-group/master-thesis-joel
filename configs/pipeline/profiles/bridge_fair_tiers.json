@@ -1,0 +1,470 @@
+{
+  "bridge_arch_fair_t1_local": {
+    "output_root": "outputs/pipeline_runs/bridge_arch_fair_t1_local",
+    "language_map_path": "configs/pg_language_groupings/bridge_smoke_4lang.json",
+    "executor": {
+      "type": "local",
+      "cuda_visible_devices": "0",
+      "conda_env": "bridge-pipeline"
+    },
+    "runtime": {
+      "env": {
+        "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
+        "BRIDGE_SKIP_JIT_WARMUP": "1",
+        "TMPDIR": "/local/joeldag/tmp",
+        "TMP": "/local/joeldag/tmp",
+        "TEMP": "/local/joeldag/tmp"
+      }
+    },
+    "sample": {
+      "enabled": true,
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_local/sampled",
+      "source_type": "json",
+      "data_files": "sample_data/fixtures/multilingual_4lang/arb_Arab.jsonl,sample_data/fixtures/multilingual_4lang/hun_Latn.jsonl,sample_data/fixtures/multilingual_4lang/xho_Latn.jsonl,sample_data/fixtures/multilingual_4lang/zul_Latn.jsonl",
+      "languages": [
+        "arb_Arab",
+        "hun_Latn",
+        "xho_Latn",
+        "zul_Latn"
+      ],
+      "sampling_mode": "equal_documents",
+      "per_language_target": 4096,
+      "max_scan": 10000,
+      "allow_upsample": true,
+      "fail_on_missing": true
+    },
+    "tokenization": {
+      "enabled": true,
+      "backend": "megatron_gpt",
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_local/tokenized_megatron",
+      "model_name": "Qwen/Qwen3-0.6B",
+      "tokenizer_type": "HuggingFaceTokenizer",
+      "launcher": "uv",
+      "num_proc": 2,
+      "workers": 2,
+      "max_length": 128,
+      "append_eod": true,
+      "blend_weight_policy": "equal"
+    },
+    "audit": {
+      "enabled": true
+    },
+    "training": {
+      "enabled": true,
+      "backend": "megatron_bridge",
+      "bridge_root": "external/Megatron-Bridge",
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_local/runs",
+      "dataset": "llm-pretrain",
+      "seq_length": 128,
+      "nproc_per_node": 1,
+      "launcher": "uv",
+      "train": {
+        "train_iters": 3,
+        "global_batch_size": 4,
+        "micro_batch_size": 1,
+        "log_interval": 1
+      },
+      "eval": {
+        "eval_interval": 10,
+        "eval_iters": 1
+      },
+      "overrides": [
+        "mixed_precision=null",
+        "model.bf16=false",
+        "optimizer.bf16=false",
+        "model.params_dtype=float32",
+        "optimizer.params_dtype=float32",
+        "model.cuda_graph_impl=none",
+        "model.cross_entropy_loss_fusion=false",
+        "dist.distributed_backend=nccl",
+        "profiling.record_memory_history=false",
+        "tokenizer.tokenizer_type=HuggingFaceTokenizer",
+        "tokenizer.tokenizer_model=Qwen/Qwen3-0.6B",
+        "ddp.use_distributed_optimizer=false",
+        "optimizer.use_distributed_optimizer=false"
+      ],
+      "runs": [
+        {
+          "id": "dense_gpt_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "dense_gpt_fair_t1_pretrain_config"
+        },
+        {
+          "id": "generic_moe_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "generic_moe_fair_t1_pretrain_config"
+        },
+        {
+          "id": "qwen3_dense_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "qwen3_dense_fair_t1_pretrain_config"
+        },
+        {
+          "id": "qwen3_30b_a3b_moe_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "qwen3_30b_a3b_moe_fair_t1_pretrain_config"
+        },
+        {
+          "id": "qwen3_235b_a22b_moe_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "qwen3_235b_a22b_moe_fair_t1_pretrain_config"
+        },
+        {
+          "id": "gemma3_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "gemma3_fair_t1_pretrain_config"
+        },
+        {
+          "id": "nemotron_hybrid_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "nemotron_hybrid_fair_t1_pretrain_config"
+        },
+        {
+          "id": "kimi_k25_mla_moe_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "kimi_k25_mla_moe_fair_t1_pretrain_config"
+        },
+        {
+          "id": "deepseek_v3_mla_moe_mtp_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "deepseek_v3_mla_moe_mtp_fair_t1_pretrain_config"
+        }
+      ]
+    },
+    "benchmark": {
+      "enabled": true,
+      "backend": "bridge_artifacts",
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_local/benchmarks"
+    },
+    "baseline_eval": {
+      "enabled": false
+    },
+    "summary": {
+      "baseline_id": "dense_gpt_fair_t1",
+      "primary_metric": "train_runtime",
+      "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t1_local/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t1_local/gate.json"
+    }
+  },
+  "bridge_arch_fair_t2_local": {
+    "output_root": "outputs/pipeline_runs/bridge_arch_fair_t2_local",
+    "language_map_path": "configs/pg_language_groupings/bridge_smoke_4lang.json",
+    "executor": {
+      "type": "local",
+      "cuda_visible_devices": "0",
+      "conda_env": "bridge-pipeline"
+    },
+    "runtime": {
+      "env": {
+        "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
+        "BRIDGE_SKIP_JIT_WARMUP": "1",
+        "TMPDIR": "/local/joeldag/tmp",
+        "TMP": "/local/joeldag/tmp",
+        "TEMP": "/local/joeldag/tmp"
+      }
+    },
+    "sample": {
+      "enabled": true,
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t2_local/sampled",
+      "source_type": "json",
+      "data_files": "sample_data/fixtures/multilingual_4lang/arb_Arab.jsonl,sample_data/fixtures/multilingual_4lang/hun_Latn.jsonl,sample_data/fixtures/multilingual_4lang/xho_Latn.jsonl,sample_data/fixtures/multilingual_4lang/zul_Latn.jsonl",
+      "languages": [
+        "arb_Arab",
+        "hun_Latn",
+        "xho_Latn",
+        "zul_Latn"
+      ],
+      "sampling_mode": "equal_documents",
+      "per_language_target": 4096,
+      "max_scan": 10000,
+      "allow_upsample": true,
+      "fail_on_missing": true
+    },
+    "tokenization": {
+      "enabled": true,
+      "backend": "megatron_gpt",
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t2_local/tokenized_megatron",
+      "model_name": "Qwen/Qwen3-0.6B",
+      "tokenizer_type": "HuggingFaceTokenizer",
+      "launcher": "uv",
+      "num_proc": 2,
+      "workers": 2,
+      "max_length": 128,
+      "append_eod": true,
+      "blend_weight_policy": "equal"
+    },
+    "audit": {
+      "enabled": true
+    },
+    "training": {
+      "enabled": true,
+      "backend": "megatron_bridge",
+      "bridge_root": "external/Megatron-Bridge",
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t2_local/runs",
+      "dataset": "llm-pretrain",
+      "seq_length": 128,
+      "nproc_per_node": 1,
+      "launcher": "uv",
+      "train": {
+        "train_iters": 3,
+        "global_batch_size": 4,
+        "micro_batch_size": 1,
+        "log_interval": 1
+      },
+      "eval": {
+        "eval_interval": 10,
+        "eval_iters": 1
+      },
+      "overrides": [
+        "mixed_precision=null",
+        "model.bf16=false",
+        "optimizer.bf16=false",
+        "model.params_dtype=float32",
+        "optimizer.params_dtype=float32",
+        "model.cuda_graph_impl=none",
+        "model.cross_entropy_loss_fusion=false",
+        "dist.distributed_backend=nccl",
+        "profiling.record_memory_history=false",
+        "tokenizer.tokenizer_type=HuggingFaceTokenizer",
+        "tokenizer.tokenizer_model=Qwen/Qwen3-0.6B",
+        "ddp.use_distributed_optimizer=false",
+        "optimizer.use_distributed_optimizer=false"
+      ],
+      "runs": [
+        {
+          "id": "dense_gpt_fair_t2",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "dense_gpt_fair_t2_pretrain_config"
+        },
+        {
+          "id": "generic_moe_fair_t2",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "generic_moe_fair_t2_pretrain_config"
+        },
+        {
+          "id": "qwen3_dense_fair_t2",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "qwen3_dense_fair_t2_pretrain_config"
+        },
+        {
+          "id": "qwen3_30b_a3b_moe_fair_t2",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "qwen3_30b_a3b_moe_fair_t2_pretrain_config"
+        },
+        {
+          "id": "qwen3_235b_a22b_moe_fair_t2",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "qwen3_235b_a22b_moe_fair_t2_pretrain_config"
+        },
+        {
+          "id": "gemma3_fair_t2",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "gemma3_fair_t2_pretrain_config"
+        },
+        {
+          "id": "nemotron_hybrid_fair_t2",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "nemotron_hybrid_fair_t2_pretrain_config"
+        },
+        {
+          "id": "kimi_k25_mla_moe_fair_t2",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "kimi_k25_mla_moe_fair_t2_pretrain_config"
+        },
+        {
+          "id": "deepseek_v3_mla_moe_mtp_fair_t2",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "deepseek_v3_mla_moe_mtp_fair_t2_pretrain_config"
+        }
+      ]
+    },
+    "benchmark": {
+      "enabled": true,
+      "backend": "bridge_artifacts",
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t2_local/benchmarks"
+    },
+    "baseline_eval": {
+      "enabled": false
+    },
+    "summary": {
+      "baseline_id": "dense_gpt_fair_t2",
+      "primary_metric": "train_runtime",
+      "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t2_local/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t2_local/gate.json"
+    }
+  },
+  "bridge_arch_fair_t3_local": {
+    "output_root": "outputs/pipeline_runs/bridge_arch_fair_t3_local",
+    "language_map_path": "configs/pg_language_groupings/bridge_smoke_4lang.json",
+    "executor": {
+      "type": "local",
+      "cuda_visible_devices": "0",
+      "conda_env": "bridge-pipeline"
+    },
+    "runtime": {
+      "env": {
+        "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
+        "BRIDGE_SKIP_JIT_WARMUP": "1",
+        "TMPDIR": "/local/joeldag/tmp",
+        "TMP": "/local/joeldag/tmp",
+        "TEMP": "/local/joeldag/tmp"
+      }
+    },
+    "sample": {
+      "enabled": true,
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t3_local/sampled",
+      "source_type": "json",
+      "data_files": "sample_data/fixtures/multilingual_4lang/arb_Arab.jsonl,sample_data/fixtures/multilingual_4lang/hun_Latn.jsonl,sample_data/fixtures/multilingual_4lang/xho_Latn.jsonl,sample_data/fixtures/multilingual_4lang/zul_Latn.jsonl",
+      "languages": [
+        "arb_Arab",
+        "hun_Latn",
+        "xho_Latn",
+        "zul_Latn"
+      ],
+      "sampling_mode": "equal_documents",
+      "per_language_target": 4096,
+      "max_scan": 10000,
+      "allow_upsample": true,
+      "fail_on_missing": true
+    },
+    "tokenization": {
+      "enabled": true,
+      "backend": "megatron_gpt",
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t3_local/tokenized_megatron",
+      "model_name": "Qwen/Qwen3-0.6B",
+      "tokenizer_type": "HuggingFaceTokenizer",
+      "launcher": "uv",
+      "num_proc": 2,
+      "workers": 2,
+      "max_length": 128,
+      "append_eod": true,
+      "blend_weight_policy": "equal"
+    },
+    "audit": {
+      "enabled": true
+    },
+    "training": {
+      "enabled": true,
+      "backend": "megatron_bridge",
+      "bridge_root": "external/Megatron-Bridge",
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t3_local/runs",
+      "dataset": "llm-pretrain",
+      "seq_length": 128,
+      "nproc_per_node": 1,
+      "launcher": "uv",
+      "train": {
+        "train_iters": 3,
+        "global_batch_size": 4,
+        "micro_batch_size": 1,
+        "log_interval": 1
+      },
+      "eval": {
+        "eval_interval": 10,
+        "eval_iters": 1
+      },
+      "overrides": [
+        "mixed_precision=null",
+        "model.bf16=false",
+        "optimizer.bf16=false",
+        "model.params_dtype=float32",
+        "optimizer.params_dtype=float32",
+        "model.cuda_graph_impl=none",
+        "model.cross_entropy_loss_fusion=false",
+        "dist.distributed_backend=nccl",
+        "profiling.record_memory_history=false",
+        "tokenizer.tokenizer_type=HuggingFaceTokenizer",
+        "tokenizer.tokenizer_model=Qwen/Qwen3-0.6B",
+        "ddp.use_distributed_optimizer=false",
+        "optimizer.use_distributed_optimizer=false"
+      ],
+      "runs": [
+        {
+          "id": "dense_gpt_fair_t3",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "dense_gpt_fair_t3_pretrain_config"
+        },
+        {
+          "id": "generic_moe_fair_t3",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "generic_moe_fair_t3_pretrain_config"
+        },
+        {
+          "id": "qwen3_dense_fair_t3",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "qwen3_dense_fair_t3_pretrain_config"
+        },
+        {
+          "id": "qwen3_30b_a3b_moe_fair_t3",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "qwen3_30b_a3b_moe_fair_t3_pretrain_config"
+        },
+        {
+          "id": "qwen3_235b_a22b_moe_fair_t3",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "qwen3_235b_a22b_moe_fair_t3_pretrain_config"
+        },
+        {
+          "id": "gemma3_fair_t3",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "gemma3_fair_t3_pretrain_config"
+        },
+        {
+          "id": "nemotron_hybrid_fair_t3",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "nemotron_hybrid_fair_t3_pretrain_config"
+        },
+        {
+          "id": "kimi_k25_mla_moe_fair_t3",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "kimi_k25_mla_moe_fair_t3_pretrain_config"
+        },
+        {
+          "id": "deepseek_v3_mla_moe_mtp_fair_t3",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "deepseek_v3_mla_moe_mtp_fair_t3_pretrain_config"
+        }
+      ]
+    },
+    "benchmark": {
+      "enabled": true,
+      "backend": "bridge_artifacts",
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t3_local/benchmarks"
+    },
+    "baseline_eval": {
+      "enabled": false
+    },
+    "summary": {
+      "baseline_id": "dense_gpt_fair_t3",
+      "primary_metric": "train_runtime",
+      "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t3_local/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t3_local/gate.json"
+    }
+  }
+}

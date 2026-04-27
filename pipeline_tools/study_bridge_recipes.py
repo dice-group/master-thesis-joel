@@ -25,6 +25,7 @@ from __future__ import annotations
 import copy
 import importlib.util
 import inspect
+import math
 import sys
 from functools import lru_cache
 from pathlib import Path
@@ -65,6 +66,52 @@ from megatron.bridge.recipes.gpt.vanilla_gpt import vanilla_gpt_pretrain_config
 from megatron.bridge.training.config import ConfigContainer
 
 
+FAIR_TIER_SPECS = {
+    "t1": {
+        "num_layers": 4,
+        "hidden_size": 384,
+        "ffn_hidden_size": 1024,
+        "num_attention_heads": 6,
+        "num_query_groups": 3,
+        "mamba_num_groups": 4,
+        "qwen_moe_experts": 8,
+        "qwen_moe_topk_small": 2,
+        "qwen_moe_topk_large": 4,
+        "mla_experts": 8,
+        "kimi_topk": 4,
+        "deepseek_topk": 2,
+    },
+    "t2": {
+        "num_layers": 8,
+        "hidden_size": 512,
+        "ffn_hidden_size": 1536,
+        "num_attention_heads": 8,
+        "num_query_groups": 4,
+        "mamba_num_groups": 4,
+        "qwen_moe_experts": 12,
+        "qwen_moe_topk_small": 2,
+        "qwen_moe_topk_large": 4,
+        "mla_experts": 16,
+        "kimi_topk": 8,
+        "deepseek_topk": 2,
+    },
+    "t3": {
+        "num_layers": 12,
+        "hidden_size": 768,
+        "ffn_hidden_size": 2048,
+        "num_attention_heads": 12,
+        "num_query_groups": 4,
+        "mamba_num_groups": 8,
+        "qwen_moe_experts": 16,
+        "qwen_moe_topk_small": 2,
+        "qwen_moe_topk_large": 4,
+        "mla_experts": 16,
+        "kimi_topk": 8,
+        "deepseek_topk": 2,
+    },
+}
+
+
 @lru_cache(maxsize=1)
 def _gemma3_provider_module():
     import megatron.bridge
@@ -97,6 +144,265 @@ def _finish_qwen_tokenized_local_config(cfg: ConfigContainer) -> ConfigContainer
     cfg.model.params_dtype = torch.float32
     cfg.optimizer.params_dtype = torch.float32
     return cfg
+
+
+def _kv_channels(spec: dict[str, int]) -> int:
+    return int(spec["hidden_size"]) // int(spec["num_attention_heads"])
+
+
+def _generic_dense_gpt_config(spec: dict[str, int]) -> ConfigContainer:
+    cfg = vanilla_gpt_pretrain_config()
+    cfg.model = GPTModelProvider(
+        num_layers=spec["num_layers"],
+        hidden_size=spec["hidden_size"],
+        ffn_hidden_size=spec["ffn_hidden_size"],
+        num_attention_heads=spec["num_attention_heads"],
+        num_query_groups=spec["num_attention_heads"],
+        kv_channels=_kv_channels(spec),
+        vocab_size=151936,
+        seq_length=4096,
+        position_embedding_type="rope",
+        rotary_base=10000,
+        normalization="LayerNorm",
+        activation_func=F.gelu,
+        gated_linear_unit=False,
+        add_bias_linear=True,
+        add_qkv_bias=True,
+        qk_layernorm=False,
+        hidden_dropout=0.0,
+        attention_dropout=0.0,
+        share_embeddings_and_output_weights=True,
+        should_pad_vocab=True,
+        tensor_model_parallel_size=1,
+        pipeline_model_parallel_size=1,
+        context_parallel_size=1,
+        sequence_parallel=False,
+        init_method_std=0.02,
+        transformer_impl="local",
+        cuda_graph_impl="none",
+        cross_entropy_loss_fusion=False,
+    )
+    return _finish_qwen_tokenized_local_config(cfg)
+
+
+def _generic_moe_gpt_config(spec: dict[str, int]) -> ConfigContainer:
+    cfg = _generic_dense_gpt_config(spec)
+    cfg.model.add_bias_linear = False
+    cfg.model.num_moe_experts = 4 if spec["hidden_size"] <= 384 else 8
+    cfg.model.moe_layer_freq = 1
+    cfg.model.moe_router_topk = 1
+    cfg.model.moe_router_pre_softmax = True
+    cfg.model.moe_router_load_balancing_type = "aux_loss"
+    cfg.model.moe_aux_loss_coeff = 1e-3
+    cfg.model.moe_token_dispatcher_type = "allgather"
+    cfg.model.moe_router_dtype = "fp32"
+    cfg.model.moe_grouped_gemm = False
+    cfg.model.moe_permute_fusion = False
+    cfg.model.moe_router_force_load_balancing = False
+    return cfg
+
+
+def _qwen3_dense_config(spec: dict[str, int]) -> ConfigContainer:
+    cfg = vanilla_gpt_pretrain_config()
+    cfg.model = GPTModelProvider(
+        num_layers=spec["num_layers"],
+        hidden_size=spec["hidden_size"],
+        ffn_hidden_size=spec["ffn_hidden_size"],
+        num_attention_heads=spec["num_attention_heads"],
+        num_query_groups=spec["num_query_groups"],
+        kv_channels=_kv_channels(spec),
+        vocab_size=151936,
+        seq_length=4096,
+        position_embedding_type="rope",
+        rotary_base=1000000,
+        normalization="RMSNorm",
+        layernorm_epsilon=1e-6,
+        activation_func=F.silu,
+        gated_linear_unit=True,
+        add_bias_linear=False,
+        add_qkv_bias=False,
+        qk_layernorm=True,
+        hidden_dropout=0.0,
+        attention_dropout=0.0,
+        share_embeddings_and_output_weights=True,
+        should_pad_vocab=True,
+        tensor_model_parallel_size=1,
+        pipeline_model_parallel_size=1,
+        context_parallel_size=1,
+        sequence_parallel=False,
+        init_method_std=0.02,
+        transformer_impl="local",
+        cuda_graph_impl="none",
+        cross_entropy_loss_fusion=False,
+    )
+    return _finish_qwen_tokenized_local_config(cfg)
+
+
+def _qwen3_moe_fair_config(spec: dict[str, int], *, topk_key: str) -> ConfigContainer:
+    return _qwen3_moe_proxy_config(
+        num_layers=spec["num_layers"],
+        hidden_size=spec["hidden_size"],
+        ffn_hidden_size=spec["ffn_hidden_size"],
+        num_attention_heads=spec["num_attention_heads"],
+        num_query_groups=spec["num_query_groups"],
+        num_moe_experts=spec["qwen_moe_experts"],
+        moe_router_topk=spec[topk_key],
+    )
+
+
+def _gemma3_fair_config(spec: dict[str, int]) -> ConfigContainer:
+    gemma3 = _gemma3_provider_module()
+    cfg = vanilla_gpt_pretrain_config()
+    cfg.model = gemma3.Gemma3ModelProvider1B(
+        num_layers=spec["num_layers"],
+        hidden_size=spec["hidden_size"],
+        num_attention_heads=spec["num_attention_heads"],
+        num_query_groups=max(1, spec["num_query_groups"]),
+        kv_channels=_kv_channels(spec),
+        ffn_hidden_size=spec["ffn_hidden_size"] * 2,
+        vocab_size=151936,
+        seq_length=4096,
+        window_size=512,
+        softmax_scale=1.0 / math.sqrt(_kv_channels(spec)),
+        tensor_model_parallel_size=1,
+        pipeline_model_parallel_size=1,
+        context_parallel_size=1,
+        sequence_parallel=False,
+        transformer_impl="local",
+        transformer_layer_spec=_local_gemma3_layer_spec,
+        layernorm_zero_centered_gamma=False,
+        cuda_graph_impl="none",
+        cross_entropy_loss_fusion=False,
+    )
+    return _finish_qwen_tokenized_local_config(cfg)
+
+
+def _mamba_pattern(num_layers: int) -> str:
+    return "M*" * (num_layers // 2) if num_layers % 2 == 0 else ("M*" * (num_layers // 2)) + "M"
+
+
+def _nemotron_hybrid_fair_config(spec: dict[str, int]) -> ConfigContainer:
+    cfg = vanilla_gpt_pretrain_config()
+    mamba_num_heads = max(1, spec["hidden_size"] // 64)
+    cfg.model = MambaModelProvider(
+        hybrid_layer_pattern=_mamba_pattern(spec["num_layers"]),
+        num_layers=spec["num_layers"],
+        hidden_size=spec["hidden_size"],
+        mamba_num_heads=mamba_num_heads,
+        mamba_head_dim=64,
+        mamba_state_dim=64,
+        mamba_num_groups=math.gcd(mamba_num_heads, spec["mamba_num_groups"]),
+        kv_channels=_kv_channels(spec),
+        ffn_hidden_size=spec["ffn_hidden_size"],
+        num_attention_heads=spec["num_attention_heads"],
+        num_query_groups=spec["num_query_groups"],
+        vocab_size=151936,
+        seq_length=4096,
+        activation_func=squared_relu,
+        normalization="RMSNorm",
+        add_bias_linear=False,
+        gated_linear_unit=False,
+        position_embedding_type="none",
+        make_vocab_size_divisible_by=128,
+        tensor_model_parallel_size=1,
+        pipeline_model_parallel_size=1,
+        context_parallel_size=1,
+        expert_model_parallel_size=1,
+        expert_tensor_parallel_size=1,
+        sequence_parallel=False,
+        transformer_impl="local",
+        cuda_graph_impl="none",
+        cross_entropy_loss_fusion=False,
+        apply_rope_fusion=False,
+        mamba_stack_spec=_local_mamba_hybrid_stack_spec,
+    )
+    return _finish_qwen_tokenized_local_config(cfg)
+
+
+def _mla_moe_fair_config(
+    spec: dict[str, int],
+    *,
+    kimi_style: bool,
+    include_mtp: bool,
+) -> ConfigContainer:
+    bridge_gpt_provider.mtp_block_spec = _local_mtp_block_spec
+    cfg = vanilla_gpt_pretrain_config()
+    hidden_size = spec["hidden_size"]
+    num_heads = spec["num_attention_heads"]
+    kv_channels = _kv_channels(spec)
+    qk_pos = max(16, kv_channels // 4)
+    qk_nope = max(32, kv_channels - qk_pos)
+    if (qk_nope + qk_pos) != kv_channels:
+        qk_nope = kv_channels - qk_pos
+    cfg.model = MLAModelProvider(
+        num_layers=spec["num_layers"],
+        hidden_size=hidden_size,
+        ffn_hidden_size=spec["ffn_hidden_size"],
+        num_attention_heads=num_heads,
+        num_query_groups=num_heads,
+        q_lora_rank=max(64, hidden_size // 4),
+        kv_lora_rank=max(64, hidden_size // 4),
+        qk_head_dim=qk_nope,
+        qk_pos_emb_head_dim=qk_pos,
+        v_head_dim=kv_channels,
+        multi_latent_attention=True,
+        vocab_size=151936,
+        seq_length=4096,
+        position_embedding_type="rope",
+        rope_type="yarn",
+        rotary_base=10000.0,
+        rotary_scaling_factor=1,
+        original_max_position_embeddings=4096,
+        mscale=1.0,
+        mscale_all_dim=1.0,
+        rotary_percent=1.0,
+        normalization="RMSNorm",
+        layernorm_epsilon=1e-6,
+        activation_func=F.silu,
+        gated_linear_unit=True,
+        add_bias_linear=False,
+        add_qkv_bias=False,
+        qk_layernorm=kimi_style,
+        hidden_dropout=0.0,
+        attention_dropout=0.0,
+        share_embeddings_and_output_weights=False,
+        should_pad_vocab=True,
+        num_moe_experts=spec["mla_experts"],
+        moe_ffn_hidden_size=max(256, spec["ffn_hidden_size"] // 4),
+        moe_shared_expert_intermediate_size=max(512, spec["ffn_hidden_size"] // 2),
+        moe_layer_freq=[0] + [1] * (spec["num_layers"] - 1),
+        moe_router_topk=spec["kimi_topk"] if kimi_style else spec["deepseek_topk"],
+        moe_router_num_groups=1,
+        moe_router_group_topk=1,
+        moe_router_topk_scaling_factor=1.0,
+        moe_router_pre_softmax=kimi_style,
+        moe_router_score_function="sigmoid",
+        moe_router_enable_expert_bias=True,
+        moe_router_load_balancing_type="seq_aux_loss",
+        moe_router_dtype="fp32",
+        moe_aux_loss_coeff=1e-3,
+        moe_grouped_gemm=False,
+        moe_token_dispatcher_type="allgather",
+        moe_permute_fusion=False,
+        moe_shared_expert_overlap=False,
+        moe_router_force_load_balancing=False,
+        mtp_num_layers=1 if include_mtp else 0,
+        mtp_loss_scaling_factor=0.1,
+        tensor_model_parallel_size=1,
+        pipeline_model_parallel_size=1,
+        context_parallel_size=1,
+        expert_model_parallel_size=1,
+        expert_tensor_parallel_size=1,
+        sequence_parallel=False,
+        init_method_std=0.02,
+        transformer_impl="local",
+        transformer_layer_spec=_local_mla_layer_spec,
+        attention_backend="unfused",
+        cuda_graph_impl="none",
+        cross_entropy_loss_fusion=False,
+        apply_rope_fusion=False,
+    )
+    return _finish_qwen_tokenized_local_config(cfg)
 
 
 def _local_mamba_hybrid_stack_spec() -> ModuleSpec:
@@ -621,3 +927,68 @@ def deepseek_v3_mla_moe_mtp_proxy_pretrain_config() -> ConfigContainer:
         apply_rope_fusion=False,
     )
     return _finish_qwen_tokenized_local_config(cfg)
+
+
+def _tier_spec(tier: str) -> dict[str, int]:
+    try:
+        return FAIR_TIER_SPECS[tier]
+    except KeyError as exc:
+        raise ValueError(f"Unknown fair tier: {tier}") from exc
+
+
+def _make_fair_recipe(name: str, tier: str, builder):
+    def _recipe() -> ConfigContainer:
+        return builder(_tier_spec(tier))
+
+    _recipe.__name__ = name
+    _recipe.__qualname__ = name
+    _recipe.__doc__ = f"Return the {tier.upper()} fair-comparison config for {name.removesuffix('_pretrain_config')}."
+    return _recipe
+
+
+for _tier_name in FAIR_TIER_SPECS:
+    globals()[f"dense_gpt_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(
+        f"dense_gpt_fair_{_tier_name}_pretrain_config",
+        _tier_name,
+        _generic_dense_gpt_config,
+    )
+    globals()[f"generic_moe_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(
+        f"generic_moe_fair_{_tier_name}_pretrain_config",
+        _tier_name,
+        _generic_moe_gpt_config,
+    )
+    globals()[f"qwen3_dense_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(
+        f"qwen3_dense_fair_{_tier_name}_pretrain_config",
+        _tier_name,
+        _qwen3_dense_config,
+    )
+    globals()[f"qwen3_30b_a3b_moe_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(
+        f"qwen3_30b_a3b_moe_fair_{_tier_name}_pretrain_config",
+        _tier_name,
+        lambda spec: _qwen3_moe_fair_config(spec, topk_key="qwen_moe_topk_small"),
+    )
+    globals()[f"qwen3_235b_a22b_moe_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(
+        f"qwen3_235b_a22b_moe_fair_{_tier_name}_pretrain_config",
+        _tier_name,
+        lambda spec: _qwen3_moe_fair_config(spec, topk_key="qwen_moe_topk_large"),
+    )
+    globals()[f"gemma3_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(
+        f"gemma3_fair_{_tier_name}_pretrain_config",
+        _tier_name,
+        _gemma3_fair_config,
+    )
+    globals()[f"nemotron_hybrid_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(
+        f"nemotron_hybrid_fair_{_tier_name}_pretrain_config",
+        _tier_name,
+        _nemotron_hybrid_fair_config,
+    )
+    globals()[f"kimi_k25_mla_moe_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(
+        f"kimi_k25_mla_moe_fair_{_tier_name}_pretrain_config",
+        _tier_name,
+        lambda spec: _mla_moe_fair_config(spec, kimi_style=True, include_mtp=False),
+    )
+    globals()[f"deepseek_v3_mla_moe_mtp_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(
+        f"deepseek_v3_mla_moe_mtp_fair_{_tier_name}_pretrain_config",
+        _tier_name,
+        lambda spec: _mla_moe_fair_config(spec, kimi_style=False, include_mtp=True),
+    )
