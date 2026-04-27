@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026, NVIDIA CORPORATION.  All rights reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Run a Megatron Bridge recipe and emit pipeline-friendly artifacts."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import time
+from pathlib import Path
+
+
+def _load_manifest(path: Path) -> dict:
+    if not path.exists():
+        raise SystemExit(f"Missing Megatron data manifest: {path}")
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if payload.get("format") != "megatron_gpt":
+        raise SystemExit(f"Unsupported manifest format in {path}: {payload.get('format')!r}")
+    return payload
+
+
+def _blend_override(manifest: dict) -> str:
+    prefixes = [str(item) for item in manifest.get("prefixes", []) if str(item).strip()]
+    if not prefixes:
+        raise SystemExit("Megatron data manifest has no prefixes.")
+    weights = manifest.get("weights")
+    prefix_expr = ",".join(prefixes)
+    if isinstance(weights, list) and weights:
+        weight_expr = ",".join(str(float(item)) for item in weights)
+        return f"dataset.blend=[[{prefix_expr}],[{weight_expr}]]"
+    return f"dataset.blend=[[{prefix_expr}],null]"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bridge-root", required=True)
+    parser.add_argument("--output-dir", required=True)
+    parser.add_argument("--recipe", required=True)
+    parser.add_argument("--dataset", default="llm-pretrain-mock")
+    parser.add_argument("--data-manifest", default="")
+    parser.add_argument("--nproc-per-node", type=int, default=1)
+    parser.add_argument("--seq-length", type=int, default=512)
+    parser.add_argument("--train-iters", type=int, default=10)
+    parser.add_argument("--eval-interval", type=int, default=10)
+    parser.add_argument("--eval-iters", type=int, default=1)
+    parser.add_argument("--global-batch-size", type=int, default=4)
+    parser.add_argument("--micro-batch-size", type=int, default=1)
+    parser.add_argument("--log-interval", type=int, default=1)
+    parser.add_argument("--hf-path", default="")
+    parser.add_argument("--launcher", choices=["uv", "python"], default="uv")
+    parser.add_argument("--python-executable", default="python")
+    parser.add_argument("--extra-override", action="append", default=[])
+    args = parser.parse_args()
+
+    bridge_root = Path(args.bridge_root).resolve()
+    output_dir = Path(args.output_dir).resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    run_recipe = bridge_root / "scripts" / "training" / "run_recipe.py"
+    if not run_recipe.exists():
+        raise SystemExit(f"Missing Bridge training entrypoint: {run_recipe}")
+
+    if args.launcher == "uv":
+        cmd = ["uv", "run", "python"]
+    else:
+        cmd = [str(args.python_executable)]
+    cmd.extend(
+        [
+            "-m",
+            "torch.distributed.run",
+            f"--nproc_per_node={int(args.nproc_per_node)}",
+            str(run_recipe),
+            "--recipe",
+            str(args.recipe),
+            "--dataset",
+            str(args.dataset),
+            "--seq_length",
+            str(int(args.seq_length)),
+        ]
+    )
+    if args.hf_path:
+        cmd.extend(["--hf_path", str(args.hf_path)])
+    cmd.extend(
+        [
+            f"train.train_iters={int(args.train_iters)}",
+            f"train.global_batch_size={int(args.global_batch_size)}",
+            f"train.micro_batch_size={int(args.micro_batch_size)}",
+            f"validation.eval_interval={int(args.eval_interval)}",
+            f"validation.eval_iters={int(args.eval_iters)}",
+            "scheduler.lr_warmup_iters=1",
+            f"scheduler.lr_decay_iters={max(1, int(args.train_iters))}",
+            f"logger.log_interval={int(args.log_interval)}",
+            f"checkpoint.save={output_dir / 'checkpoints'}",
+            f"checkpoint.save_interval={max(1, int(args.train_iters))}",
+        ]
+    )
+    if args.dataset == "llm-pretrain":
+        manifest_path = Path(args.data_manifest).resolve() if args.data_manifest else output_dir / "missing_manifest.json"
+        cmd.append(_blend_override(_load_manifest(manifest_path)))
+    cmd.extend(str(item) for item in args.extra_override)
+
+    env = dict(os.environ)
+    env.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+    env["NEMO_EXPERIMENTS_DIR"] = str(output_dir / "nemo_experiments")
+    env["PYTHONPATH"] = f"{bridge_root / 'src'}:{bridge_root / '3rdparty' / 'Megatron-LM'}:{env.get('PYTHONPATH', '')}"
+
+    started = time.time()
+    (output_dir / "bridge_command.json").write_text(
+        json.dumps({"cmd": cmd, "cwd": str(bridge_root)}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    subprocess.run(cmd, check=True, cwd=str(bridge_root), env=env)
+    runtime = time.time() - started
+
+    train_results = {
+        "backend": "megatron_bridge",
+        "recipe": args.recipe,
+        "dataset": args.dataset,
+        "train_runtime": runtime,
+        "train_loss": None,
+        "num_input_tokens_seen": int(args.train_iters) * int(args.global_batch_size) * int(args.seq_length),
+    }
+    (output_dir / "train_results.json").write_text(json.dumps(train_results, indent=2) + "\n", encoding="utf-8")
+    trainer_state = {
+        "backend": "megatron_bridge",
+        "log_history": [],
+        "global_step": int(args.train_iters),
+    }
+    (output_dir / "trainer_state.json").write_text(json.dumps(trainer_state, indent=2) + "\n", encoding="utf-8")
+    (output_dir / ".training_complete").write_text("ok\n", encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

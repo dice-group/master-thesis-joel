@@ -1,0 +1,96 @@
+{
+  "bridge_smoke_local": {
+    "output_root": "outputs/pipeline_runs/bridge_smoke_local",
+    "language_map_path": "configs/pg_language_groupings/bridge_smoke_4lang.json",
+    "executor": {
+      "type": "local",
+      "cuda_visible_devices": "0",
+      "conda_env": "bridge-pipeline"
+    },
+    "sample": {
+      "enabled": false,
+      "output_dir": "sample_data/fixtures/multilingual_4lang"
+    },
+    "tokenizer_extension": {
+      "enabled": false
+    },
+    "embedding_init": {
+      "enabled": false
+    },
+    "tokenization": {
+      "enabled": true,
+      "backend": "megatron_gpt",
+      "output_dir": "outputs/pipeline_runs/bridge_smoke_local/tokenized_megatron",
+      "model_name": "hf-internal-testing/tiny-random-LlamaForCausalLM",
+      "tokenizer_type": "HuggingFaceTokenizer",
+      "launcher": "python",
+      "num_proc": 2,
+      "workers": 2,
+      "max_length": 128,
+      "append_eod": true,
+      "blend_weight_policy": "equal"
+    },
+    "audit": {
+      "enabled": false
+    },
+    "training": {
+      "enabled": true,
+      "backend": "megatron_bridge",
+      "bridge_root": "external/Megatron-Bridge",
+      "output_dir": "outputs/pipeline_runs/bridge_smoke_local/runs",
+      "dataset": "llm-pretrain",
+      "seq_length": 128,
+      "nproc_per_node": 1,
+      "launcher": "uv",
+      "runs": [
+        {
+          "id": "vanilla_gpt_tiny",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "vanilla_gpt_pretrain_config",
+          "train": {
+            "train_iters": 10,
+            "global_batch_size": 4,
+            "micro_batch_size": 1,
+            "log_interval": 1
+          },
+          "eval": {
+            "eval_interval": 10,
+            "eval_iters": 1
+          },
+          "overrides": [
+            "model.num_layers=2",
+            "model.hidden_size=256",
+            "model.num_attention_heads=4",
+            "model.ffn_hidden_size=1024",
+            "model.vocab_size=32000",
+            "tokenizer.tokenizer_type=HuggingFaceTokenizer",
+            "tokenizer.tokenizer_model=hf-internal-testing/tiny-random-LlamaForCausalLM",
+            "ddp.use_distributed_optimizer=false"
+          ]
+        }
+      ]
+    },
+    "final_eval_loss": {
+      "enabled": false
+    },
+    "embedding_training": {
+      "enabled": false
+    },
+    "benchmark": {
+      "enabled": false
+    },
+    "baseline_eval": {
+      "enabled": false
+    },
+    "summary": {
+      "baseline_id": "vanilla_gpt_tiny",
+      "primary_metric": "train_runtime",
+      "summary_csv": "outputs/pipeline_runs/bridge_smoke_local/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_smoke_local/gate.json"
+    },
+    "report": {
+      "enabled": false
+    }
+  }
+}

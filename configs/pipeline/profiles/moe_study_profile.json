@@ -1,0 +1,1371 @@
+{
+  "moe_study_profile_otus_cluster": {
+    "output_root": "outputs/pipeline_runs/moe_study_profile_otus_cluster",
+    "executor": {
+      "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
+      "conda_env": "merlin",
+      "cpus_per_task": 32,
+      "gres": "gpu:h100:1",
+      "mem": "128G",
+      "modules": [
+        "toolchain/foss/2024a",
+        "system/CUDA/12.6.0",
+        "lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0"
+      ],
+      "partition": "gpu",
+      "time": "27:00:00",
+      "type": "slurm"
+    },
+    "language_map_path": "configs/pg_language_groupings/empty_grouping.json",
+    "sample": {
+      "enabled": false
+    },
+    "tokenizer_extension": {
+      "enabled": false
+    },
+    "embedding_init": {
+      "enabled": false
+    },
+    "tokenization": {
+      "enabled": false,
+      "output_dir": "/scratch/hpc-prf-merlin/project_data/moe_study/tokenized/fw_l2v_samples_moe_study_comparison_labeled/llama-3.1-8B_tokenizer/10_langs"
+    },
+    "audit": {
+      "enabled": true
+    },
+    "training": {
+      "dataset_dir": "LLaMA-Factory/data",
+      "dataset_name": "identity",
+      "enabled": true,
+      "distributed": {
+        "enabled": false,
+        "num_processes": 1,
+        "num_machines": 1,
+        "machine_rank": 0,
+        "main_process_ip": "127.0.0.1",
+        "main_process_port": 29501
+      },
+      "eval": {
+        "enabled": false,
+        "eval_steps": 0.05,
+        "strategy": "no"
+      },
+      "eval_dataset_name": "identity",
+      "language_column": "language",
+      "lora": {
+        "alpha": 4,
+        "dropout": 0.05,
+        "rank": 2,
+        "target": "q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj"
+      },
+      "model_name_or_path": "meta-llama/Llama-3.1-8B",
+      "num_experts": 4,
+      "output_dir": "outputs/pipeline_runs/moe_study_profile_otus_cluster/runs",
+      "report_to": "none",
+      "runs": [
+        {
+          "id": "lora_r64",
+          "kind": "lora",
+          "lora": {
+            "alpha": 128,
+            "rank": 64
+          },
+          "train": {
+            "batch_size": 24,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "lora_r8",
+          "kind": "lora",
+          "lora": {
+            "alpha": 16,
+            "rank": 8
+          },
+          "train": {
+            "batch_size": 26,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "lora_r512",
+          "kind": "lora",
+          "lora": {
+            "alpha": 1024,
+            "rank": 512
+          },
+          "train": {
+            "batch_size": 16,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "cola",
+          "kind": "cola",
+          "lora": {
+            "alpha": 4,
+            "rank": 2
+          },
+          "params": {
+            "cola_num_A": 26,
+            "cola_num_B": 39,
+            "cola_strategy": "fully",
+            "cola_use_experts": false,
+            "use_cola_pissa_init": true
+          },
+          "train": {
+            "batch_size": 24,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "hydralora",
+          "kind": "hydralora",
+          "lora": {
+            "alpha": 4,
+            "rank": 2
+          },
+          "params": {
+            "hydralora_lora_num": 32,
+            "hydralora_use_experts": false,
+            "language_guidance_scope": "none",
+            "language_prior_weight": 0.0
+          },
+          "train": {
+            "batch_size": 10,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "moelora",
+          "kind": "moelora",
+          "lora": {
+            "alpha": 128,
+            "rank": 64
+          },
+          "params": {
+            "moelora_gate_temperature": 1.0,
+            "moelora_num_experts": 32,
+            "moelora_sparse_top_k": 2,
+            "moelora_task_embedding_dim": 64
+          },
+          "train": {
+            "batch_size": 8,
+            "grad_accum": 6
+          }
+        },
+        {
+          "id": "adamole",
+          "kind": "adamole",
+          "lora": {
+            "alpha": 4,
+            "rank": 2
+          },
+          "params": {
+            "adamole_aux_loss_coef": 0.001,
+            "adamole_max_threshold": 0.015625,
+            "adamole_num_experts": 32
+          },
+          "train": {
+            "batch_size": 6,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "adamoe_1",
+          "kind": "mola",
+          "lora": {
+            "alpha": 4,
+            "rank": 2
+          },
+          "params": {
+            "mola_num_experts": 32,
+            "mola_num_null_experts": 64,
+            "mola_router_aux_loss_coef": 0.01,
+            "mola_top_k": 4
+          },
+          "train": {
+            "batch_size": 18,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "mov",
+          "kind": "movlora",
+          "lora": {
+            "target": "k_proj,v_proj,down_proj"
+          },
+          "params": {
+            "movlora_num_experts": 32
+          },
+          "train": {
+            "batch_size": 26,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "hmora",
+          "kind": "hmora",
+          "lora": {
+            "alpha": 4,
+            "rank": 2
+          },
+          "params": {
+            "hmora_num_experts": 32,
+            "hmora_dropout": 0.1,
+            "hmora_top_k_routing_strategy": true,
+            "hmora_top_k": 4,
+            "hmora_use_task_router": true,
+            "hmora_task_router_only": false,
+            "hmora_use_language_ids_as_task_ids": true,
+            "hmora_share_router_for_qkv": true,
+            "hmora_share_router_for_w_i": true,
+            "hmora_num_router_mlp_layers": 1,
+            "hmora_epsilon_alpha": 4.0,
+            "hmora_alpha_shift": -2.0,
+            "hmora_alpha_low_bound": 0.2,
+            "hmora_alpha_up_bound": 0.8,
+            "hmora_use_load_balancing_loss": false,
+            "hmora_use_div_loss": true,
+            "hmora_gamma_div_certain_t": 0.4,
+            "hmora_gamma_div_balance_t": 1.0,
+            "hmora_gamma_div_certain_s": 0.4,
+            "hmora_gamma_div_balance_s": 1.0,
+            "hmora_lambda_auxiliary": 0.003,
+            "hmora_lambda_lm": 1.0,
+            "hmora_use_hydra_lora": true,
+            "hmora_eta_b": 2.0,
+            "hmora_task_token": "?",
+            "hmora_num_encoder_layer": 1
+          },
+          "train": {
+            "disable_gradient_checkpointing": true,
+            "batch_size": 8,
+            "grad_accum": 6
+          }
+        },
+        {
+          "id": "mtllora",
+          "kind": "mtllora",
+          "lora": {
+            "alpha": 4,
+            "rank": 2,
+            "target": "q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj"
+          },
+          "params": {
+            "mtllora_num_up_projections": 2,
+            "mtllora_temperature": 0.1,
+            "mtllora_lambda_format": "full",
+            "mtllora_use_language_ids_as_task_ids": true
+          },
+          "train": {
+            "batch_size": 24,
+            "grad_accum": 2
+          }
+        }
+      ],
+      "seed": 42,
+      "template": "llama3",
+      "train": {
+        "batch_size": 4,
+        "auto_find_batch_size": false,
+        "bf16": true,
+        "disable_gradient_checkpointing": false,
+        "flash_attn": "fa2",
+        "fp16": false,
+        "grad_accum": 2,
+        "learning_rate": "2e-4",
+        "logging_steps": 50,
+        "num_train_epochs": 1.0,
+        "save_steps": 0.05,
+        "save_total_limit": 5,
+        "use_reentrant_gc": true,
+        "weight_decay": 0.0
+      }
+    },
+    "embedding_training": {
+      "enabled": false
+    },
+    "benchmark": {
+      "allow_missing_lm_eval": true,
+      "batch_size": "auto",
+      "enabled": false,
+      "eval_script": "scripts/eval/lm_eval_checkpoint_adapter_only.sh",
+      "extra_args": "",
+      "fail_if_no_tasks": false,
+      "flores_mode": "both",
+      "include_belebele": true,
+      "include_flores": true,
+      "lang_mode": "no_ids",
+      "lm_eval_bin": "lm_eval",
+      "output_dir": "outputs/pipeline_runs/moe_study_profile_otus_cluster/benchmarks",
+      "tasks_file": "configs/lm_eval_tasks_10_langs.txt",
+      "tokenizer": "meta-llama/Llama-3.1-8B",
+      "wandb_mode": "disabled",
+      "wandb_prefix": "eval/benchmark",
+      "wandb_project": "moe-study-pipeline"
+    },
+    "baseline_eval": {
+      "enabled": false
+    },
+    "summary": {
+      "baseline_id": "lora_r64",
+      "gate_json": "outputs/pipeline_runs/moe_study_profile_otus_cluster/gate.json",
+      "min_relative_improvement": 0.02,
+      "primary_metric": "eval_loss",
+      "summary_csv": "outputs/pipeline_runs/moe_study_profile_otus_cluster/summary.csv"
+    },
+    "report": {
+      "baseline_cache_root": "outputs/baselines",
+      "enabled": false,
+      "output_xlsx": "outputs/pipeline_runs/moe_study_profile_otus_cluster/report.xlsx"
+    },
+    "wandb": {
+      "enabled": true,
+      "entity": "",
+      "eval_prefix": "eval/benchmark",
+      "mode": "online",
+      "project": "moe-study-otus-cluster-5step",
+      "train_prefix": "train"
+    },
+    "wandb_mode": "disabled",
+    "stage_executors": {
+      "sample": {
+        "partition": "normal",
+        "gres": "cpu",
+        "cpus_per_task": 4,
+        "mem": "16G"
+      },
+      "tokenizer_extend": {
+        "partition": "normal",
+        "gres": "cpu",
+        "cpus_per_task": 4,
+        "mem": "16G"
+      },
+      "embedding_init": {
+        "partition": "normal",
+        "gres": "cpu",
+        "cpus_per_task": 4,
+        "mem": "16G"
+      },
+      "tokenize": {
+        "partition": "normal",
+        "gres": "cpu",
+        "cpus_per_task": 2,
+        "mem": "16G"
+      },
+      "audit": {
+        "partition": "normal",
+        "gres": "cpu",
+        "cpus_per_task": 4,
+        "mem": "16G"
+      },
+      "embedding_verify": {
+        "partition": "normal",
+        "gres": "cpu",
+        "cpus_per_task": 4,
+        "mem": "16G"
+      },
+      "summary": {
+        "partition": "normal",
+        "gres": "cpu",
+        "cpus_per_task": 2,
+        "mem": "8G"
+      },
+      "report": {
+        "partition": "normal",
+        "gres": "cpu",
+        "cpus_per_task": 2,
+        "mem": "8G"
+      },
+      "train": {
+        "partition": "gpu",
+        "gres": "gpu:h100:1",
+        "extra_sbatch_flags": [
+          "--signal=B:USR1@900"
+        ]
+      },
+      "benchmark": {
+        "partition": "gpu",
+        "gres": "gpu:h100:1",
+        "cpus_per_task": 8,
+        "mem": "64G"
+      },
+      "baseline_eval": {
+        "partition": "gpu",
+        "gres": "gpu:h100:1",
+        "cpus_per_task": 8,
+        "mem": "64G"
+      }
+    }
+  },
+  "moe_study_profile_lola_gpuvm": {
+    "extends": "moe_study_profile_otus_cluster",
+    "output_root": "outputs/pipeline_runs/moe_study_profile_lola_gpuvm",
+    "language_map_path": "configs/pipeline_10lang_map.json",
+    "logs_dir": "outputs/pipeline_runs/moe_study_profile_lola_gpuvm/logs",
+    "stage_executors": {},
+    "run_naming": {
+      "experiment_tag": "moe-study-lola-gpuvm-local-gpu1-seq",
+      "language_count_hint": 10
+    },
+    "executor": {
+      "type": "local",
+      "cuda_visible_devices": "0"
+    },
+    "sample": {
+      "enabled": true,
+      "source_type": "fineweb_datatrove",
+      "languages": [
+        "arb_Arab",
+        "arb_Latn",
+        "azj_Latn",
+        "hun_Latn",
+        "ind_Latn",
+        "jpn_Jpan",
+        "kor_Hang",
+        "rus_Cyrl",
+        "vie_Latn"
+      ],
+      "max_languages": 10,
+      "target_docs_per_language": 10000,
+      "fairness_policy": "equal_documents",
+      "auto_adjust_target_to_min_available": false,
+      "allow_upsample": true,
+      "upsample_cap_factor": 1.0,
+      "fail_on_missing": true,
+      "availability_csv": "result_analysis/l2v_nested_samples/fineweb2-language-distribution.csv",
+      "availability_split": "train",
+      "output_dir": "outputs/pipeline_runs/moe_study_profile_lola_gpuvm/sampled",
+      "shard_subdir": "samples"
+    },
+    "tokenization": {
+      "enabled": true,
+      "eval_fraction": 0.02,
+      "max_length": 1024,
+      "model_name": "meta-llama/Llama-3.1-8B",
+      "num_proc": 8,
+      "mask_pad_labels": true,
+      "shard_counts_from_sampled": true,
+      "include_english_key": false,
+      "output_dir": "outputs/pipeline_runs/moe_study_profile_lola_gpuvm/tokenized"
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/moe_study_profile_lola_gpuvm/runs",
+      "extra_env": {
+        "FORCE_TORCHRUN": "0",
+        "LLAMAFACTORY_ALLOW_NOT_DISTRIBUTED": "1"
+      },
+      "train": {
+        "flash_attn": "fa2",
+        "low_cpu_mem_usage": false
+      }
+    },
+    "benchmark": {
+      "lang_mode": "no_ids",
+      "output_dir": "outputs/pipeline_runs/moe_study_profile_lola_gpuvm/benchmarks"
+    },
+    "baseline_eval": {
+      "enabled": false,
+      "models": [
+        "meta-llama/Llama-3.1-8B"
+      ],
+      "tasks_file": "configs/lm_eval_tasks_sib_taxi_10_langs.txt",
+      "output_root": "outputs/baselines",
+      "batch_size": "auto",
+      "lm_eval_bin": "lm_eval",
+      "seed": 42,
+      "extra_args": "--include_path scripts/eval/latest_checkpoint/lm-evaluation-harness/lm_eval/tasks"
+    },
+    "summary": {
+      "gate_json": "outputs/pipeline_runs/moe_study_profile_lola_gpuvm/gate.json",
+      "summary_csv": "outputs/pipeline_runs/moe_study_profile_lola_gpuvm/summary.csv"
+    },
+    "report": {
+      "output_xlsx": "outputs/pipeline_runs/moe_study_profile_lola_gpuvm/report.xlsx"
+    }
+  },
+  "moe_study_profile_otus_cluster_10_langs": {
+    "extends": "moe_study_profile_otus_cluster",
+    "output_root": "outputs/pipeline_runs/moe_study_profile_otus_cluster_10_langs",
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/moe_study_profile_otus_cluster_10_langs/tokenized",
+      "enabled": true,
+      "model_name": "meta-llama/Llama-3.1-8B",
+      "num_proc": 2,
+      "max_length": 1024,
+      "eval_fraction": 0.02,
+      "sample_seed": 1234,
+      "mask_pad_labels": true,
+      "sample_fraction": 0.00025,
+      "skip_if_output_exists": true,
+      "slurm_array_enabled": true,
+      "slurm_array_ranks": 50,
+      "check_parallel_enabled": true,
+      "languages_csv": "/scratch/hpc-prf-merlin/nikit/repos/moe-study/data_dir/fineweb2_metadata/l2v_nested_samples/10.csv",
+      "languages_csv_column": "subset",
+      "languages_csv_split": "train",
+      "languages_extra": [],
+      "language_rates_csv": "/scratch/hpc-prf-merlin/nikit/repos/moe-study/data_dir/fineweb2_metadata/l2v_nested_samples/10.csv",
+      "language_rates_csv_column": "subset",
+      "language_rates_csv_split": "train",
+      "language_rates_csv_documents_column": "documents",
+      "language_rates_english_key": "english",
+      "english_median_check": false,
+      "language_rates_english_docs_count": 25900000000,
+      "language_rates_english_undersample_divisor": 50,
+      "language_rates_counts_tsv": "/scratch/hpc-prf-merlin/nikit/repos/moe-study/data_dir/fw_l2v_samples/lang_counts/language_sample_counts.tsv",
+      "language_rates_counts_tsv_has_header": false,
+      "language_rates_counts_tsv_language_column": "language",
+      "language_rates_counts_tsv_count_column": "count"
+    },
+    "training": {
+      "num_experts": 2,
+      "output_dir": "outputs/pipeline_runs/moe_study_profile_otus_cluster_10_langs/runs",
+      "report_to": "wandb",
+      "executor": {
+        "time": "03:36:00"
+      },
+      "runs": [
+        {
+          "id": "lora_r8",
+          "kind": "lora",
+          "lora": {
+            "alpha": 16,
+            "rank": 8
+          },
+          "train": {
+            "batch_size": 32,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "lora_r4",
+          "kind": "lora",
+          "lora": {
+            "alpha": 8,
+            "rank": 4
+          },
+          "train": {
+            "batch_size": 32,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "cola",
+          "kind": "cola",
+          "lora": {
+            "alpha": 4,
+            "rank": 2
+          },
+          "params": {
+            "cola_num_A": 1,
+            "cola_num_B": 2,
+            "cola_strategy": "fully",
+            "cola_use_experts": false,
+            "use_cola_pissa_init": true
+          },
+          "train": {
+            "batch_size": 32,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "hydralora",
+          "kind": "hydralora",
+          "lora": {
+            "alpha": 4,
+            "rank": 2
+          },
+          "params": {
+            "hydralora_lora_num": 2,
+            "hydralora_use_experts": false,
+            "language_guidance_scope": "none",
+            "language_prior_weight": 0.0
+          },
+          "train": {
+            "batch_size": 32,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "moelora",
+          "kind": "moelora",
+          "lora": {
+            "alpha": 8,
+            "rank": 4
+          },
+          "params": {
+            "moelora_gate_temperature": 1.0,
+            "moelora_num_experts": 2,
+            "moelora_sparse_top_k": 1,
+            "moelora_task_embedding_dim": 64
+          },
+          "train": {
+            "batch_size": 6,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "adamole",
+          "kind": "adamole",
+          "lora": {
+            "alpha": 4,
+            "rank": 2
+          },
+          "params": {
+            "adamole_aux_loss_coef": 0.001,
+            "adamole_max_threshold": 0.25,
+            "adamole_num_experts": 2
+          },
+          "train": {
+            "batch_size": 7,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "adamoe_1",
+          "kind": "mola",
+          "lora": {
+            "alpha": 4,
+            "rank": 2
+          },
+          "params": {
+            "mola_num_experts": 2,
+            "mola_num_null_experts": 4,
+            "mola_router_aux_loss_coef": 0.01,
+            "mola_top_k": 2
+          },
+          "train": {
+            "batch_size": 32,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "mov",
+          "kind": "movlora",
+          "lora": {
+            "target": "k_proj,v_proj,down_proj"
+          },
+          "params": {
+            "movlora_num_experts": 2
+          },
+          "train": {
+            "batch_size": 34,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "hmora",
+          "kind": "hmora",
+          "lora": {
+            "alpha": 4,
+            "rank": 2
+          },
+          "params": {
+            "hmora_num_experts": 32,
+            "hmora_dropout": 0.1,
+            "hmora_top_k_routing_strategy": true,
+            "hmora_top_k": 4,
+            "hmora_use_task_router": true,
+            "hmora_task_router_only": false,
+            "hmora_use_language_ids_as_task_ids": true,
+            "hmora_share_router_for_qkv": true,
+            "hmora_share_router_for_w_i": true,
+            "hmora_num_router_mlp_layers": 1,
+            "hmora_epsilon_alpha": 4.0,
+            "hmora_alpha_shift": -2.0,
+            "hmora_alpha_low_bound": 0.2,
+            "hmora_alpha_up_bound": 0.8,
+            "hmora_use_load_balancing_loss": false,
+            "hmora_use_div_loss": true,
+            "hmora_gamma_div_certain_t": 0.4,
+            "hmora_gamma_div_balance_t": 1.0,
+            "hmora_gamma_div_certain_s": 0.4,
+            "hmora_gamma_div_balance_s": 1.0,
+            "hmora_lambda_auxiliary": 0.003,
+            "hmora_lambda_lm": 1.0,
+            "hmora_use_hydra_lora": true,
+            "hmora_eta_b": 2.0,
+            "hmora_task_token": "?",
+            "hmora_num_encoder_layer": 1
+          },
+          "train": {
+            "disable_gradient_checkpointing": true,
+            "batch_size": 24,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "mtllora",
+          "kind": "mtllora",
+          "lora": {
+            "alpha": 4,
+            "rank": 2,
+            "target": "q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj"
+          },
+          "params": {
+            "mtllora_num_up_projections": 2,
+            "mtllora_temperature": 0.1,
+            "mtllora_lambda_format": "full",
+            "mtllora_use_language_ids_as_task_ids": true
+          },
+          "train": {
+            "batch_size": 32,
+            "grad_accum": 2
+          }
+        }
+      ]
+    },
+    "benchmark": {
+      "enabled": true,
+      "lang_mode": "no_ids",
+      "tasks_file": "configs/lm_eval_tasks_10_langs.txt",
+      "include_belebele": true,
+      "include_sib200": true,
+      "include_taxi1500": true,
+      "include_flores": true,
+      "output_dir": "outputs/pipeline_runs/moe_study_profile_otus_cluster_10_langs/benchmarks",
+      "wandb_project": "moe_study_eval"
+    },
+    "baseline_eval": {
+      "enabled": false,
+      "models": [
+        "meta-llama/Llama-3.1-8B"
+      ],
+      "tasks_file": "configs/lm_eval_tasks_sib_taxi_10_langs.txt",
+      "output_root": "outputs/baselines",
+      "batch_size": "auto",
+      "lm_eval_bin": "lm_eval",
+      "seed": 42,
+      "extra_args": "--include_path scripts/eval/latest_checkpoint/lm-evaluation-harness/lm_eval/tasks"
+    },
+    "summary": {
+      "gate_json": "outputs/pipeline_runs/moe_study_profile_otus_cluster_10_langs/gate.json",
+      "summary_csv": "outputs/pipeline_runs/moe_study_profile_otus_cluster_10_langs/summary.csv"
+    },
+    "report": {
+      "output_xlsx": "outputs/pipeline_runs/moe_study_profile_otus_cluster_10_langs/report.xlsx",
+      "enabled": true
+    },
+    "wandb": {
+      "project": "moe_study_training"
+    },
+    "language_map_path": "configs/pg_language_groupings/empty_grouping.json",
+    "sample": {
+      "enabled": false,
+      "output_dir": "/scratch/hpc-prf-merlin/nikit/repos/moe-study/data_dir/fw_l2v_samples/sharded_samples"
+    },
+    "run_naming": {
+      "language_count_hint": 10
+    },
+    "language_map_csv": "/scratch/hpc-prf-merlin/nikit/repos/moe-study/data_dir/fineweb2_metadata/l2v_nested_samples/10.csv",
+    "language_map_csv_subset_column": "subset",
+    "language_map_csv_family_column": "family",
+    "language_map_csv_split_column": "split",
+    "language_map_csv_split": "train",
+    "language_map_extra_languages": {},
+    "language_map_extra_family": "English"
+  },
+  "moe_study_profile_otus_cluster_96_langs": {
+    "extends": "moe_study_profile_otus_cluster",
+    "output_root": "outputs/pipeline_runs/moe_study_profile_otus_cluster_96_langs",
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/moe_study_profile_otus_cluster_96_langs/tokenized",
+      "enabled": true,
+      "model_name": "meta-llama/Llama-3.1-8B",
+      "num_proc": 2,
+      "max_length": 1024,
+      "eval_fraction": 0.02,
+      "sample_seed": 1234,
+      "mask_pad_labels": true,
+      "sample_fraction": 0.0025,
+      "skip_if_output_exists": true,
+      "slurm_array_enabled": true,
+      "slurm_array_ranks": 50,
+      "check_parallel_enabled": true,
+      "languages_csv": "/scratch/hpc-prf-merlin/nikit/repos/moe-study/data_dir/fineweb2_metadata/l2v_nested_samples/96.csv",
+      "languages_csv_column": "subset",
+      "languages_csv_split": "train",
+      "languages_extra": [
+        "english"
+      ],
+      "language_rates_csv": "/scratch/hpc-prf-merlin/nikit/repos/moe-study/data_dir/fineweb2_metadata/l2v_nested_samples/96.csv",
+      "language_rates_csv_column": "subset",
+      "language_rates_csv_split": "train",
+      "language_rates_csv_documents_column": "documents",
+      "language_rates_english_key": "english",
+      "english_median_check": true,
+      "language_rates_english_docs_count": 25900000000,
+      "language_rates_english_undersample_divisor": 50,
+      "language_rates_counts_tsv": "/scratch/hpc-prf-merlin/nikit/repos/moe-study/data_dir/fw_l2v_samples/lang_counts/language_sample_counts.tsv",
+      "language_rates_counts_tsv_has_header": false,
+      "language_rates_counts_tsv_language_column": "language",
+      "language_rates_counts_tsv_count_column": "count"
+    },
+    "training": {
+      "num_experts": 32,
+      "output_dir": "outputs/pipeline_runs/moe_study_profile_otus_cluster_96_langs/runs",
+      "report_to": "wandb",
+      "executor": {
+        "gres": "gpu:h100:4",
+        "time": "08:37:30"
+      },
+      "distributed": {
+        "enabled": true,
+        "num_processes": 4,
+        "num_machines": 1,
+        "machine_rank": 0,
+        "main_process_ip": "127.0.0.1",
+        "main_process_port": 29501,
+        "config_file": "configs/accelerate/fsdp_4gpu_config.yaml"
+      },
+      "runs": [
+        {
+          "id": "lora_r64",
+          "kind": "lora",
+          "lora": {
+            "alpha": 128,
+            "rank": 64
+          },
+          "train": {
+            "batch_size": 28,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "lora_r8",
+          "kind": "lora",
+          "lora": {
+            "alpha": 16,
+            "rank": 8
+          },
+          "train": {
+            "batch_size": 30,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "cola",
+          "kind": "cola",
+          "lora": {
+            "alpha": 4,
+            "rank": 2
+          },
+          "params": {
+            "cola_num_A": 26,
+            "cola_num_B": 39,
+            "cola_strategy": "fully",
+            "cola_use_experts": false,
+            "use_cola_pissa_init": true
+          },
+          "train": {
+            "batch_size": 28,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "hydralora",
+          "kind": "hydralora",
+          "lora": {
+            "alpha": 4,
+            "rank": 2
+          },
+          "params": {
+            "hydralora_lora_num": 32,
+            "hydralora_use_experts": false,
+            "language_guidance_scope": "none",
+            "language_prior_weight": 0.0
+          },
+          "train": {
+            "batch_size": 10,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "moelora",
+          "kind": "moelora",
+          "lora": {
+            "alpha": 128,
+            "rank": 64
+          },
+          "params": {
+            "moelora_gate_temperature": 1.0,
+            "moelora_num_experts": 32,
+            "moelora_sparse_top_k": 4,
+            "moelora_task_embedding_dim": 64
+          },
+          "train": {
+            "batch_size": 1,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "adamole",
+          "kind": "adamole",
+          "lora": {
+            "alpha": 4,
+            "rank": 2
+          },
+          "params": {
+            "adamole_aux_loss_coef": 0.001,
+            "adamole_max_threshold": 0.046875,
+            "adamole_num_experts": 32
+          },
+          "train": {
+            "batch_size": 1,
+            "grad_accum": 1
+          }
+        },
+        {
+          "id": "adamoe_1",
+          "kind": "mola",
+          "lora": {
+            "alpha": 4,
+            "rank": 2
+          },
+          "params": {
+            "mola_num_experts": 32,
+            "mola_num_null_experts": 64,
+            "mola_router_aux_loss_coef": 0.01,
+            "mola_top_k": 4
+          },
+          "train": {
+            "batch_size": 20,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "mov",
+          "kind": "movlora",
+          "lora": {
+            "target": "k_proj,v_proj,down_proj"
+          },
+          "params": {
+            "movlora_num_experts": 32
+          },
+          "train": {
+            "batch_size": 25,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "hmora",
+          "kind": "hmora",
+          "lora": {
+            "alpha": 4,
+            "rank": 2
+          },
+          "params": {
+            "hmora_num_experts": 32,
+            "hmora_dropout": 0.1,
+            "hmora_top_k_routing_strategy": true,
+            "hmora_top_k": 4,
+            "hmora_use_task_router": true,
+            "hmora_task_router_only": false,
+            "hmora_use_language_ids_as_task_ids": true,
+            "hmora_share_router_for_qkv": true,
+            "hmora_share_router_for_w_i": true,
+            "hmora_num_router_mlp_layers": 1,
+            "hmora_epsilon_alpha": 4.0,
+            "hmora_alpha_shift": -2.0,
+            "hmora_alpha_low_bound": 0.2,
+            "hmora_alpha_up_bound": 0.8,
+            "hmora_use_load_balancing_loss": false,
+            "hmora_use_div_loss": true,
+            "hmora_gamma_div_certain_t": 0.4,
+            "hmora_gamma_div_balance_t": 1.0,
+            "hmora_gamma_div_certain_s": 0.4,
+            "hmora_gamma_div_balance_s": 1.0,
+            "hmora_lambda_auxiliary": 0.003,
+            "hmora_lambda_lm": 1.0,
+            "hmora_use_hydra_lora": true,
+            "hmora_eta_b": 2.0,
+            "hmora_task_token": "?",
+            "hmora_num_encoder_layer": 1
+          },
+          "train": {
+            "disable_gradient_checkpointing": true,
+            "batch_size": 4,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "mtllora",
+          "kind": "mtllora",
+          "lora": {
+            "alpha": 4,
+            "rank": 2,
+            "target": "q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj"
+          },
+          "params": {
+            "mtllora_num_up_projections": 32,
+            "mtllora_temperature": 0.1,
+            "mtllora_lambda_format": "full",
+            "mtllora_use_language_ids_as_task_ids": true
+          },
+          "train": {
+            "batch_size": 20,
+            "grad_accum": 2
+          }
+        }
+      ]
+    },
+    "benchmark": {
+      "enabled": true,
+      "lang_mode": "no_ids",
+      "tasks_file": "configs/lm_eval_tasks_96_langs.txt",
+      "include_belebele": true,
+      "include_sib200": true,
+      "include_taxi1500": true,
+      "include_flores": true,
+      "output_dir": "outputs/pipeline_runs/moe_study_profile_otus_cluster_96_langs/benchmarks",
+      "wandb_project": "moe_study_eval"
+    },
+    "final_eval_loss": {
+      "enabled": true,
+      "output_subdir": "final_eval_loss",
+      "batch_size": 1
+    },
+    "baseline_eval": {
+      "enabled": false,
+      "models": [
+        "meta-llama/Llama-3.1-8B"
+      ],
+      "tasks_file": "configs/lm_eval_tasks_sib_taxi_96_langs.txt",
+      "output_root": "outputs/baselines",
+      "batch_size": "auto",
+      "lm_eval_bin": "lm_eval",
+      "seed": 42,
+      "extra_args": "--include_path scripts/eval/latest_checkpoint/lm-evaluation-harness/lm_eval/tasks"
+    },
+    "summary": {
+      "gate_json": "outputs/pipeline_runs/moe_study_profile_otus_cluster_96_langs/gate.json",
+      "summary_csv": "outputs/pipeline_runs/moe_study_profile_otus_cluster_96_langs/summary.csv"
+    },
+    "report": {
+      "output_xlsx": "outputs/pipeline_runs/moe_study_profile_otus_cluster_96_langs/report.xlsx",
+      "enabled": true
+    },
+    "wandb": {
+      "project": "moe_study_training"
+    },
+    "language_map_path": "configs/pg_language_groupings/empty_grouping.json",
+    "sample": {
+      "enabled": false,
+      "output_dir": "/scratch/hpc-prf-merlin/nikit/repos/moe-study/data_dir/fw_l2v_samples/sharded_samples"
+    },
+    "run_naming": {
+      "language_count_hint": 96
+    },
+    "language_map_csv": "/scratch/hpc-prf-merlin/nikit/repos/moe-study/data_dir/fineweb2_metadata/l2v_nested_samples/96.csv",
+    "language_map_csv_subset_column": "subset",
+    "language_map_csv_family_column": "family",
+    "language_map_csv_split_column": "split",
+    "language_map_csv_split": "train",
+    "language_map_extra_languages": {
+      "english": "English"
+    },
+    "language_map_extra_family": "English"
+  },
+  "moe_study_profile_otus_cluster_200_langs": {
+    "extends": "moe_study_profile_otus_cluster",
+    "output_root": "outputs/pipeline_runs/moe_study_profile_otus_cluster_200_langs",
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/moe_study_profile_otus_cluster_200_langs/tokenized",
+      "enabled": true,
+      "model_name": "meta-llama/Llama-3.1-8B",
+      "num_proc": 2,
+      "max_length": 1024,
+      "eval_fraction": 0.02,
+      "sample_seed": 1234,
+      "mask_pad_labels": true,
+      "sample_fraction": 0.005,
+      "skip_if_output_exists": true,
+      "slurm_array_enabled": true,
+      "slurm_array_ranks": 50,
+      "check_parallel_enabled": true,
+      "languages_csv": "/scratch/hpc-prf-merlin/nikit/repos/moe-study/data_dir/fineweb2_metadata/l2v_nested_samples/200.csv",
+      "languages_csv_column": "subset",
+      "languages_csv_split": "train",
+      "languages_extra": [
+        "english"
+      ],
+      "language_rates_csv": "/scratch/hpc-prf-merlin/nikit/repos/moe-study/data_dir/fineweb2_metadata/l2v_nested_samples/200.csv",
+      "language_rates_csv_column": "subset",
+      "language_rates_csv_split": "train",
+      "language_rates_csv_documents_column": "documents",
+      "language_rates_english_key": "english",
+      "english_median_check": true,
+      "language_rates_english_docs_count": 25900000000,
+      "language_rates_english_undersample_divisor": 50,
+      "language_rates_counts_tsv": "/scratch/hpc-prf-merlin/nikit/repos/moe-study/data_dir/fw_l2v_samples/lang_counts/language_sample_counts.tsv",
+      "language_rates_counts_tsv_has_header": false,
+      "language_rates_counts_tsv_language_column": "language",
+      "language_rates_counts_tsv_count_column": "count"
+    },
+    "training": {
+      "num_experts": 32,
+      "output_dir": "outputs/pipeline_runs/moe_study_profile_otus_cluster_200_langs/runs",
+      "report_to": "wandb",
+      "executor": {
+        "gres": "gpu:h100:4",
+        "time": "18:00:00"
+      },
+      "distributed": {
+        "enabled": true,
+        "num_processes": 4,
+        "num_machines": 1,
+        "machine_rank": 0,
+        "main_process_ip": "127.0.0.1",
+        "main_process_port": 29501,
+        "config_file": "configs/accelerate/fsdp_4gpu_config.yaml"
+      },
+      "runs": [
+        {
+          "id": "lora_r64",
+          "kind": "lora",
+          "lora": {
+            "alpha": 128,
+            "rank": 64
+          },
+          "train": {
+            "batch_size": 28,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "lora_r8",
+          "kind": "lora",
+          "lora": {
+            "alpha": 16,
+            "rank": 8
+          },
+          "train": {
+            "batch_size": 30,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "cola",
+          "kind": "cola",
+          "lora": {
+            "alpha": 4,
+            "rank": 2
+          },
+          "params": {
+            "cola_num_A": 26,
+            "cola_num_B": 39,
+            "cola_strategy": "fully",
+            "cola_use_experts": false,
+            "use_cola_pissa_init": true
+          },
+          "train": {
+            "batch_size": 28,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "hydralora",
+          "kind": "hydralora",
+          "lora": {
+            "alpha": 4,
+            "rank": 2
+          },
+          "params": {
+            "hydralora_lora_num": 32,
+            "hydralora_use_experts": false,
+            "language_guidance_scope": "none",
+            "language_prior_weight": 0.0
+          },
+          "train": {
+            "batch_size": 10,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "moelora",
+          "kind": "moelora",
+          "lora": {
+            "alpha": 128,
+            "rank": 64
+          },
+          "params": {
+            "moelora_gate_temperature": 1.0,
+            "moelora_num_experts": 32,
+            "moelora_sparse_top_k": 4,
+            "moelora_task_embedding_dim": 64
+          },
+          "train": {
+            "batch_size": 1,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "adamole",
+          "kind": "adamole",
+          "lora": {
+            "alpha": 4,
+            "rank": 2
+          },
+          "params": {
+            "adamole_aux_loss_coef": 0.001,
+            "adamole_max_threshold": 0.046875,
+            "adamole_num_experts": 32
+          },
+          "train": {
+            "batch_size": 1,
+            "grad_accum": 1
+          }
+        },
+        {
+          "id": "adamoe_1",
+          "kind": "mola",
+          "lora": {
+            "alpha": 4,
+            "rank": 2
+          },
+          "params": {
+            "mola_num_experts": 32,
+            "mola_num_null_experts": 64,
+            "mola_router_aux_loss_coef": 0.01,
+            "mola_top_k": 4
+          },
+          "train": {
+            "batch_size": 20,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "mov",
+          "kind": "movlora",
+          "lora": {
+            "target": "k_proj,v_proj,down_proj"
+          },
+          "params": {
+            "movlora_num_experts": 32
+          },
+          "train": {
+            "batch_size": 25,
+            "grad_accum": 2
+          }
+        },
+        {
+          "id": "hmora",
+          "kind": "hmora",
+          "lora": {
+            "alpha": 4,
+            "rank": 2
+          },
+          "params": {
+            "hmora_num_experts": 32,
+            "hmora_dropout": 0.1,
+            "hmora_top_k_routing_strategy": true,
+            "hmora_top_k": 4,
+            "hmora_use_task_router": true,
+            "hmora_task_router_only": false,
+            "hmora_use_language_ids_as_task_ids": true,
+            "hmora_share_router_for_qkv": true,
+            "hmora_share_router_for_w_i": true,
+            "hmora_num_router_mlp_layers": 1,
+            "hmora_epsilon_alpha": 4.0,
+            "hmora_alpha_shift": -2.0,
+            "hmora_alpha_low_bound": 0.2,
+            "hmora_alpha_up_bound": 0.8,
+            "hmora_use_load_balancing_loss": false,
+            "hmora_use_div_loss": true,
+            "hmora_gamma_div_certain_t": 0.4,
+            "hmora_gamma_div_balance_t": 1.0,
+            "hmora_gamma_div_certain_s": 0.4,
+            "hmora_gamma_div_balance_s": 1.0,
+            "hmora_lambda_auxiliary": 0.003,
+            "hmora_lambda_lm": 1.0,
+            "hmora_use_hydra_lora": true,
+            "hmora_eta_b": 2.0,
+            "hmora_task_token": "?",
+            "hmora_num_encoder_layer": 1
+          },
+          "train": {
+            "batch_size": 8,
+            "grad_accum": 6
+          }
+        },
+        {
+          "id": "mtllora",
+          "kind": "mtllora",
+          "lora": {
+            "alpha": 4,
+            "rank": 2,
+            "target": "q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj"
+          },
+          "params": {
+            "mtllora_num_up_projections": 32,
+            "mtllora_temperature": 0.1,
+            "mtllora_lambda_format": "full",
+            "mtllora_use_language_ids_as_task_ids": true
+          },
+          "train": {
+            "batch_size": 20,
+            "grad_accum": 2
+          }
+        }
+      ]
+    },
+    "benchmark": {
+      "enabled": true,
+      "lang_mode": "no_ids",
+      "tasks_file": "configs/lm_eval_tasks_200_langs.txt",
+      "include_belebele": true,
+      "include_sib200": true,
+      "include_taxi1500": true,
+      "include_flores": true,
+      "output_dir": "outputs/pipeline_runs/moe_study_profile_otus_cluster_200_langs/benchmarks",
+      "wandb_project": "moe_study_eval"
+    },
+    "final_eval_loss": {
+      "enabled": true,
+      "output_subdir": "final_eval_loss",
+      "batch_size": 1
+    },
+    "baseline_eval": {
+      "enabled": false,
+      "models": [
+        "meta-llama/Llama-3.1-8B"
+      ],
+      "tasks_file": "configs/lm_eval_tasks_sib_taxi_200_langs.txt",
+      "output_root": "outputs/baselines",
+      "batch_size": "auto",
+      "lm_eval_bin": "lm_eval",
+      "seed": 42,
+      "extra_args": "--include_path scripts/eval/latest_checkpoint/lm-evaluation-harness/lm_eval/tasks"
+    },
+    "summary": {
+      "gate_json": "outputs/pipeline_runs/moe_study_profile_otus_cluster_200_langs/gate.json",
+      "summary_csv": "outputs/pipeline_runs/moe_study_profile_otus_cluster_200_langs/summary.csv"
+    },
+    "report": {
+      "output_xlsx": "outputs/pipeline_runs/moe_study_profile_otus_cluster_200_langs/report.xlsx",
+      "enabled": true
+    },
+    "wandb": {
+      "project": "moe_study_training"
+    },
+    "language_map_path": "configs/pg_language_groupings/empty_grouping.json",
+    "sample": {
+      "enabled": false,
+      "output_dir": "/scratch/hpc-prf-merlin/nikit/repos/moe-study/data_dir/fw_l2v_samples/sharded_samples"
+    },
+    "run_naming": {
+      "language_count_hint": 200
+    },
+    "language_map_csv": "/scratch/hpc-prf-merlin/nikit/repos/moe-study/data_dir/fineweb2_metadata/l2v_nested_samples/200.csv",
+    "language_map_csv_subset_column": "subset",
+    "language_map_csv_family_column": "family",
+    "language_map_csv_split_column": "split",
+    "language_map_csv_split": "train",
+    "language_map_extra_languages": {
+      "english": "English"
+    },
+    "language_map_extra_family": "English"
+  }
+}

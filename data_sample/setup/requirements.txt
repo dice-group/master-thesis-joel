@@ -1,0 +1,13 @@
+huggingface_hub
+debugpy
+requests
+ipykernel
+pandas
+scikit-learn
+matplotlib
+seaborn
+plotly
+nbformat
+datasets
+datatrove[all]
+# lang2vec # install manually: https://github.com/antonisa/lang2vec?tab=readme-ov-file#lang2vec

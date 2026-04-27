@@ -1,0 +1,371 @@
+{
+  "hala_otus": {
+    "output_root": "outputs/pipeline_runs/hala_otus",
+    "logs_dir": "outputs/pipeline_runs/hala_otus/logs",
+    "run_naming": {
+      "experiment_tag": "hala-otus-12langs-2k",
+      "language_count_hint": 12
+    },
+    "language_map_path": "configs/pg_language_groupings/12_languages_grouping.json",
+    "executor": {
+      "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
+      "conda_env": "merlin",
+      "cpus_per_task": 32,
+      "gres": "gpu:h100:1",
+      "mem": "128G",
+      "modules": [
+        "toolchain/foss/2024a",
+        "system/CUDA/12.6.0",
+        "lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0"
+      ],
+      "partition": "gpu",
+      "time": "27:00:00",
+      "type": "slurm"
+    },
+    "sample": {
+      "executor": {
+        "partition": "normal",
+        "gres": "none",
+        "cpus_per_task": 32,
+        "mem": "120G",
+        "time": "12:00:00"
+      },
+      "source_type": "fineweb_datatrove",
+      "languages": [],
+      "max_languages": 12,
+      "target_docs_per_language": 2000,
+      "fairness_policy": "equal_documents",
+      "auto_adjust_target_to_min_available": false,
+      "allow_upsample": true,
+      "upsample_cap_factor": 1.0,
+      "fail_on_missing": true,
+      "availability_csv": "result_analysis/l2v_nested_samples/fineweb2-language-distribution.csv",
+      "availability_split": "train",
+      "output_dir": "outputs/pipeline_runs/hala_otus/sampled",
+      "shard_subdir": "samples"
+    },
+    "tokenization": {
+      "executor": {
+        "partition": "normal",
+        "gres": "none",
+        "cpus_per_task": 24,
+        "mem": "96G",
+        "time": "08:00:00"
+      },
+      "eval_fraction": 0.02,
+      "max_length": 1024,
+      "model_name": "meta-llama/Llama-3.1-8B",
+      "num_proc": 8,
+      "mask_pad_labels": true,
+      "output_dir": "outputs/pipeline_runs/hala_otus/tokenized"
+    },
+    "training": {
+      "model_name_or_path": "meta-llama/Llama-3.1-8B",
+      "num_experts": 4,
+      "output_dir": "outputs/pipeline_runs/hala_otus/runs",
+      "lora": {
+        "rank": 8,
+        "alpha": 16,
+        "dropout": 0.05,
+        "target": "q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj"
+      },
+      "train": {
+        "flash_attn": "fa2",
+        "grad_accum": 2,
+        "disable_gradient_checkpointing": true,
+        "logging_steps": 50,
+        "save_steps": 3000
+      },
+      "eval": {
+        "strategy": "steps",
+        "eval_steps": 3000
+      },
+      "runs": [
+        {
+          "id": "hydralora_lpr_4exp_1a3b",
+          "kind": "hydralora",
+          "train": {
+            "batch_size": 3,
+            "grad_accum": 2,
+            "auto_find_batch_size": false
+          },
+          "params": {
+            "hydralora_lora_num": 3,
+            "hydralora_expert_lora_nums": [3, 3, 3, 3],
+            "hydralora_use_experts": true,
+            "hydralora_num_experts": 4,
+            "hydralora_top_k": 1,
+            "hydralora_router_mode": "learned",
+            "hydralora_head_router_mode": "learned",
+            "hydralora_prior_weight": 0.1,
+            "hydralora_bias_value": 0.0,
+            "hydralora_head_bias_value": 0.0,
+            "hydralora_guidance_scope": "all"
+          }
+        },
+        {
+          "id": "lora",
+          "kind": "lora",
+          "lora": {
+            "rank": 32,
+            "alpha": 64
+          },
+          "train": {
+            "batch_size": 6,
+            "grad_accum": 2,
+            "auto_find_batch_size": false
+          }
+        },
+        {
+          "id": "hydralora_lpr_4exp_1a1b",
+          "kind": "hydralora",
+          "train": {
+            "batch_size": 5,
+            "grad_accum": 2,
+            "auto_find_batch_size": false
+          },
+          "params": {
+            "hydralora_lora_num": 1,
+            "hydralora_expert_lora_nums": [1, 1, 1, 1],
+            "hydralora_use_experts": true,
+            "hydralora_num_experts": 4,
+            "hydralora_top_k": 1,
+            "hydralora_router_mode": "learned",
+            "hydralora_head_router_mode": "learned",
+            "hydralora_prior_weight": 0.1,
+            "hydralora_bias_value": 0.0,
+            "hydralora_head_bias_value": 0.0,
+            "hydralora_guidance_scope": "all"
+          }
+        },
+        {
+          "id": "cola_lpr_4exp_1a3b_fully",
+          "kind": "cola",
+          "train": {
+            "batch_size": 5,
+            "grad_accum": 2,
+            "auto_find_batch_size": false
+          },
+          "params": {
+            "cola_num_A": 1,
+            "cola_num_B": 3,
+            "cola_strategy": "fully",
+            "cola_use_experts": true,
+            "cola_num_experts": 4,
+            "cola_top_k": 1,
+            "cola_router_mode": "learned",
+            "cola_head_router_mode": "learned",
+            "cola_prior_weight": 0.1,
+            "cola_bias_value": 0.0,
+            "cola_head_bias_value": 0.0,
+            "cola_guidance_scope": "all"
+          }
+        },
+        {
+          "id": "adamole_4exp",
+          "kind": "adamole",
+          "train": {
+            "batch_size": 3,
+            "grad_accum": 2,
+            "auto_find_batch_size": false
+          },
+          "params": {
+            "adamole_num_experts": 4,
+            "adamole_aux_loss_coef": 0.001,
+            "adamole_max_threshold": 0.25
+          }
+        }
+      ],
+      "seed": 42
+    },
+    "benchmark": {
+      "enabled": true,
+      "batch_size": "auto",
+      "tasks_file": "configs/lm_eval_tasks.txt",
+      "include_belebele": true,
+      "include_flores": true,
+      "flores_mode": "both",
+      "fail_if_no_tasks": true,
+      "tokenizer": "meta-llama/Llama-3.1-8B",
+      "output_dir": "outputs/pipeline_runs/hala_otus/benchmarks"
+    },
+    "summary": {
+      "baseline_id": "lora",
+      "primary_metric": "eval_loss",
+      "min_relative_improvement": 0.0,
+      "gate_json": "outputs/pipeline_runs/hala_otus/gate.json",
+      "summary_csv": "outputs/pipeline_runs/hala_otus/summary.csv"
+    },
+    "report": {
+      "enabled": true,
+      "baseline_cache_root": "outputs/baselines",
+      "output_xlsx": "outputs/pipeline_runs/hala_otus/report.xlsx"
+    },
+    "wandb": {
+      "enabled": true,
+      "entity": "",
+      "mode": "online",
+      "project": "hala-otus-12langs",
+      "train_prefix": "train",
+      "eval_prefix": "eval/benchmark"
+    }
+  },
+  "hala_lola": {
+    "extends": "hala_otus",
+    "output_root": "outputs/pipeline_runs/hala_lola",
+    "logs_dir": "outputs/pipeline_runs/hala_lola/logs",
+    "run_naming": {
+      "experiment_tag": "hala-lola-gpuvm-local-gpu1-seq",
+      "language_count_hint": 12
+    },
+    "executor": {
+      "type": "local",
+      "cuda_visible_devices": "1"
+    },
+    "sample": {
+      "enabled": true,
+      "output_dir": "outputs/pipeline_runs/hala_lola/sampled",
+      "shard_subdir": "samples"
+    },
+    "tokenization": {
+      "enabled": true,
+      "output_dir": "outputs/pipeline_runs/hala_lola/tokenized"
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/hala_lola/runs",
+      "runs": [
+        {
+          "id": "hydralora_lpr_4exp_1a3b",
+          "train": {
+            "batch_size": 3
+          }
+        },
+        {
+          "id": "lora",
+          "train": {
+            "batch_size": 6
+          }
+        },
+        {
+          "id": "hydralora_lpr_4exp_1a1b",
+          "train": {
+            "batch_size": 5
+          }
+        },
+        {
+          "id": "cola_lpr_4exp_1a3b_fully",
+          "train": {
+            "batch_size": 5
+          }
+        },
+        {
+          "id": "adamole_4exp",
+          "train": {
+            "batch_size": 3
+          }
+        }
+      ]
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/hala_lola/benchmarks"
+    },
+    "summary": {
+      "baseline_id": "lora",
+      "gate_json": "outputs/pipeline_runs/hala_lola/gate.json",
+      "summary_csv": "outputs/pipeline_runs/hala_lola/summary.csv"
+    },
+    "report": {
+      "output_xlsx": "outputs/pipeline_runs/hala_lola/report.xlsx"
+    }
+  },
+  "hala_lola_12_alpha_smoke_200docs": {
+    "extends": "hala_lola",
+    "output_root": "outputs/pipeline_runs/hala_lola_12_alpha_smoke_200docs",
+    "logs_dir": "outputs/pipeline_runs/hala_lola_12_alpha_smoke_200docs/logs",
+    "run_naming": {
+      "experiment_tag": "hala-lola-12langs-alpha-smoke-200docs",
+      "language_count_hint": 12
+    },
+    "sample": {
+      "enabled": true,
+      "max_languages": 12,
+      "target_docs_per_language": 200,
+      "fairness_policy": "alpha_smoothing",
+      "alpha": 0.3,
+      "max_total_documents": 200,
+      "auto_adjust_target_to_min_available": false,
+      "allow_upsample": true,
+      "upsample_cap_factor": 1.0,
+      "fail_on_missing": true,
+      "availability_split": "train",
+      "output_dir": "outputs/pipeline_runs/hala_lola_12_alpha_smoke_200docs/sampled",
+      "shard_subdir": "samples"
+    },
+    "tokenization": {
+      "enabled": true,
+      "output_dir": "outputs/pipeline_runs/hala_lola_12_alpha_smoke_200docs/tokenized"
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/hala_lola_12_alpha_smoke_200docs/runs"
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/hala_lola_12_alpha_smoke_200docs/benchmarks"
+    },
+    "summary": {
+      "baseline_id": "lora",
+      "gate_json": "outputs/pipeline_runs/hala_lola_12_alpha_smoke_200docs/gate.json",
+      "summary_csv": "outputs/pipeline_runs/hala_lola_12_alpha_smoke_200docs/summary.csv"
+    },
+    "report": {
+      "output_xlsx": "outputs/pipeline_runs/hala_lola_12_alpha_smoke_200docs/report.xlsx"
+    },
+    "wandb": {
+      "project": "hala-lola-12langs-alpha-smoke-200docs"
+    }
+  },
+  "hala_lola_12_alpha_100kdocs": {
+    "extends": "hala_lola",
+    "output_root": "outputs/pipeline_runs/hala_lola_12_alpha_100kdocs",
+    "logs_dir": "outputs/pipeline_runs/hala_lola_12_alpha_100kdocs/logs",
+    "run_naming": {
+      "experiment_tag": "hala-lola-12langs-alpha-max100kdocs",
+      "language_count_hint": 12
+    },
+    "sample": {
+      "enabled": true,
+      "max_languages": 12,
+      "target_docs_per_language": 100000,
+      "fairness_policy": "alpha_smoothing",
+      "alpha": 0.3,
+      "max_total_documents": 100000,
+      "auto_adjust_target_to_min_available": false,
+      "allow_upsample": true,
+      "upsample_cap_factor": 1.0,
+      "fail_on_missing": true,
+      "availability_split": "train",
+      "output_dir": "outputs/pipeline_runs/hala_lola_12_alpha_100kdocs/sampled",
+      "shard_subdir": "samples"
+    },
+    "tokenization": {
+      "enabled": true,
+      "output_dir": "outputs/pipeline_runs/hala_lola_12_alpha_100kdocs/tokenized"
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/hala_lola_12_alpha_100kdocs/runs"
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/hala_lola_12_alpha_100kdocs/benchmarks"
+    },
+    "summary": {
+      "baseline_id": "lora",
+      "gate_json": "outputs/pipeline_runs/hala_lola_12_alpha_100kdocs/gate.json",
+      "summary_csv": "outputs/pipeline_runs/hala_lola_12_alpha_100kdocs/summary.csv"
+    },
+    "report": {
+      "output_xlsx": "outputs/pipeline_runs/hala_lola_12_alpha_100kdocs/report.xlsx"
+    },
+    "wandb": {
+      "project": "hala-lola-12langs-alpha-max100kdocs"
+    }
+  }
+}

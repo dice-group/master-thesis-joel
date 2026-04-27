@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.venv/
+.mypy_cache/
+.pytest_cache/
+outputs/
+logs/
+*.log
+_temp_eval_script.py
