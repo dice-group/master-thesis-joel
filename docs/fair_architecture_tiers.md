@@ -90,3 +90,59 @@ should report at least:
 
 Use these profiles as the first gate for T1-T3 capability, then scale only the
 architectures that remain stable under larger multilingual token budgets.
+
+## Otus Slurm Smoke
+
+Cluster smoke profiles are available for the same tier matrix:
+
+- `bridge_arch_fair_t1_otus_smoke`
+- `bridge_arch_fair_t2_otus_smoke`
+- `bridge_arch_fair_t3_otus_smoke`
+
+Submit one tier from the repo root:
+
+```bash
+python -m pipeline.run \
+  --config configs/pipeline \
+  --profile bridge_arch_fair_t1_otus_smoke \
+  --start-at sample \
+  --stop-after summary \
+  --submit-chain
+```
+
+Equivalent helper:
+
+```bash
+bash scripts/slurm/submit_otus_fair_smoke.sh bridge_arch_fair_t1_otus_smoke
+```
+
+The Slurm chain submits sample, tokenize, audit, benchmark, and summary as
+small CPU jobs on the `normal` partition. The train stage is split into one
+Slurm job per architecture run, each requesting one H100:
+
+```text
+partition=gpu_h100
+gres=gpu:h100:1
+cpus_per_task=32
+mem=128G
+time=04:00:00
+```
+
+This means each tier launches 9 independent training jobs in parallel after
+the audit dependency completes. Running all three Otus profiles launches 27
+training jobs total.
+
+The Otus profiles activate the `bridge-pipeline` conda environment and use the
+same CUDA/NCCL module shape as the current Otus profiles in `moe-study`.
+Smoke temp and Hugging Face caches are profile-local under
+`outputs/pipeline_runs/*_otus_smoke/cache` so the profile can also be dry-run
+from non-Otus machines. Move these cache paths to scratch for larger runs.
+Create the environment on Otus before submitting if it is not present:
+
+```bash
+conda env create -f envs/bridge-pipeline.yml
+```
+
+If the cluster only has the shared `merlin` environment ready, change
+`executor.conda_env` in `configs/pipeline/profiles/bridge_fair_tiers_otus.json`
+or pass an equivalent profile override after we add override support.

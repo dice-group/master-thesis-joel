@@ -419,10 +419,25 @@ class SlurmExecutor:
             module_lines = "module purge\nmodule load " + " ".join(self.modules)
 
         # Export key env vars the pipeline needs.
+        export_keys = {"TMPDIR", "TMP_DIR", "TMP", "TEMP", "OMP_NUM_THREADS"}
+        export_prefixes = (
+            "PYTHONPATH",
+            "PROOF_PIPELINE_",
+            "WANDB_",
+            "CUDA_",
+            "HF_",
+            "BRIDGE_",
+            "STRAGGLER_",
+            "NCCL_",
+            "NVTE_",
+            "TOKENIZERS_",
+            "TRANSFORMERS_",
+        )
         env_exports = []
         for key in sorted(env):
-            # Only export vars the pipeline explicitly sets.
-            if key in {"TMPDIR", "TMP_DIR", "TMP", "TEMP"} or key.startswith(("PYTHONPATH", "PROOF_PIPELINE_", "WANDB_", "CUDA_", "HF_")):
+            # Only export vars the pipeline explicitly sets and Bridge/runtime
+            # knobs that must survive the sbatch boundary.
+            if key in export_keys or key.startswith(export_prefixes):
                 env_exports.append(f'export {key}="{env[key]}"')
 
         cmd_str = " ".join(_shell_quote(c) for c in cmd)
