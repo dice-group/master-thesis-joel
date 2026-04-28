@@ -161,6 +161,9 @@ def _validate_profile(profile_name: str, merged_profile: dict[str, Any], errors:
     _check_non_empty_string(merged_profile.get("language_map_path"), f"{prefix}.language_map_path", errors)
 
     sample = _check_dict(merged_profile.get("sample"), f"{prefix}.sample", errors)
+    tokenizer_training = merged_profile.get("tokenizer_training", {})
+    if tokenizer_training is not None:
+        tokenizer_training = _check_dict(tokenizer_training, f"{prefix}.tokenizer_training", errors)
     tokenization = _check_dict(merged_profile.get("tokenization"), f"{prefix}.tokenization", errors)
     training = _check_dict(merged_profile.get("training"), f"{prefix}.training", errors)
     summary = _check_dict(merged_profile.get("summary"), f"{prefix}.summary", errors)
@@ -182,6 +185,33 @@ def _validate_profile(profile_name: str, merged_profile: dict[str, Any], errors:
 
     _check_non_empty_string(tokenization.get("output_dir"), f"{prefix}.tokenization.output_dir", errors)
     _check_non_empty_string(tokenization.get("model_name"), f"{prefix}.tokenization.model_name", errors)
+    if isinstance(tokenizer_training, dict) and bool(tokenizer_training.get("enabled", False)):
+        _check_non_empty_string(tokenizer_training.get("output_dir"), f"{prefix}.tokenizer_training.output_dir", errors)
+        specs = _check_list(tokenizer_training.get("tokenizers", []), f"{prefix}.tokenizer_training.tokenizers", errors)
+        if not specs:
+            errors.append(f"{prefix}.tokenizer_training.tokenizers must not be empty when enabled")
+        seen_tokenizers: set[str] = set()
+        for index, spec in enumerate(specs):
+            spec_path = f"{prefix}.tokenizer_training.tokenizers[{index}]"
+            if not isinstance(spec, dict):
+                errors.append(f"{spec_path} must be an object")
+                continue
+            tokenizer_id = _check_non_empty_string(spec.get("id"), f"{spec_path}.id", errors)
+            mode = str(spec.get("mode", tokenizer_training.get("mode", "train_bpe"))).strip()
+            if mode not in {"train_bpe", "train_unigram", "train_new", "copy_base"}:
+                errors.append(f"{spec_path}.mode must be one of ['copy_base', 'train_bpe', 'train_new', 'train_unigram']")
+            if mode in {"train_new", "copy_base"}:
+                _check_non_empty_string(spec.get("base_model"), f"{spec_path}.base_model", errors)
+            vocab_size = spec.get("vocab_size", tokenizer_training.get("vocab_size"))
+            if not _is_int(vocab_size) or int(vocab_size) <= 0:
+                errors.append(f"{spec_path}.vocab_size must be a positive integer")
+            model_vocab_size = spec.get("model_vocab_size", tokenizer_training.get("model_vocab_size", vocab_size))
+            if model_vocab_size is not None and (not _is_int(model_vocab_size) or int(model_vocab_size) <= 0):
+                errors.append(f"{spec_path}.model_vocab_size must be a positive integer when set")
+            if tokenizer_id:
+                if tokenizer_id in seen_tokenizers:
+                    errors.append(f"duplicate tokenizer id '{tokenizer_id}' in {prefix}.tokenizer_training.tokenizers")
+                seen_tokenizers.add(tokenizer_id)
 
     training_enabled = _check_bool(training.get("enabled", True), f"{prefix}.training.enabled", errors)
     _check_non_empty_string(training.get("output_dir"), f"{prefix}.training.output_dir", errors)

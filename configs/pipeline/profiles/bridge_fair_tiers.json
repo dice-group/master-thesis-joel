@@ -345,6 +345,175 @@
       "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t1_balanced_5step_all_local/gate.json"
     }
   },
+  "bridge_arch_fair_t1_tokenizer_5step_all_local": {
+    "extends": "bridge_arch_fair_t1_balanced_5step_all_local",
+    "output_root": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_5step_all_local",
+    "logs_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_5step_all_local/logs",
+    "sample": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_5step_all_local/sampled"
+    },
+    "tokenizer_training": {
+      "enabled": true,
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_5step_all_local/tokenizers",
+      "text_key": "text",
+      "max_samples": 512,
+      "vocab_size": 64000,
+      "model_vocab_size": 64000,
+      "mode": "train_bpe",
+      "normalizer": "nfkc",
+      "pre_tokenizer": "byte_level",
+      "min_frequency": 2,
+      "unk_token": "<unk>",
+      "bos_token": "<s>",
+      "eos_token": "</s>",
+      "pad_token": "<pad>",
+      "tokenizers": [
+        {
+          "id": "generic_qwen",
+          "family": "qwen_like_byte_bpe",
+          "mode": "train_bpe",
+          "pre_tokenizer": "byte_level",
+          "vocab_size": 64000,
+          "model_vocab_size": 64000,
+          "special_tokens": ["<|endoftext|>", "<|im_start|>", "<|im_end|>"]
+        },
+        {
+          "id": "qwen3",
+          "family": "qwen3_like_byte_bpe",
+          "mode": "train_bpe",
+          "pre_tokenizer": "byte_level",
+          "vocab_size": 64000,
+          "model_vocab_size": 64000,
+          "special_tokens": ["<|endoftext|>", "<|im_start|>", "<|im_end|>"]
+        },
+        {
+          "id": "gemma3",
+          "family": "gemma_like_sentencepiece_unigram",
+          "mode": "train_unigram",
+          "pre_tokenizer": "metaspace",
+          "vocab_size": 64000,
+          "model_vocab_size": 64000,
+          "special_tokens": ["<start_of_turn>", "<end_of_turn>"]
+        },
+        {
+          "id": "nemotron_hybrid",
+          "family": "nemotron_like_byte_bpe",
+          "mode": "train_bpe",
+          "pre_tokenizer": "byte_level",
+          "vocab_size": 64000,
+          "model_vocab_size": 64000
+        },
+        {
+          "id": "kimi_mla_moe",
+          "family": "kimi_tiktoken_like_byte_bpe",
+          "mode": "train_bpe",
+          "pre_tokenizer": "byte_level",
+          "vocab_size": 64000,
+          "model_vocab_size": 64000
+        },
+        {
+          "id": "deepseek_mla_moe",
+          "family": "deepseek_like_byte_bpe",
+          "mode": "train_bpe",
+          "pre_tokenizer": "byte_level",
+          "vocab_size": 64000,
+          "model_vocab_size": 64000
+        }
+      ]
+    },
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_5step_all_local/tokenized_megatron"
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_5step_all_local/runs",
+      "overrides": [
+        "mixed_precision=null",
+        "model.bf16=false",
+        "optimizer.bf16=false",
+        "model.params_dtype=float32",
+        "optimizer.params_dtype=float32",
+        "model.cuda_graph_impl=none",
+        "model.cross_entropy_loss_fusion=false",
+        "dist.distributed_backend=nccl",
+        "profiling.record_memory_history=false",
+        "ddp.use_distributed_optimizer=false",
+        "optimizer.use_distributed_optimizer=false",
+        "dataset.split='1,0,0'"
+      ],
+      "runs": [
+        {
+          "id": "dense_gpt_fair_t1",
+          "tokenizer_id": "generic_qwen"
+        },
+        {
+          "id": "generic_moe_fair_t1",
+          "tokenizer_id": "generic_qwen"
+        },
+        {
+          "id": "qwen3_dense_fair_t1",
+          "tokenizer_id": "qwen3"
+        },
+        {
+          "id": "qwen3_30b_a3b_moe_fair_t1",
+          "tokenizer_id": "qwen3"
+        },
+        {
+          "id": "qwen3_235b_a22b_moe_fair_t1",
+          "tokenizer_id": "qwen3"
+        },
+        {
+          "id": "gemma3_fair_t1",
+          "tokenizer_id": "gemma3"
+        },
+        {
+          "id": "nemotron_hybrid_fair_t1",
+          "tokenizer_id": "nemotron_hybrid"
+        },
+        {
+          "id": "kimi_k25_mla_moe_fair_t1",
+          "tokenizer_id": "kimi_mla_moe"
+        },
+        {
+          "id": "deepseek_v3_mla_moe_mtp_fair_t1",
+          "tokenizer_id": "deepseek_mla_moe"
+        }
+      ]
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_5step_all_local/benchmarks"
+    },
+    "summary": {
+      "baseline_id": "dense_gpt_fair_t1",
+      "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_5step_all_local/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_5step_all_local/gate.json"
+    }
+  },
+  "bridge_arch_fair_t1_tokenizer_qwen_fallback_5step_all_local": {
+    "extends": "bridge_arch_fair_t1_tokenizer_5step_all_local",
+    "output_root": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_qwen_fallback_5step_all_local",
+    "logs_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_qwen_fallback_5step_all_local/logs",
+    "sample": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_qwen_fallback_5step_all_local/sampled"
+    },
+    "tokenizer_training": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_qwen_fallback_5step_all_local/tokenizers",
+      "enabled": false
+    },
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_qwen_fallback_5step_all_local/tokenized_megatron"
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_qwen_fallback_5step_all_local/runs"
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_qwen_fallback_5step_all_local/benchmarks"
+    },
+    "summary": {
+      "baseline_id": "dense_gpt_fair_t1",
+      "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_qwen_fallback_5step_all_local/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_qwen_fallback_5step_all_local/gate.json"
+    }
+  },
   "bridge_arch_fair_t2_local": {
     "output_root": "outputs/pipeline_runs/bridge_arch_fair_t2_local",
     "language_map_path": "configs/pg_language_groupings/bridge_smoke_4lang.json",

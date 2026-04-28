@@ -9,7 +9,13 @@ from .runtime import (
 )
 from ..checks import check_train
 from ..context import PipelineContext
-from ..training import build_training_cmd, describe_training_run, resolve_training_stage_config, run_training_variant
+from ..training import (
+    build_training_cmd,
+    describe_run_tokenization,
+    describe_training_run,
+    resolve_training_stage_config,
+    run_training_variant,
+)
 
 
 def stage_train(ctx: PipelineContext) -> None:
@@ -109,12 +115,18 @@ def stage_train(ctx: PipelineContext) -> None:
             # Write lineage manifests for all completed runs.
             if not ctx.args.dry_run:
                 for run, run_id, _label, output_dir, _log_path in pending:
+                    tokenization = describe_run_tokenization(
+                        tokenized_path=ctx.tokenized_dir,
+                        run_cfg=run,
+                        common=train_cfg_for_stage,
+                    )
                     _dump_json(
                         output_dir / "model_tokenizer_lineage.json",
                         {
                             "run_id": run_id,
                             "model_name_or_path": resolved_model_path,
                             "tokenized_path": str(ctx.tokenized_dir.resolve()),
+                            "tokenization": tokenization,
                         },
                     )
                 _save_stage_state(ctx.state_path, "train", signature, [str(path) for path in expected])

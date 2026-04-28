@@ -16,6 +16,11 @@ from .runtime import (
 from ..checks import check_tokenize
 from ..context import PipelineContext
 from ..executor import SlurmExecutor, build_executor
+from ..tokenizer_manifest import (
+    load_tokenizer_manifest,
+    tokenizer_training_enabled,
+    tokenized_manifests_path,
+)
 
 
 def _resolve_languages_for_tokenize(ctx: PipelineContext) -> list[str]:
@@ -466,6 +471,140 @@ def _submit_tokenize_parallel_check(ctx: PipelineContext, *, languages: list[str
     return True
 
 
+def _megatron_preprocess_cmd(
+    ctx: PipelineContext,
+    *,
+    output_dir: Path,
+    tokenizer_type: str,
+    tokenizer_model: str,
+    trust_remote_code: bool = False,
+) -> list[str]:
+    cmd = [
+        "python3",
+        str(ctx.repo_root / "pipeline_tools" / "preprocess_megatron_gpt.py"),
+        "--bridge-root",
+        str(ctx.repo_root / "external" / "Megatron-Bridge"),
+        "--shard-dir",
+        str(ctx.sample_shard_dir),
+        "--output-dir",
+        str(output_dir),
+        "--tokenizer-type",
+        tokenizer_type,
+        "--tokenizer-model",
+        tokenizer_model,
+        "--workers",
+        str(int(ctx.tokenize_cfg.get("workers", ctx.tokenize_cfg.get("num_proc", 4)))),
+        "--log-interval",
+        str(int(ctx.tokenize_cfg.get("log_interval", 1000))),
+        "--blend-weight-policy",
+        str(ctx.tokenize_cfg.get("blend_weight_policy", "equal")),
+        "--launcher",
+        str(ctx.tokenize_cfg.get("launcher", "python")),
+        "--python-executable",
+        str(ctx.tokenize_cfg.get("python_executable", ctx.env.get("PYTHON_EXECUTABLE", "python3"))),
+    ]
+    if bool(ctx.tokenize_cfg.get("append_eod", True)):
+        cmd.append("--append-eod")
+    if trust_remote_code:
+        cmd.append("--trust-remote-code")
+    if "tokenize" in ctx.force_stages:
+        cmd.append("--force")
+    return cmd
+
+
+def _stage_tokenize_megatron_multi(ctx: PipelineContext, signature: str) -> None:
+    try:
+        tokenizer_manifest = load_tokenizer_manifest(ctx)
+        tokenizers = tokenizer_manifest.get("tokenizers", {})
+    except SystemExit:
+        if not ctx.args.dry_run:
+            raise
+        tokenizers = {}
+        for raw in ctx.tokenizer_cfg.get("tokenizers", []):
+            if not isinstance(raw, dict):
+                continue
+            tokenizer_id = str(raw.get("id", "")).strip()
+            if not tokenizer_id:
+                continue
+            tokenizers[tokenizer_id] = {
+                "path": str((ctx.tokenizers_dir / tokenizer_id).resolve()),
+                "tokenizer_type": str(raw.get("tokenizer_type", ctx.tokenize_cfg.get("tokenizer_type", "HuggingFaceTokenizer"))),
+                "vocab_size": int(raw.get("vocab_size", ctx.tokenizer_cfg.get("vocab_size", 0)) or 0),
+            }
+    if not isinstance(tokenizers, dict) or not tokenizers:
+        raise SystemExit("tokenizer_train manifest contains no tokenizers")
+
+    index_path = tokenized_manifests_path(ctx)
+    artifacts = [index_path]
+    if _should_skip_stage(
+        state_path=ctx.state_path,
+        stage="tokenize",
+        signature=signature,
+        expected_artifacts=artifacts,
+        force_stages=ctx.force_stages,
+        dry_run=ctx.args.dry_run,
+    ):
+        ctx.logger.info("[SKIP] tokenize stage (cache hit)")
+        return
+
+    resolved: dict[str, dict[str, object]] = {}
+    for tokenizer_id, raw_entry in sorted(tokenizers.items()):
+        if not isinstance(raw_entry, dict):
+            raise SystemExit(f"Invalid tokenizer manifest entry for {tokenizer_id}")
+        tokenizer_model = str(raw_entry.get("path", "")).strip()
+        if not tokenizer_model:
+            raise SystemExit(f"Tokenizer manifest entry '{tokenizer_id}' is missing path")
+        tokenizer_type = str(raw_entry.get("tokenizer_type", ctx.tokenize_cfg.get("tokenizer_type", "HuggingFaceTokenizer")))
+        trust_remote_code = bool(raw_entry.get("trust_remote_code", False))
+        output_dir = ctx.tokenized_dir / str(tokenizer_id)
+        cmd = _megatron_preprocess_cmd(
+            ctx,
+            output_dir=output_dir,
+            tokenizer_type=tokenizer_type,
+            tokenizer_model=tokenizer_model,
+            trust_remote_code=trust_remote_code,
+        )
+        _run_stage_cmd(
+            cmd=cmd,
+            env=ctx.env,
+            dry_run=ctx.args.dry_run,
+            logs_root=ctx.logs_root,
+            stage="tokenize",
+            suffix=str(tokenizer_id),
+            executor=ctx.executor,
+        )
+        if not ctx.args.dry_run:
+            data_manifest = output_dir / "megatron_data_manifest.json"
+            if not data_manifest.exists():
+                raise SystemExit(f"tokenize: missing Megatron manifest for tokenizer {tokenizer_id}: {data_manifest}")
+            resolved[str(tokenizer_id)] = {
+                "tokenizer_id": str(tokenizer_id),
+                "tokenizer_type": tokenizer_type,
+                "tokenizer_model": tokenizer_model,
+                "trust_remote_code": trust_remote_code,
+                "vocab_size": int(raw_entry.get("vocab_size", 0) or 0),
+                "tokenized_dir": str(output_dir.resolve()),
+                "data_manifest": str(data_manifest.resolve()),
+                "tokenizer_training": raw_entry,
+            }
+
+    if not ctx.args.dry_run:
+        index = {
+            "schema_version": 1,
+            "stage": "tokenize",
+            "backend": "megatron_gpt",
+            "sample_shard_dir": str(ctx.sample_shard_dir.resolve()),
+            "tokenizers": resolved,
+        }
+        index_path.parent.mkdir(parents=True, exist_ok=True)
+        index_path.write_text(json.dumps(index, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        (ctx.tokenized_dir / "state.json").write_text(
+            json.dumps({"stage": "tokenize", "pass": True, "tokenizer_count": len(resolved)}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        _save_stage_state(ctx.state_path, "tokenize", signature, [str(ctx.tokenized_dir)])
+
+
 def stage_tokenize(ctx: PipelineContext) -> None:
     if "tokenize" in ctx.active_stages and bool(ctx.tokenize_cfg.get("enabled", True)):
         backend = str(ctx.tokenize_cfg.get("backend", "hf_dataset")).strip().lower()
@@ -482,6 +621,9 @@ def stage_tokenize(ctx: PipelineContext) -> None:
                 "tokenizer_model_name": tokenize_model_name,
             }
         )
+        if backend == "megatron_gpt" and tokenizer_training_enabled(ctx):
+            _stage_tokenize_megatron_multi(ctx, signature)
+            return
         artifacts = [ctx.tokenized_dir / "dataset_info.json", ctx.tokenized_dir / "state.json"]
         if _should_skip_stage(
             state_path=ctx.state_path,
@@ -494,34 +636,12 @@ def stage_tokenize(ctx: PipelineContext) -> None:
             ctx.logger.info("[SKIP] tokenize stage (cache hit)")
         else:
             if backend == "megatron_gpt":
-                cmd = [
-                    "python3",
-                    str(ctx.repo_root / "pipeline_tools" / "preprocess_megatron_gpt.py"),
-                    "--bridge-root",
-                    str(ctx.repo_root / "external" / "Megatron-Bridge"),
-                    "--shard-dir",
-                    str(ctx.sample_shard_dir),
-                    "--output-dir",
-                    str(ctx.tokenized_dir),
-                    "--tokenizer-type",
-                    str(ctx.tokenize_cfg.get("tokenizer_type", "HuggingFaceTokenizer")),
-                    "--tokenizer-model",
-                    tokenize_model_name,
-                    "--workers",
-                    str(int(ctx.tokenize_cfg.get("workers", ctx.tokenize_cfg.get("num_proc", 4)))),
-                    "--log-interval",
-                    str(int(ctx.tokenize_cfg.get("log_interval", 1000))),
-                    "--blend-weight-policy",
-                    str(ctx.tokenize_cfg.get("blend_weight_policy", "equal")),
-                    "--launcher",
-                    str(ctx.tokenize_cfg.get("launcher", "python")),
-                    "--python-executable",
-                    str(ctx.tokenize_cfg.get("python_executable", ctx.env.get("PYTHON_EXECUTABLE", "python3"))),
-                ]
-                if bool(ctx.tokenize_cfg.get("append_eod", True)):
-                    cmd.append("--append-eod")
-                if "tokenize" in ctx.force_stages:
-                    cmd.append("--force")
+                cmd = _megatron_preprocess_cmd(
+                    ctx,
+                    output_dir=ctx.tokenized_dir,
+                    tokenizer_type=str(ctx.tokenize_cfg.get("tokenizer_type", "HuggingFaceTokenizer")),
+                    tokenizer_model=tokenize_model_name,
+                )
                 _run_stage_cmd(
                     cmd=cmd,
                     env=ctx.env,

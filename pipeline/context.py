@@ -26,6 +26,7 @@ class PipelineContext:
 
     language_map_path: Path
     sample_cfg: dict[str, Any]
+    tokenizer_cfg: dict[str, Any]
     tokenize_cfg: dict[str, Any]
     audit_cfg: dict[str, Any]
     train_cfg: dict[str, Any]
@@ -42,6 +43,7 @@ class PipelineContext:
     sampled_manifest: Path
     shard_subdir: str
     sample_shard_dir: Path
+    tokenizers_dir: Path
     tokenized_dir: Path
     train_root: Path
     summary_path: Path

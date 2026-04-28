@@ -27,6 +27,7 @@ from .training import build_training_cmd, describe_training_run, resolve_trainin
 
 STAGES = [
     "sample",
+    "tokenizer_train",
     "tokenize",
     "audit",
     "train",
@@ -99,6 +100,7 @@ def _stage_profile_cfg(profile: dict[str, Any], stage: str) -> dict[str, Any]:
     """Map pipeline stage names to their profile config blocks."""
     stage_to_profile_key = {
         "sample": "sample",
+        "tokenizer_train": "tokenizer_training",
         "tokenize": "tokenization",
         "audit": "audit",
         "train": "training",
@@ -272,6 +274,7 @@ def _build_context(args: argparse.Namespace) -> PipelineContext:
     else:
         language_map_path = _abs(repo_root, profile["language_map_path"])
     sample_cfg = profile.get("sample", {})
+    tokenizer_cfg = profile.get("tokenizer_training", {})
     tokenize_cfg = profile.get("tokenization", {})
     audit_cfg = profile.get("audit", {})
     train_cfg = profile.get("training", {})
@@ -310,7 +313,17 @@ def _build_context(args: argparse.Namespace) -> PipelineContext:
     env["PROOF_PIPELINE_RUN_TIMESTAMP"] = run_timestamp
     env["PROOF_PIPELINE_CODE_SIG"] = _compute_pipeline_code_signature(repo_root)
     _apply_profile_env(env, profile)
-    _configure_temp_env(repo_root=repo_root, env=env, profile=profile, tokenize_cfg=tokenize_cfg)
+    temp_cfg: dict[str, Any] = {}
+    if isinstance(tokenizer_cfg, dict):
+        temp_cfg.update(tokenizer_cfg)
+    if isinstance(tokenize_cfg, dict):
+        temp_cfg.update(tokenize_cfg)
+    _configure_temp_env(
+        repo_root=repo_root,
+        env=env,
+        profile=profile,
+        tokenize_cfg=temp_cfg,
+    )
     os.environ["PROOF_PIPELINE_CODE_SIG"] = env["PROOF_PIPELINE_CODE_SIG"]
     executor_cfg = profile.get("executor", {})
     if isinstance(executor_cfg, dict):
@@ -334,6 +347,11 @@ def _build_context(args: argparse.Namespace) -> PipelineContext:
     sampled_manifest = sampled_dir / "manifest.json"
     shard_subdir = str(sample_cfg.get("shard_subdir", "")).strip().strip("/")
     sample_shard_dir = sampled_dir if not shard_subdir else (sampled_dir / shard_subdir)
+    tokenizers_dir = (
+        _abs(repo_root, tokenizer_cfg.get("output_dir", str(output_root / "tokenizers")))
+        if isinstance(tokenizer_cfg, dict)
+        else output_root / "tokenizers"
+    )
     tokenized_dir = _abs(repo_root, tokenize_cfg.get("output_dir", str(output_root / "tokenized")))
     train_root = _abs(repo_root, train_cfg.get("output_dir", str(output_root / "runs")))
     summary_path = _abs(repo_root, summary_cfg.get("summary_csv", str(output_root / "summary.csv")))
@@ -370,6 +388,7 @@ def _build_context(args: argparse.Namespace) -> PipelineContext:
         state_path=state_path,
         language_map_path=language_map_path,
         sample_cfg=sample_cfg,
+        tokenizer_cfg=tokenizer_cfg if isinstance(tokenizer_cfg, dict) else {},
         tokenize_cfg=tokenize_cfg,
         audit_cfg=audit_cfg,
         train_cfg=train_cfg,
@@ -383,6 +402,7 @@ def _build_context(args: argparse.Namespace) -> PipelineContext:
         sampled_manifest=sampled_manifest,
         shard_subdir=shard_subdir,
         sample_shard_dir=sample_shard_dir,
+        tokenizers_dir=tokenizers_dir,
         tokenized_dir=tokenized_dir,
         train_root=train_root,
         summary_path=summary_path,
@@ -455,6 +475,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
 
     stage_short = {
         "sample": "samp",
+        "tokenizer_train": "toktr",
         "tokenize": "tok",
         "audit": "audit",
         "summary": "sum",

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .runtime import _abs, _build_run_label, _deep_merge
+from .tokenizer_manifest import resolve_tokenized_entry
 
 if TYPE_CHECKING:
     from .context import PipelineContext
@@ -108,19 +109,47 @@ def _bridge_training_cmd(
     if hf_path:
         cmd.extend(["--hf-path", hf_path])
 
+    tokenized_entry = resolve_tokenized_entry(tokenized_path, common, run_cfg)
     if dataset == "llm-pretrain":
-        cmd.extend(["--data-manifest", str(tokenized_path / "megatron_data_manifest.json")])
+        data_manifest = tokenized_path / "megatron_data_manifest.json"
+        if tokenized_entry is not None:
+            data_manifest = Path(str(tokenized_entry["data_manifest"]))
+        cmd.extend(["--data-manifest", str(data_manifest)])
 
     for source in (common.get("overrides", []), run_cfg.get("overrides", [])):
         if isinstance(source, list):
             for override in source:
                 cmd.extend(["--extra-override", str(override)])
 
+    if tokenized_entry is not None:
+        tokenizer_type = str(tokenized_entry.get("tokenizer_type", "HuggingFaceTokenizer"))
+        tokenizer_model = str(tokenized_entry.get("tokenizer_model", ""))
+        trust_remote_code = bool(tokenized_entry.get("trust_remote_code", False))
+        vocab_size = int(tokenized_entry.get("vocab_size", 0) or 0)
+        if not tokenizer_model:
+            raise SystemExit(f"Tokenized manifest entry for run {run_cfg.get('id', '')} is missing tokenizer_model")
+        cmd.extend(["--extra-override", f"tokenizer.tokenizer_type={tokenizer_type}"])
+        cmd.extend(["--extra-override", f"tokenizer.tokenizer_model={tokenizer_model}"])
+        if trust_remote_code:
+            cmd.extend(["--extra-override", "+tokenizer.hf_tokenizer_kwargs.trust_remote_code=true"])
+        if vocab_size > 0:
+            cmd.extend(["--extra-override", f"tokenizer.vocab_size={vocab_size}"])
+            cmd.extend(["--extra-override", f"model.vocab_size={vocab_size}"])
+
     extra_env = _deep_merge(common.get("env", {}), run_cfg.get("env", {}))
     if isinstance(extra_env, dict):
         for key, value in extra_env.items():
             env[str(key)] = str(value)
     return cmd, env
+
+
+def describe_run_tokenization(
+    *,
+    tokenized_path: Path,
+    run_cfg: dict[str, Any],
+    common: dict[str, Any],
+) -> dict[str, Any] | None:
+    return resolve_tokenized_entry(tokenized_path, common, run_cfg)
 
 
 def build_training_cmd(

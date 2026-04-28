@@ -15,6 +15,6 @@ dependencies:
       - datatrove
       - omegaconf
       - pyyaml
+      - tiktoken
       - tqdm
       - openpyxl
-

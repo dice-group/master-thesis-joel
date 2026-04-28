@@ -10,6 +10,7 @@ from .runtime import (
     _stage_signature,
 )
 from ..context import PipelineContext
+from ..tokenizer_manifest import load_tokenized_manifest_index
 
 
 def _prefix_path(prefix: str, suffix: str) -> Path:
@@ -17,8 +18,7 @@ def _prefix_path(prefix: str, suffix: str) -> Path:
     return path
 
 
-def _audit_megatron_gpt(ctx: PipelineContext) -> dict[str, object]:
-    manifest_path = ctx.tokenized_dir / "megatron_data_manifest.json"
+def _audit_megatron_manifest(manifest_path: Path) -> dict[str, object]:
     if not manifest_path.exists():
         raise SystemExit(f"audit: missing Megatron data manifest: {manifest_path}")
     manifest = _load_json(manifest_path)
@@ -46,6 +46,44 @@ def _audit_megatron_gpt(ctx: PipelineContext) -> dict[str, object]:
     if missing:
         raise SystemExit(f"audit: missing Megatron bin/idx files: {missing[:5]}")
     return payload
+
+
+def _audit_megatron_gpt(ctx: PipelineContext) -> dict[str, object]:
+    index = load_tokenized_manifest_index(ctx.tokenized_dir)
+    if index is None:
+        if ctx.args.dry_run and not (ctx.tokenized_dir / "megatron_data_manifest.json").exists():
+            return {
+                "stage": "audit",
+                "backend": "megatron_gpt",
+                "pass": True,
+                "dry_run": True,
+                "manifest": str(ctx.tokenized_dir / "megatron_data_manifest.json"),
+            }
+        return _audit_megatron_manifest(ctx.tokenized_dir / "megatron_data_manifest.json")
+
+    tokenizers = index.get("tokenizers", {})
+    if not isinstance(tokenizers, dict) or not tokenizers:
+        raise SystemExit(f"audit: invalid tokenized manifest index under {ctx.tokenized_dir}")
+
+    tokenizer_payloads: dict[str, object] = {}
+    for tokenizer_id, entry in sorted(tokenizers.items()):
+        if not isinstance(entry, dict):
+            raise SystemExit(f"audit: invalid tokenized manifest entry for {tokenizer_id}")
+        data_manifest = Path(str(entry.get("data_manifest", "")))
+        tokenizer_payloads[str(tokenizer_id)] = {
+            **_audit_megatron_manifest(data_manifest),
+            "tokenizer_model": entry.get("tokenizer_model", ""),
+            "vocab_size": entry.get("vocab_size", 0),
+        }
+
+    return {
+        "stage": "audit",
+        "backend": "megatron_gpt",
+        "pass": True,
+        "manifest_index": str(ctx.tokenized_dir / "tokenized_manifests.json"),
+        "tokenizer_count": len(tokenizer_payloads),
+        "tokenizers": tokenizer_payloads,
+    }
 
 
 def stage_audit(ctx: PipelineContext) -> None:

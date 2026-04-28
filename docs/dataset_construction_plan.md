@@ -167,7 +167,7 @@ Construct at least these proxy variants:
 
 All variants should use:
 
-- same tokenizer
+- same tokenizer policy inside a data-mixture comparison
 - same train/validation split policy
 - same training token budget
 - same model architecture
@@ -177,24 +177,36 @@ All variants should use:
 Only the data mixture should change unless the experiment explicitly says
 otherwise.
 
-### Phase 4: Tokenization And Audit
+### Phase 4: Tokenizer Training, Tokenization, And Audit
 
 For each release:
 
 1. sample documents at document level
 2. write stable per-source/per-language JSONL shards
-3. convert to Megatron GPT `bin/idx`
-4. write `megatron_data_manifest.json`
-5. audit:
+3. train the configured tokenizer family on the sampled training documents
+   from scratch using an explicit tokenizer recipe. The initial
+   architecture-faithful comparison uses 64k vocabularies for every tokenizer
+   family.
+4. write `tokenizer_manifest.json`
+5. convert to Megatron GPT `bin/idx` once per tokenizer, forwarding
+   tokenizer-specific settings such as `trust_remote_code`
+6. write per-tokenizer `megatron_data_manifest.json` files and the aggregate
+   `tokenized_manifests.json`
+7. audit:
    - prefix files exist
    - per-language document counts
    - per-language token counts
+   - tokenizer path and vocabulary size lineage
    - source/domain percentages
    - up/downsampling extremes
    - duplicated document estimates
    - contamination checks
 
 The training stage must consume only frozen release manifests.
+
+Do not use instruction-model tokenizer directories as the default tokenizer
+source for from-scratch pretraining. Existing Hugging Face tokenizers may be
+used only for explicit compatibility smokes or controlled ablations.
 
 ### Phase 5: Proxy Training And Promotion
 

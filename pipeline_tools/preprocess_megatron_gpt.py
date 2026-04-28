@@ -125,6 +125,7 @@ def main() -> int:
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--tokenizer-type", default="HuggingFaceTokenizer")
     parser.add_argument("--tokenizer-model", required=True)
+    parser.add_argument("--trust-remote-code", action="store_true")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--append-eod", action="store_true")
     parser.add_argument("--log-interval", type=int, default=1000)
@@ -193,6 +194,8 @@ def main() -> int:
                         str(int(args.log_interval)),
                     ]
                 )
+                if args.trust_remote_code:
+                    cmd.append("--trust-remote-code")
                 if args.append_eod:
                     cmd.append("--append-eod")
                 env = dict(os.environ)
@@ -214,6 +217,7 @@ def main() -> int:
         "format": "megatron_gpt",
         "tokenizer_type": args.tokenizer_type,
         "tokenizer_model": args.tokenizer_model,
+        "trust_remote_code": bool(args.trust_remote_code),
         "blend_weight_policy": args.blend_weight_policy,
         "languages": languages,
         "prefixes": [prefix_by_language[language] for language in languages],

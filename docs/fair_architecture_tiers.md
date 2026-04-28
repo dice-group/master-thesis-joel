@@ -65,10 +65,35 @@ token. Active parameters, FLOPs/token, and throughput still need to be reported
 separately because MoE, MLA, Mamba, and MTP mechanisms have different active
 compute profiles.
 
-All tiers keep the same fixture data, tokenizer, sequence length, batch shape,
-optimizer settings, run length, and artifact collection. The intention is to
-isolate whether each architecture can run end to end before increasing data
-quality and token budget.
+The original fair-smoke tiers keep the same fixture data, tokenizer, sequence
+length, batch shape, optimizer settings, run length, and artifact collection.
+The intention is to isolate whether each architecture can run end to end before
+increasing data quality and token budget.
+
+Tokenizer-aware profiles add one extra stage:
+
+```text
+sample -> tokenizer_train -> tokenize -> audit -> train -> benchmark -> summary
+```
+
+`bridge_arch_fair_t1_tokenizer_5step_all_local` trains all tokenizer variants
+from scratch on the sampled documents, converts the sampled corpus once per
+tokenizer into Megatron GPT `bin/idx` prefixes, and maps each architecture run
+to its configured tokenizer via `training.runs[*].tokenizer_id`.
+
+For the first architecture-faithful tokenizer comparison, all tokenizer
+families use a 64k model vocabulary. The current recipes are:
+
+- Qwen-like and generic dense/MoE: byte-level BPE
+- Gemma-like: SentencePiece-style Unigram with metaspace pre-tokenization
+- Nemotron-like: byte-level BPE
+- Kimi/tiktoken-like: byte-level BPE approximation until native tiktoken
+  training is implemented
+- DeepSeek-like: byte-level BPE
+
+Do not use already-trained instruction model tokenizers in this profile. Model
+repo tokenizers are allowed only in explicit compatibility or plumbing smoke
+profiles, not in the default from-scratch pretraining study path.
 
 ## T1 Parameter Confirmation
 
@@ -114,7 +139,7 @@ Fresh logs used for the confirmed counts live under
 `outputs/pipeline_runs/bridge_arch_fair_t1_balanced_5step_all_local/logs/train_runs/*/`
 with the timestamp `20260428-140828`.
 
-The smoke settings are:
+The shared-tokenizer smoke settings are:
 
 - four-language fixture data
 - Qwen3 tokenizer
