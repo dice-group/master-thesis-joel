@@ -600,7 +600,7 @@
       "train": {
         "token_budget_tokens": 2000000000,
         "global_batch_size": 32,
-        "micro_batch_size": 4,
+        "micro_batch_size": 8,
         "log_interval": 20
       },
       "eval": {
@@ -615,6 +615,37 @@
       "baseline_id": "dense_gpt_fair_t1",
       "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_h100_local/summary.csv",
       "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_h100_local/gate.json"
+    }
+  },
+  "bridge_arch_fair_t1_tokenizer_h100_mbs8_probe_local": {
+    "extends": "bridge_arch_fair_t1_tokenizer_h100_probe_local",
+    "output_root": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_mbs8_probe_local",
+    "logs_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_mbs8_probe_local/logs",
+    "sample": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_probe_local/sampled"
+    },
+    "tokenizer_training": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_probe_local/tokenizers"
+    },
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_probe_local/tokenized_megatron"
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_mbs8_probe_local/runs",
+      "train": {
+        "train_iters": 10,
+        "global_batch_size": 32,
+        "micro_batch_size": 8,
+        "log_interval": 5
+      }
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_mbs8_probe_local/benchmarks"
+    },
+    "summary": {
+      "baseline_id": "dense_gpt_fair_t1",
+      "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_mbs8_probe_local/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_mbs8_probe_local/gate.json"
     }
   },
   "bridge_arch_fair_t2_local": {

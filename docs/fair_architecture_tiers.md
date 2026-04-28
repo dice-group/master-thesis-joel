@@ -102,7 +102,9 @@ probe for the tokenizer-aware T1 architecture matrix. It intentionally differs
 from the 5-step correctness smoke:
 
 - sequence length is raised from 128 to 4096 to avoid host-bound tiny batches
-- global batch size is raised from 4 to 32, with micro batch size 4
+- global batch size is raised from 4 to 32; the conservative probe uses micro
+  batch size 4 and the validated high-utilization probe/final local 2B profile
+  use micro batch size 8
 - precision is BF16 mixed precision instead of local FP32 smoke mode
 - Transformer Engine is enabled, with TE unfused attention selected on this
   host because TE fused attention currently sees both CUDA 12 and CUDA 13
@@ -126,6 +128,15 @@ sets `training.train.token_budget_tokens=2000000000`. At 4096 sequence length
 and global batch size 32, this resolves to roughly 15,259 optimizer iterations
 per architecture. The final wall-clock estimate should be refreshed from the
 latest H100 probe logs before launching the full 9-run sequence.
+
+`bridge_arch_fair_t1_tokenizer_h100_mbs8_probe_local` reuses the validated
+4096-token data and per-architecture scratch tokenizers from the conservative
+probe, but runs the full 9-architecture matrix with micro batch size 8. On the
+local H100, micro batch size 16 and 32 both OOMed on the DeepSeek MLA-MoE-MTP
+proxy because the 4096 sequence length, 64k vocab, and MTP/cross-entropy
+activations require too much memory. Micro batch size 8 completed for all 9
+runs and is therefore the current local setting for
+`bridge_arch_fair_t1_tokenizer_2b_h100_local`.
 
 The H100 profiles are still T1 proxy-model profiles. They optimize the local
 training launch and token throughput; they do not change the architecture
