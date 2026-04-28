@@ -15,6 +15,11 @@ ITER_RE = re.compile(
     r"elapsed time per iteration \(ms\): (?P<ms>[0-9.]+).*?"
     r"global batch size:\s*(?P<gbs>\d+)"
 )
+MEM_RE = re.compile(
+    r"mem-max-allocated-gigabytes:\s*(?P<allocated>[0-9.]+).*?"
+    r"mem-max-reserved-gigabytes:\s*(?P<reserved>[0-9.]+)"
+)
+MFU_RE = re.compile(r"GPU utilization:\s*(?P<mfu>[0-9.]+)MODEL_TFLOP/s/GPU")
 
 
 def _latest_train_logs(logs_root: Path) -> dict[str, Path]:
@@ -34,15 +39,29 @@ def _rows(logs_root: Path, seq_length: int, warmup_iters: int) -> list[dict[str,
     for run_id, path in sorted(_latest_train_logs(logs_root).items()):
         values: list[float] = []
         batch_sizes: list[int] = []
+        max_allocated_gb: float | None = None
+        max_reserved_gb: float | None = None
+        mfu_values: list[float] = []
         for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
             match = ITER_RE.search(line)
-            if not match:
-                continue
-            iteration = int(match.group("iter"))
-            if iteration <= warmup_iters:
-                continue
-            values.append(float(match.group("ms")))
-            batch_sizes.append(int(match.group("gbs")))
+            if match:
+                iteration = int(match.group("iter"))
+                if iteration > warmup_iters:
+                    values.append(float(match.group("ms")))
+                    batch_sizes.append(int(match.group("gbs")))
+            mem_match = MEM_RE.search(line)
+            if mem_match:
+                max_allocated_gb = max(
+                    max_allocated_gb or 0.0,
+                    float(mem_match.group("allocated")),
+                )
+                max_reserved_gb = max(
+                    max_reserved_gb or 0.0,
+                    float(mem_match.group("reserved")),
+                )
+            mfu_match = MFU_RE.search(line)
+            if mfu_match:
+                mfu_values.append(float(mfu_match.group("mfu")))
         if not values:
             continue
         mean_ms = statistics.mean(values)
@@ -50,6 +69,7 @@ def _rows(logs_root: Path, seq_length: int, warmup_iters: int) -> list[dict[str,
         global_batch_size = batch_sizes[-1]
         mean_tokens_per_second = global_batch_size * seq_length / (mean_ms / 1000.0)
         median_tokens_per_second = global_batch_size * seq_length / (median_ms / 1000.0)
+        mean_mfu = statistics.mean(mfu_values) if mfu_values else None
         rows.append(
             {
                 "run_id": run_id,
@@ -60,6 +80,9 @@ def _rows(logs_root: Path, seq_length: int, warmup_iters: int) -> list[dict[str,
                 "median_step_ms": round(median_ms, 3),
                 "mean_tokens_per_second": round(mean_tokens_per_second, 2),
                 "median_tokens_per_second": round(median_tokens_per_second, 2),
+                "max_allocated_gb": round(max_allocated_gb, 3) if max_allocated_gb is not None else "",
+                "max_reserved_gb": round(max_reserved_gb, 3) if max_reserved_gb is not None else "",
+                "mean_model_tflops_per_gpu": round(mean_mfu, 2) if mean_mfu is not None else "",
                 "log_path": str(path),
             }
         )
@@ -86,7 +109,10 @@ def main() -> int:
         print(
             f"{row['run_id']}: "
             f"{row['median_tokens_per_second']} tok/s "
-            f"(median {row['median_step_ms']} ms/step, counted {row['steps_counted']} steps)"
+            f"(median {row['median_step_ms']} ms/step, "
+            f"max_alloc={row['max_allocated_gb']} GB, "
+            f"max_reserved={row['max_reserved_gb']} GB, "
+            f"counted {row['steps_counted']} steps)"
         )
     return 0
 

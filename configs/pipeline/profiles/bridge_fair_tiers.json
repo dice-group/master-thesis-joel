@@ -606,7 +606,33 @@
       "eval": {
         "eval_interval": 1000,
         "eval_iters": 0
-      }
+      },
+      "runs": [
+        {
+          "id": "dense_gpt_fair_t1",
+          "train": {
+            "micro_batch_size": 16
+          }
+        },
+        {
+          "id": "generic_moe_fair_t1",
+          "train": {
+            "micro_batch_size": 16
+          }
+        },
+        {
+          "id": "qwen3_30b_a3b_moe_fair_t1",
+          "train": {
+            "micro_batch_size": 16
+          }
+        },
+        {
+          "id": "qwen3_235b_a22b_moe_fair_t1",
+          "train": {
+            "micro_batch_size": 16
+          }
+        }
+      ]
     },
     "benchmark": {
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_h100_local/benchmarks"
@@ -646,6 +672,44 @@
       "baseline_id": "dense_gpt_fair_t1",
       "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_mbs8_probe_local/summary.csv",
       "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_mbs8_probe_local/gate.json"
+    }
+  },
+  "bridge_arch_fair_t1_tokenizer_h100_mbs16_probe_local": {
+    "extends": "bridge_arch_fair_t1_tokenizer_h100_mbs8_probe_local",
+    "output_root": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_mbs16_probe_local",
+    "logs_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_mbs16_probe_local/logs",
+    "training": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_mbs16_probe_local/runs",
+      "train": {
+        "micro_batch_size": 16
+      }
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_mbs16_probe_local/benchmarks"
+    },
+    "summary": {
+      "baseline_id": "dense_gpt_fair_t1",
+      "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_mbs16_probe_local/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_mbs16_probe_local/gate.json"
+    }
+  },
+  "bridge_arch_fair_t1_tokenizer_h100_mbs32_probe_local": {
+    "extends": "bridge_arch_fair_t1_tokenizer_h100_mbs8_probe_local",
+    "output_root": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_mbs32_probe_local",
+    "logs_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_mbs32_probe_local/logs",
+    "training": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_mbs32_probe_local/runs",
+      "train": {
+        "micro_batch_size": 32
+      }
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_mbs32_probe_local/benchmarks"
+    },
+    "summary": {
+      "baseline_id": "dense_gpt_fair_t1",
+      "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_mbs32_probe_local/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_mbs32_probe_local/gate.json"
     }
   },
   "bridge_arch_fair_t2_local": {

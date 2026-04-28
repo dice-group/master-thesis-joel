@@ -138,6 +138,26 @@ activations require too much memory. Micro batch size 8 completed for all 9
 runs and is therefore the current local setting for
 `bridge_arch_fair_t1_tokenizer_2b_h100_local`.
 
+The follow-up per-architecture sweep keeps `global_batch_size=32` fixed and
+varies only `micro_batch_size`, so optimizer batch semantics remain comparable.
+On 2026-04-29, the local H100 result was:
+
+| run_id | selected micro batch | reason |
+| --- | ---: | --- |
+| `dense_gpt_fair_t1` | 16 | fastest passing setting; `mbs32` OOM |
+| `generic_moe_fair_t1` | 16 | fastest passing setting; `mbs32` OOM |
+| `qwen3_dense_fair_t1` | 8 | `mbs16` OOM |
+| `qwen3_30b_a3b_moe_fair_t1` | 16 | fastest passing setting; `mbs32` OOM |
+| `qwen3_235b_a22b_moe_fair_t1` | 16 | fastest passing setting; `mbs32` OOM |
+| `gemma3_fair_t1` | 8 | `mbs16` OOM |
+| `nemotron_hybrid_fair_t1` | 8 | `mbs16` OOM |
+| `kimi_k25_mla_moe_fair_t1` | 8 | `mbs16` OOM |
+| `deepseek_v3_mla_moe_mtp_fair_t1` | 8 | `mbs16` OOM |
+
+The selected 2B H100 profile uses `micro_batch_size=8` as the shared default
+and applies run-level `micro_batch_size=16` overrides for the four architectures
+that passed and improved at that setting.
+
 The H100 profiles are still T1 proxy-model profiles. They optimize the local
 training launch and token throughput; they do not change the architecture
 mechanisms being compared.
