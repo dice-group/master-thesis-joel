@@ -95,6 +95,42 @@ Do not use already-trained instruction model tokenizers in this profile. Model
 repo tokenizers are allowed only in explicit compatibility or plumbing smoke
 profiles, not in the default from-scratch pretraining study path.
 
+## H100 Throughput Profiles
+
+`bridge_arch_fair_t1_tokenizer_h100_probe_local` is the local H100 throughput
+probe for the tokenizer-aware T1 architecture matrix. It intentionally differs
+from the 5-step correctness smoke:
+
+- sequence length is raised from 128 to 4096 to avoid host-bound tiny batches
+- global batch size is raised from 4 to 32, with micro batch size 4
+- precision is BF16 mixed precision instead of local FP32 smoke mode
+- Transformer Engine is enabled, with TE unfused attention selected on this
+  host because TE fused attention currently sees both CUDA 12 and CUDA 13
+  runtimes in the local environment
+- the launcher prefers Bridge `.venv` CUDA libraries so local CUDA 12
+  Bridge/Transformer Engine wheels do not mix with host or conda CUDA 13
+  runtimes
+- masked softmax fusion is disabled because this local Bridge venv does not
+  currently provide `scaled_masked_softmax_cuda`
+- tokenization writes 4096-token Megatron GPT samples
+- evaluation is disabled during the probe
+- logging is less frequent to reduce per-step overhead
+
+This follows the local interpretation of NVIDIA Megatron Bridge performance
+guidance: small hidden sizes and short sequence lengths can make jobs
+host-bound; H100 training should use low precision, enough tokens per step, and
+optimized attention/Transformer Engine paths where they validate.
+
+`bridge_arch_fair_t1_tokenizer_2b_h100_local` uses the same H100 settings but
+sets `training.train.token_budget_tokens=2000000000`. At 4096 sequence length
+and global batch size 32, this resolves to roughly 15,259 optimizer iterations
+per architecture. The final wall-clock estimate should be refreshed from the
+latest H100 probe logs before launching the full 9-run sequence.
+
+The H100 profiles are still T1 proxy-model profiles. They optimize the local
+training launch and token throughput; they do not change the architecture
+mechanisms being compared.
+
 ## T1 Parameter Confirmation
 
 On 2026-04-28, five T1 recipes were run as real local single-H100 Bridge

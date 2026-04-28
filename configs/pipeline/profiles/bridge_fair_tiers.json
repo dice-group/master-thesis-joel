@@ -514,6 +514,109 @@
       "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_qwen_fallback_5step_all_local/gate.json"
     }
   },
+  "bridge_arch_fair_t1_tokenizer_h100_probe_local": {
+    "extends": "bridge_arch_fair_t1_tokenizer_5step_all_local",
+    "output_root": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_probe_local",
+    "logs_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_probe_local/logs",
+    "runtime": {
+      "env": {
+        "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
+        "BRIDGE_PREFER_VENV_CUDA_LIBS": "1",
+        "CUDA_DEVICE_MAX_CONNECTIONS": "1",
+        "NVTE_FLASH_ATTN": "0",
+        "NVTE_FUSED_ATTN": "0",
+        "NVTE_UNFUSED_ATTN": "1",
+        "UV_CACHE_DIR": "/local/joeldag/uv-cache",
+        "TMPDIR": "/local/joeldag/tmp",
+        "TMP": "/local/joeldag/tmp",
+        "TEMP": "/local/joeldag/tmp"
+      }
+    },
+    "sample": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_probe_local/sampled"
+    },
+    "tokenizer_training": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_probe_local/tokenizers",
+      "max_samples": 4096
+    },
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_probe_local/tokenized_megatron",
+      "num_proc": 8,
+      "workers": 8,
+      "max_length": 4096
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_probe_local/runs",
+      "seq_length": 4096,
+      "train": {
+        "train_iters": 30,
+        "global_batch_size": 32,
+        "micro_batch_size": 4,
+        "log_interval": 5
+      },
+      "eval": {
+        "eval_interval": 30,
+        "eval_iters": 0
+      },
+      "overrides": [
+        "mixed_precision=bf16_mixed",
+        "model.transformer_impl=transformer_engine",
+        "model.attention_backend=unfused",
+        "model.masked_softmax_fusion=false",
+        "model.cross_entropy_loss_fusion=true",
+        "model.gradient_accumulation_fusion=false",
+        "model.cuda_graph_impl=none",
+        "dist.distributed_backend=nccl",
+        "profiling.record_memory_history=false",
+        "ddp.use_distributed_optimizer=false",
+        "optimizer.use_distributed_optimizer=false",
+        "dataset.split='1,0,0'"
+      ]
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_probe_local/benchmarks"
+    },
+    "summary": {
+      "baseline_id": "dense_gpt_fair_t1",
+      "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_probe_local/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_probe_local/gate.json"
+    }
+  },
+  "bridge_arch_fair_t1_tokenizer_2b_h100_local": {
+    "extends": "bridge_arch_fair_t1_tokenizer_h100_probe_local",
+    "output_root": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_h100_local",
+    "logs_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_h100_local/logs",
+    "sample": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_h100_local/sampled"
+    },
+    "tokenizer_training": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_h100_local/tokenizers"
+    },
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_h100_local/tokenized_megatron"
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_h100_local/runs",
+      "train": {
+        "token_budget_tokens": 2000000000,
+        "global_batch_size": 32,
+        "micro_batch_size": 4,
+        "log_interval": 20
+      },
+      "eval": {
+        "eval_interval": 1000,
+        "eval_iters": 0
+      }
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_h100_local/benchmarks"
+    },
+    "summary": {
+      "baseline_id": "dense_gpt_fair_t1",
+      "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_h100_local/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_h100_local/gate.json"
+    }
+  },
   "bridge_arch_fair_t2_local": {
     "output_root": "outputs/pipeline_runs/bridge_arch_fair_t2_local",
     "language_map_path": "configs/pg_language_groupings/bridge_smoke_4lang.json",

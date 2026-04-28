@@ -25,6 +25,33 @@ import time
 from pathlib import Path
 
 
+def _prepend_bridge_venv_cuda_libs(env: dict[str, str], bridge_root: Path) -> None:
+    """Prefer CUDA libraries bundled with the Bridge venv.
+
+    The local H100 host exposes a CUDA 13 toolkit, while the Bridge venv is
+    built against CUDA 12 wheels. Transformer Engine fused kernels fail when
+    both libcudart major versions are visible in one process, so H100 profiles
+    can opt in to this path isolation without hard-coding machine paths.
+    """
+    if str(env.get("BRIDGE_PREFER_VENV_CUDA_LIBS", "")).strip() != "1":
+        return
+
+    lib_root = bridge_root / ".venv" / "lib"
+    lib_dirs = [
+        path
+        for path in sorted(lib_root.glob("python*/site-packages/nvidia/*/lib"))
+        if path.is_dir()
+    ]
+    if not lib_dirs:
+        return
+
+    existing = str(env.get("LD_LIBRARY_PATH", "")).strip()
+    entries = [str(path) for path in lib_dirs]
+    if existing:
+        entries.append(existing)
+    env["LD_LIBRARY_PATH"] = ":".join(entries)
+
+
 def _load_manifest(path: Path) -> dict:
     if not path.exists():
         raise SystemExit(f"Missing Megatron data manifest: {path}")
@@ -132,6 +159,7 @@ def main() -> int:
         f"{bridge_root / '3rdparty' / 'Megatron-LM'}:"
         f"{env.get('PYTHONPATH', '')}"
     )
+    _prepend_bridge_venv_cuda_libs(env, bridge_root)
 
     started = time.time()
     (output_dir / "bridge_command.json").write_text(
