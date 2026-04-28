@@ -125,9 +125,25 @@ optimized attention/Transformer Engine paths where they validate.
 
 `bridge_arch_fair_t1_tokenizer_2b_h100_local` uses the same H100 settings but
 sets `training.train.token_budget_tokens=2000000000`. At 4096 sequence length
-and global batch size 32, this resolves to roughly 15,259 optimizer iterations
-per architecture. The final wall-clock estimate should be refreshed from the
-latest H100 probe logs before launching the full 9-run sequence.
+and global batch size 128, this resolves to roughly 3,815 optimizer iterations
+per architecture. `generic_moe_fair_t1` is the exception and stays at global
+batch size 32, resolving to roughly 15,259 optimizer iterations, because larger
+global batches were unstable in the local H100 sweep.
+
+`bridge_arch_fair_t1_tokenizer_2b_h100_local` is still fixture-backed unless a
+real sample source is selected. For the first real-data local run, use
+`bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local`. That profile switches
+to the 200-language map, plans a FineWeb2 alpha-smoothed sample from
+`data_prep/base_data/fineweb2-language-distribution.csv`, targets about
+2.84M documents as a rough 2B-token-scale sample, trains all scratch 64k
+tokenizer families on the sampled data (`max_samples=0`), tokenizes each
+tokenizer family separately, and then runs the same optimized 9-architecture
+training matrix.
+
+The FineWeb2 profile is a real-data bootstrap, not the final SOTA corpus
+recipe. It currently uses FineWeb2 only; the capability-anchor and
+English/math/code sources remain separate planned work before a final
+frontier-style pretraining corpus can be called complete.
 
 `bridge_arch_fair_t1_tokenizer_h100_mbs8_probe_local` reuses the validated
 4096-token data and per-architecture scratch tokenizers from the conservative
@@ -157,6 +173,34 @@ On 2026-04-29, the local H100 result was:
 The selected 2B H100 profile uses `micro_batch_size=8` as the shared default
 and applies run-level `micro_batch_size=16` overrides for the four architectures
 that passed and improved at that setting.
+
+A wider local H100 sweep on 2026-04-29 then varied global batch size,
+activation recompute, fused-kernel probes, and a 2048-context diagnostic. The
+4096-context profile keeps the architecture-comparison context length fixed and
+uses the best stable per-model 4096 setting:
+
+| run_id | global batch | micro batch | median tok/s | max allocated GB | note |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `dense_gpt_fair_t1` | 128 | 16 | 121,374 | 76.212 | GBS 64/128 tied with GBS 32; 128 chosen for throughput profile |
+| `generic_moe_fair_t1` | 32 | 16 | 115,309 | 75.629 | GBS 64 hit NaN loss; GBS 128 hit NCCL CUDA allocation failure |
+| `qwen3_dense_fair_t1` | 128 | 8 | 86,007 | 45.249 | GBS 128 slightly best; `mbs16` OOM in prior probe |
+| `qwen3_30b_a3b_moe_fair_t1` | 128 | 16 | 131,532 | 66.722 | best 4096-context result |
+| `qwen3_235b_a22b_moe_fair_t1` | 128 | 16 | 127,375 | 70.497 | best 4096-context result |
+| `gemma3_fair_t1` | 128 | 8 | 115,233 | 38.473 | GBS 128 slightly best; `mbs16` OOM in prior probe |
+| `nemotron_hybrid_fair_t1` | 128 | 8 | 92,768 | 53.799 | GBS 128 slightly best; `mbs16` OOM in prior probe |
+| `kimi_k25_mla_moe_fair_t1` | 128 | 8 | 93,003 | 46.977 | GBS 128 clearly best among 4096 candidates |
+| `deepseek_v3_mla_moe_mtp_fair_t1` | 128 | 8 | 72,104 | 60.192 | GBS 128 best among 4096 candidates |
+
+Disabling activation recompute did not materially improve the 4096-context
+runs, so the profile keeps the simpler existing setting. The 2048-context
+diagnostic improved several dense/hybrid runs but changed the modeling context
+length and reduced memory pressure; it is therefore not used for the 2B
+comparison profile.
+
+Fused-kernel probes are not enabled in the local profile. TE fused attention
+failed with mixed CUDA runtime libraries (`libcudart.so.12` and
+`libcudart.so.13`), and gradient accumulation fusion failed because the
+`fused_weight_gradient_mlp_cuda` Apex extension is not installed.
 
 The H100 profiles are still T1 proxy-model profiles. They optimize the local
 training launch and token throughput; they do not change the architecture

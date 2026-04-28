@@ -590,7 +590,8 @@
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_h100_local/sampled"
     },
     "tokenizer_training": {
-      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_h100_local/tokenizers"
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_h100_local/tokenizers",
+      "max_samples": 0
     },
     "tokenization": {
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_h100_local/tokenized_megatron"
@@ -599,7 +600,7 @@
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_h100_local/runs",
       "train": {
         "token_budget_tokens": 2000000000,
-        "global_batch_size": 32,
+        "global_batch_size": 128,
         "micro_batch_size": 8,
         "log_interval": 20
       },
@@ -617,6 +618,7 @@
         {
           "id": "generic_moe_fair_t1",
           "train": {
+            "global_batch_size": 32,
             "micro_batch_size": 16
           }
         },
@@ -641,6 +643,49 @@
       "baseline_id": "dense_gpt_fair_t1",
       "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_h100_local/summary.csv",
       "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_h100_local/gate.json"
+    }
+  },
+  "bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local": {
+    "extends": "bridge_arch_fair_t1_tokenizer_2b_h100_local",
+    "output_root": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local",
+    "logs_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local/logs",
+    "language_map_path": "configs/pg_language_groupings/200_languages_grouping.json",
+    "sample": {
+      "enabled": true,
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local/sampled",
+      "source_type": "fineweb_datatrove",
+      "availability_csv": "data_prep/base_data/fineweb2-language-distribution.csv",
+      "languages": [],
+      "max_languages": 0,
+      "target_docs_per_language": 25000,
+      "max_total_documents": 2842060,
+      "fairness_policy": "alpha_smoothing",
+      "alpha": 0.3,
+      "availability_split": "train",
+      "auto_adjust_target_to_min_available": false,
+      "allow_upsample": false,
+      "fail_on_missing": true,
+      "max_sample_per_language": 0,
+      "num_proc": 8,
+      "seed": 42
+    },
+    "tokenizer_training": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local/tokenizers",
+      "max_samples": 0
+    },
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local/tokenized_megatron"
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local/runs"
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local/benchmarks"
+    },
+    "summary": {
+      "baseline_id": "dense_gpt_fair_t1",
+      "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local/gate.json"
     }
   },
   "bridge_arch_fair_t1_tokenizer_h100_mbs8_probe_local": {
