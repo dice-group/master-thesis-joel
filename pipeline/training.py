@@ -16,6 +16,26 @@ if TYPE_CHECKING:
 _BRIDGE_BACKENDS = {"megatron_bridge", "bridge"}
 
 
+def _as_positive_int(value: Any) -> int | None:
+    if value in (None, ""):
+        return None
+    parsed = int(value)
+    return parsed if parsed > 0 else None
+
+
+def _resolve_train_iters(*, train: dict[str, Any], common: dict[str, Any], global_batch_size: int, seq_length: int) -> int:
+    token_budget = _as_positive_int(
+        train.get(
+            "token_budget_tokens",
+            train.get("token_budget", common.get("token_budget_tokens", common.get("token_budget"))),
+        )
+    )
+    if token_budget is not None:
+        tokens_per_iter = max(1, int(global_batch_size) * int(seq_length))
+        return max(1, (token_budget + tokens_per_iter - 1) // tokens_per_iter)
+    return int(train.get("train_iters", train.get("max_steps", common.get("train_iters", 10))) or 10)
+
+
 def _is_bridge_backend(common: dict[str, Any], run_cfg: dict[str, Any]) -> bool:
     backend = str(run_cfg.get("backend", common.get("backend", "megatron_bridge"))).strip().lower()
     return backend in _BRIDGE_BACKENDS
@@ -39,9 +59,14 @@ def _bridge_training_cmd(
     dataset = str(run_cfg.get("dataset", common.get("dataset", "llm-pretrain")))
     nproc_per_node = int(run_cfg.get("nproc_per_node", common.get("nproc_per_node", 1)))
     seq_length = int(run_cfg.get("seq_length", common.get("seq_length", train.get("seq_length", 512))))
-    train_iters = int(train.get("train_iters", train.get("max_steps", common.get("train_iters", 10))) or 10)
     global_batch_size = int(train.get("global_batch_size", train.get("global_batch", 4)))
     micro_batch_size = int(train.get("micro_batch_size", train.get("micro_batch", 1)))
+    train_iters = _resolve_train_iters(
+        train=train,
+        common=common,
+        global_batch_size=global_batch_size,
+        seq_length=seq_length,
+    )
     eval_interval = int(eval_cfg.get("eval_interval", eval_cfg.get("eval_steps", max(1, train_iters))))
     eval_iters = int(eval_cfg.get("eval_iters", 1))
     log_interval = int(train.get("log_interval", train.get("logging_steps", 1)))

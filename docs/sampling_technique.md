@@ -187,6 +187,41 @@ Phase 4: 500+ language expansion
 
 ## Current Implementation Notes
 
+## Current T1 Chinchilla Decision
+
+For the first real T1 architecture comparison, use one fixed dataset mixture
+for all architectures:
+
+- model scale: about 100M trainable parameters
+- token budget: 2B training tokens
+- sampling family: `balanced_frontier`
+- initial architecture set:
+  - `dense_gpt_fair_t1`
+  - `generic_moe_fair_t1`
+  - `qwen3_dense_fair_t1`
+  - `qwen3_30b_a3b_moe_fair_t1`
+  - `gemma3_fair_t1`
+
+The reason to start with `balanced_frontier` is fairness: architecture
+comparisons should change only the architecture while keeping data fixed.
+Balanced-frontier is the middle policy between capability anchoring and
+multilingual coverage, so it is the least biased first default.
+
+The other sampling families remain active ablations:
+
+- `capability_anchor`: check whether English/math/code quality preserves
+  benchmark capability better.
+- `multilingual_heavy`: check whether stronger multilingual share improves
+  language coverage without collapsing general capability.
+- `low_resource_boosted`: stress low-resource coverage and upsampling risk.
+- `domain_heavy_reasoning`: stress math/code/STEM/reasoning density.
+
+Do not run all five architectures across all five data variants as the first
+2B pass. That would mix two questions and multiply the run matrix. The first
+matrix should be five architectures on one balanced-frontier 2B release. Then
+run data-mixture ablations on one dense baseline and one strongest sparse or
+hybrid candidate.
+
 The first implementation supports `local_jsonl` sources and manual availability
 records. This is enough to validate pipeline behavior without large downloads.
 Future adapters should add DataTrove/FineWeb2 and Hugging Face streaming

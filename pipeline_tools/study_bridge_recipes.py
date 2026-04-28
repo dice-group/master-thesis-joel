@@ -68,6 +68,7 @@ from megatron.bridge.training.config import ConfigContainer
 
 FAIR_TIER_SPECS = {
     "t1": {
+        "target_total_params": 100_000_000,
         "num_layers": 4,
         "hidden_size": 384,
         "ffn_hidden_size": 1024,
@@ -82,6 +83,7 @@ FAIR_TIER_SPECS = {
         "deepseek_topk": 2,
     },
     "t2": {
+        "target_total_params": 300_000_000,
         "num_layers": 8,
         "hidden_size": 512,
         "ffn_hidden_size": 1536,
@@ -96,6 +98,7 @@ FAIR_TIER_SPECS = {
         "deepseek_topk": 2,
     },
     "t3": {
+        "target_total_params": 1_000_000_000,
         "num_layers": 12,
         "hidden_size": 768,
         "ffn_hidden_size": 2048,
@@ -108,6 +111,164 @@ FAIR_TIER_SPECS = {
         "mla_experts": 16,
         "kimi_topk": 8,
         "deepseek_topk": 2,
+    },
+}
+
+
+FAIR_TIER_ARCH_SPECS = {
+    # Total-trainable-parameter targets are approximate because the model
+    # families have different attention, routing, MTP, and embedding semantics.
+    # The fair tiers intentionally prefer matching total trainable parameters
+    # over preserving every native-family dimension.
+    "t1": {
+        "dense": {"num_layers": 6, "hidden_size": 512, "ffn_hidden_size": 2560, "num_attention_heads": 8},
+        "generic_moe": {
+            "num_layers": 6,
+            "hidden_size": 512,
+            "ffn_hidden_size": 1280,
+            "num_attention_heads": 8,
+            "generic_moe_experts": 2,
+        },
+        "qwen3_dense": {
+            "num_layers": 8,
+            "hidden_size": 512,
+            "ffn_hidden_size": 1280,
+            "num_attention_heads": 8,
+            "num_query_groups": 4,
+        },
+        "qwen3_moe": {
+            "num_layers": 4,
+            "hidden_size": 512,
+            "ffn_hidden_size": 512,
+            "num_attention_heads": 8,
+            "num_query_groups": 4,
+            "qwen_moe_experts": 6,
+        },
+        "gemma3": {
+            "num_layers": 4,
+            "hidden_size": 512,
+            "ffn_hidden_size": 1280,
+            "num_attention_heads": 8,
+            "num_query_groups": 4,
+            "gemma_ffn_multiplier": 2,
+        },
+        "nemotron_hybrid": {
+            "num_layers": 8,
+            "hidden_size": 512,
+            "ffn_hidden_size": 1536,
+            "num_attention_heads": 8,
+            "num_query_groups": 4,
+            "mamba_num_groups": 4,
+        },
+        "mla_moe": {
+            "num_layers": 4,
+            "hidden_size": 384,
+            "ffn_hidden_size": 1024,
+            "num_attention_heads": 6,
+            "mla_experts": 8,
+            "kimi_topk": 4,
+            "deepseek_topk": 2,
+        },
+    },
+    "t2": {
+        "dense": {"num_layers": 8, "hidden_size": 1280, "ffn_hidden_size": 2560, "num_attention_heads": 10},
+        "generic_moe": {
+            "num_layers": 4,
+            "hidden_size": 1280,
+            "ffn_hidden_size": 1280,
+            "num_attention_heads": 10,
+            "generic_moe_experts": 6,
+        },
+        "qwen3_dense": {
+            "num_layers": 20,
+            "hidden_size": 896,
+            "ffn_hidden_size": 2176,
+            "num_attention_heads": 14,
+            "num_query_groups": 7,
+        },
+        "qwen3_moe": {
+            "num_layers": 4,
+            "hidden_size": 896,
+            "ffn_hidden_size": 896,
+            "num_attention_heads": 14,
+            "num_query_groups": 7,
+            "qwen_moe_experts": 16,
+        },
+        "gemma3": {
+            "num_layers": 12,
+            "hidden_size": 896,
+            "ffn_hidden_size": 2048,
+            "num_attention_heads": 14,
+            "num_query_groups": 7,
+            "gemma_ffn_multiplier": 2,
+        },
+        "nemotron_hybrid": {
+            "num_layers": 16,
+            "hidden_size": 1024,
+            "ffn_hidden_size": 3072,
+            "num_attention_heads": 16,
+            "num_query_groups": 8,
+            "mamba_num_groups": 8,
+        },
+        "mla_moe": {
+            "num_layers": 8,
+            "hidden_size": 512,
+            "ffn_hidden_size": 1536,
+            "num_attention_heads": 8,
+            "mla_experts": 12,
+            "kimi_topk": 4,
+            "deepseek_topk": 2,
+        },
+    },
+    "t3": {
+        "dense": {"num_layers": 16, "hidden_size": 1536, "ffn_hidden_size": 12288, "num_attention_heads": 24},
+        "generic_moe": {
+            "num_layers": 28,
+            "hidden_size": 896,
+            "ffn_hidden_size": 1280,
+            "num_attention_heads": 14,
+            "generic_moe_experts": 12,
+        },
+        "qwen3_dense": {
+            "num_layers": 12,
+            "hidden_size": 1536,
+            "ffn_hidden_size": 12288,
+            "num_attention_heads": 24,
+            "num_query_groups": 12,
+        },
+        "qwen3_moe": {
+            "num_layers": 4,
+            "hidden_size": 1280,
+            "ffn_hidden_size": 3200,
+            "num_attention_heads": 20,
+            "num_query_groups": 10,
+            "qwen_moe_experts": 16,
+        },
+        "gemma3": {
+            "num_layers": 10,
+            "hidden_size": 1536,
+            "ffn_hidden_size": 8192,
+            "num_attention_heads": 24,
+            "num_query_groups": 12,
+            "gemma_ffn_multiplier": 2,
+        },
+        "nemotron_hybrid": {
+            "num_layers": 24,
+            "hidden_size": 1536,
+            "ffn_hidden_size": 6144,
+            "num_attention_heads": 24,
+            "num_query_groups": 12,
+            "mamba_num_groups": 8,
+        },
+        "mla_moe": {
+            "num_layers": 12,
+            "hidden_size": 768,
+            "ffn_hidden_size": 2048,
+            "num_attention_heads": 12,
+            "mla_experts": 16,
+            "kimi_topk": 8,
+            "deepseek_topk": 2,
+        },
     },
 }
 
@@ -188,7 +349,11 @@ def _generic_dense_gpt_config(spec: dict[str, int]) -> ConfigContainer:
 def _generic_moe_gpt_config(spec: dict[str, int]) -> ConfigContainer:
     cfg = _generic_dense_gpt_config(spec)
     cfg.model.add_bias_linear = False
-    cfg.model.num_moe_experts = 4 if spec["hidden_size"] <= 384 else 8
+    cfg.model.num_moe_experts = spec.get(
+        "generic_moe_experts",
+        4 if spec["hidden_size"] <= 384 else 8,
+    )
+    cfg.model.moe_ffn_hidden_size = spec.get("generic_moe_ffn_hidden_size", spec["ffn_hidden_size"])
     cfg.model.moe_layer_freq = 1
     cfg.model.moe_router_topk = 1
     cfg.model.moe_router_pre_softmax = True
@@ -242,7 +407,7 @@ def _qwen3_moe_fair_config(spec: dict[str, int], *, topk_key: str) -> ConfigCont
     return _qwen3_moe_proxy_config(
         num_layers=spec["num_layers"],
         hidden_size=spec["hidden_size"],
-        ffn_hidden_size=spec["ffn_hidden_size"],
+        ffn_hidden_size=spec.get("qwen_moe_ffn_hidden_size", spec["ffn_hidden_size"]),
         num_attention_heads=spec["num_attention_heads"],
         num_query_groups=spec["num_query_groups"],
         num_moe_experts=spec["qwen_moe_experts"],
@@ -259,7 +424,7 @@ def _gemma3_fair_config(spec: dict[str, int]) -> ConfigContainer:
         num_attention_heads=spec["num_attention_heads"],
         num_query_groups=max(1, spec["num_query_groups"]),
         kv_channels=_kv_channels(spec),
-        ffn_hidden_size=spec["ffn_hidden_size"] * 2,
+        ffn_hidden_size=spec["ffn_hidden_size"] * spec.get("gemma_ffn_multiplier", 2),
         vocab_size=151936,
         seq_length=4096,
         window_size=512,
@@ -303,6 +468,7 @@ def _nemotron_hybrid_fair_config(spec: dict[str, int]) -> ConfigContainer:
         add_bias_linear=False,
         gated_linear_unit=False,
         position_embedding_type="none",
+        share_embeddings_and_output_weights=True,
         make_vocab_size_divisible_by=128,
         tensor_model_parallel_size=1,
         pipeline_model_parallel_size=1,
@@ -365,11 +531,14 @@ def _mla_moe_fair_config(
         qk_layernorm=kimi_style,
         hidden_dropout=0.0,
         attention_dropout=0.0,
-        share_embeddings_and_output_weights=False,
+        share_embeddings_and_output_weights=True,
         should_pad_vocab=True,
         num_moe_experts=spec["mla_experts"],
-        moe_ffn_hidden_size=max(256, spec["ffn_hidden_size"] // 4),
-        moe_shared_expert_intermediate_size=max(512, spec["ffn_hidden_size"] // 2),
+        moe_ffn_hidden_size=spec.get("mla_moe_ffn_hidden_size", max(256, spec["ffn_hidden_size"] // 4)),
+        moe_shared_expert_intermediate_size=spec.get(
+            "mla_shared_expert_intermediate_size",
+            max(512, spec["ffn_hidden_size"] // 2),
+        ),
         moe_layer_freq=[0] + [1] * (spec["num_layers"] - 1),
         moe_router_topk=spec["kimi_topk"] if kimi_style else spec["deepseek_topk"],
         moe_router_num_groups=1,
@@ -936,13 +1105,24 @@ def _tier_spec(tier: str) -> dict[str, int]:
         raise ValueError(f"Unknown fair tier: {tier}") from exc
 
 
-def _make_fair_recipe(name: str, tier: str, builder):
+def _arch_tier_spec(tier: str, arch: str) -> dict[str, int]:
+    spec = dict(_tier_spec(tier))
+    arch_specs = FAIR_TIER_ARCH_SPECS.get(tier, {})
+    spec.update(arch_specs.get(arch, {}))
+    return spec
+
+
+def _make_fair_recipe(name: str, tier: str, arch: str, builder):
     def _recipe() -> ConfigContainer:
-        return builder(_tier_spec(tier))
+        return builder(_arch_tier_spec(tier, arch))
 
     _recipe.__name__ = name
     _recipe.__qualname__ = name
-    _recipe.__doc__ = f"Return the {tier.upper()} fair-comparison config for {name.removesuffix('_pretrain_config')}."
+    target = _tier_spec(tier).get("target_total_params")
+    _recipe.__doc__ = (
+        f"Return the {tier.upper()} parameter-matched fair-comparison config for "
+        f"{name.removesuffix('_pretrain_config')} targeting about {target:,} trainable parameters."
+    )
     return _recipe
 
 
@@ -950,45 +1130,54 @@ for _tier_name in FAIR_TIER_SPECS:
     globals()[f"dense_gpt_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(
         f"dense_gpt_fair_{_tier_name}_pretrain_config",
         _tier_name,
+        "dense",
         _generic_dense_gpt_config,
     )
     globals()[f"generic_moe_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(
         f"generic_moe_fair_{_tier_name}_pretrain_config",
         _tier_name,
+        "generic_moe",
         _generic_moe_gpt_config,
     )
     globals()[f"qwen3_dense_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(
         f"qwen3_dense_fair_{_tier_name}_pretrain_config",
         _tier_name,
+        "qwen3_dense",
         _qwen3_dense_config,
     )
     globals()[f"qwen3_30b_a3b_moe_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(
         f"qwen3_30b_a3b_moe_fair_{_tier_name}_pretrain_config",
         _tier_name,
+        "qwen3_moe",
         lambda spec: _qwen3_moe_fair_config(spec, topk_key="qwen_moe_topk_small"),
     )
     globals()[f"qwen3_235b_a22b_moe_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(
         f"qwen3_235b_a22b_moe_fair_{_tier_name}_pretrain_config",
         _tier_name,
+        "qwen3_moe",
         lambda spec: _qwen3_moe_fair_config(spec, topk_key="qwen_moe_topk_large"),
     )
     globals()[f"gemma3_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(
         f"gemma3_fair_{_tier_name}_pretrain_config",
         _tier_name,
+        "gemma3",
         _gemma3_fair_config,
     )
     globals()[f"nemotron_hybrid_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(
         f"nemotron_hybrid_fair_{_tier_name}_pretrain_config",
         _tier_name,
+        "nemotron_hybrid",
         _nemotron_hybrid_fair_config,
     )
     globals()[f"kimi_k25_mla_moe_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(
         f"kimi_k25_mla_moe_fair_{_tier_name}_pretrain_config",
         _tier_name,
+        "mla_moe",
         lambda spec: _mla_moe_fair_config(spec, kimi_style=True, include_mtp=False),
     )
     globals()[f"deepseek_v3_mla_moe_mtp_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(
         f"deepseek_v3_mla_moe_mtp_fair_{_tier_name}_pretrain_config",
         _tier_name,
+        "mla_moe",
         lambda spec: _mla_moe_fair_config(spec, kimi_style=False, include_mtp=True),
     )

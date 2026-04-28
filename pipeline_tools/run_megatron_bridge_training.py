@@ -84,6 +84,16 @@ def main() -> int:
             "-m",
             "torch.distributed.run",
             f"--nproc_per_node={int(args.nproc_per_node)}",
+        ]
+    )
+    master_addr = str(os.environ.get("MASTER_ADDR", "")).strip()
+    master_port = str(os.environ.get("MASTER_PORT", "")).strip()
+    if master_addr:
+        cmd.append(f"--master_addr={master_addr}")
+    if master_port:
+        cmd.append(f"--master_port={master_port}")
+    cmd.extend(
+        [
             str(run_recipe),
             "--recipe",
             str(args.recipe),

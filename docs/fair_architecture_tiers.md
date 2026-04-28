@@ -40,19 +40,81 @@ The profile definitions live in
 
 The tiers are engineering gates, not final quality comparisons.
 
-- T1: smallest common shape for fast architecture bring-up.
-- T2: intermediate local-H100 scale to catch memory and routing issues.
-- T3: larger local-H100 proxy before moving to real data and cluster budgets.
+- T1: about 100M trainable parameters.
+- T2: about 300M trainable parameters.
+- T3: about 1B trainable parameters.
+
+The current T1 Chinchilla target is 2B training tokens, using:
+
+```text
+100M trainable parameters * 20 tokens/parameter = 2B tokens
+```
+
+Scale profiles should express this as `training.train.token_budget_tokens =
+2000000000`. The launcher converts that budget into `train_iters` from
+`global_batch_size * seq_length`, so smoke profiles can keep explicit tiny
+`train_iters` while real profiles use token budgets.
+
+Each architecture now gets tier-specific depth, width, FFN, and expert settings
+chosen to match the tier's total trainable parameter target. This replaces the
+older common-shape policy where all architectures shared similar layer and
+hidden sizes but sparse models had much larger total parameter counts.
+
+The matching target is total trainable parameters, not active parameters per
+token. Active parameters, FLOPs/token, and throughput still need to be reported
+separately because MoE, MLA, Mamba, and MTP mechanisms have different active
+compute profiles.
 
 All tiers keep the same fixture data, tokenizer, sequence length, batch shape,
 optimizer settings, run length, and artifact collection. The intention is to
 isolate whether each architecture can run end to end before increasing data
 quality and token budget.
 
-## Verified Local Smoke
+## T1 Parameter Confirmation
 
-Verified on the local single-H100 workstation with one pre-existing GPU process
-left running. The smoke settings were:
+On 2026-04-28, five T1 recipes were run as real local single-H100 Bridge
+training jobs for 3 optimizer steps each. The sandboxed attempt failed because
+Torch distributed could not bind the localhost rendezvous port, so the
+successful run used the same local GPU outside the sandbox with
+`MASTER_PORT=29521`.
+
+Smoke command shape:
+
+```bash
+MASTER_PORT=29521 python3 -m pipeline.run \
+  --config configs/pipeline \
+  --profile bridge_arch_fair_t1_local \
+  --start-at train \
+  --stop-after train \
+  --run-id dense_gpt_fair_t1 \
+  --run-id generic_moe_fair_t1 \
+  --run-id qwen3_dense_fair_t1 \
+  --run-id qwen3_30b_a3b_moe_fair_t1 \
+  --run-id gemma3_fair_t1 \
+  --force-stage train
+```
+
+The expanded all-architecture local smoke used
+`bridge_arch_fair_t1_balanced_5step_all_local` and exited with code 0 for all
+nine runs.
+
+| T1 run id | Exact trainable params from Bridge log | Rounded total | Status |
+| --- | ---: | ---: | --- |
+| `dense_gpt_fair_t1` | 99,855,360 | 0.10B | real GPU-confirmed |
+| `generic_moe_fair_t1` | 99,840,000 | 0.10B | real GPU-confirmed |
+| `qwen3_dense_fair_t1` | 99,821,056 | 0.10B | real GPU-confirmed |
+| `qwen3_30b_a3b_moe_fair_t1` | 99,828,736 | 0.10B | real GPU-confirmed |
+| `qwen3_235b_a22b_moe_fair_t1` | 99,828,736 | 0.10B | real GPU-confirmed |
+| `gemma3_fair_t1` | 96,670,720 | 0.09B | real GPU-confirmed, slightly low |
+| `nemotron_hybrid_fair_t1` | 91,468,384 | 0.10B | real GPU-confirmed, slightly low |
+| `kimi_k25_mla_moe_fair_t1` | 71,471,232 logged shard params; 0.0985B loaded shard | 0.10B | real GPU-confirmed |
+| `deepseek_v3_mla_moe_mtp_fair_t1` | 75,048,192 logged shard params; 0.0985B loaded shard | 0.10B | real GPU-confirmed |
+
+Fresh logs used for the confirmed counts live under
+`outputs/pipeline_runs/bridge_arch_fair_t1_balanced_5step_all_local/logs/train_runs/*/`
+with the timestamp `20260428-140828`.
+
+The smoke settings are:
 
 - four-language fixture data
 - Qwen3 tokenizer
@@ -60,9 +122,17 @@ left running. The smoke settings were:
 - sequence length 128
 - global batch size 4
 - micro batch size 1
-- 3 optimizer steps per run
+- 5 optimizer steps per run
+- train-only dataset split for fixture scale: `dataset.split='1,0,0'`
 
-All 27 tiered runs reached a real checkpoint at iteration 3:
+## Previous Local Smoke
+
+The previous local single-H100 verification covered the older common-shape
+tiers. Those summaries are useful only as historical evidence that the
+architecture recipes can run end to end, not as parameter-fair comparisons.
+
+The previous common-shape verification reached a real checkpoint at iteration 3
+for all 27 tiered runs:
 
 - T1: 9 of 9 runs checkpointed at iteration 3.
 - T2: 9 of 9 runs checkpointed at iteration 3.
@@ -76,10 +146,11 @@ Summary artifacts:
 
 ## Comparison Caveats
 
-Parameter matching is approximate at this stage. Dense, MoE, hybrid Mamba, MLA,
-and MTP architectures expose different tradeoffs between total parameters,
-active parameters, memory, and per-token compute. The next comparison pass
-should report at least:
+Parameter matching is now the first-order fairness constraint for these tiers,
+but it remains approximate until confirmed from fresh Bridge logs. Dense, MoE,
+hybrid Mamba, MLA, and MTP architectures expose different tradeoffs between
+total parameters, active parameters, memory, and per-token compute. The next
+comparison pass should report at least:
 
 - total parameters
 - active parameters per token
