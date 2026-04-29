@@ -47,7 +47,7 @@ def _output_path(*parts: str) -> str:
 def _get_subset_args(subset: str, sample_size: int):
     # English is sampled from a different dataset
     ds_path = f"hf://datasets/HuggingFaceFW/fineweb-2/data/{subset}/train"
-    if subset.lower() == 'english':
+    if subset.lower() in {"english", "eng_latn"}:
         ds_path = f"hf://datasets/HuggingFaceFW/fineweb/data/" # All of the data, for other subsets look into: https://huggingface.co/datasets/HuggingFaceFW/fineweb#using-%F0%9F%8F%AD-datatrove
     
     output_filepath = _output_path('samples', subset)
