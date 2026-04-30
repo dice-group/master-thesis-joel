@@ -650,6 +650,9 @@
     "output_root": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local",
     "logs_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local/logs",
     "language_map_path": "configs/pg_language_groupings/200_languages_grouping.json",
+    "execution": {
+      "local_group_by_tokenizer": true
+    },
     "sample": {
       "enabled": true,
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local/sampled",
@@ -687,6 +690,31 @@
       "baseline_id": "dense_gpt_fair_t1",
       "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local/summary.csv",
       "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local/gate.json"
+    }
+  },
+  "bridge_arch_fair_t1_tokenizer_10step_fineweb200_h100_local": {
+    "extends": "bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local",
+    "output_root": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_10step_fineweb200_h100_local",
+    "logs_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_10step_fineweb200_h100_local/logs",
+    "training": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_10step_fineweb200_h100_local/runs",
+      "train": {
+        "token_budget_tokens": 0,
+        "train_iters": 10,
+        "log_interval": 1
+      },
+      "eval": {
+        "eval_interval": 10,
+        "eval_iters": 0
+      }
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_10step_fineweb200_h100_local/benchmarks"
+    },
+    "summary": {
+      "baseline_id": "dense_gpt_fair_t1",
+      "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_10step_fineweb200_h100_local/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_10step_fineweb200_h100_local/gate.json"
     }
   },
   "bridge_arch_fair_t1_tokenizer_h100_mbs8_probe_local": {

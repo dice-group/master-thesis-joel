@@ -533,6 +533,17 @@ def _stage_tokenize_megatron_multi(ctx: PipelineContext, signature: str) -> None
             }
     if not isinstance(tokenizers, dict) or not tokenizers:
         raise SystemExit("tokenizer_train manifest contains no tokenizers")
+    configured_ids = [
+        str(item.get("id", "")).strip()
+        for item in ctx.tokenizer_cfg.get("tokenizers", [])
+        if isinstance(item, dict) and str(item.get("id", "")).strip()
+    ]
+    if configured_ids:
+        requested = set(configured_ids)
+        tokenizers = {key: value for key, value in tokenizers.items() if str(key) in requested}
+        missing = sorted(requested.difference(str(key) for key in tokenizers.keys()))
+        if missing:
+            raise SystemExit(f"tokenize: tokenizer manifest missing requested ids: {missing}")
 
     index_path = tokenized_manifests_path(ctx)
     artifacts = [index_path]
@@ -617,6 +628,7 @@ def stage_tokenize(ctx: PipelineContext) -> None:
             {
                 "stage": "tokenize",
                 "cfg": ctx.tokenize_cfg,
+                "tokenizer_training_cfg": ctx.tokenizer_cfg if tokenizer_training_enabled(ctx) else {},
                 "sample_manifest": str(ctx.sampled_manifest),
                 "tokenizer_model_name": tokenize_model_name,
             }

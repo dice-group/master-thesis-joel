@@ -6,6 +6,7 @@ import logging
 import os
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,7 @@ from .executor import SlurmExecutor
 from .data_stages import DATA_STAGE_HANDLERS
 from .model_eval_stages import MODEL_STAGE_HANDLERS
 from .training import build_training_cmd, describe_training_run, resolve_training_stage_config
+from .tokenizer_manifest import resolve_run_tokenizer_id
 
 STAGES = [
     "sample",
@@ -212,6 +214,11 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--stop-after", choices=STAGES, default="summary")
     parser.add_argument("--run-id", action="append", default=[], help="Run only selected training run ids")
     parser.add_argument("--submit-chain", action="store_true", help="Submit stage-wise Slurm jobs with dependencies.")
+    parser.add_argument(
+        "--group-by-tokenizer",
+        action="store_true",
+        help="On local runs, execute tokenizer_train/tokenize/train one tokenizer group at a time.",
+    )
     parser.add_argument("--executor-type", choices=["local", "slurm"], default="", help="Override executor type from profile.")
     parser.add_argument("--cuda-visible-devices", default="", help="Override CUDA_VISIBLE_DEVICES for pipeline subprocesses.",)
     return parser.parse_args()
@@ -660,6 +667,100 @@ def _submit_chain(args: argparse.Namespace) -> int:
     return 0
 
 
+def _json_load_if_exists(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    with path.open("r", encoding="utf-8") as handle:
+        payload = json.load(handle)
+    return payload if isinstance(payload, dict) else {}
+
+
+def _json_dump(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def _tokenizer_group_specs(ctx: PipelineContext) -> list[dict[str, Any]]:
+    specs = ctx.tokenizer_cfg.get("tokenizers", [])
+    if not isinstance(specs, list):
+        raise SystemExit("tokenizer_training.tokenizers must be a list for --group-by-tokenizer")
+    grouped: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for raw in specs:
+        if not isinstance(raw, dict):
+            continue
+        tokenizer_id = str(raw.get("id", "")).strip()
+        if not tokenizer_id or tokenizer_id in seen:
+            continue
+        seen.add(tokenizer_id)
+        grouped.append(dict(raw))
+    if not grouped:
+        raise SystemExit("--group-by-tokenizer requires configured tokenizer_training.tokenizers")
+    return grouped
+
+
+def _runs_by_tokenizer(ctx: PipelineContext) -> dict[str, list[dict[str, Any]]]:
+    runs = ctx.train_cfg.get("runs", [])
+    if not isinstance(runs, list):
+        raise SystemExit("training.runs must be a list for --group-by-tokenizer")
+    mapped: dict[str, list[dict[str, Any]]] = {}
+    for run in runs:
+        if not isinstance(run, dict):
+            continue
+        tokenizer_id = resolve_run_tokenizer_id(ctx.train_cfg, run)
+        if tokenizer_id:
+            mapped.setdefault(tokenizer_id, []).append(dict(run))
+    return mapped
+
+
+def _local_grouped_enabled(ctx: PipelineContext) -> bool:
+    if bool(getattr(ctx.args, "group_by_tokenizer", False)):
+        return True
+    execution_cfg = ctx.profile.get("execution", {})
+    if not isinstance(execution_cfg, dict):
+        return False
+    return bool(execution_cfg.get("local_group_by_tokenizer", False))
+
+
+def _group_ctx_for_tokenizer(
+    ctx: PipelineContext,
+    *,
+    tokenizer_spec: dict[str, Any],
+    runs: list[dict[str, Any]],
+    active_stages: list[str],
+) -> PipelineContext:
+    tokenizer_cfg = dict(ctx.tokenizer_cfg)
+    tokenizer_cfg["tokenizers"] = [dict(tokenizer_spec)]
+    train_cfg = dict(ctx.train_cfg)
+    train_cfg["runs"] = [dict(run) for run in runs]
+    return replace(ctx, tokenizer_cfg=tokenizer_cfg, train_cfg=train_cfg, active_stages=active_stages)
+
+
+def _merge_tokenizer_manifest(ctx: PipelineContext, aggregate: dict[str, Any]) -> None:
+    manifest_path = ctx.tokenizers_dir / "tokenizer_manifest.json"
+    current = _json_load_if_exists(manifest_path)
+    current_tokenizers = current.get("tokenizers", {})
+    if not isinstance(current_tokenizers, dict):
+        return
+    aggregate.setdefault("schema_version", current.get("schema_version", 1))
+    aggregate.setdefault("stage", current.get("stage", "tokenizer_train"))
+    aggregate.setdefault("tokenizers", {})
+    aggregate["tokenizers"].update(current_tokenizers)
+
+
+def _merge_tokenized_manifest(ctx: PipelineContext, aggregate: dict[str, Any]) -> None:
+    manifest_path = ctx.tokenized_dir / "tokenized_manifests.json"
+    current = _json_load_if_exists(manifest_path)
+    current_tokenizers = current.get("tokenizers", {})
+    if not isinstance(current_tokenizers, dict):
+        return
+    for key in ("schema_version", "stage", "backend", "sample_shard_dir"):
+        if key in current:
+            aggregate.setdefault(key, current[key])
+    aggregate.setdefault("tokenizers", {})
+    aggregate["tokenizers"].update(current_tokenizers)
+
+
 def main() -> int:
     args = _parse_args()
     if args.list_profiles:
@@ -703,41 +804,120 @@ def main() -> int:
         stop_after=ctx.args.stop_after,
         active_stages=ctx.active_stages,
         run_ids=ctx.args.run_id,
+        group_by_tokenizer=_local_grouped_enabled(ctx),
     )
 
-    for stage in ctx.active_stages:
+    def _run_stage(stage_ctx: PipelineContext, stage: str, *, label: str | None = None) -> None:
         handler = stage_handlers.get(stage)
         if handler is None:
             raise SystemExit(f"No stage handler configured for: {stage}")
-        stage_cfg = _resolve_stage_cfg(ctx.profile, stage)
-        ctx.executor = build_executor(ctx.profile, stage_cfg)
+        stage_label = label or stage
+        stage_cfg = _resolve_stage_cfg(stage_ctx.profile, stage)
+        stage_ctx.executor = build_executor(stage_ctx.profile, stage_cfg)
         stage_started_perf = time.perf_counter()
-        ctx.logger.info("[STAGE_START] %s", stage)
-        _emit("stage_start", stage=stage)
+        stage_ctx.logger.info("[STAGE_START] %s", stage_label)
+        _emit("stage_start", stage=stage_label)
         try:
-            handler(ctx)
+            handler(stage_ctx)
         except Exception as exc:
             duration_s = time.perf_counter() - stage_started_perf
-            stage_results.append({"stage": stage, "status": "failed", "duration_seconds": round(duration_s, 3)})
-            ctx.logger.error(
+            stage_results.append({"stage": stage_label, "status": "failed", "duration_seconds": round(duration_s, 3)})
+            stage_ctx.logger.error(
                 "[STAGE_FAIL] %s duration_seconds=%.3f error=%s: %s",
-                stage,
+                stage_label,
                 duration_s,
                 type(exc).__name__,
                 exc,
             )
             _emit(
                 "stage_fail",
-                stage=stage,
+                stage=stage_label,
                 duration_seconds=round(duration_s, 3),
                 error_type=type(exc).__name__,
                 error_message=str(exc),
             )
             raise
         duration_s = time.perf_counter() - stage_started_perf
-        stage_results.append({"stage": stage, "status": "ok", "duration_seconds": round(duration_s, 3)})
-        ctx.logger.info("[STAGE_DONE] %s duration_seconds=%.3f", stage, duration_s)
-        _emit("stage_done", stage=stage, duration_seconds=round(duration_s, 3))
+        stage_results.append({"stage": stage_label, "status": "ok", "duration_seconds": round(duration_s, 3)})
+        stage_ctx.logger.info("[STAGE_DONE] %s duration_seconds=%.3f", stage_label, duration_s)
+        _emit("stage_done", stage=stage_label, duration_seconds=round(duration_s, 3))
+
+    def _run_tokenizer_grouped(grouped_stages: list[str]) -> None:
+        group_specs = _tokenizer_group_specs(ctx)
+        runs_by_tokenizer = _runs_by_tokenizer(ctx)
+        needed_ids = (
+            set(runs_by_tokenizer)
+            if ("train" in grouped_stages or ctx.args.run_id)
+            else {str(spec["id"]) for spec in group_specs}
+        )
+        tokenizer_manifest: dict[str, Any] = {}
+        tokenized_manifest: dict[str, Any] = {}
+
+        for spec in group_specs:
+            tokenizer_id = str(spec["id"])
+            if tokenizer_id not in needed_ids:
+                continue
+            runs = runs_by_tokenizer.get(tokenizer_id, [])
+            group_ctx = _group_ctx_for_tokenizer(
+                ctx,
+                tokenizer_spec=spec,
+                runs=runs,
+                active_stages=grouped_stages,
+            )
+            ctx.logger.info(
+                "[TOKENIZER_GROUP_START] %s runs=%s",
+                tokenizer_id,
+                ",".join(str(run.get("id", "")) for run in runs) or "-",
+            )
+            if "tokenizer_train" in grouped_stages:
+                _run_stage(
+                    replace(group_ctx, active_stages=["tokenizer_train"]),
+                    "tokenizer_train",
+                    label=f"tokenizer_train.{tokenizer_id}",
+                )
+                if not ctx.args.dry_run:
+                    _merge_tokenizer_manifest(ctx, tokenizer_manifest)
+            if "tokenize" in grouped_stages:
+                _run_stage(
+                    replace(group_ctx, active_stages=["tokenize"]),
+                    "tokenize",
+                    label=f"tokenize.{tokenizer_id}",
+                )
+                if not ctx.args.dry_run:
+                    _merge_tokenized_manifest(ctx, tokenized_manifest)
+            if "audit" in grouped_stages:
+                _run_stage(
+                    replace(group_ctx, active_stages=["audit"]),
+                    "audit",
+                    label=f"audit.{tokenizer_id}",
+                )
+            if "train" in grouped_stages and runs:
+                _run_stage(
+                    replace(group_ctx, active_stages=["train"]),
+                    "train",
+                    label=f"train.{tokenizer_id}",
+                )
+            ctx.logger.info("[TOKENIZER_GROUP_DONE] %s", tokenizer_id)
+
+        if not ctx.args.dry_run and tokenizer_manifest.get("tokenizers"):
+            _json_dump(ctx.tokenizers_dir / "tokenizer_manifest.json", tokenizer_manifest)
+        if not ctx.args.dry_run and tokenized_manifest.get("tokenizers"):
+            _json_dump(ctx.tokenized_dir / "tokenized_manifests.json", tokenized_manifest)
+
+    grouped_mode = _local_grouped_enabled(ctx)
+    grouped_stage_names = {"tokenizer_train", "tokenize", "audit", "train"}
+    grouped_done = False
+    for stage in ctx.active_stages:
+        if grouped_mode and stage in grouped_stage_names:
+            if grouped_done:
+                continue
+            grouped_stages = [name for name in ctx.active_stages if name in grouped_stage_names]
+            if "tokenize" in grouped_stages and "tokenizer_train" not in grouped_stages:
+                raise SystemExit("--group-by-tokenizer start-at=tokenize requires tokenizer_train in the active stage range")
+            _run_tokenizer_grouped(grouped_stages)
+            grouped_done = True
+            continue
+        _run_stage(ctx, stage)
 
     total_duration_s = time.perf_counter() - run_started_perf
     run_summary: dict[str, Any] = {

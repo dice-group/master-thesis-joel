@@ -99,6 +99,7 @@ def stage_audit(ctx: PipelineContext) -> None:
         {
             "stage": "audit",
             "cfg": ctx.audit_cfg,
+            "tokenizer_training_cfg": ctx.tokenizer_cfg,
             "tokenized_dir": str(ctx.tokenized_dir),
             "backend": backend,
         }

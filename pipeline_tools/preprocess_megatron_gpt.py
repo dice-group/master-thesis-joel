@@ -49,7 +49,9 @@ def _extract_language(path: Path, shard_root: Path, obj: object | None) -> str:
                 return value.strip()
     rel = path.relative_to(shard_root)
     if len(rel.parts) > 1:
-        return rel.parts[0]
+        # FineWeb-style samples are stored as samples/<lang>/00000.jsonl.gz.
+        # Use the parent directory as the language, not the container name.
+        return rel.parts[-2]
     name = path.name
     for suffix in (".jsonl.gz", ".jsonl"):
         if name.endswith(suffix):
