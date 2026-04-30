@@ -55,6 +55,37 @@ def _read_training_result(path: Path) -> dict[str, Any]:
     return _load_json(result_path)
 
 
+def _result_matches_request(
+    result: dict[str, Any],
+    *,
+    mode: str,
+    requested_vocab_size: int,
+    text_key: str,
+    max_samples: int,
+    max_sample_fraction: float,
+    spec: dict[str, Any],
+    cfg: dict[str, Any],
+) -> bool:
+    expected_max_samples = max_samples if max_samples > 0 else None
+    expected_max_sample_fraction = max_sample_fraction if max_sample_fraction > 0.0 else None
+    if str(result.get("mode", "")) != mode:
+        return False
+    if int(result.get("requested_vocab_size", 0) or 0) != requested_vocab_size:
+        return False
+    if str(result.get("text_key", "")) != text_key:
+        return False
+    if result.get("max_samples") != expected_max_samples:
+        return False
+    if result.get("max_sample_fraction") != expected_max_sample_fraction:
+        return False
+    for key in ("normalizer", "pre_tokenizer", "unk_token", "bos_token", "eos_token", "pad_token"):
+        expected = spec.get(key, cfg.get(key))
+        if expected is not None and str(result.get(key, expected)) != str(expected):
+            return False
+    tokenizer_model = str(result.get("tokenizer_model", result.get("output_dir", ""))).strip()
+    return bool(tokenizer_model) and Path(tokenizer_model).exists()
+
+
 def stage_tokenizer_train(ctx: PipelineContext) -> None:
     if "tokenizer_train" not in ctx.active_stages or not bool(ctx.tokenizer_cfg.get("enabled", False)):
         return
@@ -83,6 +114,7 @@ def stage_tokenizer_train(ctx: PipelineContext) -> None:
 
     text_key = str(cfg.get("text_key", "text")).strip() or "text"
     max_samples = int(cfg.get("max_samples", 0) or 0)
+    max_sample_fraction = float(cfg.get("max_sample_fraction", 0.0) or 0.0)
     local_files_only = bool(cfg.get("local_files_only", False))
     trust_remote_code = bool(cfg.get("trust_remote_code", False))
     default_fallback = str(cfg.get("fallback_base_model", "")).strip()
@@ -97,65 +129,96 @@ def stage_tokenizer_train(ctx: PipelineContext) -> None:
         base_model = str(spec.get("base_model", "")).strip()
         if mode not in scratch_modes and not base_model:
             raise SystemExit(f"tokenizer '{tokenizer_id}' is missing base_model")
+        spec_max_samples = int(spec.get("max_samples", max_samples) or 0)
+        spec_max_sample_fraction = float(spec.get("max_sample_fraction", max_sample_fraction) or 0.0)
+        if spec_max_samples > 0 and spec_max_sample_fraction > 0.0:
+            raise SystemExit(
+                f"tokenizer '{tokenizer_id}' sets both max_samples and max_sample_fraction; choose one"
+            )
+        requested_vocab_size = int(spec.get("vocab_size", cfg.get("vocab_size", 32000)))
         fallback = str(spec.get("fallback_base_model", default_fallback)).strip()
         allow_fallback = bool(spec.get("allow_fallback", default_allow_fallback))
         tokenizer_trust_remote_code = trust_remote_code or bool(spec.get("trust_remote_code", False))
-        cmd = [
-            "python3",
-            str(ctx.repo_root / "pipeline_tools" / "train_hf_tokenizer.py"),
-            "--input-dir",
-            str(ctx.sample_shard_dir),
-            "--output-dir",
-            str(output_dir),
-            "--mode",
-            mode,
-            "--vocab-size",
-            str(int(spec.get("vocab_size", cfg.get("vocab_size", 32000)))),
-            "--text-key",
-            text_key,
-            "--max-samples",
-            str(max_samples),
-        ]
-        if base_model:
-            cmd.extend(["--base-model", base_model])
-        for option_name, cli_name in (
-            ("normalizer", "--normalizer"),
-            ("pre_tokenizer", "--pre-tokenizer"),
-            ("unk_token", "--unk-token"),
-            ("bos_token", "--bos-token"),
-            ("eos_token", "--eos-token"),
-            ("pad_token", "--pad-token"),
-        ):
-            value = spec.get(option_name, cfg.get(option_name))
-            if value is not None:
-                cmd.extend([cli_name, str(value)])
-        min_frequency = spec.get("min_frequency", cfg.get("min_frequency"))
-        if min_frequency is not None:
-            cmd.extend(["--min-frequency", str(int(min_frequency))])
         special_tokens = spec.get("special_tokens", cfg.get("special_tokens", []))
         if isinstance(special_tokens, str):
             special_tokens = [item.strip() for item in special_tokens.split(",") if item.strip()]
-        if isinstance(special_tokens, list):
-            for token in special_tokens:
-                if str(token).strip():
-                    cmd.extend(["--special-token", str(token).strip()])
-        if fallback and allow_fallback:
-            cmd.extend(["--fallback-base-model", fallback])
-        if tokenizer_trust_remote_code:
-            cmd.append("--trust-remote-code")
-        if local_files_only or bool(spec.get("local_files_only", False)):
-            cmd.append("--local-files-only")
-        _run_stage_cmd(
-            cmd=cmd,
-            env=ctx.env,
-            dry_run=ctx.args.dry_run,
-            logs_root=ctx.logs_root,
-            stage="tokenizer_train",
-            suffix=tokenizer_id,
-            executor=ctx.executor,
-        )
-        if not ctx.args.dry_run:
+
+        result: dict[str, Any] | None = None
+        result_path = output_dir / "tokenizer_training_result.json"
+        if not ctx.args.dry_run and result_path.exists():
             result = _read_training_result(output_dir)
+            if _result_matches_request(
+                result,
+                mode=mode,
+                requested_vocab_size=requested_vocab_size,
+                text_key=text_key,
+                max_samples=spec_max_samples,
+                max_sample_fraction=spec_max_sample_fraction,
+                spec=spec,
+                cfg=cfg,
+            ):
+                ctx.logger.info("[SKIP] tokenizer_train.%s (existing artifact)", tokenizer_id)
+            else:
+                result = None
+
+        if result is None:
+            cmd = [
+                "python3",
+                str(ctx.repo_root / "pipeline_tools" / "train_hf_tokenizer.py"),
+                "--input-dir",
+                str(ctx.sample_shard_dir),
+                "--output-dir",
+                str(output_dir),
+                "--mode",
+                mode,
+                "--vocab-size",
+                str(requested_vocab_size),
+                "--text-key",
+                text_key,
+                "--max-samples",
+                str(spec_max_samples),
+            ]
+            if spec_max_sample_fraction > 0.0:
+                cmd.extend(["--max-sample-fraction", str(spec_max_sample_fraction)])
+            if base_model:
+                cmd.extend(["--base-model", base_model])
+            for option_name, cli_name in (
+                ("normalizer", "--normalizer"),
+                ("pre_tokenizer", "--pre-tokenizer"),
+                ("unk_token", "--unk-token"),
+                ("bos_token", "--bos-token"),
+                ("eos_token", "--eos-token"),
+                ("pad_token", "--pad-token"),
+            ):
+                value = spec.get(option_name, cfg.get(option_name))
+                if value is not None:
+                    cmd.extend([cli_name, str(value)])
+            min_frequency = spec.get("min_frequency", cfg.get("min_frequency"))
+            if min_frequency is not None:
+                cmd.extend(["--min-frequency", str(int(min_frequency))])
+            if isinstance(special_tokens, list):
+                for token in special_tokens:
+                    if str(token).strip():
+                        cmd.extend(["--special-token", str(token).strip()])
+            if fallback and allow_fallback:
+                cmd.extend(["--fallback-base-model", fallback])
+            if tokenizer_trust_remote_code:
+                cmd.append("--trust-remote-code")
+            if local_files_only or bool(spec.get("local_files_only", False)):
+                cmd.append("--local-files-only")
+            _run_stage_cmd(
+                cmd=cmd,
+                env=ctx.env,
+                dry_run=ctx.args.dry_run,
+                logs_root=ctx.logs_root,
+                stage="tokenizer_train",
+                suffix=tokenizer_id,
+                executor=ctx.executor,
+            )
+            if not ctx.args.dry_run:
+                result = _read_training_result(output_dir)
+
+        if not ctx.args.dry_run and result is not None:
             resolved_base_model = str(result.get("resolved_base_model", base_model)).strip()
             used_fallback = bool(result.get("used_fallback", False))
             if mode not in scratch_modes and (used_fallback or resolved_base_model != base_model) and not allow_fallback:
@@ -164,13 +227,17 @@ def stage_tokenizer_train(ctx: PipelineContext) -> None:
                     f"instead of configured base_model '{base_model}'. "
                     "Set allow_fallback=true only for explicit plumbing smokes."
                 )
-            requested_vocab_size = int(spec.get("vocab_size", cfg.get("vocab_size", 32000)))
             actual_vocab_size = int(result.get("vocab_size", requested_vocab_size))
             model_vocab_size = int(spec.get("model_vocab_size", cfg.get("model_vocab_size", requested_vocab_size)))
             trained[tokenizer_id] = {
                 "id": tokenizer_id,
-                "path": str(output_dir.resolve()),
-                "tokenizer_type": str(spec.get("tokenizer_type", ctx.tokenize_cfg.get("tokenizer_type", "HuggingFaceTokenizer"))),
+                "path": str(Path(str(result.get("tokenizer_model", output_dir))).resolve()),
+                "tokenizer_type": str(
+                    spec.get(
+                        "tokenizer_type",
+                        result.get("tokenizer_type", ctx.tokenize_cfg.get("tokenizer_type", "HuggingFaceTokenizer")),
+                    )
+                ),
                 "family": str(spec.get("family", "")),
                 "mode": mode,
                 "normalizer": str(result.get("normalizer", spec.get("normalizer", cfg.get("normalizer", "")))),
@@ -186,7 +253,8 @@ def stage_tokenizer_train(ctx: PipelineContext) -> None:
                 "actual_vocab_size": actual_vocab_size,
                 "vocab_size": model_vocab_size,
                 "text_key": text_key,
-                "max_samples": max_samples if max_samples > 0 else None,
+                "max_samples": spec_max_samples if spec_max_samples > 0 else None,
+                "max_sample_fraction": spec_max_sample_fraction if spec_max_sample_fraction > 0.0 else None,
             }
 
     if not ctx.args.dry_run:

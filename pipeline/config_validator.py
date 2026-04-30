@@ -187,6 +187,11 @@ def _validate_profile(profile_name: str, merged_profile: dict[str, Any], errors:
     _check_non_empty_string(tokenization.get("model_name"), f"{prefix}.tokenization.model_name", errors)
     if isinstance(tokenizer_training, dict) and bool(tokenizer_training.get("enabled", False)):
         _check_non_empty_string(tokenizer_training.get("output_dir"), f"{prefix}.tokenizer_training.output_dir", errors)
+        max_sample_fraction = tokenizer_training.get("max_sample_fraction", 0.0)
+        if max_sample_fraction is not None and (
+            not _is_number(max_sample_fraction) or float(max_sample_fraction) < 0.0 or float(max_sample_fraction) > 1.0
+        ):
+            errors.append(f"{prefix}.tokenizer_training.max_sample_fraction must be a number in [0.0, 1.0]")
         specs = _check_list(tokenizer_training.get("tokenizers", []), f"{prefix}.tokenizer_training.tokenizers", errors)
         if not specs:
             errors.append(f"{prefix}.tokenizer_training.tokenizers must not be empty when enabled")
@@ -202,6 +207,11 @@ def _validate_profile(profile_name: str, merged_profile: dict[str, Any], errors:
                 errors.append(f"{spec_path}.mode must be one of ['copy_base', 'train_bpe', 'train_new', 'train_unigram']")
             if mode in {"train_new", "copy_base"}:
                 _check_non_empty_string(spec.get("base_model"), f"{spec_path}.base_model", errors)
+            spec_fraction = spec.get("max_sample_fraction")
+            if spec_fraction is not None and (
+                not _is_number(spec_fraction) or float(spec_fraction) < 0.0 or float(spec_fraction) > 1.0
+            ):
+                errors.append(f"{spec_path}.max_sample_fraction must be a number in [0.0, 1.0]")
             vocab_size = spec.get("vocab_size", tokenizer_training.get("vocab_size"))
             if not _is_int(vocab_size) or int(vocab_size) <= 0:
                 errors.append(f"{spec_path}.vocab_size must be a positive integer")

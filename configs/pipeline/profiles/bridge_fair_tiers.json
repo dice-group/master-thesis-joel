@@ -671,7 +671,8 @@
     },
     "tokenizer_training": {
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local/tokenizers",
-      "max_samples": 0
+      "max_samples": 0,
+      "max_sample_fraction": 0.1
     },
     "tokenization": {
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local/tokenized_megatron"
