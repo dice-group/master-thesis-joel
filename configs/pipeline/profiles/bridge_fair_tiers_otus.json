@@ -67,9 +67,9 @@
       "env": {
         "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
         "BRIDGE_SKIP_JIT_WARMUP": "1",
-        "TMPDIR": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_smoke/cache/tmp",
-        "TMP": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_smoke/cache/tmp",
-        "TEMP": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_smoke/cache/tmp",
+        "TMPDIR": "/tmp",
+        "TMP": "/tmp",
+        "TEMP": "/tmp",
         "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/huggingface",
         "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/datasets",
         "HF_HUB_OFFLINE": "1",
@@ -171,9 +171,9 @@
       "env": {
         "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
         "BRIDGE_SKIP_JIT_WARMUP": "1",
-        "TMPDIR": "outputs/pipeline_runs/bridge_arch_fair_t2_otus_smoke/cache/tmp",
-        "TMP": "outputs/pipeline_runs/bridge_arch_fair_t2_otus_smoke/cache/tmp",
-        "TEMP": "outputs/pipeline_runs/bridge_arch_fair_t2_otus_smoke/cache/tmp",
+        "TMPDIR": "/tmp",
+        "TMP": "/tmp",
+        "TEMP": "/tmp",
         "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/huggingface",
         "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/datasets",
         "HF_HUB_OFFLINE": "1",
@@ -275,9 +275,9 @@
       "env": {
         "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
         "BRIDGE_SKIP_JIT_WARMUP": "1",
-        "TMPDIR": "outputs/pipeline_runs/bridge_arch_fair_t3_otus_smoke/cache/tmp",
-        "TMP": "outputs/pipeline_runs/bridge_arch_fair_t3_otus_smoke/cache/tmp",
-        "TEMP": "outputs/pipeline_runs/bridge_arch_fair_t3_otus_smoke/cache/tmp",
+        "TMPDIR": "/tmp",
+        "TMP": "/tmp",
+        "TEMP": "/tmp",
         "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/huggingface",
         "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/datasets",
         "HF_HUB_OFFLINE": "1",
@@ -309,6 +309,484 @@
       "baseline_id": "dense_gpt_fair_t3",
       "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t3_otus_smoke/summary.csv",
       "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t3_otus_smoke/gate.json"
+    }
+  },
+  "bridge_arch_fair_t1_otus_train": {
+    "extends": "bridge_arch_fair_t1_local",
+    "output_root": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_train",
+    "logs_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_train/logs",
+    "run_naming": {
+      "experiment_tag": "bridge-fair-t1-otus-train",
+      "language_count_hint": 4
+    },
+    "executor": {
+      "type": "slurm",
+      "cuda_visible_devices": "",
+      "partition": "gpu_h100",
+      "gres": "gpu:h100:1",
+      "cpus_per_task": 32,
+      "mem": "128G",
+      "time": "12:00:00",
+      "modules": [
+        "toolchain/foss/2024a",
+        "system/CUDA/12.6.0",
+        "lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0"
+      ],
+      "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
+      "conda_env": "bridge-train",
+      "poll_interval_seconds": 30,
+      "extra_sbatch_flags": [
+        "--signal=USR1@300"
+      ]
+    },
+    "stage_executors": {
+      "sample": {
+        "partition": "normal",
+        "gres": "none",
+        "cpus_per_task": 8,
+        "mem": "32G",
+        "time": "00:30:00"
+      },
+      "tokenize": {
+        "partition": "normal",
+        "gres": "none",
+        "cpus_per_task": 16,
+        "mem": "64G",
+        "time": "01:00:00"
+      },
+      "audit": {
+        "partition": "normal",
+        "gres": "none",
+        "cpus_per_task": 4,
+        "mem": "16G",
+        "time": "00:20:00"
+      },
+      "benchmark": {
+        "partition": "normal",
+        "gres": "none",
+        "cpus_per_task": 4,
+        "mem": "16G",
+        "time": "00:30:00"
+      },
+      "summary": {
+        "partition": "normal",
+        "gres": "none",
+        "cpus_per_task": 4,
+        "mem": "16G",
+        "time": "00:20:00"
+      }
+    },
+    "runtime": {
+      "env": {
+        "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
+        "BRIDGE_SKIP_JIT_WARMUP": "1",
+        "TMPDIR": "/tmp",
+        "TMP": "/tmp",
+        "TEMP": "/tmp",
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/datasets",
+        "HF_HUB_OFFLINE": "1",
+        "TRANSFORMERS_OFFLINE": "1",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/hub",
+        "TOKENIZERS_PARALLELISM": "false"
+      }
+    },
+    "sample": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_train/sampled"
+    },
+    "tokenization": {
+      "launcher": "python",
+      "python_executable": "python",
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_train/tokenized_megatron"
+    },
+    "training": {
+      "launcher": "python",
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_train/runs",
+      "overrides": [
+        "mixed_precision=null",
+        "model.bf16=false",
+        "optimizer.bf16=false",
+        "model.params_dtype=float32",
+        "optimizer.params_dtype=float32",
+        "model.cuda_graph_impl=none",
+        "model.cross_entropy_loss_fusion=false",
+        "model.gradient_accumulation_fusion=false",
+        "dist.distributed_backend=nccl",
+        "profiling.record_memory_history=false",
+        "checkpoint.async_save=true",
+        "checkpoint.async_strategy=mcore",
+        "tokenizer.tokenizer_type=HuggingFaceTokenizer",
+        "tokenizer.tokenizer_model=Qwen/Qwen3-0.6B",
+        "ddp.use_distributed_optimizer=false",
+        "optimizer.use_distributed_optimizer=false"
+      ]
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_train/benchmarks"
+    },
+    "summary": {
+      "baseline_id": "dense_gpt_fair_t1",
+      "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_train/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_train/gate.json"
+    }
+  },
+  "bridge_arch_fair_t1_otus_50step_train": {
+    "extends": "bridge_arch_fair_t1_balanced_50step_local",
+    "output_root": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_50step_train",
+    "logs_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_50step_train/logs",
+    "run_naming": {
+      "experiment_tag": "bridge-fair-t1-otus-50step",
+      "language_count_hint": 4
+    },
+    "executor": {
+      "type": "slurm",
+      "cuda_visible_devices": "",
+      "partition": "gpu_h100",
+      "gres": "gpu:h100:1",
+      "cpus_per_task": 32,
+      "mem": "128G",
+      "time": "12:00:00",
+      "modules": [
+        "toolchain/foss/2024a",
+        "system/CUDA/12.6.0",
+        "lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0"
+      ],
+      "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
+      "conda_env": "bridge-train",
+      "poll_interval_seconds": 30,
+      "extra_sbatch_flags": [
+        "--signal=USR1@300"
+      ]
+    },
+    "stage_executors": {
+      "sample": {
+        "partition": "normal",
+        "gres": "none",
+        "cpus_per_task": 8,
+        "mem": "32G",
+        "time": "00:30:00"
+      },
+      "tokenize": {
+        "partition": "normal",
+        "gres": "none",
+        "cpus_per_task": 16,
+        "mem": "64G",
+        "time": "01:00:00"
+      },
+      "audit": {
+        "partition": "normal",
+        "gres": "none",
+        "cpus_per_task": 4,
+        "mem": "16G",
+        "time": "00:20:00"
+      },
+      "benchmark": {
+        "partition": "normal",
+        "gres": "none",
+        "cpus_per_task": 4,
+        "mem": "16G",
+        "time": "00:30:00"
+      },
+      "summary": {
+        "partition": "normal",
+        "gres": "none",
+        "cpus_per_task": 4,
+        "mem": "16G",
+        "time": "00:20:00"
+      }
+    },
+    "runtime": {
+      "env": {
+        "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
+        "BRIDGE_SKIP_JIT_WARMUP": "1",
+        "TMPDIR": "/tmp",
+        "TMP": "/tmp",
+        "TEMP": "/tmp",
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/datasets",
+        "HF_HUB_OFFLINE": "1",
+        "TRANSFORMERS_OFFLINE": "1",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/hub",
+        "TOKENIZERS_PARALLELISM": "false"
+      }
+    },
+    "sample": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_50step_train/sampled"
+    },
+    "tokenization": {
+      "launcher": "python",
+      "python_executable": "python",
+      "model_name": "hf-internal-testing/tiny-random-LlamaForCausalLM",
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_50step_train/tokenized_megatron"
+    },
+    "training": {
+      "launcher": "python",
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_50step_train/runs",
+      "overrides": [
+        "mixed_precision=null",
+        "model.bf16=false",
+        "optimizer.bf16=false",
+        "model.params_dtype=float32",
+        "optimizer.params_dtype=float32",
+        "model.cuda_graph_impl=none",
+        "model.cross_entropy_loss_fusion=false",
+        "model.gradient_accumulation_fusion=false",
+        "dist.distributed_backend=nccl",
+        "profiling.record_memory_history=false",
+        "checkpoint.async_save=true",
+        "checkpoint.async_strategy=mcore",
+        "tokenizer.tokenizer_type=HuggingFaceTokenizer",
+        "tokenizer.tokenizer_model=hf-internal-testing/tiny-random-LlamaForCausalLM",
+        "dataset.split='90,5,5'",
+        "ddp.use_distributed_optimizer=false",
+        "optimizer.use_distributed_optimizer=false"
+      ]
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_50step_train/benchmarks"
+    },
+    "summary": {
+      "baseline_id": "dense_gpt_fair_t1",
+      "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_50step_train/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_50step_train/gate.json"
+    }
+  },
+  "bridge_arch_fair_t2_otus_train": {
+    "extends": "bridge_arch_fair_t2_local",
+    "output_root": "outputs/pipeline_runs/bridge_arch_fair_t2_otus_train",
+    "logs_dir": "outputs/pipeline_runs/bridge_arch_fair_t2_otus_train/logs",
+    "run_naming": {
+      "experiment_tag": "bridge-fair-t2-otus-train",
+      "language_count_hint": 4
+    },
+    "executor": {
+      "type": "slurm",
+      "cuda_visible_devices": "",
+      "partition": "gpu_h100",
+      "gres": "gpu:h100:1",
+      "cpus_per_task": 32,
+      "mem": "128G",
+      "time": "24:00:00",
+      "modules": [
+        "toolchain/foss/2024a",
+        "system/CUDA/12.6.0",
+        "lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0"
+      ],
+      "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
+      "conda_env": "bridge-train",
+      "poll_interval_seconds": 30,
+      "extra_sbatch_flags": [
+        "--signal=USR1@300"
+      ]
+    },
+    "stage_executors": {
+      "sample": {
+        "partition": "normal",
+        "gres": "none",
+        "cpus_per_task": 8,
+        "mem": "32G",
+        "time": "00:30:00"
+      },
+      "tokenize": {
+        "partition": "normal",
+        "gres": "none",
+        "cpus_per_task": 16,
+        "mem": "64G",
+        "time": "01:00:00"
+      },
+      "audit": {
+        "partition": "normal",
+        "gres": "none",
+        "cpus_per_task": 4,
+        "mem": "16G",
+        "time": "00:20:00"
+      },
+      "benchmark": {
+        "partition": "normal",
+        "gres": "none",
+        "cpus_per_task": 4,
+        "mem": "16G",
+        "time": "00:30:00"
+      },
+      "summary": {
+        "partition": "normal",
+        "gres": "none",
+        "cpus_per_task": 4,
+        "mem": "16G",
+        "time": "00:20:00"
+      }
+    },
+    "runtime": {
+      "env": {
+        "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
+        "BRIDGE_SKIP_JIT_WARMUP": "1",
+        "TMPDIR": "/tmp",
+        "TMP": "/tmp",
+        "TEMP": "/tmp",
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/datasets",
+        "HF_HUB_OFFLINE": "1",
+        "TRANSFORMERS_OFFLINE": "1",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/hub",
+        "TOKENIZERS_PARALLELISM": "false"
+      }
+    },
+    "sample": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t2_otus_train/sampled"
+    },
+    "tokenization": {
+      "launcher": "python",
+      "python_executable": "python",
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t2_otus_train/tokenized_megatron"
+    },
+    "training": {
+      "launcher": "python",
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t2_otus_train/runs",
+      "overrides": [
+        "mixed_precision=null",
+        "model.bf16=false",
+        "optimizer.bf16=false",
+        "model.params_dtype=float32",
+        "optimizer.params_dtype=float32",
+        "model.cuda_graph_impl=none",
+        "model.cross_entropy_loss_fusion=false",
+        "model.gradient_accumulation_fusion=false",
+        "dist.distributed_backend=nccl",
+        "profiling.record_memory_history=false",
+        "checkpoint.async_save=true",
+        "checkpoint.async_strategy=mcore",
+        "tokenizer.tokenizer_type=HuggingFaceTokenizer",
+        "tokenizer.tokenizer_model=Qwen/Qwen3-0.6B",
+        "ddp.use_distributed_optimizer=false",
+        "optimizer.use_distributed_optimizer=false"
+      ]
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t2_otus_train/benchmarks"
+    },
+    "summary": {
+      "baseline_id": "dense_gpt_fair_t2",
+      "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t2_otus_train/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t2_otus_train/gate.json"
+    }
+  },
+  "bridge_arch_fair_t3_otus_train": {
+    "extends": "bridge_arch_fair_t3_local",
+    "output_root": "outputs/pipeline_runs/bridge_arch_fair_t3_otus_train",
+    "logs_dir": "outputs/pipeline_runs/bridge_arch_fair_t3_otus_train/logs",
+    "run_naming": {
+      "experiment_tag": "bridge-fair-t3-otus-train",
+      "language_count_hint": 4
+    },
+    "executor": {
+      "type": "slurm",
+      "cuda_visible_devices": "",
+      "partition": "gpu_h100",
+      "gres": "gpu:h100:1",
+      "cpus_per_task": 32,
+      "mem": "128G",
+      "time": "48:00:00",
+      "modules": [
+        "toolchain/foss/2024a",
+        "system/CUDA/12.6.0",
+        "lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0"
+      ],
+      "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
+      "conda_env": "bridge-train",
+      "poll_interval_seconds": 30,
+      "extra_sbatch_flags": [
+        "--signal=USR1@300"
+      ]
+    },
+    "stage_executors": {
+      "sample": {
+        "partition": "normal",
+        "gres": "none",
+        "cpus_per_task": 8,
+        "mem": "32G",
+        "time": "00:30:00"
+      },
+      "tokenize": {
+        "partition": "normal",
+        "gres": "none",
+        "cpus_per_task": 16,
+        "mem": "64G",
+        "time": "01:00:00"
+      },
+      "audit": {
+        "partition": "normal",
+        "gres": "none",
+        "cpus_per_task": 4,
+        "mem": "16G",
+        "time": "00:20:00"
+      },
+      "benchmark": {
+        "partition": "normal",
+        "gres": "none",
+        "cpus_per_task": 4,
+        "mem": "16G",
+        "time": "00:30:00"
+      },
+      "summary": {
+        "partition": "normal",
+        "gres": "none",
+        "cpus_per_task": 4,
+        "mem": "16G",
+        "time": "00:20:00"
+      }
+    },
+    "runtime": {
+      "env": {
+        "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
+        "BRIDGE_SKIP_JIT_WARMUP": "1",
+        "TMPDIR": "/tmp",
+        "TMP": "/tmp",
+        "TEMP": "/tmp",
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/datasets",
+        "HF_HUB_OFFLINE": "1",
+        "TRANSFORMERS_OFFLINE": "1",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/hub",
+        "TOKENIZERS_PARALLELISM": "false"
+      }
+    },
+    "sample": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t3_otus_train/sampled"
+    },
+    "tokenization": {
+      "launcher": "python",
+      "python_executable": "python",
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t3_otus_train/tokenized_megatron"
+    },
+    "training": {
+      "launcher": "python",
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t3_otus_train/runs",
+      "overrides": [
+        "mixed_precision=null",
+        "model.bf16=false",
+        "optimizer.bf16=false",
+        "model.params_dtype=float32",
+        "optimizer.params_dtype=float32",
+        "model.cuda_graph_impl=none",
+        "model.cross_entropy_loss_fusion=false",
+        "model.gradient_accumulation_fusion=false",
+        "dist.distributed_backend=nccl",
+        "profiling.record_memory_history=false",
+        "checkpoint.async_save=true",
+        "checkpoint.async_strategy=mcore",
+        "tokenizer.tokenizer_type=HuggingFaceTokenizer",
+        "tokenizer.tokenizer_model=Qwen/Qwen3-0.6B",
+        "ddp.use_distributed_optimizer=false",
+        "optimizer.use_distributed_optimizer=false"
+      ]
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t3_otus_train/benchmarks"
+    },
+    "summary": {
+      "baseline_id": "dense_gpt_fair_t3",
+      "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t3_otus_train/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t3_otus_train/gate.json"
     }
   }
 }

@@ -323,6 +323,36 @@ Equivalent helper:
 bash scripts/slurm/submit_otus_fair_smoke.sh bridge_arch_fair_t1_otus_smoke
 ```
 
+Real Otus training profiles use the dedicated `bridge-train` environment and
+do not enable smoke shims or Mamba fallbacks:
+
+- `bridge_arch_fair_t1_otus_train`
+- `bridge_arch_fair_t2_otus_train`
+- `bridge_arch_fair_t3_otus_train`
+
+The targeted longer GPU bring-up profile is:
+
+- `bridge_arch_fair_t1_otus_50step_train`
+
+Submit the real-env tier entry point with:
+
+```bash
+bash scripts/slurm/submit_otus_fair_train.sh bridge_arch_fair_t1_otus_train
+```
+
+For a longer single-recipe H100 check, run:
+
+```bash
+bash scripts/slurm/submit_otus_fair_train.sh \
+  bridge_arch_fair_t1_otus_50step_train \
+  --run-id dense_gpt_fair_t1
+```
+
+This 50-step bring-up profile intentionally uses the cached tiny Llama
+tokenizer so the real Bridge environment and GPU training path can be tested
+while Otus is offline. Use the Qwen tokenizer profiles for comparable
+architecture-throughput numbers after the Qwen cache is present on Otus.
+
 Short-term Otus goal:
 
 1. Prove `sample -> tokenize -> audit` on CPU jobs with cached, offline inputs.
@@ -339,15 +369,15 @@ partition=gpu_h100
 gres=gpu:h100:1
 cpus_per_task=32
 mem=128G
-time=04:00:00
+time=12:00:00 for T1, 24:00:00 for T2, 48:00:00 for T3
 ```
 
 This means each tier launches 9 independent training jobs in parallel after
 the audit dependency completes. Running all three Otus profiles launches 27
 training jobs total.
 
-The Otus profiles activate the shared `merlin` conda environment and use the
-same CUDA/NCCL module shape as the current Otus profiles in `moe-study`.
+The Otus smoke profiles activate the shared `merlin` conda environment and use
+the same CUDA/NCCL module shape as the current Otus profiles in `moe-study`.
 Smoke tokenization uses the cached tiny Llama tokenizer in
 `/scratch/hpc-prf-merlin/shared_cache/huggingface` with Hugging Face offline
 mode enabled. Use this only for pipeline smoke tests; switch to the target
@@ -369,14 +399,35 @@ That fallback is opt-in via `PROOF_ALLOW_MAMBA_SMOKE_FALLBACK=1` in the Otus
 smoke profiles. Do not use it for Mamba throughput conclusions; rebuild or
 switch to an environment with the real Mamba kernels before the scaling study.
 
-Create the environment on Otus before submitting if it is not present:
+Create the real Bridge training environment on Otus before submitting
+`*_otus_train` profiles:
 
 ```bash
-conda env create -f envs/bridge-pipeline.yml
+bash scripts/env/create_bridge_train.sh
 ```
 
-If a dedicated `bridge-pipeline` environment is rebuilt with torch and the
-Bridge stack, change `executor.conda_env` in
-`configs/pipeline/profiles/bridge_fair_tiers_otus.json` back to that
-environment or pass an equivalent profile override after we add override
-support.
+`envs/bridge-train.yml` installs the Python and Python-package baseline:
+PyTorch, Hydra, TensorBoard, ModelOpt, the data pipeline dependencies, and
+Bridge runtime dependencies. The helper then installs the build-isolation
+sensitive packages (`transformer-engine`, `causal-conv1d`, and `mamba-ssm`)
+after PyTorch is present, installs Megatron Bridge editable, and verifies the
+imports. Apex is intentionally optional; run with `INSTALL_APEX=1` if the
+selected Bridge/Megatron settings require Apex fused extensions.
+
+The helper and real Slurm profiles load Otus CUDA 12.6 and NCCL modules before
+activating `bridge-train`, matching the native extension build environment used
+by Transformer Engine and Mamba.
+
+The real `*_otus_train` profiles inherit the fair architecture recipes directly
+from the local tier profiles, use the production Qwen tokenizer cache, point
+Slurm jobs at `conda_env=bridge-train`, and omit:
+
+- `PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS`
+- `PROOF_ENABLE_PYBIND11_SHIM`
+- `PROOF_ENABLE_CUDA_BOOL_ARGSORT_PATCH`
+- `PROOF_ALLOW_MAMBA_SMOKE_FALLBACK`
+
+If one of these real profiles fails on import, fix the `bridge-train`
+environment rather than re-enabling the smoke fallback. Once the real-env T1
+entry point is green, use token budgets and real-data profiles for longer
+throughput and scaling runs.

@@ -536,7 +536,7 @@ class SlurmExecutor:
                 # Replace the intermediate shell with the target command so the tracked child PID
                 # is the actual Python process. Otherwise a warning signal can hit the shell first
                 # and cascade into abrupt teardown before nested checkpoint handlers run.
-                f"setsid bash -lc 'exec {cmd_str_for_bash}' &",
+                f"setsid bash -c 'exec {cmd_str_for_bash}' &",
                 "CHILD_PID=$!",
                 'CHILD_PGID="$(ps -o pgid= \"${CHILD_PID}\" 2>/dev/null | tr -d \" \")"',
                 "while true; do",
@@ -646,7 +646,7 @@ class SlurmExecutor:
                 # Example: "... JobState=COMPLETED ... ExitCode=0:0 ..."
                 state_match = re.search(r"\bJobState=(\w+)\b", text_out)
                 exit_match = re.search(r"\bExitCode=([0-9]+):", text_out)
-                state = state_match.group(1) if state_match else ""
+                state = state_match.group(1).split()[0] if state_match else ""
                 exit_code = exit_match.group(1) if exit_match else "1"
                 if state in ("COMPLETED", "FAILED", "CANCELLED", "TIMEOUT", "OUT_OF_MEMORY", "NODE_FAIL"):
                     finished[str(jid)] = (state, exit_code)
@@ -656,7 +656,7 @@ class SlurmExecutor:
             parts = line.split("|")
             if len(parts) < 3:
                 continue
-            jid, state, exit_code = parts[0], parts[1], parts[2]
+            jid, state, exit_code = parts[0], parts[1].split()[0], parts[2]
             # Skip sub-steps (e.g. "12345.batch").
             if "." in jid:
                 continue

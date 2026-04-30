@@ -114,7 +114,7 @@ def _missing_modules(names: list[str]) -> list[str]:
     return missing
 
 
-from .executor import Executor, LocalExecutor, build_executor  # noqa: F401
+from .executor import Executor, LocalExecutor, SlurmExecutor, build_executor  # noqa: F401
 
 
 _DEFAULT_EXECUTOR = LocalExecutor()
@@ -129,9 +129,13 @@ def _run_with_tee(
 ) -> None:
     normalized_cmd = list(cmd)
     python_executable = str(env.get("PYTHON_EXECUTABLE", "")).strip()
-    if python_executable and normalized_cmd and normalized_cmd[0] in {"python", "python3"}:
-        normalized_cmd[0] = python_executable
-    (executor or _DEFAULT_EXECUTOR).run(normalized_cmd, env, dry_run, log_path)
+    runner = executor or _DEFAULT_EXECUTOR
+    if normalized_cmd and normalized_cmd[0] in {"python", "python3"}:
+        if isinstance(runner, SlurmExecutor):
+            normalized_cmd[0] = "python"
+        elif python_executable:
+            normalized_cmd[0] = python_executable
+    runner.run(normalized_cmd, env, dry_run, log_path)
 
 
 def _run_stage_cmd(
@@ -368,4 +372,3 @@ def _resolve_profile_languages(
         if langs:
             return sorted(set(langs))
     return []
-

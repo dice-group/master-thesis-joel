@@ -73,7 +73,7 @@ def _bridge_training_cmd(
     log_interval = int(train.get("log_interval", train.get("logging_steps", 1)))
 
     cmd = [
-        "python3",
+        "python",
         str(repo_root / "pipeline_tools" / "run_megatron_bridge_training.py"),
         "--bridge-root",
         str(bridge_root),

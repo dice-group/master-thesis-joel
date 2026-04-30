@@ -575,7 +575,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
         if stage in {"train", "benchmark"} and len(run_ids) > 1:
             for run_id in run_ids:
                 cmd = [
-                    "python3",
+                    "python",
                     "-m",
                     "pipeline.run",
                     "--config",
@@ -619,7 +619,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
                     last_stage_job_ids_by_run[run_id] = job_id
         else:
             cmd = [
-                "python3",
+                "python",
                 "-m",
                 "pipeline.run",
                 "--config",
