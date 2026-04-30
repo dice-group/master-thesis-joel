@@ -397,6 +397,7 @@ class SlurmExecutor:
             extra_sbatch_flags.append(f"--account={account}")
         if qos and not has_qos_flag:
             extra_sbatch_flags.append(f"--qos={qos}")
+        repo_root = str(env.get("PROOF_PIPELINE_REPO_ROOT", "")).strip()
 
         sbatch_lines = [
             f"#SBATCH --job-name={job_name}",
@@ -411,6 +412,8 @@ class SlurmExecutor:
         gres_value = str(self.gres).strip()
         if gres_value and gres_value.lower() not in {"none", "cpu"}:
             sbatch_lines.insert(2, f"#SBATCH --gres={gres_value}")
+        if repo_root:
+            sbatch_lines.append(f"#SBATCH --chdir={repo_root}")
         for flag in extra_sbatch_flags:
             sbatch_lines.append(f"#SBATCH {flag}")
 
@@ -472,6 +475,13 @@ class SlurmExecutor:
             script_lines.append('echo "[SLURM_INFO] conda disabled for this job script."')
         if env_exports:
             script_lines.extend(env_exports)
+        if repo_root:
+            script_lines.extend(
+                [
+                    'cd "${PROOF_PIPELINE_REPO_ROOT}"',
+                    'echo "[SLURM_INFO] cwd=$(pwd)"',
+                ]
+            )
         script_lines.extend(
             [
                 "",

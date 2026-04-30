@@ -52,6 +52,52 @@ def _prepend_bridge_venv_cuda_libs(env: dict[str, str], bridge_root: Path) -> No
     env["LD_LIBRARY_PATH"] = ":".join(entries)
 
 
+def _prepare_pybind11_shim(output_dir: Path) -> Path:
+    """Provide the small ``python -m pybind11 --includes`` surface Megatron needs.
+
+    The Otus ``merlin`` environment has torch and the pybind11 headers bundled
+    under torch, but it does not install the pybind11 Python package. Megatron
+    Core's dataset helper Makefile shells out to ``python -m pybind11
+    --includes``; this runtime shim keeps that compile step working without
+    mutating the cluster environment.
+    """
+    shim_root = output_dir / "runtime_shims"
+    package_dir = shim_root / "pybind11"
+    package_dir.mkdir(parents=True, exist_ok=True)
+    init_py = package_dir / "__init__.py"
+    main_py = package_dir / "__main__.py"
+    init_py.write_text(
+        "\n".join(
+            [
+                "from pathlib import Path",
+                "",
+                "def get_include(user=False):",
+                "    import torch",
+                "    return str(Path(torch.__file__).resolve().parent / 'include')",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    main_py.write_text(
+        "\n".join(
+            [
+                "import sys",
+                "import sysconfig",
+                "from . import get_include",
+                "",
+                "if '--includes' in sys.argv:",
+                "    print(f\"-I{sysconfig.get_paths()['include']} -I{get_include()}\")",
+                "else:",
+                "    raise SystemExit('unsupported pybind11 shim invocation')",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    return shim_root
+
+
 def _load_manifest(path: Path) -> dict:
     if not path.exists():
         raise SystemExit(f"Missing Megatron data manifest: {path}")
@@ -61,16 +107,26 @@ def _load_manifest(path: Path) -> dict:
     return payload
 
 
+def _resolve_master_port() -> str:
+    explicit = str(os.environ.get("MASTER_PORT", "")).strip()
+    if explicit:
+        return explicit
+    raw_job_id = str(os.environ.get("SLURM_JOB_ID", "")).strip()
+    if raw_job_id.isdigit():
+        return str(20000 + (int(raw_job_id) % 40000))
+    return str(20000 + (os.getpid() % 40000))
+
+
 def _blend_override(manifest: dict) -> str:
     prefixes = [str(item) for item in manifest.get("prefixes", []) if str(item).strip()]
     if not prefixes:
         raise SystemExit("Megatron data manifest has no prefixes.")
     weights = manifest.get("weights")
-    prefix_expr = ",".join(prefixes)
     if isinstance(weights, list) and weights:
-        weight_expr = ",".join(str(float(item)) for item in weights)
-        return f"dataset.blend=[[{prefix_expr}],[{weight_expr}]]"
-    return f"dataset.blend=[[{prefix_expr}],null]"
+        blend = [prefixes, [float(item) for item in weights]]
+    else:
+        blend = [prefixes, None]
+    return f"dataset.blend={json.dumps(blend, separators=(',', ':'))}"
 
 
 def main() -> int:
@@ -114,11 +170,10 @@ def main() -> int:
         ]
     )
     master_addr = str(os.environ.get("MASTER_ADDR", "")).strip()
-    master_port = str(os.environ.get("MASTER_PORT", "")).strip()
+    master_port = _resolve_master_port()
     if master_addr:
         cmd.append(f"--master_addr={master_addr}")
-    if master_port:
-        cmd.append(f"--master_port={master_port}")
+    cmd.append(f"--master_port={master_port}")
     cmd.extend(
         [
             str(run_recipe),
@@ -148,12 +203,22 @@ def main() -> int:
     )
     if args.dataset == "llm-pretrain":
         manifest_path = Path(args.data_manifest).resolve() if args.data_manifest else output_dir / "missing_manifest.json"
-        cmd.append(_blend_override(_load_manifest(manifest_path)))
+        manifest = _load_manifest(manifest_path)
+        cmd.append(_blend_override(manifest))
     cmd.extend(str(item) for item in args.extra_override)
+    if args.dataset == "llm-pretrain":
+        tokenizer_type = str(manifest.get("tokenizer_type", "")).strip()
+        tokenizer_model = str(manifest.get("tokenizer_model", "")).strip()
+        if tokenizer_type:
+            cmd.append(f"tokenizer.tokenizer_type={tokenizer_type}")
+        if tokenizer_model:
+            cmd.append(f"tokenizer.tokenizer_model={tokenizer_model}")
 
     env = dict(os.environ)
     env["NEMO_EXPERIMENTS_DIR"] = str(output_dir / "nemo_experiments")
+    pybind11_shim_root = _prepare_pybind11_shim(output_dir)
     env["PYTHONPATH"] = (
+        f"{pybind11_shim_root}:"
         f"{repo_root}:"
         f"{bridge_root / 'src'}:"
         f"{bridge_root / '3rdparty' / 'Megatron-LM'}:"

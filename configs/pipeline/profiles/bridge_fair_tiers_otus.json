@@ -20,7 +20,7 @@
         "lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0"
       ],
       "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
-      "conda_env": "bridge-pipeline",
+      "conda_env": "merlin",
       "poll_interval_seconds": 30,
       "extra_sbatch_flags": [
         "--signal=USR1@300"
@@ -70,9 +70,11 @@
         "TMPDIR": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_smoke/cache/tmp",
         "TMP": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_smoke/cache/tmp",
         "TEMP": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_smoke/cache/tmp",
-        "HF_HOME": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_smoke/cache/hf_home",
-        "HF_DATASETS_CACHE": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_smoke/cache/hf_datasets",
-        "TRANSFORMERS_CACHE": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_smoke/cache/transformers_cache",
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/datasets",
+        "HF_HUB_OFFLINE": "1",
+        "TRANSFORMERS_OFFLINE": "1",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/hub",
         "TOKENIZERS_PARALLELISM": "false"
       }
     },
@@ -80,9 +82,12 @@
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_smoke/sampled"
     },
     "tokenization": {
+      "launcher": "python",
+      "model_name": "hf-internal-testing/tiny-random-LlamaForCausalLM",
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_smoke/tokenized_megatron"
     },
     "training": {
+      "launcher": "python",
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_smoke/runs"
     },
     "benchmark": {
@@ -115,7 +120,7 @@
         "lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0"
       ],
       "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
-      "conda_env": "bridge-pipeline",
+      "conda_env": "merlin",
       "poll_interval_seconds": 30,
       "extra_sbatch_flags": [
         "--signal=USR1@300"
@@ -165,9 +170,11 @@
         "TMPDIR": "outputs/pipeline_runs/bridge_arch_fair_t2_otus_smoke/cache/tmp",
         "TMP": "outputs/pipeline_runs/bridge_arch_fair_t2_otus_smoke/cache/tmp",
         "TEMP": "outputs/pipeline_runs/bridge_arch_fair_t2_otus_smoke/cache/tmp",
-        "HF_HOME": "outputs/pipeline_runs/bridge_arch_fair_t2_otus_smoke/cache/hf_home",
-        "HF_DATASETS_CACHE": "outputs/pipeline_runs/bridge_arch_fair_t2_otus_smoke/cache/hf_datasets",
-        "TRANSFORMERS_CACHE": "outputs/pipeline_runs/bridge_arch_fair_t2_otus_smoke/cache/transformers_cache",
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/datasets",
+        "HF_HUB_OFFLINE": "1",
+        "TRANSFORMERS_OFFLINE": "1",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/hub",
         "TOKENIZERS_PARALLELISM": "false"
       }
     },
@@ -175,9 +182,12 @@
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t2_otus_smoke/sampled"
     },
     "tokenization": {
+      "launcher": "python",
+      "model_name": "hf-internal-testing/tiny-random-LlamaForCausalLM",
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t2_otus_smoke/tokenized_megatron"
     },
     "training": {
+      "launcher": "python",
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t2_otus_smoke/runs"
     },
     "benchmark": {
@@ -210,7 +220,7 @@
         "lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0"
       ],
       "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
-      "conda_env": "bridge-pipeline",
+      "conda_env": "merlin",
       "poll_interval_seconds": 30,
       "extra_sbatch_flags": [
         "--signal=USR1@300"
@@ -260,9 +270,11 @@
         "TMPDIR": "outputs/pipeline_runs/bridge_arch_fair_t3_otus_smoke/cache/tmp",
         "TMP": "outputs/pipeline_runs/bridge_arch_fair_t3_otus_smoke/cache/tmp",
         "TEMP": "outputs/pipeline_runs/bridge_arch_fair_t3_otus_smoke/cache/tmp",
-        "HF_HOME": "outputs/pipeline_runs/bridge_arch_fair_t3_otus_smoke/cache/hf_home",
-        "HF_DATASETS_CACHE": "outputs/pipeline_runs/bridge_arch_fair_t3_otus_smoke/cache/hf_datasets",
-        "TRANSFORMERS_CACHE": "outputs/pipeline_runs/bridge_arch_fair_t3_otus_smoke/cache/transformers_cache",
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/datasets",
+        "HF_HUB_OFFLINE": "1",
+        "TRANSFORMERS_OFFLINE": "1",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/hub",
         "TOKENIZERS_PARALLELISM": "false"
       }
     },
@@ -270,9 +282,12 @@
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t3_otus_smoke/sampled"
     },
     "tokenization": {
+      "launcher": "python",
+      "model_name": "hf-internal-testing/tiny-random-LlamaForCausalLM",
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t3_otus_smoke/tokenized_megatron"
     },
     "training": {
+      "launcher": "python",
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t3_otus_smoke/runs"
     },
     "benchmark": {

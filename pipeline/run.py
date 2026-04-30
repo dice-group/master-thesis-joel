@@ -317,6 +317,7 @@ def _build_context(args: argparse.Namespace) -> PipelineContext:
         f"{repo_root / 'data_prep' / 'merlin_data_prep'}:"
         f"{env.get('PYTHONPATH', '')}"
     )
+    env["PROOF_PIPELINE_REPO_ROOT"] = str(repo_root)
     env["PROOF_PIPELINE_RUN_TIMESTAMP"] = run_timestamp
     env["PROOF_PIPELINE_CODE_SIG"] = _compute_pipeline_code_signature(repo_root)
     _apply_profile_env(env, profile)
@@ -434,6 +435,14 @@ def _submit_chain(args: argparse.Namespace) -> int:
     config = _load_pipeline_config(_abs(repo_root, args.config))
     profile = dict(_resolve_profile(config, args.profile))
     run_ids = _parse_run_ids(args.run_id)
+    chain_env = os.environ.copy()
+    chain_env["PYTHONPATH"] = (
+        f"{repo_root}:"
+        f"{repo_root / 'external' / 'Megatron-Bridge' / 'src'}:"
+        f"{repo_root / 'data_prep' / 'merlin_data_prep'}:"
+        f"{chain_env.get('PYTHONPATH', '')}"
+    )
+    chain_env["PROOF_PIPELINE_REPO_ROOT"] = str(repo_root)
 
     executor_cfg_raw = profile.get("executor", {})
     executor_cfg = dict(executor_cfg_raw) if isinstance(executor_cfg_raw, dict) else {}
@@ -596,7 +605,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
                         job_dependency = f"afterany:{prior_job}" # use afterany dependency to allow benchmark to run even after training is aborted due to time limit
                 job_id = executor.submit(
                     cmd,
-                    os.environ.copy(),
+                    chain_env,
                     args.dry_run,
                     log_path,
                     dependency=job_dependency,
@@ -644,7 +653,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
             job_name = f"{stage_tag}{lang_tag}_{approach}"
             job_id = executor.submit(
                 cmd,
-                os.environ.copy(),
+                chain_env,
                 args.dry_run,
                 log_path,
                 dependency=dependency,

@@ -323,6 +323,13 @@ Equivalent helper:
 bash scripts/slurm/submit_otus_fair_smoke.sh bridge_arch_fair_t1_otus_smoke
 ```
 
+Short-term Otus goal:
+
+1. Prove `sample -> tokenize -> audit` on CPU jobs with cached, offline inputs.
+2. Prove each Megatron Bridge architecture recipe can run a tiny H100 training smoke through the pipeline.
+3. Once all recipes are green, collect stable tokens/sec, step time, memory, and GPU utilization from comparable runs.
+4. Then run two scaling sweeps: model-size scaling on one GPU, followed by 1B-8B multi-GPU and multi-node scaling.
+
 The Slurm chain submits sample, tokenize, audit, benchmark, and summary as
 small CPU jobs on the `normal` partition. The train stage is split into one
 Slurm job per architecture run, each requesting one H100:
@@ -339,17 +346,27 @@ This means each tier launches 9 independent training jobs in parallel after
 the audit dependency completes. Running all three Otus profiles launches 27
 training jobs total.
 
-The Otus profiles activate the `bridge-pipeline` conda environment and use the
+The Otus profiles activate the shared `merlin` conda environment and use the
 same CUDA/NCCL module shape as the current Otus profiles in `moe-study`.
-Smoke temp and Hugging Face caches are profile-local under
-`outputs/pipeline_runs/*_otus_smoke/cache` so the profile can also be dry-run
-from non-Otus machines. Move these cache paths to scratch for larger runs.
+Smoke tokenization uses the cached tiny Llama tokenizer in
+`/scratch/hpc-prf-merlin/shared_cache/huggingface` with Hugging Face offline
+mode enabled. Use this only for pipeline smoke tests; switch to the target
+production tokenizer cache before comparing model quality.
+
+The current `merlin` environment does not include `mamba-ssm` or
+`causal-conv1d`. For smoke only, the study-local Nemotron hybrid recipe falls
+back to a lightweight mixer surrogate so the pipeline wiring can be validated.
+Do not use that fallback for Mamba throughput conclusions; rebuild or switch to
+an environment with the real Mamba kernels before the scaling study.
+
 Create the environment on Otus before submitting if it is not present:
 
 ```bash
 conda env create -f envs/bridge-pipeline.yml
 ```
 
-If the cluster only has the shared `merlin` environment ready, change
-`executor.conda_env` in `configs/pipeline/profiles/bridge_fair_tiers_otus.json`
-or pass an equivalent profile override after we add override support.
+If a dedicated `bridge-pipeline` environment is rebuilt with torch and the
+Bridge stack, change `executor.conda_env` in
+`configs/pipeline/profiles/bridge_fair_tiers_otus.json` back to that
+environment or pass an equivalent profile override after we add override
+support.

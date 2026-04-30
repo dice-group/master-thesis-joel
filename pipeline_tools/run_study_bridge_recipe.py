@@ -18,20 +18,137 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import inspect
+import sys
+import typing
+import types
 from collections.abc import Callable
+
+if not hasattr(typing, "override"):
+    try:
+        from typing_extensions import override as _typing_override
+    except ImportError:  # pragma: no cover - only needed on older fallback envs.
+        def _typing_override(func):
+            return func
+
+    typing.override = _typing_override
+
+if "modelopt.torch.distill" not in sys.modules:
+    modelopt_module = types.ModuleType("modelopt")
+    modelopt_torch_module = types.ModuleType("modelopt.torch")
+    modelopt_distill_module = types.ModuleType("modelopt.torch.distill")
+    modelopt_plugins_module = types.ModuleType("modelopt.torch.distill.plugins")
+    modelopt_megatron_module = types.ModuleType("modelopt.torch.distill.plugins.megatron")
+    modelopt_opt_module = types.ModuleType("modelopt.torch.opt")
+    modelopt_opt_plugins_module = types.ModuleType("modelopt.torch.opt.plugins")
+    modelopt_torch_module.__path__ = []
+    modelopt_distill_module.__path__ = []
+    modelopt_plugins_module.__path__ = []
+    modelopt_opt_module.__path__ = []
+
+    class _UnavailableDistillationModel:
+        pass
+
+    class _UnavailableDistillationConfig:
+        pass
+
+    def _no_tensor_shape_adjust(*args, **kwargs):
+        return None
+
+    def _no_modelopt_state(*args, **kwargs):
+        return None
+
+    modelopt_distill_module.DistillationModel = _UnavailableDistillationModel
+    modelopt_megatron_module.DistillationConfig = _UnavailableDistillationConfig
+    modelopt_megatron_module.get_tensor_shapes_adjust_fn_for_distillation = _no_tensor_shape_adjust
+    modelopt_plugins_module.megatron = modelopt_megatron_module
+    modelopt_distill_module.plugins = modelopt_plugins_module
+    modelopt_opt_plugins_module.restore_modelopt_state = _no_modelopt_state
+    modelopt_opt_plugins_module.save_modelopt_state = _no_modelopt_state
+    modelopt_opt_plugins_module.save_sharded_modelopt_state = _no_modelopt_state
+    modelopt_opt_module.plugins = modelopt_opt_plugins_module
+    modelopt_torch_module.distill = modelopt_distill_module
+    modelopt_torch_module.opt = modelopt_opt_module
+    modelopt_module.torch = modelopt_torch_module
+    sys.modules.setdefault("modelopt", modelopt_module)
+    sys.modules.setdefault("modelopt.torch", modelopt_torch_module)
+    sys.modules.setdefault("modelopt.torch.distill", modelopt_distill_module)
+    sys.modules.setdefault("modelopt.torch.distill.plugins", modelopt_plugins_module)
+    sys.modules.setdefault("modelopt.torch.distill.plugins.megatron", modelopt_megatron_module)
+    sys.modules.setdefault("modelopt.torch.opt", modelopt_opt_module)
+    sys.modules.setdefault("modelopt.torch.opt.plugins", modelopt_opt_plugins_module)
+
+try:
+    import tensorboard  # noqa: F401
+except ImportError:
+    tensorboard_module = types.ModuleType("torch.utils.tensorboard")
+    tensorboard_writer_module = types.ModuleType("torch.utils.tensorboard.writer")
+
+    class _NoOpSummaryWriter:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def add_scalar(self, *args, **kwargs):
+            pass
+
+        def add_text(self, *args, **kwargs):
+            pass
+
+        def flush(self):
+            pass
+
+        def close(self):
+            pass
+
+    tensorboard_writer_module.SummaryWriter = _NoOpSummaryWriter
+    tensorboard_module.SummaryWriter = _NoOpSummaryWriter
+    tensorboard_module.writer = tensorboard_writer_module
+    sys.modules.setdefault("torch.utils.tensorboard", tensorboard_module)
+    sys.modules.setdefault("torch.utils.tensorboard.writer", tensorboard_writer_module)
+
+if "nvidia_resiliency_ext.inprocess" not in sys.modules:
+    nvrx_module = types.ModuleType("nvidia_resiliency_ext")
+    nvrx_inprocess_module = types.ModuleType("nvidia_resiliency_ext.inprocess")
+
+    class _UnavailableCallWrapper:
+        iteration = 0
+
+    nvrx_inprocess_module.CallWrapper = _UnavailableCallWrapper
+    nvrx_module.inprocess = nvrx_inprocess_module
+    sys.modules.setdefault("nvidia_resiliency_ext", nvrx_module)
+    sys.modules.setdefault("nvidia_resiliency_ext.inprocess", nvrx_inprocess_module)
 
 import megatron.bridge.recipes as bridge_recipes
 
 from megatron.bridge.training.config import ConfigContainer, GPTDatasetConfig, MockGPTDatasetConfig
 from megatron.bridge.training.gpt_step import forward_step as gpt_forward_step
 from megatron.bridge.training.pretrain import pretrain
-from megatron.bridge.training.utils.omegaconf_utils import process_config_with_overrides
 from pipeline_tools import study_bridge_recipes
 
 
 DATASET_TYPES = ["llm-pretrain", "llm-pretrain-mock"]
 STEP_FUNCTIONS: dict[str, Callable] = {"gpt_step": gpt_forward_step}
+
+
+def _patch_cuda_bool_argsort() -> None:
+    try:
+        import torch
+    except ImportError:
+        return
+
+    if getattr(torch.Tensor.argsort, "_study_bool_cuda_patch", False):
+        return
+
+    original_argsort = torch.Tensor.argsort
+
+    def _argsort(self, *args, **kwargs):
+        if self.dtype is torch.bool and self.is_cuda:
+            return original_argsort(self.to(dtype=torch.int8), *args, **kwargs)
+        return original_argsort(self, *args, **kwargs)
+
+    _argsort._study_bool_cuda_patch = True
+    torch.Tensor.argsort = _argsort
 
 
 def _resolve_seq_length(config: ConfigContainer, seq_length: int | None) -> int:
@@ -94,6 +211,123 @@ def _recipe_builder(recipe_name: str) -> Callable:
     )
 
 
+def _dtype_from_string(raw: str):
+    try:
+        import torch
+    except ImportError:
+        return raw
+
+    aliases = {
+        "float32": torch.float32,
+        "fp32": torch.float32,
+        "torch.float32": torch.float32,
+        "float16": torch.float16,
+        "fp16": torch.float16,
+        "half": torch.float16,
+        "torch.float16": torch.float16,
+        "bfloat16": torch.bfloat16,
+        "bf16": torch.bfloat16,
+        "torch.bfloat16": torch.bfloat16,
+    }
+    return aliases.get(raw.lower(), raw)
+
+
+def _split_top_level(value: str) -> list[str]:
+    parts: list[str] = []
+    current: list[str] = []
+    depth = 0
+    for char in value:
+        if char == "[":
+            depth += 1
+        elif char == "]":
+            depth -= 1
+        if char == "," and depth == 0:
+            parts.append("".join(current).strip())
+            current = []
+            continue
+        current.append(char)
+    if current:
+        parts.append("".join(current).strip())
+    return parts
+
+
+def _parse_unquoted_list(value: str) -> list[str]:
+    value = value.strip()
+    if not (value.startswith("[") and value.endswith("]")):
+        return [value]
+    inner = value[1:-1].strip()
+    if not inner:
+        return []
+    return [item.strip().strip("'\"") for item in _split_top_level(inner)]
+
+
+def _parse_blend_value(raw: str) -> tuple[list[str], list[float] | None]:
+    try:
+        parsed = ast.literal_eval(raw)
+    except (SyntaxError, ValueError):
+        groups = _split_top_level(raw[1:-1].strip()) if raw.startswith("[") and raw.endswith("]") else []
+        if not groups:
+            raise ValueError(f"Invalid dataset.blend override: {raw}")
+        prefixes = _parse_unquoted_list(groups[0])
+        weights = None
+        if len(groups) > 1 and groups[1].lower() != "null":
+            weights = [float(item) for item in _parse_unquoted_list(groups[1])]
+        return prefixes, weights
+
+    if not isinstance(parsed, (list, tuple)) or not parsed:
+        raise ValueError(f"Invalid dataset.blend override: {raw}")
+    prefixes = [str(item) for item in parsed[0]]
+    weights = None
+    if len(parsed) > 1 and parsed[1] is not None:
+        weights = [float(item) for item in parsed[1]]
+    return prefixes, weights
+
+
+def _parse_override_value(key: str, raw: str):
+    lower = raw.lower()
+    if lower == "null":
+        return None
+    if lower == "true":
+        return True
+    if lower == "false":
+        return False
+    if key == "dataset.blend":
+        return _parse_blend_value(raw)
+    if key.endswith("params_dtype") or key.endswith("pipeline_dtype"):
+        return _dtype_from_string(raw)
+    try:
+        return ast.literal_eval(raw)
+    except (SyntaxError, ValueError):
+        return raw
+
+
+def _set_nested_attr(config: ConfigContainer, key: str, value) -> None:
+    target = config
+    fields = key.lstrip("+").split(".")
+    for field in fields[:-1]:
+        if isinstance(target, dict):
+            target = target[field]
+        else:
+            target = getattr(target, field)
+    leaf = fields[-1]
+    if isinstance(target, dict):
+        target[leaf] = value
+    else:
+        setattr(target, leaf, value)
+
+
+def _apply_cli_overrides(config: ConfigContainer, cli_overrides: list[str] | None) -> ConfigContainer:
+    if not cli_overrides:
+        return config
+    for override in cli_overrides:
+        if "=" not in override:
+            raise ValueError(f"Unsupported override without '=': {override}")
+        key, raw_value = override.split("=", 1)
+        key = key.strip()
+        _set_nested_attr(config, key, _parse_override_value(key, raw_value.strip()))
+    return config
+
+
 def _load_recipe(
     recipe_name: str,
     peft_scheme: str | None,
@@ -130,12 +364,13 @@ def main() -> None:
         hf_path=args.hf_path,
     )
     config = _apply_dataset_override(config, args.dataset, args.seq_length)
-    config = process_config_with_overrides(config, cli_overrides=cli_overrides or None)
+    config = _apply_cli_overrides(config, cli_overrides or None)
     has_model = hasattr(config, "model") and config.model is not None
     has_dataset = hasattr(config, "dataset") and config.dataset is not None
     if has_model and has_dataset:
         if hasattr(config.dataset, "seq_length") and config.model.seq_length != config.dataset.seq_length:
             config.model.seq_length = config.dataset.seq_length
+    _patch_cuda_bool_argsort()
     pretrain(config=config, forward_step_func=STEP_FUNCTIONS[args.step_func])
 
 

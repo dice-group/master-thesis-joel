@@ -14,6 +14,13 @@ from ..checks import check_sample
 from ..context import PipelineContext
 
 
+def _resolve_data_files(repo_root, raw: object) -> str:
+    files = [item.strip() for item in str(raw or "").split(",") if item.strip()]
+    if not files:
+        return ""
+    return ",".join(str(_abs(repo_root, item)) for item in files)
+
+
 def stage_sample(ctx: PipelineContext) -> None:
     if "sample" in ctx.active_stages and bool(ctx.sample_cfg.get("enabled", True)):
         missing = _missing_modules(["datasets"])
@@ -304,7 +311,7 @@ def stage_sample(ctx: PipelineContext) -> None:
                     "--dataset-split",
                     str(ctx.sample_cfg.get("dataset_split", "train")),
                     "--data-files",
-                    str(ctx.sample_cfg.get("data_files", "")),
+                    _resolve_data_files(ctx.repo_root, ctx.sample_cfg.get("data_files", "")),
                     "--language-columns",
                     str(ctx.sample_cfg.get("language_columns", "lang,language,subset")),
                     "--text-column",

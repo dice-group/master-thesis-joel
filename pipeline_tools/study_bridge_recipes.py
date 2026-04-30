@@ -39,6 +39,7 @@ from megatron.core.models.gpt.gpt_layer_specs import get_gpt_layer_local_spec
 from megatron.core.models.gpt.moe_module_specs import get_moe_module_spec_for_backend
 from megatron.core.models.hybrid import hybrid_block
 from megatron.core.models.hybrid.hybrid_block import HybridStack, HybridStackSubmodules
+from megatron.core.ssm import mamba_mixer as mamba_mixer_module
 from megatron.core.ssm.mamba_layer import MambaLayer, MambaLayerSubmodules
 from megatron.core.ssm.mamba_mixer import MambaMixer, MambaMixerSubmodules
 from megatron.core.tensor_parallel.layers import ColumnParallelLinear, RowParallelLinear
@@ -51,7 +52,8 @@ from megatron.core.transformer.multi_latent_attention import (
     MLASelfAttention,
     MLASelfAttentionSubmodules,
 )
-from megatron.core.transformer.spec_utils import ModuleSpec
+from megatron.core.transformer.module import MegatronModule
+from megatron.core.transformer.spec_utils import ModuleSpec, build_module
 from megatron.core.transformer.torch_norm import WrappedTorchNorm
 from megatron.core.transformer.transformer_layer import (
     TransformerLayer,
@@ -579,6 +581,7 @@ def _local_mamba_hybrid_stack_spec() -> ModuleSpec:
     # local no-TE smoke environment we patch only the module global used by the
     # study proxy instead of changing Megatron Core.
     hybrid_block.TENorm = WrappedTorchNorm
+    mixer_module = MambaMixer if mamba_mixer_module.HAVE_MAMBA_SSM else _SmokeMambaMixer
     return ModuleSpec(
         module=HybridStack,
         submodules=HybridStackSubmodules(
@@ -587,7 +590,7 @@ def _local_mamba_hybrid_stack_spec() -> ModuleSpec:
                 submodules=MambaLayerSubmodules(
                     norm=WrappedTorchNorm,
                     mixer=ModuleSpec(
-                        module=MambaMixer,
+                        module=mixer_module,
                         submodules=MambaMixerSubmodules(
                             in_proj=ColumnParallelLinear,
                             out_proj=RowParallelLinear,
@@ -599,6 +602,56 @@ def _local_mamba_hybrid_stack_spec() -> ModuleSpec:
             attention_layer=get_gpt_layer_local_spec(normalization="RMSNorm"),
         ),
     )
+
+
+class _SmokeMambaMixer(MegatronModule):
+    """Kernel-free Mamba mixer surrogate for smoke-testing hybrid wiring only."""
+
+    def __init__(
+        self,
+        config,
+        submodules: MambaMixerSubmodules,
+        d_model,
+        *args,
+        pg_collection=None,
+        **kwargs,
+    ):
+        super().__init__(config)
+        if pg_collection is None:
+            raise ValueError("pg_collection must be provided for _SmokeMambaMixer")
+        self.config = config
+        self.in_proj = build_module(
+            submodules.in_proj,
+            d_model,
+            d_model * 2,
+            config=config,
+            init_method=config.init_method,
+            gather_output=False,
+            bias=False,
+            skip_bias_add=False,
+            is_expert=False,
+            tp_comm_buffer_name="fc1",
+            tp_group=pg_collection.tp,
+        )
+        self.out_proj = build_module(
+            submodules.out_proj,
+            d_model,
+            d_model,
+            config=config,
+            init_method=config.output_layer_init_method,
+            bias=False,
+            input_is_parallel=True,
+            skip_bias_add=True,
+            is_expert=False,
+            tp_comm_buffer_name="fc2",
+            tp_group=pg_collection.tp,
+        )
+
+    def forward(self, hidden_states, inference_context=None, *, inference_params=None, packed_seq_params=None):
+        projected, _ = self.in_proj(hidden_states)
+        gate, value = projected.chunk(2, dim=-1)
+        mixed = F.silu(gate) * value
+        return self.out_proj(mixed)
 
 
 def _is_gemma3_local_attn_layer(layer_number: int, layer_pattern: tuple[int, int]) -> bool:
