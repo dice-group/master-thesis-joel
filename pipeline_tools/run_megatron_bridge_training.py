@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import socket
 import subprocess
 import time
 from pathlib import Path
@@ -114,6 +115,10 @@ def _resolve_master_port() -> str:
     explicit = str(os.environ.get("MASTER_PORT", "")).strip()
     if explicit:
         return explicit
+    if str(os.environ.get("SLURM_NNODES", "1")).strip() in {"", "1"}:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.bind(("", 0))
+            return str(sock.getsockname()[1])
     raw_job_id = str(os.environ.get("SLURM_JOB_ID", "")).strip()
     if raw_job_id.isdigit():
         return str(20000 + (int(raw_job_id) % 40000))
@@ -208,6 +213,7 @@ def main() -> int:
         manifest_path = Path(args.data_manifest).resolve() if args.data_manifest else output_dir / "missing_manifest.json"
         manifest = _load_manifest(manifest_path)
         cmd.append(_blend_override(manifest))
+        cmd.append(f"dataset.path_to_cache={output_dir / 'dataset_cache'}")
     cmd.extend(str(item) for item in args.extra_override)
     if args.dataset == "llm-pretrain":
         tokenizer_type = str(manifest.get("tokenizer_type", "")).strip()

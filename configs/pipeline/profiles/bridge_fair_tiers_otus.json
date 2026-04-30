@@ -551,6 +551,98 @@
       "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_50step_train/gate.json"
     }
   },
+  "bridge_arch_fair_t1_otus_5step_all_train": {
+    "extends": "bridge_arch_fair_t1_otus_50step_train",
+    "output_root": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_5step_all_train",
+    "logs_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_5step_all_train/logs",
+    "run_naming": {
+      "experiment_tag": "bridge-fair-t1-otus-5step-all",
+      "language_count_hint": 4
+    },
+    "sample": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_5step_all_train/sampled"
+    },
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_5step_all_train/tokenized_megatron"
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_5step_all_train/runs",
+      "train": {
+        "train_iters": 5,
+        "global_batch_size": 4,
+        "micro_batch_size": 1,
+        "log_interval": 1
+      },
+      "eval": {
+        "eval_interval": 5,
+        "eval_iters": 0
+      },
+      "runs": [
+        {
+          "id": "dense_gpt_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "dense_gpt_fair_t1_pretrain_config"
+        },
+        {
+          "id": "generic_moe_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "generic_moe_fair_t1_pretrain_config"
+        },
+        {
+          "id": "qwen3_dense_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "qwen3_dense_fair_t1_pretrain_config"
+        },
+        {
+          "id": "qwen3_30b_a3b_moe_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "qwen3_30b_a3b_moe_fair_t1_pretrain_config"
+        },
+        {
+          "id": "qwen3_235b_a22b_moe_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "qwen3_235b_a22b_moe_fair_t1_pretrain_config"
+        },
+        {
+          "id": "gemma3_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "gemma3_fair_t1_pretrain_config"
+        },
+        {
+          "id": "nemotron_hybrid_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "nemotron_hybrid_fair_t1_pretrain_config"
+        },
+        {
+          "id": "kimi_k25_mla_moe_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "kimi_k25_mla_moe_fair_t1_pretrain_config"
+        },
+        {
+          "id": "deepseek_v3_mla_moe_mtp_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "deepseek_v3_mla_moe_mtp_fair_t1_pretrain_config"
+        }
+      ]
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_5step_all_train/benchmarks"
+    },
+    "summary": {
+      "baseline_id": "dense_gpt_fair_t1",
+      "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_5step_all_train/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t1_otus_5step_all_train/gate.json"
+    }
+  },
   "bridge_arch_fair_t2_otus_train": {
     "extends": "bridge_arch_fair_t2_local",
     "output_root": "outputs/pipeline_runs/bridge_arch_fair_t2_otus_train",
