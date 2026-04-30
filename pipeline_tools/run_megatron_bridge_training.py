@@ -52,7 +52,7 @@ def _prepend_bridge_venv_cuda_libs(env: dict[str, str], bridge_root: Path) -> No
     env["LD_LIBRARY_PATH"] = ":".join(entries)
 
 
-def _prepare_pybind11_shim(output_dir: Path) -> Path:
+def _prepare_pybind11_shim(output_dir: Path, env: dict[str, str]) -> Path | None:
     """Provide the small ``python -m pybind11 --includes`` surface Megatron needs.
 
     The Otus ``merlin`` environment has torch and the pybind11 headers bundled
@@ -61,6 +61,9 @@ def _prepare_pybind11_shim(output_dir: Path) -> Path:
     --includes``; this runtime shim keeps that compile step working without
     mutating the cluster environment.
     """
+    if str(env.get("PROOF_ENABLE_PYBIND11_SHIM", "")).strip() != "1":
+        return None
+
     shim_root = output_dir / "runtime_shims"
     package_dir = shim_root / "pybind11"
     package_dir.mkdir(parents=True, exist_ok=True)
@@ -216,14 +219,18 @@ def main() -> int:
 
     env = dict(os.environ)
     env["NEMO_EXPERIMENTS_DIR"] = str(output_dir / "nemo_experiments")
-    pybind11_shim_root = _prepare_pybind11_shim(output_dir)
-    env["PYTHONPATH"] = (
-        f"{pybind11_shim_root}:"
-        f"{repo_root}:"
-        f"{bridge_root / 'src'}:"
-        f"{bridge_root / '3rdparty' / 'Megatron-LM'}:"
-        f"{env.get('PYTHONPATH', '')}"
-    )
+    pybind11_shim_root = _prepare_pybind11_shim(output_dir, env)
+    pythonpath_entries = [
+        str(repo_root),
+        str(bridge_root / "src"),
+        str(bridge_root / "3rdparty" / "Megatron-LM"),
+    ]
+    if pybind11_shim_root is not None:
+        pythonpath_entries.insert(0, str(pybind11_shim_root))
+    existing_pythonpath = env.get("PYTHONPATH", "")
+    if existing_pythonpath:
+        pythonpath_entries.append(existing_pythonpath)
+    env["PYTHONPATH"] = ":".join(pythonpath_entries)
     _prepend_bridge_venv_cuda_libs(env, bridge_root)
 
     started = time.time()

@@ -75,6 +75,10 @@
         "HF_HUB_OFFLINE": "1",
         "TRANSFORMERS_OFFLINE": "1",
         "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/hub",
+        "PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS": "1",
+        "PROOF_ENABLE_CUDA_BOOL_ARGSORT_PATCH": "1",
+        "PROOF_ENABLE_PYBIND11_SHIM": "1",
+        "PROOF_ALLOW_MAMBA_SMOKE_FALLBACK": "1",
         "TOKENIZERS_PARALLELISM": "false"
       }
     },
@@ -175,6 +179,10 @@
         "HF_HUB_OFFLINE": "1",
         "TRANSFORMERS_OFFLINE": "1",
         "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/hub",
+        "PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS": "1",
+        "PROOF_ENABLE_CUDA_BOOL_ARGSORT_PATCH": "1",
+        "PROOF_ENABLE_PYBIND11_SHIM": "1",
+        "PROOF_ALLOW_MAMBA_SMOKE_FALLBACK": "1",
         "TOKENIZERS_PARALLELISM": "false"
       }
     },
@@ -275,6 +283,10 @@
         "HF_HUB_OFFLINE": "1",
         "TRANSFORMERS_OFFLINE": "1",
         "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/hub",
+        "PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS": "1",
+        "PROOF_ENABLE_CUDA_BOOL_ARGSORT_PATCH": "1",
+        "PROOF_ENABLE_PYBIND11_SHIM": "1",
+        "PROOF_ALLOW_MAMBA_SMOKE_FALLBACK": "1",
         "TOKENIZERS_PARALLELISM": "false"
       }
     },

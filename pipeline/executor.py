@@ -425,7 +425,7 @@ class SlurmExecutor:
         export_keys = {"TMPDIR", "TMP_DIR", "TMP", "TEMP", "OMP_NUM_THREADS"}
         export_prefixes = (
             "PYTHONPATH",
-            "PROOF_PIPELINE_",
+            "PROOF_",
             "WANDB_",
             "CUDA_",
             "HF_",

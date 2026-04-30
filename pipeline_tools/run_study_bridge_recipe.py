@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import ast
 import inspect
+import os
 import sys
 import typing
 import types
@@ -34,7 +35,9 @@ if not hasattr(typing, "override"):
 
     typing.override = _typing_override
 
-if "modelopt.torch.distill" not in sys.modules:
+_ENABLE_OPTIONAL_DEP_SHIMS = str(os.environ.get("PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS", "")).strip() == "1"
+
+if _ENABLE_OPTIONAL_DEP_SHIMS and "modelopt.torch.distill" not in sys.modules:
     modelopt_module = types.ModuleType("modelopt")
     modelopt_torch_module = types.ModuleType("modelopt.torch")
     modelopt_distill_module = types.ModuleType("modelopt.torch.distill")
@@ -79,35 +82,36 @@ if "modelopt.torch.distill" not in sys.modules:
     sys.modules.setdefault("modelopt.torch.opt", modelopt_opt_module)
     sys.modules.setdefault("modelopt.torch.opt.plugins", modelopt_opt_plugins_module)
 
-try:
-    import tensorboard  # noqa: F401
-except ImportError:
-    tensorboard_module = types.ModuleType("torch.utils.tensorboard")
-    tensorboard_writer_module = types.ModuleType("torch.utils.tensorboard.writer")
+if _ENABLE_OPTIONAL_DEP_SHIMS:
+    try:
+        import tensorboard  # noqa: F401
+    except ImportError:
+        tensorboard_module = types.ModuleType("torch.utils.tensorboard")
+        tensorboard_writer_module = types.ModuleType("torch.utils.tensorboard.writer")
 
-    class _NoOpSummaryWriter:
-        def __init__(self, *args, **kwargs):
-            pass
+        class _NoOpSummaryWriter:
+            def __init__(self, *args, **kwargs):
+                pass
 
-        def add_scalar(self, *args, **kwargs):
-            pass
+            def add_scalar(self, *args, **kwargs):
+                pass
 
-        def add_text(self, *args, **kwargs):
-            pass
+            def add_text(self, *args, **kwargs):
+                pass
 
-        def flush(self):
-            pass
+            def flush(self):
+                pass
 
-        def close(self):
-            pass
+            def close(self):
+                pass
 
-    tensorboard_writer_module.SummaryWriter = _NoOpSummaryWriter
-    tensorboard_module.SummaryWriter = _NoOpSummaryWriter
-    tensorboard_module.writer = tensorboard_writer_module
-    sys.modules.setdefault("torch.utils.tensorboard", tensorboard_module)
-    sys.modules.setdefault("torch.utils.tensorboard.writer", tensorboard_writer_module)
+        tensorboard_writer_module.SummaryWriter = _NoOpSummaryWriter
+        tensorboard_module.SummaryWriter = _NoOpSummaryWriter
+        tensorboard_module.writer = tensorboard_writer_module
+        sys.modules.setdefault("torch.utils.tensorboard", tensorboard_module)
+        sys.modules.setdefault("torch.utils.tensorboard.writer", tensorboard_writer_module)
 
-if "nvidia_resiliency_ext.inprocess" not in sys.modules:
+if _ENABLE_OPTIONAL_DEP_SHIMS and "nvidia_resiliency_ext.inprocess" not in sys.modules:
     nvrx_module = types.ModuleType("nvidia_resiliency_ext")
     nvrx_inprocess_module = types.ModuleType("nvidia_resiliency_ext.inprocess")
 
@@ -132,6 +136,8 @@ STEP_FUNCTIONS: dict[str, Callable] = {"gpt_step": gpt_forward_step}
 
 
 def _patch_cuda_bool_argsort() -> None:
+    if str(os.environ.get("PROOF_ENABLE_CUDA_BOOL_ARGSORT_PATCH", "")).strip() != "1":
+        return
     try:
         import torch
     except ImportError:
@@ -143,6 +149,9 @@ def _patch_cuda_bool_argsort() -> None:
     original_argsort = torch.Tensor.argsort
 
     def _argsort(self, *args, **kwargs):
+        # Megatron Core MoE dispatch sorts a boolean CUDA routing map. This
+        # PyTorch build rejects bool CUDA sort, while int8 sort is equivalent
+        # for the 0/1 routing map and keeps the compatibility patch process-local.
         if self.dtype is torch.bool and self.is_cuda:
             return original_argsort(self.to(dtype=torch.int8), *args, **kwargs)
         return original_argsort(self, *args, **kwargs)

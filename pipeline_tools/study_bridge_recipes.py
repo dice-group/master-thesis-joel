@@ -26,6 +26,7 @@ import copy
 import importlib.util
 import inspect
 import math
+import os
 import sys
 from functools import lru_cache
 from pathlib import Path
@@ -581,7 +582,16 @@ def _local_mamba_hybrid_stack_spec() -> ModuleSpec:
     # local no-TE smoke environment we patch only the module global used by the
     # study proxy instead of changing Megatron Core.
     hybrid_block.TENorm = WrappedTorchNorm
-    mixer_module = MambaMixer if mamba_mixer_module.HAVE_MAMBA_SSM else _SmokeMambaMixer
+    mixer_module = MambaMixer
+    if not mamba_mixer_module.HAVE_MAMBA_SSM:
+        allow_smoke_fallback = str(os.environ.get("PROOF_ALLOW_MAMBA_SMOKE_FALLBACK", "")).strip() == "1"
+        if not allow_smoke_fallback:
+            raise ImportError(
+                "mamba-ssm is required for Nemotron hybrid recipes. Set "
+                "PROOF_ALLOW_MAMBA_SMOKE_FALLBACK=1 only for pipeline smoke tests "
+                "that intentionally use the lightweight surrogate mixer."
+            )
+        mixer_module = _SmokeMambaMixer
     return ModuleSpec(
         module=HybridStack,
         submodules=HybridStackSubmodules(

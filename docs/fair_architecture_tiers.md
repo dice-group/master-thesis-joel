@@ -353,11 +353,21 @@ Smoke tokenization uses the cached tiny Llama tokenizer in
 mode enabled. Use this only for pipeline smoke tests; switch to the target
 production tokenizer cache before comparing model quality.
 
+Because the current `merlin` environment is intentionally a temporary smoke
+environment, the Otus smoke profiles explicitly enable local compatibility
+shims with `PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS=1`,
+`PROOF_ENABLE_PYBIND11_SHIM=1`, and
+`PROOF_ENABLE_CUDA_BOOL_ARGSORT_PATCH=1`. The bool-argsort patch only casts
+Megatron MoE boolean CUDA routing maps to `int8` before sorting, matching the
+same 0/1 ordering on this PyTorch build. Remove these flags when moving back to
+a complete Bridge environment.
+
 The current `merlin` environment does not include `mamba-ssm` or
 `causal-conv1d`. For smoke only, the study-local Nemotron hybrid recipe falls
 back to a lightweight mixer surrogate so the pipeline wiring can be validated.
-Do not use that fallback for Mamba throughput conclusions; rebuild or switch to
-an environment with the real Mamba kernels before the scaling study.
+That fallback is opt-in via `PROOF_ALLOW_MAMBA_SMOKE_FALLBACK=1` in the Otus
+smoke profiles. Do not use it for Mamba throughput conclusions; rebuild or
+switch to an environment with the real Mamba kernels before the scaling study.
 
 Create the environment on Otus before submitting if it is not present:
 
