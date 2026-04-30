@@ -29,6 +29,7 @@ dependencies:
       - tiktoken
       - tqdm>=4.67.1
       - openpyxl
+      - sentencepiece
       - tensorboard>=2.19.0
       - nvidia-modelopt[torch]>=0.42.0,<0.44
       - nvidia-resiliency-ext

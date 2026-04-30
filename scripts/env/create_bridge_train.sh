@@ -152,6 +152,7 @@ required = [
     "pybind11",
     "hydra",
     "tensorboard",
+    "sentencepiece",
     "modelopt",
     "nvidia_resiliency_ext",
     "megatron.bridge",
