@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import csv
+
 from .runtime import (
     _abs,
     _dump_json,
@@ -19,6 +21,23 @@ def _resolve_data_files(repo_root, raw: object) -> str:
     if not files:
         return ""
     return ",".join(str(_abs(repo_root, item)) for item in files)
+
+
+def _missing_fineweb_outputs(plan_csv, shard_dir) -> list[str]:
+    if not plan_csv.exists():
+        return []
+    existing = {
+        path.parent.name
+        for path in list(shard_dir.rglob("*.jsonl")) + list(shard_dir.rglob("*.jsonl.gz"))
+        if path.stat().st_size > 0
+    }
+    missing: list[str] = []
+    with plan_csv.open("r", encoding="utf-8", newline="") as fh:
+        for row in csv.DictReader(fh):
+            subset = str(row.get("subset", "")).strip()
+            if subset and subset not in existing:
+                missing.append(subset)
+    return missing
 
 
 def stage_sample(ctx: PipelineContext) -> None:
@@ -243,15 +262,21 @@ def stage_sample(ctx: PipelineContext) -> None:
                 max_sample = int(ctx.sample_cfg.get("max_sample_per_language", 0))
                 if max_sample > 0:
                     datatrove_cmd.extend(["--max-sample", str(max_sample)])
-                _run_stage_cmd(
-                    cmd=datatrove_cmd,
-                    env=ctx.env,
-                    dry_run=ctx.args.dry_run,
-                    logs_root=ctx.logs_root,
-                    stage="sample",
-                    suffix="datatrove",
-                    executor=ctx.executor,
-                )
+                missing_outputs = [] if ctx.args.dry_run else _missing_fineweb_outputs(plan_csv, ctx.sample_shard_dir)
+                if (not ctx.args.dry_run) and not missing_outputs:
+                    ctx.logger.info("[SKIP] datatrove sampling (all planned FineWeb shard files already exist)")
+                else:
+                    if missing_outputs:
+                        ctx.logger.info("[INFO] datatrove missing FineWeb subsets=%s", ",".join(missing_outputs))
+                    _run_stage_cmd(
+                        cmd=datatrove_cmd,
+                        env=ctx.env,
+                        dry_run=ctx.args.dry_run,
+                        logs_root=ctx.logs_root,
+                        stage="sample",
+                        suffix="datatrove",
+                        executor=ctx.executor,
+                    )
                 upsample_cap_factor = float(ctx.sample_cfg.get("upsample_cap_factor", 1.0))
                 if bool(ctx.sample_cfg.get("allow_upsample", False)) and upsample_cap_factor > 1.0:
                     upsample_report_json = ctx.sampled_dir / "upsample_report.json"
@@ -282,7 +307,13 @@ def stage_sample(ctx: PipelineContext) -> None:
                         executor=ctx.executor,
                     )
                 if not ctx.args.dry_run:
-                    data_files = [str(path.resolve()) for path in sorted(ctx.sample_shard_dir.rglob("*.jsonl"))]
+                    data_files = [
+                        str(path.resolve())
+                        for path in (
+                            sorted(ctx.sample_shard_dir.rglob("*.jsonl"))
+                            + sorted(ctx.sample_shard_dir.rglob("*.jsonl.gz"))
+                        )
+                    ]
                     upsample_report_json = ctx.sampled_dir / "upsample_report.json"
                     upsample_report_tsv = ctx.sampled_dir / "upsample_report.tsv"
                     manifest_payload = {

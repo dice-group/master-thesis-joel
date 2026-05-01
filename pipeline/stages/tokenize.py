@@ -559,6 +559,9 @@ def _stage_tokenize_megatron_multi(ctx: PipelineContext, signature: str) -> None
         return
 
     resolved: dict[str, dict[str, object]] = {}
+    pending_jobs: list[tuple[list[str], dict[str, str], Path]] = []
+    pending_entries: list[tuple[str, str, str, bool, Path, dict[str, object]]] = []
+    parallel_jobs = bool(ctx.tokenize_cfg.get("parallel_slurm_jobs", False))
     for tokenizer_id, raw_entry in sorted(tokenizers.items()):
         if not isinstance(raw_entry, dict):
             raise SystemExit(f"Invalid tokenizer manifest entry for {tokenizer_id}")
@@ -575,21 +578,35 @@ def _stage_tokenize_megatron_multi(ctx: PipelineContext, signature: str) -> None
             tokenizer_model=tokenizer_model,
             trust_remote_code=trust_remote_code,
         )
-        _run_stage_cmd(
-            cmd=cmd,
-            env=ctx.env,
-            dry_run=ctx.args.dry_run,
-            logs_root=ctx.logs_root,
-            stage="tokenize",
-            suffix=str(tokenizer_id),
-            executor=ctx.executor,
-        )
-        if not ctx.args.dry_run:
+        if parallel_jobs:
+            pending_jobs.append((cmd, ctx.env, _stage_log_path(ctx.logs_root, ctx.env, "tokenize", str(tokenizer_id))))
+            pending_entries.append(
+                (str(tokenizer_id), tokenizer_type, tokenizer_model, trust_remote_code, output_dir, raw_entry)
+            )
+        else:
+            _run_stage_cmd(
+                cmd=cmd,
+                env=ctx.env,
+                dry_run=ctx.args.dry_run,
+                logs_root=ctx.logs_root,
+                stage="tokenize",
+                suffix=str(tokenizer_id),
+                executor=ctx.executor,
+            )
+            pending_entries.append(
+                (str(tokenizer_id), tokenizer_type, tokenizer_model, trust_remote_code, output_dir, raw_entry)
+            )
+
+    if pending_jobs:
+        ctx.executor.run_batch(pending_jobs, ctx.args.dry_run)
+
+    if not ctx.args.dry_run:
+        for tokenizer_id, tokenizer_type, tokenizer_model, trust_remote_code, output_dir, raw_entry in pending_entries:
             data_manifest = output_dir / "megatron_data_manifest.json"
             if not data_manifest.exists():
                 raise SystemExit(f"tokenize: missing Megatron manifest for tokenizer {tokenizer_id}: {data_manifest}")
-            resolved[str(tokenizer_id)] = {
-                "tokenizer_id": str(tokenizer_id),
+            resolved[tokenizer_id] = {
+                "tokenizer_id": tokenizer_id,
                 "tokenizer_type": tokenizer_type,
                 "tokenizer_model": tokenizer_model,
                 "trust_remote_code": trust_remote_code,

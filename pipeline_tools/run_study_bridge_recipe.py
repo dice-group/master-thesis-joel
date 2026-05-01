@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import ast
 import inspect
+import json
 import os
 import sys
 import typing
@@ -180,7 +181,7 @@ def _apply_dataset_override(
         "reset_attention_mask": False,
         "reset_position_ids": False,
         "eod_mask_loss": False,
-        "num_dataset_builder_threads": 1,
+        "num_dataset_builder_threads": int(os.environ.get("PROOF_DATASET_BUILDER_THREADS", "16")),
         "split": "9999,8,2",
         "data_sharding": True,
         "dataloader_type": "single",
@@ -207,6 +208,7 @@ def _parse_args() -> tuple[argparse.Namespace, list[str]]:
     parser.add_argument("--hf_path", default=None)
     parser.add_argument("--peft_scheme", default=None)
     parser.add_argument("--packed_sequence", action="store_true", default=False)
+    parser.add_argument("--overrides-json", action="append", default=[])
     args, cli_overrides = parser.parse_known_args()
     return args, cli_overrides
 
@@ -337,6 +339,32 @@ def _apply_cli_overrides(config: ConfigContainer, cli_overrides: list[str] | Non
     return config
 
 
+def _normalize_json_override(key: str, value):
+    if key == "dataset.blend" and isinstance(value, list) and value:
+        prefixes = [str(item) for item in value[0]]
+        weights = None
+        if len(value) > 1 and value[1] is not None:
+            weights = [float(item) for item in value[1]]
+        return prefixes, weights
+    if isinstance(value, str) and (key.endswith("params_dtype") or key.endswith("pipeline_dtype")):
+        return _dtype_from_string(value)
+    return value
+
+
+def _apply_json_overrides(config: ConfigContainer, override_paths: list[str] | None) -> ConfigContainer:
+    if not override_paths:
+        return config
+    for raw_path in override_paths:
+        path = os.path.abspath(os.path.expanduser(str(raw_path)))
+        with open(path, "r", encoding="utf-8") as handle:
+            overrides = json.load(handle)
+        if not isinstance(overrides, dict):
+            raise ValueError(f"JSON override file must contain an object: {path}")
+        for key, value in overrides.items():
+            _set_nested_attr(config, str(key), _normalize_json_override(str(key), value))
+    return config
+
+
 def _load_recipe(
     recipe_name: str,
     peft_scheme: str | None,
@@ -374,6 +402,7 @@ def main() -> None:
     )
     config = _apply_dataset_override(config, args.dataset, args.seq_length)
     config = _apply_cli_overrides(config, cli_overrides or None)
+    config = _apply_json_overrides(config, args.overrides_json or None)
     has_model = hasattr(config, "model") and config.model is not None
     has_dataset = hasattr(config, "dataset") and config.dataset is not None
     if has_model and has_dataset:

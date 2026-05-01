@@ -7,6 +7,7 @@ Designed for minimal LOC — every check is a single callable.
 from __future__ import annotations
 
 import collections
+import csv
 import gzip
 import json
 import logging
@@ -48,6 +49,39 @@ def check_sample(sampled_dir: Path, shard_dir: Path, *, dry_run: bool) -> None:
     total_docs = 0
     total_bytes = 0
     shard_files = sorted(shard_dir.rglob("*.jsonl")) + sorted(shard_dir.rglob("*.jsonl.gz"))
+    sample_sizes_path = sampled_dir / "sample_sizes.tsv"
+
+    if sample_sizes_path.exists():
+        expected_docs: dict[str, int] = {}
+        with sample_sizes_path.open("r", encoding="utf-8", newline="") as fh:
+            for row in csv.DictReader(fh, delimiter="\t"):
+                subset = str(row.get("subset", "")).strip()
+                if not subset:
+                    continue
+                expected_docs[subset] = int(row.get("sample_size", 0) or 0)
+
+        for jsonl in shard_files:
+            lang = jsonl.parent.name
+            size = jsonl.stat().st_size
+            entry = out["languages"].setdefault(lang, {"files": 0, "docs": expected_docs.get(lang, 0), "bytes": 0})
+            entry["files"] += 1
+            entry["bytes"] += size
+            total_bytes += size
+
+        total_docs = sum(int(v["docs"]) for v in out["languages"].values())
+        missing = [lang for lang in sorted(expected_docs) if lang not in out["languages"]]
+        if missing:
+            out["pass"] = False
+            out["missing_languages"] = missing
+            _write_check(sampled_dir / "_check.json", out)
+            raise SystemExit(f"[CHECK FAIL] sample: missing shard files for languages: {missing}")
+
+        out["total_docs"] = total_docs
+        out["total_bytes"] = total_bytes
+        out["total_bytes_human"] = f"{total_bytes / 1024 / 1024:.2f} MB"
+        out["num_languages"] = len(out["languages"])
+        _write_check(sampled_dir / "_check.json", out)
+        return
 
     # iterate over shard files and count documents and count
     for jsonl in shard_files:

@@ -100,6 +100,21 @@ FAIR_TIER_SPECS = {
         "kimi_topk": 8,
         "deepseek_topk": 2,
     },
+    "t15": {
+        "target_active_params": 600_000_000,
+        "num_layers": 28,
+        "hidden_size": 1024,
+        "ffn_hidden_size": 4096,
+        "num_attention_heads": 16,
+        "num_query_groups": 8,
+        "mamba_num_groups": 8,
+        "qwen_moe_experts": 12,
+        "qwen_moe_topk_small": 2,
+        "qwen_moe_topk_large": 4,
+        "mla_experts": 12,
+        "kimi_topk": 4,
+        "deepseek_topk": 2,
+    },
     "t3": {
         "target_total_params": 1_000_000_000,
         "num_layers": 12,
@@ -221,6 +236,66 @@ FAIR_TIER_ARCH_SPECS = {
             "mla_experts": 12,
             "kimi_topk": 4,
             "deepseek_topk": 2,
+        },
+    },
+    "t15": {
+        "dense": {"num_layers": 36, "hidden_size": 1024, "ffn_hidden_size": 4096, "num_attention_heads": 16},
+        "generic_moe": {
+            "num_layers": 36,
+            "hidden_size": 1024,
+            "ffn_hidden_size": 4096,
+            "num_attention_heads": 16,
+            "generic_moe_experts": 8,
+        },
+        "qwen3_dense": {
+            "num_layers": 38,
+            "hidden_size": 1024,
+            "ffn_hidden_size": 3072,
+            "num_attention_heads": 16,
+            "num_query_groups": 8,
+        },
+        "qwen3_moe_small": {
+            "num_layers": 28,
+            "hidden_size": 1024,
+            "ffn_hidden_size": 2048,
+            "num_attention_heads": 16,
+            "num_query_groups": 8,
+            "qwen_moe_experts": 12,
+        },
+        "qwen3_moe_large": {
+            "num_layers": 14,
+            "hidden_size": 1024,
+            "ffn_hidden_size": 2048,
+            "num_attention_heads": 16,
+            "num_query_groups": 8,
+            "qwen_moe_experts": 16,
+        },
+        "gemma3": {
+            "num_layers": 42,
+            "hidden_size": 1024,
+            "ffn_hidden_size": 2048,
+            "num_attention_heads": 16,
+            "num_query_groups": 8,
+            "gemma_ffn_multiplier": 2,
+        },
+        "nemotron_hybrid": {
+            "num_layers": 40,
+            "hidden_size": 1024,
+            "ffn_hidden_size": 4096,
+            "num_attention_heads": 16,
+            "num_query_groups": 8,
+            "mamba_num_groups": 8,
+        },
+        "mla_moe": {
+            "num_layers": 28,
+            "hidden_size": 1024,
+            "ffn_hidden_size": 2048,
+            "num_attention_heads": 16,
+            "mla_experts": 12,
+            "kimi_topk": 4,
+            "deepseek_topk": 2,
+            "mla_moe_ffn_hidden_size": 768,
+            "mla_shared_expert_intermediate_size": 1024,
         },
     },
     "t3": {
@@ -1181,10 +1256,12 @@ def _make_fair_recipe(name: str, tier: str, arch: str, builder):
 
     _recipe.__name__ = name
     _recipe.__qualname__ = name
-    target = _tier_spec(tier).get("target_total_params")
+    tier_spec = _tier_spec(tier)
+    target = tier_spec.get("target_active_params", tier_spec.get("target_total_params"))
+    target_kind = "active" if "target_active_params" in tier_spec else "trainable"
     _recipe.__doc__ = (
         f"Return the {tier.upper()} parameter-matched fair-comparison config for "
-        f"{name.removesuffix('_pretrain_config')} targeting about {target:,} trainable parameters."
+        f"{name.removesuffix('_pretrain_config')} targeting about {target:,} {target_kind} parameters."
     )
     return _recipe
 
@@ -1211,13 +1288,13 @@ for _tier_name in FAIR_TIER_SPECS:
     globals()[f"qwen3_30b_a3b_moe_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(
         f"qwen3_30b_a3b_moe_fair_{_tier_name}_pretrain_config",
         _tier_name,
-        "qwen3_moe",
+        "qwen3_moe_small" if _tier_name == "t15" else "qwen3_moe",
         lambda spec: _qwen3_moe_fair_config(spec, topk_key="qwen_moe_topk_small"),
     )
     globals()[f"qwen3_235b_a22b_moe_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(
         f"qwen3_235b_a22b_moe_fair_{_tier_name}_pretrain_config",
         _tier_name,
-        "qwen3_moe",
+        "qwen3_moe_large" if _tier_name == "t15" else "qwen3_moe",
         lambda spec: _qwen3_moe_fair_config(spec, topk_key="qwen_moe_topk_large"),
     )
     globals()[f"gemma3_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(

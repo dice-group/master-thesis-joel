@@ -125,16 +125,14 @@ def _resolve_master_port() -> str:
     return str(20000 + (os.getpid() % 40000))
 
 
-def _blend_override(manifest: dict) -> str:
+def _blend_value(manifest: dict) -> list[object]:
     prefixes = [str(item) for item in manifest.get("prefixes", []) if str(item).strip()]
     if not prefixes:
         raise SystemExit("Megatron data manifest has no prefixes.")
     weights = manifest.get("weights")
     if isinstance(weights, list) and weights:
-        blend = [prefixes, [float(item) for item in weights]]
-    else:
-        blend = [prefixes, None]
-    return f"dataset.blend={json.dumps(blend, separators=(',', ':'))}"
+        return [prefixes, [float(item) for item in weights]]
+    return [prefixes, None]
 
 
 def main() -> int:
@@ -212,16 +210,20 @@ def main() -> int:
     if args.dataset == "llm-pretrain":
         manifest_path = Path(args.data_manifest).resolve() if args.data_manifest else output_dir / "missing_manifest.json"
         manifest = _load_manifest(manifest_path)
-        cmd.append(_blend_override(manifest))
-        cmd.append(f"dataset.path_to_cache={output_dir / 'dataset_cache'}")
-    cmd.extend(str(item) for item in args.extra_override)
-    if args.dataset == "llm-pretrain":
+        json_overrides = {
+            "dataset.blend": _blend_value(manifest),
+            "dataset.path_to_cache": str(output_dir / "dataset_cache"),
+        }
         tokenizer_type = str(manifest.get("tokenizer_type", "")).strip()
         tokenizer_model = str(manifest.get("tokenizer_model", "")).strip()
         if tokenizer_type:
-            cmd.append(f"tokenizer.tokenizer_type={tokenizer_type}")
+            json_overrides["tokenizer.tokenizer_type"] = tokenizer_type
         if tokenizer_model:
-            cmd.append(f"tokenizer.tokenizer_model={tokenizer_model}")
+            json_overrides["tokenizer.tokenizer_model"] = tokenizer_model
+        overrides_path = output_dir / "bridge_overrides.json"
+        overrides_path.write_text(json.dumps(json_overrides, indent=2) + "\n", encoding="utf-8")
+        cmd.extend(["--overrides-json", str(overrides_path)])
+    cmd.extend(str(item) for item in args.extra_override)
 
     env = dict(os.environ)
     env["NEMO_EXPERIMENTS_DIR"] = str(output_dir / "nemo_experiments")

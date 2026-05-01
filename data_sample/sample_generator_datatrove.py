@@ -4,6 +4,7 @@
 # or legacy module mode:
 #   bash data_sample/pylauncher.sh normal data_sample.sample_generator_datatrove
 import argparse
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 import os
 import pandas as pd
 from datatrove.pipeline.readers import ParquetReader
@@ -121,6 +122,22 @@ def _write_sample_sizes(sample_info):
         for subset, lang_name, res_cat, sample_size in sample_info:
             f.write(f"{subset}\t{lang_name}\t{res_cat}\t{sample_size}\n")
 
+
+def _has_completed_output(subset: str) -> bool:
+    output_dir = _output_path("samples", subset)
+    if not os.path.isdir(output_dir):
+        return False
+    for name in os.listdir(output_dir):
+        if (name.endswith(".jsonl") or name.endswith(".jsonl.gz")) and os.path.getsize(os.path.join(output_dir, name)) > 0:
+            return True
+    return False
+
+
+def _run_local_subset(args: tuple[str, int, str | None]) -> None:
+    subset, sample_size, logging_dir = args
+    get_lpe_instance(subset, sample_size, logging_dir).run()
+
+
 def _run_plan_mode(plan_csv: str, output_dir: str, num_proc: int, logging_dir: str | None = None) -> None:
     global OUTPUT_DIR
     OUTPUT_DIR = output_dir
@@ -132,18 +149,34 @@ def _run_plan_mode(plan_csv: str, output_dir: str, num_proc: int, logging_dir: s
     if missing:
         raise SystemExit(f"[ERROR] Missing columns in plan CSV {plan_csv}: {sorted(missing)}")
 
-    exec_factory = get_spe_instance if os.getenv("SLURM_ACTIVE", "false").lower() == "true" else get_lpe_instance
     sample_sizes = []
-    executor_list = []
+    subset_tasks: list[tuple[str, int, str | None]] = []
     for _, row in df.iterrows():
         subset = str(row["subset"])
         sample_size = int(row["documents"])
         sample_sizes.append((subset, subset, "plan", sample_size))
-        executor_list.append(exec_factory(subset, sample_size, logging_dir))
+        if _has_completed_output(subset):
+            continue
+        subset_tasks.append((subset, sample_size, logging_dir))
 
     _write_sample_sizes(sample_sizes)
-    for exe in executor_list:
-        exe.run()
+    if not subset_tasks:
+        return
+    slurm_active = os.getenv("SLURM_ACTIVE", "false").lower() == "true"
+    if slurm_active:
+        for subset, sample_size, task_logging_dir in subset_tasks:
+            get_spe_instance(subset, sample_size, task_logging_dir).run()
+        return
+    if num_proc <= 1:
+        for task in subset_tasks:
+            _run_local_subset(task)
+        return
+
+    workers = min(max(1, num_proc), len(subset_tasks))
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(_run_local_subset, task) for task in subset_tasks]
+        for future in as_completed(futures):
+            future.result()
 
 
 def _run_legacy_mode(logging_dir: str | None = None) -> None:
@@ -183,8 +216,16 @@ def _run_legacy_mode(logging_dir: str | None = None) -> None:
     # Write the TSV before launching any executors
     _write_sample_sizes(sample_sizes)
     # Run all executors
-    for exec in executor_list:
-        exec.run()
+    if os.getenv("SLURM_ACTIVE", "false").lower() == "true":
+        for exec in executor_list:
+            exec.run()
+        return
+
+    workers = min(12, len(executor_list))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(exec.run) for exec in executor_list]
+        for future in as_completed(futures):
+            future.result()
 
 def main() -> None:
     parser = argparse.ArgumentParser(add_help=False)

@@ -31,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Iterable
 
@@ -87,27 +88,49 @@ def _discover_jsonl(shard_root: Path) -> list[Path]:
     return paths
 
 
-def _write_language_inputs(shard_root: Path, work_dir: Path) -> dict[str, dict[str, object]]:
-    grouped_paths: dict[str, Path] = {}
-    counts: dict[str, int] = defaultdict(int)
-    source_files: dict[str, set[str]] = defaultdict(set)
+def _discover_language_sources(shard_root: Path) -> dict[str, list[Path]]:
+    grouped: dict[str, list[Path]] = defaultdict(list)
     for source in _discover_jsonl(shard_root):
-        for language, text in _iter_jsonl(source, shard_root):
-            safe_language = language.replace("/", "_")
-            target = grouped_paths.setdefault(safe_language, work_dir / f"{safe_language}.jsonl")
-            with target.open("a", encoding="utf-8") as out:
-                out.write(json.dumps({"text": text}, ensure_ascii=False) + "\n")
-            counts[safe_language] += 1
-            source_files[safe_language].add(str(source))
+        rel = source.relative_to(shard_root)
+        if len(rel.parts) > 2 and rel.parts[0] == "samples":
+            language = rel.parts[1]
+        elif len(rel.parts) > 1:
+            language = rel.parts[-2]
+        else:
+            language = _extract_language(source, shard_root, None)
+        grouped[language.replace("/", "_")].append(source)
+    return {language: sorted(paths) for language, paths in sorted(grouped.items())}
 
-    return {
-        language: {
-            "input": str(grouped_paths[language]),
-            "documents": counts[language],
-            "source_files": sorted(source_files[language]),
-        }
-        for language in sorted(grouped_paths)
-    }
+
+def _read_planned_doc_counts(shard_root: Path) -> dict[str, int]:
+    counts_path = shard_root / "sample_sizes.tsv"
+    if not counts_path.exists():
+        return {}
+    counts: dict[str, int] = {}
+    with counts_path.open("r", encoding="utf-8") as handle:
+        header = handle.readline().strip().split("\t")
+        try:
+            subset_idx = header.index("subset")
+            size_idx = header.index("sample_size")
+        except ValueError:
+            return {}
+        for line in handle:
+            parts = line.rstrip("\n").split("\t")
+            if len(parts) <= max(subset_idx, size_idx):
+                continue
+            try:
+                counts[parts[subset_idx]] = int(parts[size_idx])
+            except ValueError:
+                continue
+    return counts
+
+
+def _count_jsonl(paths: list[Path]) -> int:
+    total = 0
+    for path in paths:
+        with _open_text(path) as handle:
+            total += sum(1 for line in handle if line.strip())
+    return total
 
 
 def _weights(languages: list[str], docs: dict[str, int], policy: str) -> list[float] | None:
@@ -120,6 +143,111 @@ def _weights(languages: list[str], docs: dict[str, int], policy: str) -> list[fl
     raise ValueError(f"Unsupported blend weight policy: {policy}")
 
 
+def _weights_for_prefixes(
+    languages: list[str],
+    docs: dict[str, int],
+    policy: str,
+    prefixes_by_language: dict[str, list[str]],
+) -> list[float] | None:
+    if policy == "none":
+        return None
+    weights: list[float] = []
+    for language in languages:
+        partitions = max(1, len(prefixes_by_language[language]))
+        if policy == "equal":
+            language_weight = 1.0
+        elif policy == "proportional_documents":
+            language_weight = float(max(1, docs[language]))
+        else:
+            raise ValueError(f"Unsupported blend weight policy: {policy}")
+        weights.extend([language_weight / float(partitions)] * partitions)
+    return weights
+
+
+def _prepare_language_input(language: str, sources: list[Path], language_work_dir: Path) -> Path:
+    language_work_dir.mkdir(parents=True, exist_ok=True)
+    target = language_work_dir / ("input.jsonl.gz" if len(sources) == 1 and sources[0].suffix == ".gz" else "input.jsonl")
+    if target.exists() or target.is_symlink():
+        target.unlink()
+    if len(sources) == 1:
+        try:
+            target.symlink_to(sources[0])
+            return target
+        except OSError:
+            pass
+    with target.open("w", encoding="utf-8") as out:
+        for source in sources:
+            with _open_text(source) as handle:
+                shutil.copyfileobj(handle, out)
+    return target
+
+
+def _run_language_preprocess(
+    *,
+    language: str,
+    sources: list[Path],
+    work_dir: Path,
+    output_dir: Path,
+    preprocess: Path,
+    bridge_root: Path,
+    tokenizer_type: str,
+    tokenizer_model: str,
+    trust_remote_code: bool,
+    append_eod: bool,
+    workers: int,
+    partitions: int,
+    log_interval: int,
+    launcher: str,
+    python_executable: str,
+) -> tuple[str, list[str]]:
+    language_work_dir = work_dir / language
+    if language_work_dir.exists():
+        shutil.rmtree(language_work_dir)
+    input_path = _prepare_language_input(language, sources, language_work_dir)
+    output_prefix = output_dir / language
+    final_prefixes = [
+        f"{output_prefix}_{idx}_text_document" if partitions > 1 else f"{output_prefix}_text_document"
+        for idx in range(partitions)
+    ]
+    if all(Path(prefix + ".bin").exists() and Path(prefix + ".idx").exists() for prefix in final_prefixes):
+        return language, final_prefixes
+
+    if launcher == "uv":
+        cmd = ["uv", "run", "--no-sync", "python", str(preprocess)]
+    else:
+        cmd = [python_executable, str(preprocess)]
+    cmd.extend(
+        [
+            "--input",
+            str(input_path),
+            "--output-prefix",
+            str(output_prefix),
+            "--tokenizer-type",
+            tokenizer_type,
+            "--tokenizer-model",
+            tokenizer_model,
+            "--workers",
+            str(workers),
+            "--partitions",
+            str(partitions),
+            "--log-interval",
+            str(log_interval),
+        ]
+    )
+    if trust_remote_code:
+        cmd.append("--trust-remote-code")
+    if append_eod:
+        cmd.append("--append-eod")
+    env = dict(os.environ)
+    env["PYTHONPATH"] = (
+        f"{bridge_root / '3rdparty' / 'Megatron-LM'}:"
+        f"{bridge_root / 'src'}:"
+        f"{env.get('PYTHONPATH', '')}"
+    )
+    subprocess.run(cmd, check=True, cwd=str(bridge_root), env=env)
+    return language, final_prefixes
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bridge-root", required=True)
@@ -129,6 +257,9 @@ def main() -> int:
     parser.add_argument("--tokenizer-model", required=True)
     parser.add_argument("--trust-remote-code", action="store_true")
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--language-jobs", type=int, default=0)
+    parser.add_argument("--workers-per-language", type=int, default=0)
+    parser.add_argument("--partitions-per-language", type=int, default=0)
     parser.add_argument("--append-eod", action="store_true")
     parser.add_argument("--log-interval", type=int, default=1000)
     parser.add_argument("--launcher", choices=["python", "uv"], default="python")
@@ -163,58 +294,68 @@ def main() -> int:
     if work_dir.exists():
         shutil.rmtree(work_dir)
     work_dir.mkdir(parents=True, exist_ok=True)
-    language_inputs = _write_language_inputs(shard_root, work_dir)
-    if not language_inputs:
+    language_sources = _discover_language_sources(shard_root)
+    if not language_sources:
         raise SystemExit(f"No JSONL documents found under {shard_root}")
 
-    prefixes: list[str] = []
-    docs: dict[str, int] = {}
-    with tempfile.TemporaryDirectory(prefix="megatron_preprocess_") as tmp:
-        tmp_path = Path(tmp)
-        for language, info in language_inputs.items():
-            output_prefix = output_dir / language
-            final_prefix = f"{output_prefix}_text_document"
-            docs[language] = int(info["documents"])
-            if not ((Path(final_prefix + ".bin")).exists() and (Path(final_prefix + ".idx")).exists()):
-                if args.launcher == "uv":
-                    cmd = ["uv", "run", "--no-sync", "python", str(preprocess)]
-                else:
-                    cmd = [str(args.python_executable), str(preprocess)]
-                cmd.extend(
-                    [
-                        "--input",
-                        str(info["input"]),
-                        "--output-prefix",
-                        str(output_prefix),
-                        "--tokenizer-type",
-                        str(args.tokenizer_type),
-                        "--tokenizer-model",
-                        str(args.tokenizer_model),
-                        "--workers",
-                        str(int(args.workers)),
-                        "--log-interval",
-                        str(int(args.log_interval)),
-                    ]
-                )
-                if args.trust_remote_code:
-                    cmd.append("--trust-remote-code")
-                if args.append_eod:
-                    cmd.append("--append-eod")
-                env = dict(os.environ)
-                env["TMPDIR"] = str(tmp_path)
-                env["TMP"] = str(tmp_path)
-                env["TEMP"] = str(tmp_path)
-                env["PYTHONPATH"] = (
-                    f"{bridge_root / '3rdparty' / 'Megatron-LM'}:"
-                    f"{bridge_root / 'src'}:"
-                    f"{env.get('PYTHONPATH', '')}"
-                )
-                subprocess.run(cmd, check=True, cwd=str(bridge_root), env=env)
-            prefixes.append(final_prefix)
+    total_workers = max(1, int(args.workers))
+    workers_per_language = int(args.workers_per_language or 0)
+    if workers_per_language <= 0:
+        workers_per_language = 8 if total_workers >= 16 else max(1, min(4, total_workers))
+    workers_per_language = max(1, min(total_workers, workers_per_language))
+    language_jobs = int(args.language_jobs or 0)
+    if language_jobs <= 0:
+        language_jobs = max(1, total_workers // workers_per_language)
+    partitions = int(args.partitions_per_language or 0)
+    if partitions <= 0:
+        partitions = min(4, workers_per_language)
+    while workers_per_language % partitions != 0 and partitions > 1:
+        partitions -= 1
+    partitions = max(1, partitions)
 
-    languages = sorted(language_inputs)
-    prefix_by_language = {language: str(output_dir / f"{language}_text_document") for language in languages}
-    weights = _weights(languages, docs, str(args.blend_weight_policy))
+    planned_docs = _read_planned_doc_counts(shard_root)
+    docs: dict[str, int] = {}
+    for language, sources in language_sources.items():
+        docs[language] = planned_docs.get(language) or _count_jsonl(sources)
+
+    print(
+        "[INFO] preprocessing "
+        f"{len(language_sources)} languages with language_jobs={language_jobs} "
+        f"workers_per_language={workers_per_language} partitions_per_language={partitions}",
+        flush=True,
+    )
+    prefixes_by_language: dict[str, list[str]] = {}
+    with ThreadPoolExecutor(max_workers=language_jobs) as pool:
+        futures = [
+            pool.submit(
+                _run_language_preprocess,
+                language=language,
+                sources=sources,
+                work_dir=work_dir,
+                output_dir=output_dir,
+                preprocess=preprocess,
+                bridge_root=bridge_root,
+                tokenizer_type=str(args.tokenizer_type),
+                tokenizer_model=str(args.tokenizer_model),
+                trust_remote_code=bool(args.trust_remote_code),
+                append_eod=bool(args.append_eod),
+                workers=workers_per_language,
+                partitions=partitions,
+                log_interval=int(args.log_interval),
+                launcher=str(args.launcher),
+                python_executable=str(args.python_executable),
+            )
+            for language, sources in language_sources.items()
+        ]
+        for future in as_completed(futures):
+            language, final_prefixes = future.result()
+            prefixes_by_language[language] = final_prefixes
+            print(f"[OK] tokenized {language} prefixes={len(final_prefixes)}", flush=True)
+
+    languages = sorted(language_sources)
+    prefix_by_language = {language: prefixes_by_language[language] for language in languages}
+    prefixes = [prefix for language in languages for prefix in prefixes_by_language[language]]
+    weights = _weights_for_prefixes(languages, docs, str(args.blend_weight_policy), prefixes_by_language)
     manifest = {
         "format": "megatron_gpt",
         "tokenizer_type": args.tokenizer_type,
@@ -222,8 +363,9 @@ def main() -> int:
         "trust_remote_code": bool(args.trust_remote_code),
         "blend_weight_policy": args.blend_weight_policy,
         "languages": languages,
-        "prefixes": [prefix_by_language[language] for language in languages],
+        "prefixes": prefixes,
         "weights": weights,
+        "prefixes_by_language": prefix_by_language,
         "documents_per_language": docs,
     }
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

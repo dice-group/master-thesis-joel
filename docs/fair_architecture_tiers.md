@@ -431,3 +431,55 @@ If one of these real profiles fails on import, fix the `bridge-train`
 environment rather than re-enabling the smoke fallback. Once the real-env T1
 entry point is green, use token budgets and real-data profiles for longer
 throughput and scaling runs.
+
+## T1.5 FineWeb 0.6B Active Tier
+
+T1.5 is the first real training tier after the T1 Otus smoke work. It keeps T1
+available as the small regression tier and adds a FineWeb2-only 200-language
+profile family targeting about 0.6B active parameters per architecture with
+128k-vocabulary, run-specific tokenizers:
+
+- `bridge_arch_fair_t15_tokenizer_12b_fineweb200_otus`
+- `bridge_arch_fair_t15_tokenizer_param_confirm_fineweb200_otus`
+- `bridge_arch_fair_t15_tokenizer_10step_fineweb200_otus`
+- `bridge_arch_fair_t15_otus_100step_util_probe`
+
+The full T1.5 profile samples approximately 17,052,360 FineWeb2 documents,
+trains each architecture tokenizer on 10% of the sampled documents, tokenizes
+with all nine tokenizers, and sets `token_budget_tokens=12000000000`.
+
+The cluster execution policy is intentionally asymmetric. Sampling runs as a
+large CPU Slurm job; tokenizer training and Megatron preprocessing fan out one
+CPU Slurm job per tokenizer; training remains one independent `gpu:h100:1` job
+per architecture. If data jobs are the bottleneck, increase CPU count, memory,
+or walltime first. Do not add training GPUs until the 100-step T1.5 probes
+justify a separate model-parallel or multi-GPU profile.
+
+Recommended bring-up order:
+
+```bash
+python -m pipeline.run \
+  --config configs/pipeline \
+  --profile bridge_arch_fair_t15_tokenizer_param_confirm_fineweb200_otus \
+  --start-at sample \
+  --stop-after summary \
+  --submit-chain
+
+python -m pipeline.run \
+  --config configs/pipeline \
+  --profile bridge_arch_fair_t15_tokenizer_10step_fineweb200_otus \
+  --start-at train \
+  --stop-after summary \
+  --submit-chain
+
+python -m pipeline.run \
+  --config configs/pipeline \
+  --profile bridge_arch_fair_t15_otus_100step_util_probe \
+  --start-at train \
+  --stop-after summary \
+  --submit-chain
+```
+
+After the 100-step probe, use the measured memory and throughput to decide
+whether the full `bridge_arch_fair_t15_tokenizer_12b_fineweb200_otus` profile
+can raise per-run micro/global batch sizes while still staying on one H100.

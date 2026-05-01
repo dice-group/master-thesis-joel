@@ -417,7 +417,10 @@ def _build_context(args: argparse.Namespace) -> PipelineContext:
         gate_path=gate_path,
         benchmark_root=benchmark_root,
         baseline_cache_root=baseline_cache_root,
-        executor=build_executor(profile),
+        executor=build_executor(
+            profile,
+            _resolve_stage_cfg(profile, active_stages[0]) if len(active_stages) == 1 else None,
+        ),
         lineage_manifest_path=lineage_manifest_path,
         logs_root=logs_root,
         run_naming_cfg=run_naming_cfg,
@@ -618,6 +621,11 @@ def _submit_chain(args: argparse.Namespace) -> int:
                     submitted.append(job_id)
                     last_stage_job_ids_by_run[run_id] = job_id
         else:
+            nested_stage_executor = (
+                stage in {"tokenizer_train", "tokenize"}
+                and isinstance(stage_cfg, dict)
+                and bool(stage_cfg.get("parallel_slurm_jobs", False))
+            )
             cmd = [
                 "python",
                 "-m",
@@ -632,9 +640,9 @@ def _submit_chain(args: argparse.Namespace) -> int:
                 stage,
                 "--force-stage",
                 stage,
-                "--executor-type",
-                "local",
             ]
+            if not nested_stage_executor:
+                cmd.extend(["--executor-type", "local"])
             if args.dry_run:
                 cmd.append("--dry-run")
             for run_id in run_ids:

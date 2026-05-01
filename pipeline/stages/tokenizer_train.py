@@ -9,6 +9,7 @@ from .runtime import (
     _run_stage_cmd,
     _save_stage_state,
     _should_skip_stage,
+    _stage_log_path,
     _stage_signature,
 )
 from ..context import PipelineContext
@@ -122,6 +123,61 @@ def stage_tokenizer_train(ctx: PipelineContext) -> None:
     scratch_modes = {"train_bpe", "train_unigram"}
 
     trained: dict[str, Any] = {}
+    pending_jobs: list[tuple[list[str], dict[str, str], Path]] = []
+    pending_records: list[dict[str, Any]] = []
+    parallel_jobs = bool(cfg.get("parallel_slurm_jobs", False))
+
+    def _record_manifest_entry(record: dict[str, Any], result: dict[str, Any]) -> None:
+        tokenizer_id = str(record["tokenizer_id"])
+        mode = str(record["mode"])
+        base_model = str(record["base_model"])
+        fallback = str(record["fallback"])
+        allow_fallback = bool(record["allow_fallback"])
+        spec = record["spec"]
+        special_tokens = record["special_tokens"]
+        resolved_base_model = str(result.get("resolved_base_model", base_model)).strip()
+        used_fallback = bool(result.get("used_fallback", False))
+        if mode not in scratch_modes and (used_fallback or resolved_base_model != base_model) and not allow_fallback:
+            raise SystemExit(
+                f"tokenizer '{tokenizer_id}' resolved to '{resolved_base_model}' "
+                f"instead of configured base_model '{base_model}'. "
+                "Set allow_fallback=true only for explicit plumbing smokes."
+            )
+        requested_vocab_size = int(record["requested_vocab_size"])
+        actual_vocab_size = int(result.get("vocab_size", requested_vocab_size))
+        model_vocab_size = int(spec.get("model_vocab_size", cfg.get("model_vocab_size", requested_vocab_size)))
+        trained[tokenizer_id] = {
+            "id": tokenizer_id,
+            "path": str(Path(str(result.get("tokenizer_model", ctx.tokenizers_dir / tokenizer_id))).resolve()),
+            "tokenizer_type": str(
+                spec.get(
+                    "tokenizer_type",
+                    result.get("tokenizer_type", ctx.tokenize_cfg.get("tokenizer_type", "HuggingFaceTokenizer")),
+                )
+            ),
+            "family": str(spec.get("family", "")),
+            "mode": mode,
+            "normalizer": str(result.get("normalizer", spec.get("normalizer", cfg.get("normalizer", "")))),
+            "pre_tokenizer": str(result.get("pre_tokenizer", spec.get("pre_tokenizer", cfg.get("pre_tokenizer", "")))),
+            "special_tokens": result.get("special_tokens", special_tokens if isinstance(special_tokens, list) else []),
+            "base_model": base_model,
+            "resolved_base_model": resolved_base_model,
+            "fallback_base_model": fallback,
+            "allow_fallback": allow_fallback,
+            "used_fallback": used_fallback,
+            "trust_remote_code": bool(record["tokenizer_trust_remote_code"]),
+            "requested_vocab_size": requested_vocab_size,
+            "actual_vocab_size": actual_vocab_size,
+            "vocab_size": model_vocab_size,
+            "text_key": text_key,
+            "max_samples": int(record["spec_max_samples"]) if int(record["spec_max_samples"]) > 0 else None,
+            "max_sample_fraction": (
+                float(record["spec_max_sample_fraction"])
+                if float(record["spec_max_sample_fraction"]) > 0.0
+                else None
+            ),
+        }
+
     for spec in specs:
         tokenizer_id = str(spec["id"])
         output_dir = ctx.tokenizers_dir / tokenizer_id
@@ -142,6 +198,19 @@ def stage_tokenizer_train(ctx: PipelineContext) -> None:
         special_tokens = spec.get("special_tokens", cfg.get("special_tokens", []))
         if isinstance(special_tokens, str):
             special_tokens = [item.strip() for item in special_tokens.split(",") if item.strip()]
+        record = {
+            "tokenizer_id": tokenizer_id,
+            "mode": mode,
+            "base_model": base_model,
+            "fallback": fallback,
+            "allow_fallback": allow_fallback,
+            "spec": spec,
+            "special_tokens": special_tokens,
+            "requested_vocab_size": requested_vocab_size,
+            "spec_max_samples": spec_max_samples,
+            "spec_max_sample_fraction": spec_max_sample_fraction,
+            "tokenizer_trust_remote_code": tokenizer_trust_remote_code,
+        }
 
         result: dict[str, Any] | None = None
         result_path = output_dir / "tokenizer_training_result.json"
@@ -206,56 +275,34 @@ def stage_tokenizer_train(ctx: PipelineContext) -> None:
                 cmd.append("--trust-remote-code")
             if local_files_only or bool(spec.get("local_files_only", False)):
                 cmd.append("--local-files-only")
-            _run_stage_cmd(
-                cmd=cmd,
-                env=ctx.env,
-                dry_run=ctx.args.dry_run,
-                logs_root=ctx.logs_root,
-                stage="tokenizer_train",
-                suffix=tokenizer_id,
-                executor=ctx.executor,
-            )
-            if not ctx.args.dry_run:
-                result = _read_training_result(output_dir)
+            if parallel_jobs:
+                pending_jobs.append(
+                    (cmd, ctx.env, _stage_log_path(ctx.logs_root, ctx.env, "tokenizer_train", tokenizer_id))
+                )
+                pending_records.append(record)
+                continue
+            else:
+                _run_stage_cmd(
+                    cmd=cmd,
+                    env=ctx.env,
+                    dry_run=ctx.args.dry_run,
+                    logs_root=ctx.logs_root,
+                    stage="tokenizer_train",
+                    suffix=tokenizer_id,
+                    executor=ctx.executor,
+                )
+                if not ctx.args.dry_run:
+                    result = _read_training_result(output_dir)
 
         if not ctx.args.dry_run and result is not None:
-            resolved_base_model = str(result.get("resolved_base_model", base_model)).strip()
-            used_fallback = bool(result.get("used_fallback", False))
-            if mode not in scratch_modes and (used_fallback or resolved_base_model != base_model) and not allow_fallback:
-                raise SystemExit(
-                    f"tokenizer '{tokenizer_id}' resolved to '{resolved_base_model}' "
-                    f"instead of configured base_model '{base_model}'. "
-                    "Set allow_fallback=true only for explicit plumbing smokes."
-                )
-            actual_vocab_size = int(result.get("vocab_size", requested_vocab_size))
-            model_vocab_size = int(spec.get("model_vocab_size", cfg.get("model_vocab_size", requested_vocab_size)))
-            trained[tokenizer_id] = {
-                "id": tokenizer_id,
-                "path": str(Path(str(result.get("tokenizer_model", output_dir))).resolve()),
-                "tokenizer_type": str(
-                    spec.get(
-                        "tokenizer_type",
-                        result.get("tokenizer_type", ctx.tokenize_cfg.get("tokenizer_type", "HuggingFaceTokenizer")),
-                    )
-                ),
-                "family": str(spec.get("family", "")),
-                "mode": mode,
-                "normalizer": str(result.get("normalizer", spec.get("normalizer", cfg.get("normalizer", "")))),
-                "pre_tokenizer": str(result.get("pre_tokenizer", spec.get("pre_tokenizer", cfg.get("pre_tokenizer", "")))),
-                "special_tokens": result.get("special_tokens", special_tokens if isinstance(special_tokens, list) else []),
-                "base_model": base_model,
-                "resolved_base_model": resolved_base_model,
-                "fallback_base_model": fallback,
-                "allow_fallback": allow_fallback,
-                "used_fallback": used_fallback,
-                "trust_remote_code": tokenizer_trust_remote_code,
-                "requested_vocab_size": requested_vocab_size,
-                "actual_vocab_size": actual_vocab_size,
-                "vocab_size": model_vocab_size,
-                "text_key": text_key,
-                "max_samples": spec_max_samples if spec_max_samples > 0 else None,
-                "max_sample_fraction": spec_max_sample_fraction if spec_max_sample_fraction > 0.0 else None,
-            }
+            _record_manifest_entry(record, result)
+
+    if pending_jobs:
+        ctx.executor.run_batch(pending_jobs, ctx.args.dry_run)
+        if not ctx.args.dry_run:
+            for record in pending_records:
+                result = _read_training_result(ctx.tokenizers_dir / str(record["tokenizer_id"]))
+                _record_manifest_entry(record, result)
 
     if not ctx.args.dry_run:
         manifest = {

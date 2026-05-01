@@ -27,7 +27,7 @@ if str(REPO_ROOT) not in sys.path:
 from pipeline.runtime import _deep_merge, _load_pipeline_config, _resolve_profile
 
 
-RUN_IDS = [
+T1_RUN_IDS = [
     "dense_gpt_fair_t1",
     "generic_moe_fair_t1",
     "qwen3_dense_fair_t1",
@@ -39,6 +39,23 @@ RUN_IDS = [
     "deepseek_v3_mla_moe_mtp_fair_t1",
 ]
 
+T15_RUN_IDS = [
+    "dense_gpt_fair_t15",
+    "generic_moe_fair_t15",
+    "qwen3_dense_fair_t15",
+    "qwen3_30b_a3b_moe_fair_t15",
+    "qwen3_235b_a22b_moe_fair_t15",
+    "gemma3_fair_t15",
+    "nemotron_hybrid_fair_t15",
+    "kimi_k25_mla_moe_fair_t15",
+    "deepseek_v3_mla_moe_mtp_fair_t15",
+]
+
+RUN_IDS_BY_TIER = {
+    "t1": T1_RUN_IDS,
+    "t15": T15_RUN_IDS,
+}
+
 SELECTED_MICRO_BATCH = {
     "dense_gpt_fair_t1": 16,
     "generic_moe_fair_t1": 16,
@@ -49,6 +66,15 @@ SELECTED_MICRO_BATCH = {
     "nemotron_hybrid_fair_t1": 8,
     "kimi_k25_mla_moe_fair_t1": 8,
     "deepseek_v3_mla_moe_mtp_fair_t1": 8,
+    "dense_gpt_fair_t15": 1,
+    "generic_moe_fair_t15": 1,
+    "qwen3_dense_fair_t15": 1,
+    "qwen3_30b_a3b_moe_fair_t15": 1,
+    "qwen3_235b_a22b_moe_fair_t15": 1,
+    "gemma3_fair_t15": 1,
+    "nemotron_hybrid_fair_t15": 1,
+    "kimi_k25_mla_moe_fair_t15": 1,
+    "deepseek_v3_mla_moe_mtp_fair_t15": 1,
 }
 
 
@@ -57,13 +83,18 @@ class Candidate:
     name: str
     global_batch_size: int
     micro_batch_mode: str = "selected"
+    micro_batch_overrides: dict[str, int] = field(default_factory=dict)
     seq_length: int = 4096
     extra_overrides: tuple[str, ...] = ()
     env: dict[str, str] = field(default_factory=dict)
     description: str = ""
 
     def micro_batch_size(self, run_id: str) -> int:
+        if run_id in self.micro_batch_overrides:
+            return int(self.micro_batch_overrides[run_id])
         if self.micro_batch_mode == "selected":
+            if run_id not in SELECTED_MICRO_BATCH:
+                raise KeyError(f"No selected micro-batch configured for run {run_id!r}")
             return SELECTED_MICRO_BATCH[run_id]
         return int(self.micro_batch_mode)
 
@@ -111,10 +142,95 @@ KERNEL_PROBES = [
         description="Probe TE auto/fused attention path on this host.",
     ),
     Candidate(
+        name="attn_flash_env",
+        global_batch_size=32,
+        env={
+            "NVTE_FLASH_ATTN": "1",
+            "NVTE_FUSED_ATTN": "0",
+            "NVTE_UNFUSED_ATTN": "0",
+        },
+        extra_overrides=("model.attention_backend=flash",),
+        description="Probe FlashAttention path on this host.",
+    ),
+    Candidate(
+        name="masked_softmax_fusion",
+        global_batch_size=32,
+        extra_overrides=("model.masked_softmax_fusion=true",),
+        description="Probe fused masked softmax while keeping the conservative attention backend.",
+    ),
+    Candidate(
         name="grad_accum_fusion",
         global_batch_size=32,
         extra_overrides=("model.gradient_accumulation_fusion=true",),
         description="Probe fused weight-gradient accumulation; requires Apex extension.",
+    ),
+    Candidate(
+        name="fusions_on",
+        global_batch_size=32,
+        extra_overrides=(
+            "model.masked_softmax_fusion=true",
+            "model.gradient_accumulation_fusion=true",
+        ),
+        description="Probe both softmax and gradient-accumulation fusion flags.",
+    ),
+    Candidate(
+        name="gbs32_mbs2_safe_dense_paths",
+        global_batch_size=32,
+        micro_batch_overrides={
+            "dense_gpt_fair_t15": 2,
+            "qwen3_dense_fair_t15": 2,
+            "qwen3_235b_a22b_moe_fair_t15": 2,
+            "gemma3_fair_t15": 2,
+            "nemotron_hybrid_fair_t15": 2,
+        },
+        description="Raise microbatch only for T1.5 runs with enough observed H100 memory headroom.",
+    ),
+    Candidate(
+        name="gbs64_mbs2_safe_dense_paths",
+        global_batch_size=64,
+        micro_batch_overrides={
+            "dense_gpt_fair_t15": 2,
+            "qwen3_dense_fair_t15": 2,
+            "qwen3_235b_a22b_moe_fair_t15": 2,
+            "gemma3_fair_t15": 2,
+            "nemotron_hybrid_fair_t15": 2,
+        },
+        description="Same safe microbatch increase with a larger global batch.",
+    ),
+    Candidate(
+        name="attn_auto_fused_mbs2_safe_paths",
+        global_batch_size=32,
+        env={
+            "NVTE_FLASH_ATTN": "0",
+            "NVTE_FUSED_ATTN": "1",
+            "NVTE_UNFUSED_ATTN": "0",
+        },
+        extra_overrides=("model.attention_backend=auto",),
+        micro_batch_overrides={
+            "dense_gpt_fair_t15": 2,
+            "generic_moe_fair_t15": 2,
+            "qwen3_dense_fair_t15": 2,
+            "qwen3_30b_a3b_moe_fair_t15": 2,
+            "qwen3_235b_a22b_moe_fair_t15": 2,
+            "gemma3_fair_t15": 2,
+            "nemotron_hybrid_fair_t15": 2,
+        },
+        description="Combine TE auto/fused attention with MBS=2 for paths with observed memory headroom.",
+    ),
+    Candidate(
+        name="attn_auto_fused_mbs4_dense_paths",
+        global_batch_size=32,
+        env={
+            "NVTE_FLASH_ATTN": "0",
+            "NVTE_FUSED_ATTN": "1",
+            "NVTE_UNFUSED_ATTN": "0",
+        },
+        extra_overrides=("model.attention_backend=auto",),
+        micro_batch_overrides={
+            "dense_gpt_fair_t15": 4,
+            "qwen3_dense_fair_t15": 4,
+        },
+        description="Probe more aggressive MBS=4 only on dense paths after TE auto/fused reduced memory.",
     ),
 ]
 
@@ -136,6 +252,15 @@ def _base_training_overrides(profile: dict[str, Any]) -> list[str]:
         return []
     overrides = training.get("overrides", [])
     return [str(item) for item in overrides] if isinstance(overrides, list) else []
+
+
+def _stage_output_dir(profile: dict[str, Any], key: str, fallback: str) -> str:
+    cfg = profile.get(key, {})
+    if isinstance(cfg, dict):
+        value = str(cfg.get("output_dir", "")).strip()
+        if value:
+            return value
+    return fallback
 
 
 def _materialize_config(
@@ -165,13 +290,13 @@ def _materialize_config(
             "env": candidate.env,
         },
         "sample": {
-            "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_probe_local/sampled",
+            "output_dir": _stage_output_dir(base_profile, "sample", str(run_root / "sampled")),
         },
         "tokenizer_training": {
-            "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_probe_local/tokenizers",
+            "output_dir": _stage_output_dir(base_profile, "tokenizer_training", str(run_root / "tokenizers")),
         },
         "tokenization": {
-            "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_h100_probe_local/tokenized_megatron",
+            "output_dir": _stage_output_dir(base_profile, "tokenization", str(run_root / "tokenized_megatron")),
         },
         "training": {
             "output_dir": str(run_root / "runs"),
@@ -199,6 +324,97 @@ def _materialize_config(
     }
 
     resolved_profile = _deep_merge(base_profile, profile_override)
+    sweep_config = {
+        "schema_version": config.get("schema_version", 1),
+        "defaults": {},
+        "profiles": {profile_name: resolved_profile},
+    }
+    config_out = run_root / "sweep_config.json"
+    config_out.parent.mkdir(parents=True, exist_ok=True)
+    config_out.write_text(json.dumps(sweep_config, indent=2) + "\n", encoding="utf-8")
+    return config_out, profile_name, run_root
+
+
+def _materialize_batch_config(
+    *,
+    repo_root: Path,
+    config_path: Path,
+    base_profile_name: str,
+    output_root: Path,
+    run_ids: list[str],
+    candidate: Candidate,
+    train_iters: int,
+    log_interval: int,
+) -> tuple[Path, str, Path]:
+    config = _load_pipeline_config(config_path)
+    base_profile = _resolve_profile(config, base_profile_name)
+    candidate_slug = _slug(candidate.name)
+    run_root = output_root / candidate_slug
+    profile_name = f"h100_sweep_{candidate_slug}"
+
+    training_overrides = _base_training_overrides(base_profile)
+    training_overrides.extend(candidate.extra_overrides)
+
+    all_runs = base_profile.get("training", {}).get("runs", [])
+    if not isinstance(all_runs, list):
+        raise SystemExit(f"Base profile {base_profile_name!r} has no training.runs list")
+    selected = [run for run in all_runs if isinstance(run, dict) and str(run.get("id", "")) in set(run_ids)]
+    selected_ids = [str(run.get("id", "")) for run in selected]
+    missing = [run_id for run_id in run_ids if run_id not in selected_ids]
+    if missing:
+        raise SystemExit(f"Base profile {base_profile_name!r} is missing requested runs: {missing}")
+
+    profile_override = {
+        "output_root": str(run_root),
+        "logs_dir": str(run_root / "logs"),
+        "runtime": {
+            "env": candidate.env,
+        },
+        "sample": {
+            "output_dir": _stage_output_dir(base_profile, "sample", str(run_root / "sampled")),
+        },
+        "tokenizer_training": {
+            "output_dir": _stage_output_dir(base_profile, "tokenizer_training", str(run_root / "tokenizers")),
+        },
+        "tokenization": {
+            "output_dir": _stage_output_dir(base_profile, "tokenization", str(run_root / "tokenized_megatron")),
+        },
+        "training": {
+            "output_dir": str(run_root / "runs"),
+            "seq_length": candidate.seq_length,
+            "train": {
+                "train_iters": train_iters,
+                "global_batch_size": candidate.global_batch_size,
+                "micro_batch_size": candidate.micro_batch_size(run_ids[0]),
+                "log_interval": log_interval,
+                "token_budget_tokens": "",
+            },
+            "eval": {
+                "eval_interval": train_iters,
+                "eval_iters": 0,
+            },
+            "overrides": training_overrides,
+            "runs": selected,
+        },
+        "benchmark": {
+            "output_dir": str(run_root / "benchmarks"),
+        },
+        "summary": {
+            "summary_csv": str(run_root / "summary.csv"),
+            "gate_json": str(run_root / "gate.json"),
+        },
+    }
+
+    resolved_profile = _deep_merge(base_profile, profile_override)
+    resolved_profile["training"]["runs"] = selected
+    for run in resolved_profile["training"]["runs"]:
+        run_id = str(run.get("id", ""))
+        run_train = run.get("train", {})
+        if not isinstance(run_train, dict):
+            run_train = {}
+        run_train["micro_batch_size"] = candidate.micro_batch_size(run_id)
+        run["train"] = run_train
+
     sweep_config = {
         "schema_version": config.get("schema_version", 1),
         "defaults": {},
@@ -252,10 +468,49 @@ def _run_one(
     return int(proc.returncode)
 
 
+def _run_profile(
+    *,
+    repo_root: Path,
+    config_path: Path,
+    profile_name: str,
+    driver_log: Path,
+    force: bool,
+) -> int:
+    cmd = [
+        sys.executable,
+        "-m",
+        "pipeline.run",
+        "--config",
+        str(config_path),
+        "--profile",
+        profile_name,
+        "--start-at",
+        "train",
+        "--stop-after",
+        "train",
+    ]
+    if force:
+        cmd.extend(["--force-stage", "train"])
+
+    with driver_log.open("a", encoding="utf-8") as handle:
+        handle.write(f"[CMD] {' '.join(cmd)}\n")
+        handle.flush()
+        proc = subprocess.run(
+            cmd,
+            cwd=repo_root,
+            env=os.environ.copy(),
+            stdout=handle,
+            stderr=subprocess.STDOUT,
+            check=False,
+        )
+        handle.write(f"[EXIT] {proc.returncode}\n")
+    return int(proc.returncode)
+
+
 def _summarize_one(run_root: Path, seq_length: int) -> dict[str, str]:
     cmd = [
         sys.executable,
-        "pipeline_tools/summarize_bridge_throughput.py",
+        str(REPO_ROOT / "pipeline_tools" / "summarize_bridge_throughput.py"),
         "--logs-root",
         str(run_root / "logs"),
         "--seq-length",
@@ -265,7 +520,7 @@ def _summarize_one(run_root: Path, seq_length: int) -> dict[str, str]:
         "--output-csv",
         str(run_root / "throughput.csv"),
     ]
-    subprocess.run(cmd, check=False)
+    subprocess.run(cmd, check=False, cwd=REPO_ROOT)
     csv_path = run_root / "throughput.csv"
     if not csv_path.exists():
         return {}
@@ -277,18 +532,26 @@ def _summarize_one(run_root: Path, seq_length: int) -> dict[str, str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=Path("configs/pipeline"))
-    parser.add_argument("--base-profile", default="bridge_arch_fair_t1_tokenizer_h100_probe_local")
+    parser.add_argument("--tier", choices=sorted(RUN_IDS_BY_TIER), default="t1")
+    parser.add_argument("--base-profile", default="")
     parser.add_argument("--output-root", type=Path, default=Path("outputs/pipeline_runs/h100_wide_sweep_local"))
     parser.add_argument("--train-iters", type=int, default=20)
     parser.add_argument("--log-interval", type=int, default=5)
-    parser.add_argument("--runs", nargs="*", default=RUN_IDS)
+    parser.add_argument("--runs", nargs="*", default=None)
     parser.add_argument("--candidates", nargs="*", default=[candidate.name for candidate in DEFAULT_CANDIDATES])
     parser.add_argument("--include-kernel-probes", action="store_true")
+    parser.add_argument("--sequential-runs", action="store_true", help="Run one pipeline train job per run/candidate instead of batching runs per candidate.")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--stop-on-failure", action="store_true")
     args = parser.parse_args()
 
     repo_root = REPO_ROOT
+    default_base_profile = {
+        "t1": "bridge_arch_fair_t1_tokenizer_h100_probe_local",
+        "t15": "bridge_arch_fair_t15_otus_100step_util_probe",
+    }[args.tier]
+    base_profile = args.base_profile or default_base_profile
+    run_ids = args.runs if args.runs is not None and args.runs else RUN_IDS_BY_TIER[args.tier]
     output_root = args.output_root if args.output_root.is_absolute() else repo_root / args.output_root
     output_root.mkdir(parents=True, exist_ok=True)
     candidate_map = _candidate_by_name(args.include_kernel_probes)
@@ -299,14 +562,75 @@ def main() -> int:
         selected_candidates.append(candidate_map[name])
 
     results: list[dict[str, str | int]] = []
+    if not args.sequential_runs:
+        for candidate in selected_candidates:
+            config_path, profile_name, run_root = _materialize_batch_config(
+                repo_root=repo_root,
+                config_path=args.config if args.config.is_absolute() else repo_root / args.config,
+                base_profile_name=base_profile,
+                output_root=output_root,
+                run_ids=list(run_ids),
+                candidate=candidate,
+                train_iters=max(1, int(args.train_iters)),
+                log_interval=max(1, int(args.log_interval)),
+            )
+            if args.force and (run_root / "runs").exists():
+                shutil.rmtree(run_root / "runs")
+            driver_log = output_root / "sweep_driver.log"
+            print(f"[SWEEP_START] candidate={candidate.name} runs={','.join(run_ids)}")
+            exit_code = _run_profile(
+                repo_root=repo_root,
+                config_path=config_path,
+                profile_name=profile_name,
+                driver_log=driver_log,
+                force=args.force,
+            )
+            metrics_csv = run_root / "throughput.csv"
+            if exit_code == 0:
+                _summarize_one(run_root, candidate.seq_length)
+            rows: list[dict[str, str]] = []
+            if metrics_csv.exists():
+                with metrics_csv.open(newline="", encoding="utf-8") as handle:
+                    rows = list(csv.DictReader(handle))
+            rows_by_run = {row.get("run_id", ""): row for row in rows}
+            for run_id in run_ids:
+                row: dict[str, str | int] = {
+                    "candidate": candidate.name,
+                    "run_id": run_id,
+                    "exit_code": exit_code,
+                    "global_batch_size": candidate.global_batch_size,
+                    "micro_batch_size": candidate.micro_batch_size(run_id),
+                    "seq_length": candidate.seq_length,
+                    "description": candidate.description,
+                }
+                row.update(rows_by_run.get(run_id, {}))
+                results.append(row)
+            print(f"[SWEEP_RESULT] candidate={candidate.name} exit={exit_code}")
+            if exit_code != 0 and args.stop_on_failure:
+                break
+
+        out_csv = output_root / "sweep_results.csv"
+        fieldnames: list[str] = []
+        for row in results:
+            for key in row.keys():
+                if key not in fieldnames:
+                    fieldnames.append(key)
+        with out_csv.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fieldnames)
+            writer.writeheader()
+            writer.writerows(results)
+        print(f"[OK] sweep_results={out_csv}")
+        return 0
+
     for candidate in selected_candidates:
-        for run_id in args.runs:
-            if run_id not in RUN_IDS:
-                raise SystemExit(f"Unknown run id {run_id!r}. Available: {RUN_IDS}")
+        for run_id in run_ids:
+            available_run_ids = RUN_IDS_BY_TIER[args.tier]
+            if run_id not in available_run_ids:
+                raise SystemExit(f"Unknown run id {run_id!r}. Available for {args.tier}: {available_run_ids}")
             config_path, profile_name, run_root = _materialize_config(
                 repo_root=repo_root,
                 config_path=args.config if args.config.is_absolute() else repo_root / args.config,
-                base_profile_name=args.base_profile,
+                base_profile_name=base_profile,
                 output_root=output_root,
                 run_id=run_id,
                 candidate=candidate,
