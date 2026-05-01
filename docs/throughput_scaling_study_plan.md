@@ -337,3 +337,52 @@ iterations or mark the point as impractical for the current study phase.
 5. Review the one-GPU memory and throughput curves.
 6. Run Stage 2 only for shapes that passed the one-GPU gate.
 7. Produce the promotion report before launching any longer training run.
+
+## Implemented Entrypoints
+
+The first implementation uses:
+
+- `pipeline_tools/scaling_registry.py` for Megatron-free scale metadata,
+  recipe names, tokenizer mappings, and parameter estimates.
+- `pipeline_tools/study_bridge_recipes.py` for generated
+  `*_scale_<label>_pretrain_config` Bridge recipes.
+- `configs/scaling/otus_scaling_matrix.yaml` for the sparse Otus matrix.
+- `pipeline_tools/run_bridge_scaling_matrix.py` for materialization,
+  train-stage execution, failure classification, and aggregation.
+
+Dry-run one row:
+
+```bash
+python pipeline_tools/run_bridge_scaling_matrix.py \
+  --config configs/pipeline \
+  --base-profile bridge_arch_fair_t15_tokenizer_12b_fineweb200_otus \
+  --matrix configs/scaling/otus_scaling_matrix.yaml \
+  --output-root outputs/pipeline_runs/throughput_scaling_dryrun \
+  --stage init \
+  --max-gpus 1 \
+  --limit 1 \
+  --dry-run \
+  --force
+```
+
+Run the first real one-GPU probe pass:
+
+```bash
+python pipeline_tools/run_bridge_scaling_matrix.py \
+  --config configs/pipeline \
+  --base-profile bridge_arch_fair_t15_tokenizer_12b_fineweb200_otus \
+  --matrix configs/scaling/otus_scaling_matrix.yaml \
+  --output-root outputs/pipeline_runs/throughput_scaling_$(date +%Y%m%d) \
+  --stage one_gpu \
+  --max-gpus 1
+```
+
+Regenerate analysis after any partial run:
+
+```bash
+python pipeline_tools/run_bridge_scaling_matrix.py \
+  --base-profile bridge_arch_fair_t15_tokenizer_12b_fineweb200_otus \
+  --matrix configs/scaling/otus_scaling_matrix.yaml \
+  --output-root outputs/pipeline_runs/throughput_scaling_$(date +%Y%m%d) \
+  --stage aggregate
+```

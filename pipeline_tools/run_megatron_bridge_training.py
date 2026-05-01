@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shlex
 import socket
 import subprocess
 import time
@@ -125,6 +126,27 @@ def _resolve_master_port() -> str:
     return str(20000 + (os.getpid() % 40000))
 
 
+def _resolve_master_addr() -> str:
+    explicit = str(os.environ.get("MASTER_ADDR", "")).strip()
+    if explicit:
+        return explicit
+    nodelist = str(os.environ.get("SLURM_JOB_NODELIST", "")).strip()
+    if nodelist:
+        try:
+            result = subprocess.run(
+                ["scontrol", "show", "hostnames", nodelist],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            first = (result.stdout or "").strip().splitlines()[0]
+            if first:
+                return first
+        except Exception:
+            pass
+    return socket.gethostname()
+
+
 def _blend_value(manifest: dict) -> list[object]:
     prefixes = [str(item) for item in manifest.get("prefixes", []) if str(item).strip()]
     if not prefixes:
@@ -143,6 +165,7 @@ def main() -> int:
     parser.add_argument("--dataset", default="llm-pretrain-mock")
     parser.add_argument("--data-manifest", default="")
     parser.add_argument("--nproc-per-node", type=int, default=1)
+    parser.add_argument("--nnodes", type=int, default=1)
     parser.add_argument("--seq-length", type=int, default=512)
     parser.add_argument("--train-iters", type=int, default=10)
     parser.add_argument("--eval-interval", type=int, default=10)
@@ -164,6 +187,7 @@ def main() -> int:
     if not run_recipe.exists():
         raise SystemExit(f"Missing study Bridge training entrypoint: {run_recipe}")
 
+    nnodes = max(1, int(args.nnodes))
     if args.launcher == "uv":
         cmd = ["uv", "run", "--no-sync", "python"]
     else:
@@ -172,14 +196,17 @@ def main() -> int:
         [
             "-m",
             "torch.distributed.run",
+            f"--nnodes={nnodes}",
             f"--nproc_per_node={int(args.nproc_per_node)}",
         ]
     )
-    master_addr = str(os.environ.get("MASTER_ADDR", "")).strip()
+    master_addr = _resolve_master_addr() if nnodes > 1 else str(os.environ.get("MASTER_ADDR", "")).strip()
     master_port = _resolve_master_port()
     if master_addr:
         cmd.append(f"--master_addr={master_addr}")
     cmd.append(f"--master_port={master_port}")
+    if nnodes > 1:
+        cmd.append("--node_rank=${SLURM_PROCID}")
     cmd.extend(
         [
             str(run_recipe),
@@ -246,7 +273,28 @@ def main() -> int:
         json.dumps({"cmd": cmd, "cwd": str(bridge_root)}, indent=2) + "\n",
         encoding="utf-8",
     )
-    subprocess.run(cmd, check=True, cwd=str(bridge_root), env=env)
+    if nnodes > 1:
+        env["MASTER_ADDR"] = master_addr
+        env["MASTER_PORT"] = master_port
+        inner_cmd = " ".join(
+            item if item == "--node_rank=${SLURM_PROCID}" else shlex.quote(item)
+            for item in cmd
+        )
+        srun_cmd = [
+            "srun",
+            "--nodes",
+            str(nnodes),
+            "--ntasks",
+            str(nnodes),
+            "--ntasks-per-node",
+            "1",
+            "bash",
+            "-lc",
+            inner_cmd,
+        ]
+        subprocess.run(srun_cmd, check=True, cwd=str(bridge_root), env=env)
+    else:
+        subprocess.run(cmd, check=True, cwd=str(bridge_root), env=env)
     runtime = time.time() - started
 
     train_results = {

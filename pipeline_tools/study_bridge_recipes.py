@@ -68,6 +68,13 @@ from megatron.bridge.models import gpt_provider as bridge_gpt_provider
 from megatron.bridge.recipes.gpt.vanilla_gpt import vanilla_gpt_pretrain_config
 from megatron.bridge.training.config import ConfigContainer
 
+from pipeline_tools.scaling_registry import (
+    ARCHITECTURE_FAMILIES,
+    SCALE_SPECS,
+    recipe_name as _scaling_recipe_name,
+    scale_spec as _scaling_scale_spec,
+)
+
 
 FAIR_TIER_SPECS = {
     "t1": {
@@ -1321,3 +1328,41 @@ for _tier_name in FAIR_TIER_SPECS:
         "mla_moe",
         lambda spec: _mla_moe_fair_config(spec, kimi_style=False, include_mtp=True),
     )
+
+
+def _make_scaling_recipe(name: str, scale_label: str, arch_key: str, builder):
+    def _recipe() -> ConfigContainer:
+        return builder(_scaling_scale_spec(scale_label, arch_key))
+
+    _recipe.__name__ = name
+    _recipe.__qualname__ = name
+    target = SCALE_SPECS[scale_label].get("target_active_params", SCALE_SPECS[scale_label].get("target_total_params"))
+    _recipe.__doc__ = (
+        f"Return the sparse throughput-scaling config for "
+        f"{name.removesuffix('_pretrain_config')} targeting about {target:,} parameters."
+    )
+    return _recipe
+
+
+_SCALING_BUILDERS = {
+    "dense": _generic_dense_gpt_config,
+    "generic_moe": _generic_moe_gpt_config,
+    "qwen3_dense": _qwen3_dense_config,
+    "qwen3_moe_small": lambda spec: _qwen3_moe_fair_config(spec, topk_key="qwen_moe_topk_small"),
+    "qwen3_moe_large": lambda spec: _qwen3_moe_fair_config(spec, topk_key="qwen_moe_topk_large"),
+    "gemma3": _gemma3_fair_config,
+    "nemotron_hybrid": _nemotron_hybrid_fair_config,
+    "kimi_mla_moe": lambda spec: _mla_moe_fair_config(spec, kimi_style=True, include_mtp=False),
+    "deepseek_mla_moe_mtp": lambda spec: _mla_moe_fair_config(spec, kimi_style=False, include_mtp=True),
+}
+
+
+for _scale_label in SCALE_SPECS:
+    for _family, _family_cfg in ARCHITECTURE_FAMILIES.items():
+        _builder_name = str(_family_cfg["builder"])
+        globals()[_scaling_recipe_name(_family, _scale_label)] = _make_scaling_recipe(
+            _scaling_recipe_name(_family, _scale_label),
+            _scale_label,
+            str(_family_cfg["arch_key"]),
+            _SCALING_BUILDERS[_builder_name],
+        )

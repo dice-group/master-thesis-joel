@@ -21,6 +21,7 @@ dependencies:
       - datasets>=2.20.0
       - transformers>=5.0.0,<=5.3.0
       - pandas
+      - matplotlib
       - pyarrow
       - datatrove
       - orjson

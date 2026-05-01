@@ -59,6 +59,7 @@ def _bridge_training_cmd(
     recipe = str(run_cfg.get("recipe", common.get("recipe", "vanilla_gpt_pretrain_config")))
     dataset = str(run_cfg.get("dataset", common.get("dataset", "llm-pretrain")))
     nproc_per_node = int(run_cfg.get("nproc_per_node", common.get("nproc_per_node", 1)))
+    nnodes = int(run_cfg.get("nnodes", common.get("nnodes", 1)))
     seq_length = int(run_cfg.get("seq_length", common.get("seq_length", train.get("seq_length", 512))))
     global_batch_size = int(train.get("global_batch_size", train.get("global_batch", 4)))
     micro_batch_size = int(train.get("micro_batch_size", train.get("micro_batch", 1)))
@@ -85,6 +86,8 @@ def _bridge_training_cmd(
         dataset,
         "--nproc-per-node",
         str(nproc_per_node),
+        "--nnodes",
+        str(nnodes),
         "--seq-length",
         str(seq_length),
         "--train-iters",

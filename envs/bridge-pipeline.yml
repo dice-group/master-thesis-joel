@@ -11,6 +11,7 @@ dependencies:
       - datasets
       - transformers
       - pandas
+      - matplotlib
       - pyarrow
       - datatrove
       - orjson
