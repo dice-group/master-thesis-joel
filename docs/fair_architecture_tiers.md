@@ -483,3 +483,6 @@ python -m pipeline.run \
 After the 100-step probe, use the measured memory and throughput to decide
 whether the full `bridge_arch_fair_t15_tokenizer_12b_fineweb200_otus` profile
 can raise per-run micro/global batch sizes while still staying on one H100.
+Before launching longer token-budget runs, follow
+`docs/throughput_scaling_study_plan.md` to run sparse model-size and GPU-count
+throughput probes across all architecture families.
