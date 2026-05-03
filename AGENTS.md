@@ -115,3 +115,24 @@ Megatron GPT `bin/idx` prefixes, and launches a tiny
   `external/Megatron-Bridge/scripts/training/run_recipe.py`.
 - Legacy LLaMA-Factory adapter-training profiles and checks are intentionally
   removed from the orchestration layer.
+
+## Shared Research Vault
+
+Use the cross-project research vault for durable notes that should survive
+individual agent sessions:
+
+```text
+/local/joeldag/repos/research-vault
+```
+
+After meaningful research, corpus-planning, debugging, experiment-design, or
+run-analysis work, write a compact session summary to:
+
+```text
+/local/joeldag/repos/research-vault/000 Inbox/Agent Sessions/
+```
+
+Prefer summaries over full transcripts. Include the repo path, task, decisions,
+commands or artifacts, files changed, corpus or multilingual impact, thesis
+impact, and follow-up items. Promote stable findings into project, method,
+dataset, paper, or experiment notes when they become reusable.
