@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -143,6 +144,29 @@ def _parallelism(matrix: dict[str, Any], family: str, scale_label: str, num_gpus
     return defaults
 
 
+def _row_excluded(matrix: dict[str, Any], *, stage: str, family: str, scale_label: str, num_gpus: int) -> bool:
+    exclusions = matrix.get("exclude_rows", [])
+    if not isinstance(exclusions, list):
+        return False
+    for raw in exclusions:
+        if not isinstance(raw, dict):
+            continue
+        stages = {str(item) for item in _as_list(raw.get("stage", raw.get("stages", [])))}
+        families = {str(item) for item in _as_list(raw.get("family", raw.get("families", [])))}
+        scales = {str(item) for item in _as_list(raw.get("scale", raw.get("scales", [])))}
+        gpus = {int(item) for item in _as_list(raw.get("gpus", raw.get("num_gpus", [])))}
+        if stages and stage not in stages:
+            continue
+        if families and family not in families:
+            continue
+        if scales and scale_label not in scales:
+            continue
+        if gpus and num_gpus not in gpus:
+            continue
+        return True
+    return False
+
+
 def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[ProbeRow]:
     defaults = matrix.get("defaults", {}) if isinstance(matrix.get("defaults", {}), dict) else {}
     stage_cfg = _stage_config(matrix, stage)
@@ -162,6 +186,8 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                 continue
             for num_gpus in gpu_counts:
                 if num_gpus > max_gpus:
+                    continue
+                if _row_excluded(matrix, stage=stage, family=family, scale_label=scale_label, num_gpus=num_gpus):
                     continue
                 num_nodes, gpus_per_node, nproc_per_node = _gpu_layout(num_gpus, max_gpus_per_node)
                 parallel = _parallelism(matrix, family, scale_label, num_gpus)
@@ -211,6 +237,15 @@ def _base_training_overrides(profile: dict[str, Any]) -> list[str]:
     return [str(item) for item in overrides] if isinstance(overrides, list) else []
 
 
+def _gres_with_count(base_gres: str, gpus_per_node: int) -> str:
+    parts = base_gres.split(":")
+    if len(parts) >= 3 and parts[0] == "gpu":
+        return ":".join([*parts[:-1], str(gpus_per_node)])
+    if len(parts) == 2 and parts[0] == "gpu":
+        return f"{base_gres}:{gpus_per_node}"
+    return base_gres or f"gpu:{gpus_per_node}"
+
+
 def _resource_override(base_profile: dict[str, Any], row: ProbeRow) -> dict[str, Any]:
     executor = dict(base_profile.get("executor", {})) if isinstance(base_profile.get("executor", {}), dict) else {}
     extra_flags = [str(item) for item in executor.get("extra_sbatch_flags", []) if str(item).strip()]
@@ -218,9 +253,10 @@ def _resource_override(base_profile: dict[str, Any], row: ProbeRow) -> dict[str,
     extra_flags.append(f"--nodes={row.num_nodes}")
     if row.num_nodes > 1:
         extra_flags.append("--ntasks-per-node=1")
+    base_gres = str(executor.get("gres", "")).strip()
     executor.update(
         {
-            "gres": f"gpu:h100:{row.gpus_per_node}",
+            "gres": _gres_with_count(base_gres, row.gpus_per_node),
             "time": row.time_limit,
             "extra_sbatch_flags": extra_flags,
         }
@@ -242,6 +278,10 @@ def _materialize_config(
     profile_name = f"scaling_{row.stage}_{row.family}_{row.scale_label}_g{row.num_gpus}"
     metadata = as_metadata_row(row.family, row.scale_label)
     family_cfg = ARCHITECTURE_FAMILIES[row.family]
+    tokenizer_by_family = matrix.get("tokenizer_id_by_family", {})
+    tokenizer_id = str(family_cfg["tokenizer_id"])
+    if isinstance(tokenizer_by_family, dict):
+        tokenizer_id = str(tokenizer_by_family.get(row.family, tokenizer_id))
     runtime_env = {}
     defaults = matrix.get("defaults", {}) if isinstance(matrix.get("defaults", {}), dict) else {}
     if isinstance(defaults.get("env", {}), dict):
@@ -258,6 +298,8 @@ def _materialize_config(
     ]
     if "moe" in row.family or row.expert_parallel > 1:
         parallel_overrides.append(f"model.expert_model_parallel_size={row.expert_parallel}")
+    if row.expert_parallel > 1:
+        parallel_overrides.append("model.moe_token_dispatcher_type=alltoall")
     if row.tensor_parallel > 1 or row.expert_parallel > 1:
         parallel_overrides.append("model.sequence_parallel=true")
 
@@ -271,7 +313,7 @@ def _materialize_config(
         "kind": "megatron_bridge",
         "backend": "megatron_bridge",
         "recipe": recipe_name(row.family, row.scale_label),
-        "tokenizer_id": str(family_cfg["tokenizer_id"]),
+        "tokenizer_id": tokenizer_id,
         "train": {
             "micro_batch_size": row.micro_batch_size,
         },
@@ -436,6 +478,12 @@ def _write_result(row: ProbeRow, row_root: Path, exit_code: int, metrics: dict[s
         "row_root": str(row_root),
     }
     result.update(metrics)
+    result["mfu_gate_pct"] = 30.0
+    try:
+        mfu_pct = float(result.get("mean_mfu_pct_of_peak", "") or 0.0)
+    except ValueError:
+        mfu_pct = 0.0
+    result["promotion_status"] = "promote" if result["status"] == "ok" and mfu_pct >= 30.0 else "hold"
     for budget in (12_000_000_000, 100_000_000_000):
         key = f"estimated_{budget // 1_000_000_000}b_gpu_hours"
         try:
@@ -500,17 +548,48 @@ def _aggregate(output_root: Path) -> None:
 def _write_promotion_report(path: Path, rows: list[dict[str, Any]]) -> None:
     ok_rows = [row for row in rows if row.get("status") == "ok"]
     ok_rows.sort(key=lambda row: float(row.get("estimated_12b_gpu_hours", "") or 1e30))
+    promoted = [
+        row
+        for row in ok_rows
+        if str(row.get("promotion_status", "")) == "promote"
+        or float(row.get("mean_mfu_pct_of_peak", "") or 0.0) >= 30.0
+    ]
+    promoted.sort(key=lambda row: float(row.get("mean_mfu_pct_of_peak", "") or 0.0), reverse=True)
     lines = [
         "# Throughput Scaling Promotion Report",
         "",
         f"Generated rows: {len(rows)}",
         f"Passing rows: {len(ok_rows)}",
+        f"MFU promotion gate: 30.0% of A100 BF16 peak",
+        f"Promoted rows: {len(promoted)}",
+        "",
+        "## MFU Gate Passes",
+        "",
+        "| family | scale | GPUs | MFU % | TFLOP/s/GPU | tok/s | est 12B GPU-h |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    if promoted:
+        for row in promoted[:20]:
+            lines.append(
+                "| {family} | {scale} | {gpus} | {mfu} | {tflops} | {tok_s} | {hours} |".format(
+                    family=row.get("family", ""),
+                    scale=row.get("scale_label", ""),
+                    gpus=row.get("num_gpus", ""),
+                    mfu=row.get("mean_mfu_pct_of_peak", ""),
+                    tflops=row.get("mean_model_tflops_per_gpu", ""),
+                    tok_s=row.get("median_tokens_per_second", ""),
+                    hours=row.get("estimated_12b_gpu_hours", ""),
+                )
+            )
+    else:
+        lines.append("| none |  |  |  |  |  |  |")
+    lines.extend([
         "",
         "## Fastest 12B Estimates",
         "",
         "| family | scale | GPUs | tok/s | est 12B GPU-h | status |",
         "| --- | --- | ---: | ---: | ---: | --- |",
-    ]
+    ])
     for row in ok_rows[:20]:
         lines.append(
             "| {family} | {scale} | {gpus} | {tok_s} | {hours} | {status} |".format(
@@ -630,6 +709,13 @@ def main() -> int:
     parser.add_argument("--stage", choices=["init", "one_gpu", "strong", "weak", "aggregate"], required=True)
     parser.add_argument("--max-gpus", type=int, default=1)
     parser.add_argument("--limit", type=int, default=0)
+    parser.add_argument("--parallelism", type=int, default=1)
+    parser.add_argument(
+        "--rerun-status",
+        action="append",
+        default=[],
+        help="Rerun existing rows whose probe_result.json status matches this value. May be comma-separated or repeated.",
+    )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--stop-on-failure", action="store_true")
@@ -652,7 +738,14 @@ def main() -> int:
     _write_csv(manifest_path, [as_metadata_row(row.family, row.scale_label) | row.__dict__ for row in rows])
     print(f"[PLAN] rows={len(rows)} manifest={manifest_path}")
 
-    for row in rows:
+    rerun_statuses = {
+        status.strip()
+        for raw in args.rerun_status
+        for status in str(raw).split(",")
+        if status.strip()
+    }
+
+    def run_row(row: ProbeRow) -> tuple[ProbeRow, dict[str, Any]]:
         config_out, profile_name, row_root = _materialize_config(
             config_path=config_path,
             base_profile_name=args.base_profile,
@@ -662,8 +755,9 @@ def main() -> int:
         )
         existing = row_root / "probe_result.json"
         if existing.exists() and not args.force:
-            print(f"[SKIP] {row.run_id} result exists")
-            continue
+            existing_result = json.loads(existing.read_text(encoding="utf-8"))
+            if str(existing_result.get("status", "")) not in rerun_statuses:
+                return row, existing_result
         print(f"[RUN] stage={row.stage} run={row.run_id} gpus={row.num_gpus} config={config_out}")
         exit_code = _run_pipeline(
             config_path=config_out,
@@ -675,10 +769,25 @@ def main() -> int:
         )
         metrics = _summarize(row, row_root) if not args.dry_run else {}
         result = _write_result(row, row_root, exit_code, metrics)
-        print(f"[RESULT] {row.run_id} status={result['status']} exit={exit_code}")
-        _aggregate(output_root)
-        if exit_code != 0 and args.stop_on_failure:
-            return exit_code
+        return row, result
+
+    parallelism = max(1, int(args.parallelism))
+    if parallelism == 1:
+        for row in rows:
+            row, result = run_row(row)
+            print(f"[RESULT] {row.run_id} status={result['status']} exit={result.get('exit_code', '')}")
+            _aggregate(output_root)
+            if int(result.get("exit_code", 0) or 0) != 0 and args.stop_on_failure:
+                return int(result.get("exit_code", 1) or 1)
+    else:
+        with ThreadPoolExecutor(max_workers=parallelism) as pool:
+            futures = [pool.submit(run_row, row) for row in rows]
+            for future in as_completed(futures):
+                row, result = future.result()
+                print(f"[RESULT] {row.run_id} status={result['status']} exit={result.get('exit_code', '')}")
+                _aggregate(output_root)
+                if int(result.get("exit_code", 0) or 0) != 0 and args.stop_on_failure:
+                    return int(result.get("exit_code", 1) or 1)
     _aggregate(output_root)
     print(f"[OK] analysis={output_root / 'analysis'}")
     return 0
