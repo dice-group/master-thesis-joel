@@ -107,6 +107,14 @@ def _bridge_training_cmd(
         "--python-executable",
         str(run_cfg.get("python_executable", common.get("python_executable", "python"))),
     ]
+    launch_cfg = _deep_merge(common.get("launch", {}), run_cfg.get("launch", {}))
+    if bool(launch_cfg.get("preflight_cuda", False)):
+        cmd.append("--preflight-cuda")
+    srun_args = launch_cfg.get("srun_args", [])
+    if isinstance(srun_args, list):
+        for item in srun_args:
+            if str(item).strip():
+                cmd.append(f"--srun-arg={item}")
 
     hf_path = str(run_cfg.get("hf_path", common.get("hf_path", ""))).strip()
     if hf_path:

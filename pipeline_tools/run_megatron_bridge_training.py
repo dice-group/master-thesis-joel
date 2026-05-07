@@ -23,6 +23,7 @@ import os
 import shlex
 import socket
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -156,6 +157,110 @@ def _blend_value(manifest: dict) -> list[object]:
     return [prefixes, None]
 
 
+def _node_rank_arg() -> str:
+    return "${SLURM_NODEID:-${SLURM_PROCID:-0}}"
+
+
+def _srun_cmd(nnodes: int, extra_args: list[str], inner_cmd: str) -> list[str]:
+    return [
+        "srun",
+        "--nodes",
+        str(nnodes),
+        "--ntasks",
+        str(nnodes),
+        "--ntasks-per-node",
+        "1",
+        *extra_args,
+        "bash",
+        "-lc",
+        inner_cmd,
+    ]
+
+
+def _launcher_python_cmd(args: argparse.Namespace) -> list[str]:
+    if args.launcher == "uv":
+        return ["uv", "run", "--no-sync", "python"]
+    return [str(args.python_executable)]
+
+
+def _run_cuda_preflight(
+    *,
+    args: argparse.Namespace,
+    bridge_root: Path,
+    output_dir: Path,
+    env: dict[str, str],
+    nnodes: int,
+    srun_args: list[str],
+) -> None:
+    script_path = output_dir / "cuda_preflight.py"
+    script_path.write_text(
+        "\n".join(
+            [
+                "import json",
+                "import os",
+                "import socket",
+                "import sys",
+                "",
+                "payload = {",
+                "    'host': socket.gethostname(),",
+                "    'argv': sys.argv,",
+                "    'SLURM_PROCID': os.environ.get('SLURM_PROCID', ''),",
+                "    'SLURM_NODEID': os.environ.get('SLURM_NODEID', ''),",
+                "    'SLURM_LOCALID': os.environ.get('SLURM_LOCALID', ''),",
+                "    'CUDA_VISIBLE_DEVICES': os.environ.get('CUDA_VISIBLE_DEVICES', ''),",
+                "    'MASTER_ADDR': os.environ.get('MASTER_ADDR', ''),",
+                "    'MASTER_PORT': os.environ.get('MASTER_PORT', ''),",
+                "}",
+                "try:",
+                "    import torch",
+                "    payload['torch_version'] = torch.__version__",
+                "    payload['cuda_available'] = bool(torch.cuda.is_available())",
+                "    payload['cuda_device_count'] = int(torch.cuda.device_count())",
+                "    payload['cuda_version'] = getattr(torch.version, 'cuda', '')",
+                "    if torch.cuda.is_available():",
+                "        payload['current_device'] = int(torch.cuda.current_device())",
+                "        payload['device_name'] = torch.cuda.get_device_name(torch.cuda.current_device())",
+                "except Exception as exc:",
+                "    payload['exception'] = repr(exc)",
+                "print(json.dumps(payload, sort_keys=True), flush=True)",
+                "if not payload.get('cuda_available') or int(payload.get('cuda_device_count') or 0) < 1:",
+                "    raise SystemExit(42)",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    bridge_python = bridge_root / ".venv" / "bin" / "python"
+    preflight_python = str(bridge_python) if bridge_python.exists() else sys.executable
+    preflight_cmd = [preflight_python, str(script_path)]
+    (output_dir / "cuda_preflight_command.json").write_text(
+        json.dumps({"cmd": preflight_cmd, "nnodes": nnodes, "srun_args": srun_args}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    log_path = output_dir / "cuda_preflight.jsonl"
+    with log_path.open("w", encoding="utf-8") as handle:
+        if nnodes > 1:
+            inner = " ".join(shlex.quote(item) for item in preflight_cmd)
+            inner = f"cd {shlex.quote(str(bridge_root))} && {inner}"
+            subprocess.run(
+                _srun_cmd(nnodes, srun_args, inner),
+                check=True,
+                cwd=str(bridge_root),
+                env=env,
+                stdout=handle,
+                stderr=subprocess.STDOUT,
+            )
+        else:
+            subprocess.run(
+                preflight_cmd,
+                check=True,
+                cwd=str(bridge_root),
+                env=env,
+                stdout=handle,
+                stderr=subprocess.STDOUT,
+            )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bridge-root", required=True)
@@ -175,6 +280,8 @@ def main() -> int:
     parser.add_argument("--hf-path", default="")
     parser.add_argument("--launcher", choices=["uv", "python"], default="uv")
     parser.add_argument("--python-executable", default="python")
+    parser.add_argument("--preflight-cuda", action="store_true")
+    parser.add_argument("--srun-arg", action="append", default=[])
     parser.add_argument("--extra-override", action="append", default=[])
     args = parser.parse_args()
 
@@ -187,10 +294,7 @@ def main() -> int:
         raise SystemExit(f"Missing study Bridge training entrypoint: {run_recipe}")
 
     nnodes = max(1, int(args.nnodes))
-    if args.launcher == "uv":
-        cmd = ["uv", "run", "--no-sync", "python"]
-    else:
-        cmd = [str(args.python_executable)]
+    cmd = _launcher_python_cmd(args)
     cmd.extend(
         [
             "-m",
@@ -205,7 +309,7 @@ def main() -> int:
         cmd.append(f"--master_addr={master_addr}")
     cmd.append(f"--master_port={master_port}")
     if nnodes > 1:
-        cmd.append("--node_rank=${SLURM_PROCID}")
+        cmd.append(f"--node_rank={_node_rank_arg()}")
     cmd.extend(
         [
             str(run_recipe),
@@ -272,31 +376,31 @@ def main() -> int:
         pythonpath_entries.append(existing_pythonpath)
     env["PYTHONPATH"] = ":".join(pythonpath_entries)
     _prepend_bridge_venv_cuda_libs(env, bridge_root)
+    srun_args = [str(item) for item in args.srun_arg if str(item).strip()]
 
     started = time.time()
     (output_dir / "bridge_command.json").write_text(
         json.dumps({"cmd": cmd, "cwd": str(bridge_root)}, indent=2) + "\n",
         encoding="utf-8",
     )
+    if args.preflight_cuda:
+        _run_cuda_preflight(
+            args=args,
+            bridge_root=bridge_root,
+            output_dir=output_dir,
+            env=env,
+            nnodes=nnodes,
+            srun_args=srun_args,
+        )
     if nnodes > 1:
         env["MASTER_ADDR"] = master_addr
         env["MASTER_PORT"] = master_port
         inner_cmd = " ".join(
-            item if item == "--node_rank=${SLURM_PROCID}" else shlex.quote(item)
+            item if item.startswith("--node_rank=${") else shlex.quote(item)
             for item in cmd
         )
-        srun_cmd = [
-            "srun",
-            "--nodes",
-            str(nnodes),
-            "--ntasks",
-            str(nnodes),
-            "--ntasks-per-node",
-            "1",
-            "bash",
-            "-lc",
-            inner_cmd,
-        ]
+        inner_cmd = f"cd {shlex.quote(str(bridge_root))} && {inner_cmd}"
+        srun_cmd = _srun_cmd(nnodes, srun_args, inner_cmd)
         subprocess.run(srun_cmd, check=True, cwd=str(bridge_root), env=env)
     else:
         subprocess.run(cmd, check=True, cwd=str(bridge_root), env=env)
