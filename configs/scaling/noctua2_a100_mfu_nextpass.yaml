@@ -187,8 +187,8 @@ stages:
       - label: ep_only_mbs1
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
         gpus: [4]
-      - label: ep_only_mbs1
-        parallelism: {tp: 1, pp: 1, cp: 1, ep: 8}
+      - label: ep4_dp2_mbs1
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
         gpus: [8]
       - label: tp2_ep1_mbs1
         gpus: [2, 4]
@@ -211,6 +211,10 @@ stages:
         gpus: [8]
         micro_batch_size: 2
         parallelism: {tp: 2, pp: 1, cp: 1, ep: 4}
+      - label: ep4_dp2_mbs2
+        gpus: [8]
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
 
   diagnostic_families:
     families:
@@ -292,16 +296,95 @@ stages:
         global_batch_size: 96
         micro_batch_size: 3
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
-      - label: ep8_mbs2_gbs128
+      - label: ep4_dp2_mbs2_gbs128
         gpus: [8]
         global_batch_size: 128
         micro_batch_size: 2
-        parallelism: {tp: 1, pp: 1, cp: 1, ep: 8}
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+      - label: ep4_dp2_mbs2_gbs256
+        gpus: [8]
+        global_batch_size: 256
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+      - label: ep4_dp2_mbs1_gbs128
+        gpus: [8]
+        global_batch_size: 128
+        micro_batch_size: 1
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
       - label: tp2_ep4_mbs2_gbs128
         gpus: [8]
         global_batch_size: 128
         micro_batch_size: 2
         parallelism: {tp: 2, pp: 1, cp: 1, ep: 4}
+
+  sparse_1b3:
+    families: [qwen3_235b_a22b_moe]
+    scales: [1b3]
+    gpus: [4, 8]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 5
+    global_batch_size: 64
+    micro_batch_size: 1
+    multi_gpu_micro_batch_size: 1
+    time: "02:00:00"
+    variants:
+      - label: ep4_mbs1_gbs64
+        gpus: [4]
+        global_batch_size: 64
+        micro_batch_size: 1
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+      - label: ep4_mbs2_gbs64
+        gpus: [4]
+        global_batch_size: 64
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+      - label: ep4_dp2_mbs1_gbs64
+        gpus: [8]
+        global_batch_size: 64
+        micro_batch_size: 1
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+      - label: ep4_dp2_mbs1_gbs128
+        gpus: [8]
+        global_batch_size: 128
+        micro_batch_size: 1
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+      - label: ep4_dp2_mbs1_gbs256
+        gpus: [8]
+        global_batch_size: 256
+        micro_batch_size: 1
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+
+  sparse_seqlen:
+    families: [qwen3_235b_a22b_moe]
+    scales: [600m_active]
+    gpus: [4, 8]
+    train_iters: 80
+    warmup_iters: 15
+    log_interval: 5
+    global_batch_size: 64
+    micro_batch_size: 1
+    multi_gpu_micro_batch_size: 1
+    time: "02:00:00"
+    variants:
+      - label: ep4_mbs1_seq8192
+        gpus: [4]
+        seq_length: 8192
+        global_batch_size: 64
+        micro_batch_size: 1
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+      - label: ep4_mbs2_seq8192
+        gpus: [4]
+        seq_length: 8192
+        global_batch_size: 64
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+      - label: ep4_dp2_mbs1_seq8192
+        gpus: [8]
+        seq_length: 8192
+        global_batch_size: 128
+        micro_batch_size: 1
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
 
   realdata_confirm:
     families: [dense_gpt, qwen3_dense]

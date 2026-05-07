@@ -91,6 +91,7 @@ def _rows(
         max_allocated_gb: float | None = None
         max_reserved_gb: float | None = None
         mfu_values: list[float] = []
+        iteration = 0
         for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
             match = ITER_RE.search(line)
             if match:
@@ -109,7 +110,7 @@ def _rows(
                     float(mem_match.group("reserved")),
                 )
             mfu_match = MFU_RE.search(line)
-            if mfu_match:
+            if mfu_match and iteration > warmup_iters:
                 mfu_values.append(float(mfu_match.group("mfu")))
         if not values:
             continue

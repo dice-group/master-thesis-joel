@@ -34,7 +34,8 @@ from pipeline_tools.scaling_registry import (
 
 FAILURE_PATTERNS = [
     ("cuda_launch", re.compile(r"Megatron requires CUDA|cuda_available[\"']?\s*:\s*false|cuda_device_count[\"']?\s*:\s*0", re.IGNORECASE)),
-    ("nccl", re.compile(r"NCCL error|DistBackendError|ProcessGroupNCCL", re.IGNORECASE)),
+    ("invalid_parallelism", re.compile(r"num_moe_experts.*must be divisible|expert.*parallel.*size.*not.*divide|experts.*not divisible by.*ranks|expert_model_parallel_size.*invalid", re.IGNORECASE)),
+    ("nccl", re.compile(r"NCCL error|NCCL WARN|DistBackendError|NCCL_ERROR|ncclInternalError|ncclInvalidArgument", re.IGNORECASE)),
     ("oom", re.compile(r"out of memory|OUT_OF_MEMORY|torch\.OutOfMemoryError", re.IGNORECASE)),
     ("missing_kernel", re.compile(r"No module named 'scaled_masked_softmax_cuda'|missing.*kernel", re.IGNORECASE)),
     ("attention_backend", re.compile(r"No dot product attention backend is available", re.IGNORECASE)),
@@ -523,6 +524,14 @@ def _classify_failure(row_root: Path, exit_code: int, metrics: dict[str, str]) -
 
 def _write_result(row: ProbeRow, row_root: Path, exit_code: int, metrics: dict[str, str]) -> dict[str, Any]:
     metadata = as_metadata_row(row.family, row.scale_label)
+    raw_status = _classify_failure(row_root, exit_code, metrics)
+    num_experts = int(
+        metadata.get("qwen_moe_experts", 0)
+        or metadata.get("generic_moe_experts", 0)
+        or metadata.get("mla_experts", 0)
+    )
+    if num_experts > 0 and row.expert_parallel > 1 and num_experts % row.expert_parallel != 0:
+        raw_status = "invalid_parallelism"
     result: dict[str, Any] = {
         **metadata,
         "run_id": row.run_id,
@@ -543,7 +552,7 @@ def _write_result(row: ProbeRow, row_root: Path, exit_code: int, metrics: dict[s
         "warmup_iters": row.warmup_iters,
         "seq_length": row.seq_length,
         "exit_code": exit_code,
-        "status": _classify_failure(row_root, exit_code, metrics),
+        "status": raw_status,
         "row_root": str(row_root),
     }
     result.update(metrics)
@@ -616,7 +625,8 @@ def _aggregate(output_root: Path) -> None:
 
 
 def _write_promotion_report(path: Path, rows: list[dict[str, Any]]) -> None:
-    ok_rows = [row for row in rows if row.get("status") == "ok"]
+    non_diag_rows = [row for row in rows if str(row.get("stage", "")) != "launch_diag"]
+    ok_rows = [row for row in non_diag_rows if row.get("status") == "ok"]
     ok_rows.sort(key=lambda row: float(row.get("estimated_12b_gpu_hours", "") or 1e30))
     promoted = [
         row
@@ -628,7 +638,7 @@ def _write_promotion_report(path: Path, rows: list[dict[str, Any]]) -> None:
     lines = [
         "# Throughput Scaling Promotion Report",
         "",
-        f"Generated rows: {len(rows)}",
+        f"Generated rows: {len(rows)} (excluding {len(rows) - len(non_diag_rows)} launch_diag)",
         f"Passing rows: {len(ok_rows)}",
         f"MFU promotion gate: 30.0% of A100 BF16 peak",
         f"Promoted rows: {len(promoted)}",
