@@ -28,13 +28,7 @@ from pathlib import Path
 
 
 def _prepend_bridge_venv_cuda_libs(env: dict[str, str], bridge_root: Path) -> None:
-    """Prefer CUDA libraries bundled with the Bridge venv.
-
-    The local H100 host exposes a CUDA 13 toolkit, while the Bridge venv is
-    built against CUDA 12 wheels. Transformer Engine fused kernels fail when
-    both libcudart major versions are visible in one process, so H100 profiles
-    can opt in to this path isolation without hard-coding machine paths.
-    """
+    """Prefer CUDA libraries bundled with the Bridge venv."""
     if str(env.get("BRIDGE_PREFER_VENV_CUDA_LIBS", "")).strip() != "1":
         return
 
@@ -44,6 +38,11 @@ def _prepend_bridge_venv_cuda_libs(env: dict[str, str], bridge_root: Path) -> No
         for path in sorted(lib_root.glob("python*/site-packages/nvidia/*/lib"))
         if path.is_dir()
     ]
+    lib_dirs.extend(
+        path
+        for path in sorted(lib_root.glob("python*/site-packages/transformer_engine/wheel_lib"))
+        if path.is_dir()
+    )
     if not lib_dirs:
         return
 
@@ -234,6 +233,12 @@ def main() -> int:
             f"checkpoint.save_interval={max(1, int(args.train_iters))}",
         ]
     )
+    if str(os.environ.get("BRIDGE_LOG_THROUGHPUT", "")).strip() in {"1", "true", "True", "yes"}:
+        cmd.append("logger.log_throughput=true")
+        cmd.append("logger.log_throughput_to_tensorboard=false")
+        window_size = str(os.environ.get("BRIDGE_THROUGHPUT_WINDOW_SIZE", "")).strip()
+        if window_size:
+            cmd.append(f"logger.throughput_window_size={int(window_size)}")
     if args.dataset == "llm-pretrain":
         manifest_path = Path(args.data_manifest).resolve() if args.data_manifest else output_dir / "missing_manifest.json"
         manifest = _load_manifest(manifest_path)

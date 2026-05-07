@@ -78,7 +78,12 @@ def _gpu_metrics_for_log(path: Path) -> dict[str, float | str]:
         metrics["max_power_w"] = round(max(power_values), 2)
     return metrics
 
-def _rows(logs_root: Path, seq_length: int, warmup_iters: int) -> list[dict[str, str | float | int]]:
+def _rows(
+    logs_root: Path,
+    seq_length: int,
+    warmup_iters: int,
+    peak_tflops_per_gpu: float,
+) -> list[dict[str, str | float | int]]:
     rows: list[dict[str, str | float | int]] = []
     for run_id, path in sorted(_latest_train_logs(logs_root).items()):
         values: list[float] = []
@@ -114,6 +119,7 @@ def _rows(logs_root: Path, seq_length: int, warmup_iters: int) -> list[dict[str,
         mean_tokens_per_second = global_batch_size * seq_length / (mean_ms / 1000.0)
         median_tokens_per_second = global_batch_size * seq_length / (median_ms / 1000.0)
         mean_mfu = statistics.mean(mfu_values) if mfu_values else None
+        mean_mfu_pct = (100.0 * mean_mfu / peak_tflops_per_gpu) if mean_mfu is not None and peak_tflops_per_gpu > 0 else None
         row: dict[str, str | float | int] = {
             "run_id": run_id,
             "steps_counted": len(values),
@@ -126,6 +132,7 @@ def _rows(logs_root: Path, seq_length: int, warmup_iters: int) -> list[dict[str,
             "max_allocated_gb": round(max_allocated_gb, 3) if max_allocated_gb is not None else "",
             "max_reserved_gb": round(max_reserved_gb, 3) if max_reserved_gb is not None else "",
             "mean_model_tflops_per_gpu": round(mean_mfu, 2) if mean_mfu is not None else "",
+            "mean_mfu_pct_of_peak": round(mean_mfu_pct, 2) if mean_mfu_pct is not None else "",
             "log_path": str(path),
         }
         row.update(_gpu_metrics_for_log(path))
@@ -138,10 +145,11 @@ def main() -> int:
     parser.add_argument("--logs-root", required=True, type=Path)
     parser.add_argument("--seq-length", required=True, type=int)
     parser.add_argument("--warmup-iters", type=int, default=5)
+    parser.add_argument("--peak-tflops-per-gpu", type=float, default=312.0)
     parser.add_argument("--output-csv", type=Path, default=None)
     args = parser.parse_args()
 
-    rows = _rows(args.logs_root, args.seq_length, args.warmup_iters)
+    rows = _rows(args.logs_root, args.seq_length, args.warmup_iters, args.peak_tflops_per_gpu)
     if args.output_csv:
         args.output_csv.parent.mkdir(parents=True, exist_ok=True)
         with args.output_csv.open("w", encoding="utf-8", newline="") as handle:
@@ -156,6 +164,8 @@ def main() -> int:
             f"(median {row['median_step_ms']} ms/step, "
             f"max_alloc={row['max_allocated_gb']} GB, "
             f"max_reserved={row['max_reserved_gb']} GB, "
+            f"model_tflops={row['mean_model_tflops_per_gpu']}, "
+            f"mfu={row['mean_mfu_pct_of_peak']}%, "
             f"mean_gpu={row.get('mean_gpu_util_pct', '')}%, "
             f"max_vram={row.get('max_vram_used_pct', '')}%, "
             f"counted {row['steps_counted']} steps)"

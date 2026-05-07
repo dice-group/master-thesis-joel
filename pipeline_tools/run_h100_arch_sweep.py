@@ -234,6 +234,115 @@ KERNEL_PROBES = [
     ),
 ]
 
+NOCTUA2_A100_PROBES = [
+    Candidate(
+        name="noctua2_gbs64_mbs4",
+        global_batch_size=64,
+        micro_batch_mode="4",
+        description="A100-safe larger global batch with the validated MBS=4 setting.",
+    ),
+    Candidate(
+        name="noctua2_gbs128_mbs4",
+        global_batch_size=128,
+        micro_batch_mode="4",
+        description="A100-safe large global batch to measure gradient-accumulation efficiency.",
+    ),
+    Candidate(
+        name="noctua2_attn_auto_fused_mbs4",
+        global_batch_size=64,
+        micro_batch_mode="4",
+        env={
+            "NVTE_FLASH_ATTN": "0",
+            "NVTE_FUSED_ATTN": "1",
+            "NVTE_UNFUSED_ATTN": "0",
+        },
+        extra_overrides=("model.attention_backend=auto",),
+        description="Probe Transformer Engine fused attention on A100 with conservative MBS=4.",
+    ),
+    Candidate(
+        name="noctua2_masked_softmax_mbs4",
+        global_batch_size=64,
+        micro_batch_mode="4",
+        extra_overrides=("model.masked_softmax_fusion=true",),
+        description="Probe fused masked softmax while retaining unfused attention.",
+    ),
+    Candidate(
+        name="noctua2_moe_grouped_gemm_mbs4",
+        global_batch_size=64,
+        micro_batch_mode="4",
+        extra_overrides=("model.moe_grouped_gemm=true",),
+        description="Probe grouped GEMM for MoE layers on A100.",
+    ),
+    Candidate(
+        name="noctua2_moe_permute_fusion_mbs4",
+        global_batch_size=64,
+        micro_batch_mode="4",
+        extra_overrides=("model.moe_permute_fusion=true",),
+        description="Probe MoE token permutation fusion on A100.",
+    ),
+    Candidate(
+        name="noctua2_moe_fusions_mbs4",
+        global_batch_size=64,
+        micro_batch_mode="4",
+        extra_overrides=(
+            "model.moe_grouped_gemm=true",
+            "model.moe_permute_fusion=true",
+        ),
+        description="Probe grouped GEMM plus permutation fusion for MoE layers on A100.",
+    ),
+    Candidate(
+        name="noctua2_deepseek_mtp_off_mbs4",
+        global_batch_size=64,
+        micro_batch_mode="4",
+        extra_overrides=("model.mtp_num_layers=0",),
+        description="Diagnostic: isolate DeepSeek MTP overhead on A100.",
+    ),
+    Candidate(
+        name="noctua2_attn_auto_moe_fusions_mbs4",
+        global_batch_size=64,
+        micro_batch_mode="4",
+        env={
+            "NVTE_FLASH_ATTN": "0",
+            "NVTE_FUSED_ATTN": "1",
+            "NVTE_UNFUSED_ATTN": "0",
+        },
+        extra_overrides=(
+            "model.attention_backend=auto",
+            "model.moe_grouped_gemm=true",
+            "model.moe_permute_fusion=true",
+        ),
+        description="Probe TE fused attention plus MoE grouped GEMM/permutation fusion on A100.",
+    ),
+    Candidate(
+        name="noctua2_attn_auto_fused_mbs8",
+        global_batch_size=64,
+        micro_batch_mode="8",
+        env={
+            "NVTE_FLASH_ATTN": "0",
+            "NVTE_FUSED_ATTN": "1",
+            "NVTE_UNFUSED_ATTN": "0",
+        },
+        extra_overrides=("model.attention_backend=auto",),
+        description="Probe whether TE fused attention makes MBS=8 viable on A100 dense paths.",
+    ),
+    Candidate(
+        name="noctua2_attn_auto_moe_fusions_mbs8",
+        global_batch_size=64,
+        micro_batch_mode="8",
+        env={
+            "NVTE_FLASH_ATTN": "0",
+            "NVTE_FUSED_ATTN": "1",
+            "NVTE_UNFUSED_ATTN": "0",
+        },
+        extra_overrides=(
+            "model.attention_backend=auto",
+            "model.moe_grouped_gemm=true",
+            "model.moe_permute_fusion=true",
+        ),
+        description="Probe whether fused attention plus MoE fusions allow MBS=8 for A100 MoE paths.",
+    ),
+]
+
 
 def _slug(value: str) -> str:
     return "".join(ch if ch.isalnum() or ch in {"-", "_"} else "-" for ch in value).strip("-")
@@ -243,6 +352,7 @@ def _candidate_by_name(include_kernel_probes: bool) -> dict[str, Candidate]:
     candidates = list(DEFAULT_CANDIDATES)
     if include_kernel_probes:
         candidates.extend(KERNEL_PROBES)
+    candidates.extend(NOCTUA2_A100_PROBES)
     return {candidate.name: candidate for candidate in candidates}
 
 

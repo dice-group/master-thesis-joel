@@ -479,8 +479,9 @@ def _megatron_preprocess_cmd(
     tokenizer_model: str,
     trust_remote_code: bool = False,
 ) -> list[str]:
+    python_executable = str(ctx.tokenize_cfg.get("python_executable", ctx.env.get("PYTHON_EXECUTABLE", "python3")))
     cmd = [
-        "python3",
+        python_executable,
         str(ctx.repo_root / "pipeline_tools" / "preprocess_megatron_gpt.py"),
         "--bridge-root",
         str(ctx.repo_root / "external" / "Megatron-Bridge"),
@@ -501,7 +502,7 @@ def _megatron_preprocess_cmd(
         "--launcher",
         str(ctx.tokenize_cfg.get("launcher", "python")),
         "--python-executable",
-        str(ctx.tokenize_cfg.get("python_executable", ctx.env.get("PYTHON_EXECUTABLE", "python3"))),
+        python_executable,
     ]
     if bool(ctx.tokenize_cfg.get("append_eod", True)):
         cmd.append("--append-eod")

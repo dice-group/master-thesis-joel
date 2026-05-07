@@ -231,8 +231,9 @@ def stage_tokenizer_train(ctx: PipelineContext) -> None:
                 result = None
 
         if result is None:
+            python_executable = str(cfg.get("python_executable", "python3")).strip() or "python3"
             cmd = [
-                "python3",
+                python_executable,
                 str(ctx.repo_root / "pipeline_tools" / "train_hf_tokenizer.py"),
                 "--input-dir",
                 str(ctx.sample_shard_dir),
