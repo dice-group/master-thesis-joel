@@ -7,3 +7,4 @@ outputs/
 logs/
 *.log
 _temp_eval_script.py
+configs/generated/
