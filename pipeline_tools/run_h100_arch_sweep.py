@@ -56,6 +56,9 @@ RUN_IDS_BY_TIER = {
     "t15": T15_RUN_IDS,
 }
 
+DEFAULT_BRIDGE_TRAIN_PYTHON = "/local/joeldag/miniconda3/envs/bridge-train/bin/python"
+DEFAULT_BRIDGE_TRAIN_PREFIX = "/local/joeldag/miniconda3/envs/bridge-train"
+
 SELECTED_MICRO_BATCH = {
     "dense_gpt_fair_t1": 16,
     "generic_moe_fair_t1": 16,
@@ -130,6 +133,86 @@ DEFAULT_CANDIDATES = [
 ]
 
 KERNEL_PROBES = [
+    Candidate(
+        name="h100_attn_fused_clean_env",
+        global_batch_size=32,
+        env={
+            "NVTE_DISABLE_NVRTC": "1",
+            "NVTE_DEBUG": "1",
+            "NVTE_DEBUG_LEVEL": "2",
+            "NVTE_FLASH_ATTN": "0",
+            "NVTE_FUSED_ATTN": "1",
+            "NVTE_UNFUSED_ATTN": "0",
+        },
+        extra_overrides=("model.attention_backend=fused",),
+        description="Probe TE fused attention under the clean bridge-train CUDA12 environment.",
+    ),
+    Candidate(
+        name="h100_attn_auto_clean_env",
+        global_batch_size=32,
+        env={
+            "NVTE_DISABLE_NVRTC": "1",
+            "NVTE_DEBUG": "1",
+            "NVTE_DEBUG_LEVEL": "2",
+            "NVTE_FLASH_ATTN": "0",
+            "NVTE_FUSED_ATTN": "1",
+            "NVTE_UNFUSED_ATTN": "0",
+        },
+        extra_overrides=("model.attention_backend=auto",),
+        description="Probe TE auto attention under the clean bridge-train CUDA12 environment.",
+    ),
+    Candidate(
+        name="h100_seq2048_gbs64_mbs32",
+        global_batch_size=64,
+        micro_batch_overrides={
+            "dense_gpt_fair_t1": 32,
+            "generic_moe_fair_t1": 32,
+        },
+        seq_length=2048,
+        description="Increase per-step work at shorter context to test small-kernel overhead.",
+    ),
+    Candidate(
+        name="h100_seq2048_gbs64_mbs64",
+        global_batch_size=64,
+        micro_batch_overrides={
+            "dense_gpt_fair_t1": 64,
+            "generic_moe_fair_t1": 64,
+        },
+        seq_length=2048,
+        description="Maximal single-step microbatch probe at seq=2048 for T1 dense/MoE.",
+    ),
+    Candidate(
+        name="h100_seq2048_gbs128_mbs64",
+        global_batch_size=128,
+        micro_batch_overrides={
+            "dense_gpt_fair_t1": 64,
+            "generic_moe_fair_t1": 64,
+        },
+        seq_length=2048,
+        description="Same large microbatch with one accumulation step for GBS=128.",
+    ),
+    Candidate(
+        name="h100_moe_fusions",
+        global_batch_size=32,
+        extra_overrides=(
+            "model.moe_grouped_gemm=true",
+            "model.moe_permute_fusion=true",
+        ),
+        description="Enable grouped GEMM and permutation fusion for local H100 MoE probes.",
+    ),
+    Candidate(
+        name="h100_moe_fusions_seq2048_mbs32",
+        global_batch_size=64,
+        micro_batch_overrides={
+            "generic_moe_fair_t1": 32,
+        },
+        seq_length=2048,
+        extra_overrides=(
+            "model.moe_grouped_gemm=true",
+            "model.moe_permute_fusion=true",
+        ),
+        description="Combine optimized MoE kernels with the higher-work seq=2048 microbatch probe.",
+    ),
     Candidate(
         name="attn_auto_fused_env",
         global_batch_size=32,
@@ -373,6 +456,64 @@ def _stage_output_dir(profile: dict[str, Any], key: str, fallback: str) -> str:
     return fallback
 
 
+def _runtime_env(candidate: Candidate) -> dict[str, str]:
+    bridge_train_env = _bridge_train_runtime_env()
+    env = {
+        "BRIDGE_LOG_THROUGHPUT": "1",
+        "BRIDGE_THROUGHPUT_WINDOW_SIZE": "5",
+        "BRIDGE_PREFER_VENV_CUDA_LIBS": "0",
+        "CUDA_DEVICE_MAX_CONNECTIONS": "1",
+        "TMPDIR": "/local/joeldag/tmp",
+        "TMP": "/local/joeldag/tmp",
+        "TEMP": "/local/joeldag/tmp",
+    }
+    env.update(bridge_train_env)
+    env.update(candidate.env)
+    return env
+
+
+def _bridge_train_python() -> str:
+    return os.environ.get("BRIDGE_TRAIN_PYTHON", DEFAULT_BRIDGE_TRAIN_PYTHON)
+
+
+def _bridge_train_prefix() -> Path:
+    explicit = str(os.environ.get("BRIDGE_TRAIN_PREFIX", "")).strip()
+    if explicit:
+        return Path(explicit)
+    python = Path(_bridge_train_python()).resolve()
+    return python.parents[1] if len(python.parents) >= 2 else Path(DEFAULT_BRIDGE_TRAIN_PREFIX)
+
+
+def _bridge_train_runtime_env() -> dict[str, str]:
+    if str(os.environ.get("BRIDGE_RUNTIME_MODE", "")).strip().lower() == "container":
+        env = {
+            "BRIDGE_RUNTIME_MODE": "container",
+            "BRIDGE_PREFER_VENV_CUDA_LIBS": "0",
+            "PYTHONNOUSERSITE": "1",
+        }
+        python = Path(_bridge_train_python())
+        if python.is_absolute():
+            env["PATH"] = f"{python.parent}:${{PATH}}"
+        return env
+
+    prefix = _bridge_train_prefix()
+    site_packages = sorted((prefix / "lib").glob("python*/site-packages"))
+    lib_dirs = [prefix / "lib"]
+    for site in site_packages:
+        lib_dirs.extend(path for path in sorted(site.glob("nvidia/*/lib")) if path.is_dir())
+        lib_dirs.extend(path for path in sorted(site.glob("transformer_engine/wheel_lib")) if path.is_dir())
+    lib_path = ":".join(str(path) for path in lib_dirs if path.exists())
+    return {
+        "CONDA_DEFAULT_ENV": "bridge-train",
+        "CONDA_PREFIX": str(prefix),
+        "CUDA_HOME": str(prefix),
+        "CUDA_PATH": str(prefix),
+        "LD_LIBRARY_PATH": lib_path,
+        "PATH": f"{prefix / 'bin'}:${{PATH}}",
+        "PYTHONNOUSERSITE": "1",
+    }
+
+
 def _materialize_config(
     *,
     repo_root: Path,
@@ -397,7 +538,7 @@ def _materialize_config(
         "output_root": str(run_root),
         "logs_dir": str(run_root / "logs"),
         "runtime": {
-            "env": candidate.env,
+            "env": _runtime_env(candidate),
         },
         "sample": {
             "output_dir": _stage_output_dir(base_profile, "sample", str(run_root / "sampled")),
@@ -409,6 +550,8 @@ def _materialize_config(
             "output_dir": _stage_output_dir(base_profile, "tokenization", str(run_root / "tokenized_megatron")),
         },
         "training": {
+            "launcher": "python",
+            "python_executable": _bridge_train_python(),
             "output_dir": str(run_root / "runs"),
             "seq_length": candidate.seq_length,
             "train": {
@@ -478,7 +621,7 @@ def _materialize_batch_config(
         "output_root": str(run_root),
         "logs_dir": str(run_root / "logs"),
         "runtime": {
-            "env": candidate.env,
+            "env": _runtime_env(candidate),
         },
         "sample": {
             "output_dir": _stage_output_dir(base_profile, "sample", str(run_root / "sampled")),
@@ -490,6 +633,8 @@ def _materialize_batch_config(
             "output_dir": _stage_output_dir(base_profile, "tokenization", str(run_root / "tokenized_megatron")),
         },
         "training": {
+            "launcher": "python",
+            "python_executable": _bridge_train_python(),
             "output_dir": str(run_root / "runs"),
             "seq_length": candidate.seq_length,
             "train": {
@@ -617,7 +762,7 @@ def _run_profile(
     return int(proc.returncode)
 
 
-def _summarize_one(run_root: Path, seq_length: int) -> dict[str, str]:
+def _summarize_one(run_root: Path, seq_length: int, peak_tflops_per_gpu: float) -> dict[str, str]:
     cmd = [
         sys.executable,
         str(REPO_ROOT / "pipeline_tools" / "summarize_bridge_throughput.py"),
@@ -627,6 +772,8 @@ def _summarize_one(run_root: Path, seq_length: int) -> dict[str, str]:
         str(seq_length),
         "--warmup-iters",
         "5",
+        "--peak-tflops-per-gpu",
+        str(peak_tflops_per_gpu),
         "--output-csv",
         str(run_root / "throughput.csv"),
     ]
@@ -651,6 +798,7 @@ def main() -> int:
     parser.add_argument("--candidates", nargs="*", default=[candidate.name for candidate in DEFAULT_CANDIDATES])
     parser.add_argument("--include-kernel-probes", action="store_true")
     parser.add_argument("--sequential-runs", action="store_true", help="Run one pipeline train job per run/candidate instead of batching runs per candidate.")
+    parser.add_argument("--peak-tflops-per-gpu", type=float, default=989.0, help="Peak BF16 TFLOP/s/GPU used for MFU percentage.")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--stop-on-failure", action="store_true")
     args = parser.parse_args()
@@ -697,7 +845,7 @@ def main() -> int:
             )
             metrics_csv = run_root / "throughput.csv"
             if exit_code == 0:
-                _summarize_one(run_root, candidate.seq_length)
+                _summarize_one(run_root, candidate.seq_length, args.peak_tflops_per_gpu)
             rows: list[dict[str, str]] = []
             if metrics_csv.exists():
                 with metrics_csv.open(newline="", encoding="utf-8") as handle:
@@ -759,7 +907,7 @@ def main() -> int:
                 driver_log=driver_log,
                 force=args.force,
             )
-            metrics = _summarize_one(run_root, candidate.seq_length) if exit_code == 0 else {}
+            metrics = _summarize_one(run_root, candidate.seq_length, args.peak_tflops_per_gpu) if exit_code == 0 else {}
             row: dict[str, str | int] = {
                 "candidate": candidate.name,
                 "run_id": run_id,

@@ -107,6 +107,17 @@ def _bridge_training_cmd(
         "--python-executable",
         str(run_cfg.get("python_executable", common.get("python_executable", "python"))),
     ]
+    save_interval = _as_positive_int(
+        train.get(
+            "save_interval",
+            train.get(
+                "save_interval_iters",
+                common.get("save_interval", common.get("save_interval_iters")),
+            ),
+        )
+    )
+    if save_interval is not None:
+        cmd.extend(["--save-interval", str(save_interval)])
     launch_cfg = _deep_merge(common.get("launch", {}), run_cfg.get("launch", {}))
     if bool(launch_cfg.get("preflight_cuda", False)):
         cmd.append("--preflight-cuda")

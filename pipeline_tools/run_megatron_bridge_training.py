@@ -230,8 +230,7 @@ def _run_cuda_preflight(
         ),
         encoding="utf-8",
     )
-    bridge_python = bridge_root / ".venv" / "bin" / "python"
-    preflight_python = str(bridge_python) if bridge_python.exists() else sys.executable
+    preflight_python = str(args.python_executable) if args.python_executable else sys.executable
     preflight_cmd = [preflight_python, str(script_path)]
     (output_dir / "cuda_preflight_command.json").write_text(
         json.dumps({"cmd": preflight_cmd, "nnodes": nnodes, "srun_args": srun_args}, indent=2) + "\n",
@@ -277,6 +276,7 @@ def main() -> int:
     parser.add_argument("--global-batch-size", type=int, default=4)
     parser.add_argument("--micro-batch-size", type=int, default=1)
     parser.add_argument("--log-interval", type=int, default=1)
+    parser.add_argument("--save-interval", type=int, default=0)
     parser.add_argument("--hf-path", default="")
     parser.add_argument("--launcher", choices=["uv", "python"], default="uv")
     parser.add_argument("--python-executable", default="python")
@@ -334,7 +334,7 @@ def main() -> int:
             f"scheduler.lr_decay_iters={max(1, int(args.train_iters))}",
             f"logger.log_interval={int(args.log_interval)}",
             f"checkpoint.save={output_dir / 'checkpoints'}",
-            f"checkpoint.save_interval={max(1, int(args.train_iters))}",
+            f"checkpoint.save_interval={max(1, int(args.save_interval or args.train_iters))}",
         ]
     )
     if str(os.environ.get("BRIDGE_LOG_THROUGHPUT", "")).strip() in {"1", "true", "True", "yes"}:

@@ -153,7 +153,7 @@ def _profile(row: dict[str, str]) -> dict:
                 "executor": {
                     "type": "local",
                     "cuda_visible_devices": "0",
-                    "conda_env": "bridge-pipeline",
+                    "conda_env": "bridge-train",
                 },
                 "runtime": {
                     "env": {
@@ -219,7 +219,8 @@ def _profile(row: dict[str, str]) -> dict:
                     "output_dir": f"{data_root}/tokenized_megatron",
                     "model_name": TOKENIZER_MODEL_PATH,
                     "tokenizer_type": "SentencePieceTokenizer",
-                    "launcher": "uv",
+                    "launcher": "python",
+                    "python_executable": "/local/joeldag/miniconda3/envs/bridge-train/bin/python",
                     "num_proc": 8,
                     "workers": 8,
                     "max_length": SEQUENCE_LENGTH,
@@ -238,7 +239,8 @@ def _profile(row: dict[str, str]) -> dict:
                     "seq_length": SEQUENCE_LENGTH,
                     "nproc_per_node": 1,
                     "nnodes": 1,
-                    "launcher": "uv",
+                    "launcher": "python",
+                    "python_executable": "/local/joeldag/miniconda3/envs/bridge-train/bin/python",
                     "train": {
                         "token_budget_tokens": token_budget,
                         "global_batch_size": global_batch_size,

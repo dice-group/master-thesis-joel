@@ -36,7 +36,7 @@ import torch.nn.functional as F
 from megatron.core.activations import squared_relu
 from megatron.core.fusions.fused_bias_dropout import get_bias_dropout_add
 from megatron.core.models.backends import LocalSpecProvider
-from megatron.core.models.gpt.gpt_layer_specs import get_gpt_layer_local_spec
+from megatron.core.models.gpt.gpt_layer_specs import get_gpt_layer_local_spec, get_gpt_layer_with_transformer_engine_spec
 from megatron.core.models.gpt.moe_module_specs import get_moe_module_spec_for_backend
 from megatron.core.models.hybrid import hybrid_block
 from megatron.core.models.hybrid.hybrid_block import HybridStack, HybridStackSubmodules
@@ -924,6 +924,12 @@ def qwen3_600m_pretrain_config() -> ConfigContainer:
 
 
 def _pilot_local_layer_spec(config, vp_stage=None):
+    if str(getattr(config, "transformer_impl", "")).strip() == "transformer_engine":
+        return get_gpt_layer_with_transformer_engine_spec(
+            num_experts=getattr(config, "num_moe_experts", None),
+            moe_grouped_gemm=getattr(config, "moe_grouped_gemm", False),
+            qk_layernorm=getattr(config, "qk_layernorm", False),
+        )
     return get_gpt_layer_local_spec(
         num_experts=getattr(config, "num_moe_experts", None),
         moe_grouped_gemm=getattr(config, "moe_grouped_gemm", False),
@@ -970,9 +976,9 @@ def pilot_switch_swiglu_pretrain_config() -> ConfigContainer:
         expert_tensor_parallel_size=1,
         sequence_parallel=False,
         init_method_std=0.02,
-        transformer_impl="local",
+        transformer_impl="transformer_engine",
         cuda_graph_impl="none",
-        cross_entropy_loss_fusion=False,
+        cross_entropy_loss_fusion=True,
         transformer_layer_spec=_pilot_local_layer_spec,
     )
     cfg.tokenizer.tokenizer_type = "HuggingFaceTokenizer"
