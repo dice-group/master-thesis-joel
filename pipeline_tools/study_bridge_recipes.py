@@ -36,7 +36,7 @@ import torch.nn.functional as F
 from megatron.core.activations import squared_relu
 from megatron.core.fusions.fused_bias_dropout import get_bias_dropout_add
 from megatron.core.models.backends import LocalSpecProvider
-from megatron.core.models.gpt.gpt_layer_specs import get_gpt_layer_local_spec
+from megatron.core.models.gpt.gpt_layer_specs import get_gpt_layer_local_spec, get_gpt_layer_with_transformer_engine_spec
 from megatron.core.models.gpt.moe_module_specs import get_moe_module_spec_for_backend
 from megatron.core.models.hybrid import hybrid_block
 from megatron.core.models.hybrid.hybrid_block import HybridStack, HybridStackSubmodules
@@ -921,6 +921,76 @@ def qwen3_600m_pretrain_config() -> ConfigContainer:
         cross_entropy_loss_fusion=False,
     )
     return _finish_qwen_tokenized_local_config(cfg)
+
+
+def _pilot_local_layer_spec(config, vp_stage=None):
+    if str(getattr(config, "transformer_impl", "")).strip() == "transformer_engine":
+        return get_gpt_layer_with_transformer_engine_spec(
+            num_experts=getattr(config, "num_moe_experts", None),
+            moe_grouped_gemm=getattr(config, "moe_grouped_gemm", False),
+            qk_layernorm=getattr(config, "qk_layernorm", False),
+        )
+    return get_gpt_layer_local_spec(
+        num_experts=getattr(config, "num_moe_experts", None),
+        moe_grouped_gemm=getattr(config, "moe_grouped_gemm", False),
+        qk_layernorm=getattr(config, "qk_layernorm", False),
+        normalization="RMSNorm",
+    )
+
+
+def pilot_switch_swiglu_pretrain_config() -> ConfigContainer:
+    """Return the pilot's Bridge-native Switch/SwiGLU GPT config.
+
+    Dimensions, vocab size, and MoE routing are supplied by generated pipeline
+    overrides. The recipe exists so callable fields such as ``activation_func``
+    are configured in Python rather than via string overrides.
+    """
+    cfg = vanilla_gpt_pretrain_config()
+    cfg.model = GPTModelProvider(
+        num_layers=8,
+        hidden_size=512,
+        ffn_hidden_size=1536,
+        num_attention_heads=8,
+        num_query_groups=8,
+        kv_channels=64,
+        attention_backend="unfused",
+        vocab_size=64_000,
+        seq_length=2048,
+        position_embedding_type="rope",
+        rotary_base=10000,
+        normalization="RMSNorm",
+        layernorm_epsilon=1e-6,
+        activation_func=F.silu,
+        gated_linear_unit=True,
+        add_bias_linear=False,
+        add_qkv_bias=False,
+        qk_layernorm=False,
+        hidden_dropout=0.0,
+        attention_dropout=0.0,
+        share_embeddings_and_output_weights=True,
+        should_pad_vocab=True,
+        tensor_model_parallel_size=1,
+        pipeline_model_parallel_size=1,
+        context_parallel_size=1,
+        expert_model_parallel_size=1,
+        expert_tensor_parallel_size=1,
+        sequence_parallel=False,
+        init_method_std=0.02,
+        transformer_impl="transformer_engine",
+        cuda_graph_impl="none",
+        cross_entropy_loss_fusion=True,
+        transformer_layer_spec=_pilot_local_layer_spec,
+    )
+    cfg.tokenizer.tokenizer_type = "HuggingFaceTokenizer"
+    cfg.tokenizer.vocab_size = cfg.model.vocab_size
+    cfg.dataset.seq_length = cfg.model.seq_length
+    cfg.model.bf16 = True
+    cfg.optimizer.bf16 = True
+    cfg.optimizer.use_distributed_optimizer = False
+    cfg.ddp.use_distributed_optimizer = False
+    cfg.ddp.overlap_grad_reduce = False
+    cfg.ddp.overlap_param_gather = False
+    return cfg
 
 
 def _qwen3_moe_proxy_config(

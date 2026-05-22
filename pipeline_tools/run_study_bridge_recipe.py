@@ -124,6 +124,19 @@ if _ENABLE_OPTIONAL_DEP_SHIMS and "nvidia_resiliency_ext.inprocess" not in sys.m
     sys.modules.setdefault("nvidia_resiliency_ext", nvrx_module)
     sys.modules.setdefault("nvidia_resiliency_ext.inprocess", nvrx_inprocess_module)
 
+if str(os.environ.get("PROOF_DISABLE_MEGATRON_JIT_FUSER", "")).strip() == "1":
+    import torch
+
+    def _noop_compile(model=None, *args, **kwargs):
+        if model is None:
+            return lambda fn: fn
+        return model
+
+    torch.compile = _noop_compile
+    from megatron.core.jit import disable_jit_fuser
+
+    disable_jit_fuser()
+
 import megatron.bridge.recipes as bridge_recipes
 
 from megatron.bridge.training.config import ConfigContainer, GPTDatasetConfig, MockGPTDatasetConfig
@@ -304,6 +317,8 @@ def _parse_override_value(key: str, raw: str):
         return False
     if key == "dataset.blend":
         return _parse_blend_value(raw)
+    if key == "dataset.split":
+        return raw
     if key.endswith("params_dtype") or key.endswith("pipeline_dtype"):
         return _dtype_from_string(raw)
     try:
