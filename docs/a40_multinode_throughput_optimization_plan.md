@@ -83,6 +83,12 @@ The A40 study uses these repo entrypoints:
 The A40 base profile extends the existing Noctua2 scaling fixture and changes
 only hardware/QoS-facing fields. The matrix owns the experiment design.
 
+Runtime-safe A40 attention default:
+
+- Use `model.transformer_impl=transformer_engine` with `model.attention_backend=unfused` for the active Stage 1/2 matrix defaults.
+- Set `NVTE_FUSED_ATTN=0` and `NVTE_UNFUSED_ATTN=1` in the matrix default environment.
+- Keep explicit fused-attention rows as experimental only. On 2026-05-22 the A40 `auto`/fused path failed inside TE fused attention with mixed CUDA 12/13 runtime libraries, so fused attention should not gate Stage 1/2 Generic Switch MoE promotion until the CUDA runtime stack is aligned.
+
 ## Result Snapshot: >40% MFU Reached
 
 Status as of 2026-05-22: the focused A40 push crossed the target.
