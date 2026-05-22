@@ -224,6 +224,34 @@ Recommended execution order:
 14. Stage 3 mini scaling-law rehearsal later.
 15. Stage 4 H100 replay later with a separate H100 profile/matrix overlay.
 
+### 2026-05-22 High-Active Generic MoE Findings
+
+Artifacts:
+
+- `outputs/pipeline_runs/a40_generic_moe_high_active_rescue_20260522/analysis/`
+- `outputs/pipeline_runs/a40_generic_moe_high_active_rescue2_20260522/analysis/`
+- `outputs/pipeline_runs/a40_generic_moe_high_active_fitdown_20260522/analysis/`
+- `outputs/pipeline_runs/a40_generic_moe_high_active_narrow_20260522/analysis/`
+- `outputs/pipeline_runs/a40_generic_moe_high_active_narrow_recompute_20260522/analysis/`
+
+Result summary:
+
+| Stage / row family | Outcome | Practical conclusion |
+| --- | --- | --- |
+| `1b3` E4/EP2 no-TP, `g6`, `mbs=1` | OOM, including corrected `moe_act` selective recompute | Full 1.329B-active no-TP is over the A40 44GB memory wall |
+| `1b3` E4/EP4, `g12` | OOM | More EP alone does not solve the memory wall for this shape |
+| `1b3` E4/TP2/EP2, `g12` | Completed, `15.24` TFLOP/s/GPU, `10.18%` A40 MFU, `19,272` tok/s, max allocated `35.21GB` | TP makes the row fit but is far below the `30%` MFU gate |
+| `1b27_active` and `1b2_active`, 1536-wide E4/EP2 no-TP | OOM | Trimming layers at 1536 width is not enough |
+| `1b18_narrow_active` and `1b1_narrow_active`, 1280-wide E4/EP2 no-TP | OOM | Narrowing to 1280 still misses the memory boundary without stronger recompute |
+| `1b1_narrow_active` with `['moe','core_attn']` selective recompute | Fit first log point, `14.3` TFLOP/s/GPU, about `9.6%` A40 MFU; cancelled after measurement | Recompute can force fit but does not improve the MFU target |
+
+Decision: stop chasing `>1B` active Generic Switch MoE MFU on A40 with the
+current E4, `seq_length=4096`, BF16, distributed-optimizer recipe. The A40
+path should use these runs as a boundary result, then move optimization back to
+`600m_active` or a smaller high-active recipe that fits no-TP without heavy
+recompute. Keep the high-active stages because they are useful H100 transfer
+checks once larger-memory nodes are available.
+
 Do not infer final H100 MFU from A40 absolute numbers. Use A40 to filter bad
 parallelism, launch wiring, memory pressure, data-path overhead, and
 logging/aggregation issues; use H100 for the final scientific runs.
@@ -231,9 +259,12 @@ logging/aggregation issues; use H100 for the final scientific runs.
 Recommended next actions:
 
 1. Reproduce `dense_1b3_g6_gbs120_gaf` as the dense calibration row.
-2. Run `mfu30_generic_moe_high_active_wave1` as the first serious Generic Switch MoE MFU target.
-3. Promote only a repeated `>=30%` high-active Generic MoE row, then transfer it downward.
-4. Add one `K=100` data-path transfer check only after the compute-only Generic
+2. Treat the high-active Generic MoE runs above as an A40 boundary result, not as
+   promotion candidates.
+3. Move Generic Switch MoE MFU tuning back to `600m_active` / `mfu40_moe_followup`
+   where no-TP EP2 fit is plausible.
+4. Replay the high-active stages on H100 only after H100 nodes are available.
+5. Add one `K=100` data-path transfer check only after the compute-only Generic
    MoE row is stable.
 
 ## Historical >40% MFU Gap
