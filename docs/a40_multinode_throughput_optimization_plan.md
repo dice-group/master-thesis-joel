@@ -153,6 +153,38 @@ Operational tips for reproducing the result:
   separate real-data confirmation before treating this as a final training
   recipe.
 
+
+## Portable A40 To H100 Optimization Addendum
+
+This branch keeps A40 as the immediate optimization target, but structures the
+work so the winning rows can be replayed on H100 with hardware-specific profile
+and precision changes instead of new orchestration.
+
+Canonical portable stages in `configs/scaling/a40_multinode_scaling_matrix.yaml`:
+
+| Stage | Purpose | Expected use |
+| --- | --- | --- |
+| `portable_dense_small_screen` | Cheap dense/GLM/Qwen bring-up at `150m_active` and `300m` | Validate launcher, tokenizer family wiring, memory, and per-GPU throughput before expensive rows |
+| `portable_sparse_small_screen` | Cheap MoE/MLA diagnostics at `150m_active` and `300m` | Test valid EP layouts, grouped GEMM, permute fusion, and sparse-path health without treating A40 sparse MFU as final |
+| `dense_1b3_margin_sweep` | Reproduce the known `>40%` A40 dense winner | Confirm `dense_1b3_g6_gbs120_gaf` and controls before using it as the H100 transfer baseline |
+
+The `mfu40_*` stages and the `dense_1b3_*` stages now use a `40.0` MFU gate.
+Broader diagnostic stages keep the matrix default gate so partially useful rows
+remain visible in reports.
+
+Recommended execution order:
+
+1. `launch_diag` with a low row limit.
+2. `portable_dense_small_screen` on A40.
+3. `portable_sparse_small_screen` on A40.
+4. `dense_1b3_margin_sweep` to reproduce the known `~40%` row.
+5. H100 replay later with a separate H100 profile/matrix overlay, retuning
+   microbatch, global batch, Transformer Engine, FP8, and communication knobs.
+
+Do not infer final H100 MFU from A40 absolute numbers. Use A40 to filter bad
+parallelism, launch wiring, memory pressure, and logging/aggregation issues; use
+H100 for the final throughput recipe.
+
 Recommended next actions:
 
 1. Rerun `dense_1b3_g6_gbs120_gaf` on real tokenized multilingual data, still

@@ -441,7 +441,10 @@ class SlurmExecutor:
             # Only export vars the pipeline explicitly sets and Bridge/runtime
             # knobs that must survive the sbatch boundary.
             if key in export_keys or key.startswith(export_prefixes):
-                env_exports.append(f'export {key}="{env[key]}"')
+                if key == "LD_LIBRARY_PATH":
+                    env_exports.append(f'export {key}="{env[key]}:${{{key}:-}}"')
+                else:
+                    env_exports.append(f'export {key}="{env[key]}"')
 
         cmd_str = " ".join(_shell_quote(c) for c in cmd)
         # Wrap in a new session so signal forwarding can target the whole subtree reliably.

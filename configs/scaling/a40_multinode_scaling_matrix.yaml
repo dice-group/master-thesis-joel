@@ -189,6 +189,123 @@ stages:
     multi_gpu_micro_batch_size: 1
     time: "01:15:00"
 
+  portable_dense_small_screen:
+    families: [dense_gpt, qwen3_dense, glm_dense]
+    scales: [150m_active, 300m]
+    gpus: [1, 3, 6]
+    train_iters: 40
+    warmup_iters: 8
+    log_interval: 4
+    micro_batch_size: 1
+    multi_gpu_micro_batch_size: 1
+    time: "01:30:00"
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    variants:
+      - label: dense_150m_g1_smoke
+        family: dense_gpt
+        scale: 150m_active
+        gpus: [1]
+        global_batch_size: 24
+      - label: dense_150m_g3_fit
+        family: dense_gpt
+        scale: 150m_active
+        gpus: [3]
+        global_batch_size: 72
+      - label: dense_300m_g6_fit
+        family: dense_gpt
+        scale: 300m
+        gpus: [6]
+        global_batch_size: 96
+      - label: qwen_150m_g3_fit
+        family: qwen3_dense
+        scale: 150m_active
+        gpus: [3]
+        global_batch_size: 72
+      - label: qwen_300m_g6_fit
+        family: qwen3_dense
+        scale: 300m
+        gpus: [6]
+        global_batch_size: 96
+      - label: glm_150m_g3_fit
+        family: glm_dense
+        scale: 150m_active
+        gpus: [3]
+        global_batch_size: 72
+      - label: glm_300m_g6_fit
+        family: glm_dense
+        scale: 300m
+        gpus: [6]
+        global_batch_size: 96
+
+  portable_sparse_small_screen:
+    scales: [150m_active, 300m]
+    gpus: [3, 6]
+    train_iters: 50
+    warmup_iters: 10
+    log_interval: 5
+    micro_batch_size: 1
+    multi_gpu_micro_batch_size: 1
+    time: "01:45:00"
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    variants:
+      - label: generic_150m_ep2_g6_mbs2_gbs96
+        family: generic_moe
+        scale: 150m_active
+        gpus: [6]
+        micro_batch_size: 2
+        global_batch_size: 96
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides:
+          - model.moe_token_dispatcher_type=alltoall
+          - model.moe_grouped_gemm=true
+          - model.moe_permute_fusion=true
+      - label: qwen235_150m_dp_g3_mbs2_gbs72
+        family: qwen3_235b_a22b_moe
+        scale: 150m_active
+        gpus: [3]
+        micro_batch_size: 2
+        global_batch_size: 72
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1}
+        overrides:
+          - model.moe_grouped_gemm=true
+          - model.moe_permute_fusion=true
+      - label: qwen235_150m_ep2_g6_mbs2_gbs96
+        family: qwen3_235b_a22b_moe
+        scale: 150m_active
+        gpus: [6]
+        micro_batch_size: 2
+        global_batch_size: 96
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides:
+          - model.moe_token_dispatcher_type=alltoall
+          - model.moe_grouped_gemm=true
+          - model.moe_permute_fusion=true
+      - label: kimi_150m_ep2_g6_fit
+        family: kimi_k25_mla_moe
+        scale: 150m_active
+        gpus: [6]
+        global_batch_size: 72
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+      - label: deepseek_150m_ep2_g6_fit
+        family: deepseek_v3_mla_moe_mtp
+        scale: 150m_active
+        gpus: [6]
+        global_batch_size: 72
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+      - label: generic_300m_ep2_g6_mbs1_gbs96
+        family: generic_moe
+        scale: 300m
+        gpus: [6]
+        micro_batch_size: 1
+        global_batch_size: 96
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides:
+          - model.moe_token_dispatcher_type=alltoall
+          - model.moe_grouped_gemm=true
+          - model.moe_permute_fusion=true
+
   dense_600m_multinode_batch_sweep:
     families: [dense_gpt]
     scales: [600m_active]
@@ -309,6 +426,7 @@ stages:
           - --exclude=fpga1710
 
   mfu40_dense_batch_sweep:
+    mfu_gate_pct: 40.0
     scales: [600m_active]
     gpus: [6]
     train_iters: 80
@@ -340,6 +458,7 @@ stages:
         global_batch_size: 216
 
   mfu40_dense_runtime_sweep:
+    mfu_gate_pct: 40.0
     families: [dense_gpt]
     scales: [600m_active]
     gpus: [6, 9]
@@ -377,6 +496,7 @@ stages:
           - model.gradient_accumulation_fusion=true
 
   mfu40_dense_graph_logging_sweep:
+    mfu_gate_pct: 40.0
     families: [dense_gpt]
     scales: [600m_active]
     gpus: [6]
@@ -416,6 +536,7 @@ stages:
           BRIDGE_THROUGHPUT_WINDOW_SIZE: "40"
 
   mfu40_dense_cuda_graph_fixed:
+    mfu_gate_pct: 40.0
     families: [dense_gpt]
     scales: [600m_active]
     gpus: [6]
@@ -438,6 +559,7 @@ stages:
           - model.use_te_rng_tracker=true
 
   mfu40_qwen_fit_sweep:
+    mfu_gate_pct: 40.0
     families: [qwen3_dense]
     scales: [600m_active]
     gpus: [6, 9]
@@ -480,6 +602,7 @@ stages:
           - model.sequence_parallel=true
 
   mfu40_qwen_tp_valid_sweep:
+    mfu_gate_pct: 40.0
     families: [qwen3_dense]
     scales: [600m_active]
     gpus: [6, 12]
@@ -515,6 +638,7 @@ stages:
           - model.sequence_parallel=true
 
   mfu40_moe_followup:
+    mfu_gate_pct: 40.0
     scales: [600m_active]
     gpus: [3, 6, 12]
     train_iters: 100
@@ -569,6 +693,7 @@ stages:
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 3}
 
   mfu40_dense_confirm:
+    mfu_gate_pct: 40.0
     families: [dense_gpt]
     scales: [600m_active]
     gpus: [6]
@@ -589,6 +714,7 @@ stages:
           - model.gradient_accumulation_fusion=true
 
   mfu40_dense_memory_recipe_sweep:
+    mfu_gate_pct: 40.0
     families: [dense_gpt]
     scales: [600m_active]
     gpus: [6, 9]
@@ -629,6 +755,7 @@ stages:
           - model.gradient_accumulation_fusion=true
 
   dense_1b3_fit:
+    mfu_gate_pct: 40.0
     families: [dense_gpt]
     scales: [1b3]
     gpus: [6, 9]
@@ -660,6 +787,7 @@ stages:
           - model.sequence_parallel=true
 
   dense_1b3_margin_sweep:
+    mfu_gate_pct: 40.0
     families: [dense_gpt]
     scales: [1b3]
     gpus: [6]

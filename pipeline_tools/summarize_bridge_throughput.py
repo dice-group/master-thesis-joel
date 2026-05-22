@@ -20,16 +20,23 @@ MEM_RE = re.compile(
     r"mem-max-reserved-gigabytes:\s*(?P<reserved>[0-9.]+)"
 )
 MFU_RE = re.compile(r"GPU utilization:\s*(?P<mfu>[0-9.]+)MODEL_TFLOP/s/GPU")
+ITER_MFU_RE = re.compile(r"throughput per GPU \(TFLOP/s/GPU\):\s*(?P<mfu>[0-9.]+)")
 
 
 def _latest_train_logs(logs_root: Path) -> dict[str, Path]:
     train_root = logs_root / "train_runs"
     logs: dict[str, Path] = {}
-    if not train_root.exists():
-        return logs
-    for pattern in ("*/*.train.log", "*/*.train.slurm.log"):
-        for path in train_root.glob(pattern):
-            run_id = path.parent.name
+    if train_root.exists():
+        for pattern in ("*/*.train.log", "*/*.train.slurm.log"):
+            for path in train_root.glob(pattern):
+                run_id = path.parent.name
+                if run_id not in logs or path.stat().st_mtime > logs[run_id].stat().st_mtime:
+                    logs[run_id] = path
+    slurm_root = logs_root / "chain" / "slurm"
+    if slurm_root.exists():
+        for path in slurm_root.glob("chain_train.*.slurm.log"):
+            stem = path.name.removeprefix("chain_train.").removesuffix(".slurm.log")
+            run_id = stem.rsplit(".", 1)[0]
             if run_id not in logs or path.stat().st_mtime > logs[run_id].stat().st_mtime:
                 logs[run_id] = path
     return logs
@@ -38,6 +45,8 @@ def _latest_train_logs(logs_root: Path) -> dict[str, Path]:
 def _gpu_csv_for_log(path: Path) -> Path:
     if path.name.endswith(".train.slurm.log"):
         return path.with_name(path.name.removesuffix(".train.slurm.log") + ".train.gpu.csv")
+    if path.name.endswith(".slurm.log"):
+        return path.with_name(path.name.removesuffix(".slurm.log") + ".gpu.csv")
     return path.with_suffix(".gpu.csv")
 
 
@@ -92,13 +101,23 @@ def _rows(
         max_reserved_gb: float | None = None
         mfu_values: list[float] = []
         iteration = 0
+        pending_mfu: float | None = None
         for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            mfu_match = MFU_RE.search(line)
+            if mfu_match:
+                pending_mfu = float(mfu_match.group("mfu"))
             match = ITER_RE.search(line)
             if match:
                 iteration = int(match.group("iter"))
                 if iteration > warmup_iters:
                     values.append(float(match.group("ms")))
                     batch_sizes.append(int(match.group("gbs")))
+                    iter_mfu_match = ITER_MFU_RE.search(line)
+                    if iter_mfu_match:
+                        mfu_values.append(float(iter_mfu_match.group("mfu")))
+                    elif pending_mfu is not None:
+                        mfu_values.append(pending_mfu)
+                pending_mfu = None
             mem_match = MEM_RE.search(line)
             if mem_match:
                 max_allocated_gb = max(
@@ -109,9 +128,6 @@ def _rows(
                     max_reserved_gb or 0.0,
                     float(mem_match.group("reserved")),
                 )
-            mfu_match = MFU_RE.search(line)
-            if mfu_match and iteration > warmup_iters:
-                mfu_values.append(float(mfu_match.group("mfu")))
         if not values:
             continue
         mean_ms = statistics.mean(values)

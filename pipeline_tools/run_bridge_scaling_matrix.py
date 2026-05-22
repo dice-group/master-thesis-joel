@@ -42,6 +42,7 @@ FAILURE_PATTERNS = [
     ("config_error", re.compile(r"ConfigAttributeError|ValidationError|ValueError|KeyError", re.IGNORECASE)),
     ("timeout", re.compile(r"TIMEOUT|DUE TO TIME LIMIT", re.IGNORECASE)),
 ]
+SLURM_END_RE = re.compile(r"\[SLURM_END\].*?exit_code=(?P<exit>\d+)")
 
 
 @dataclass(frozen=True)
@@ -314,11 +315,16 @@ def _gres_with_count(base_gres: str, gpus_per_node: int) -> str:
 def _resource_override(base_profile: dict[str, Any], row: ProbeRow) -> dict[str, Any]:
     executor = dict(base_profile.get("executor", {})) if isinstance(base_profile.get("executor", {}), dict) else {}
     extra_flags = [str(item) for item in executor.get("extra_sbatch_flags", []) if str(item).strip()]
-    extra_flags = [flag for flag in extra_flags if not flag.startswith("--nodes") and not flag.startswith("--ntasks")]
+    extra_flags = [
+        flag
+        for flag in extra_flags
+        if not flag.startswith("--nodes")
+        and not flag.startswith("--ntasks")
+        and not flag.startswith("--ntasks-per-node")
+    ]
     extra_flags.extend(row.extra_sbatch_flags)
     extra_flags.append(f"--nodes={row.num_nodes}")
-    if row.num_nodes > 1:
-        extra_flags.append("--ntasks-per-node=1")
+    extra_flags.append("--ntasks-per-node=1")
     base_gres = str(executor.get("gres", "")).strip()
     executor.update(
         {
@@ -328,6 +334,13 @@ def _resource_override(base_profile: dict[str, Any], row: ProbeRow) -> dict[str,
         }
     )
     return executor
+
+
+def _row_root(output_root: Path, row: ProbeRow) -> Path:
+    row_root = output_root / row.stage / row.family / row.scale_label / f"g{row.num_gpus}"
+    if row.variant_label:
+        row_root = row_root / row.variant_label
+    return row_root
 
 
 def _materialize_config(
@@ -340,9 +353,7 @@ def _materialize_config(
 ) -> tuple[Path, str, Path]:
     config = _load_pipeline_config(config_path)
     base_profile = _resolve_profile(config, base_profile_name)
-    row_root = output_root / row.stage / row.family / row.scale_label / f"g{row.num_gpus}"
-    if row.variant_label:
-        row_root = row_root / row.variant_label
+    row_root = _row_root(output_root, row)
     profile_name = f"scaling_{row.stage}_{row.family}_{row.scale_label}_g{row.num_gpus}"
     metadata = as_metadata_row(row.family, row.scale_label)
     family_cfg = ARCHITECTURE_FAMILIES[row.family]
@@ -369,14 +380,14 @@ def _materialize_config(
         parallel_overrides.append(f"model.expert_model_parallel_size={row.expert_parallel}")
     if row.expert_parallel > 1:
         parallel_overrides.append("model.moe_token_dispatcher_type=alltoall")
-    if row.tensor_parallel > 1 or row.expert_parallel > 1:
+    if row.tensor_parallel > 1:
         parallel_overrides.append("model.sequence_parallel=true")
 
     training_overrides = _base_training_overrides(base_profile)
     training_overrides.extend(str(item) for item in defaults.get("overrides", []) if str(item).strip())
     training_overrides.extend(str(item) for item in stage_cfg.get("overrides", []) if str(item).strip())
-    training_overrides.extend(row.extra_overrides)
     training_overrides.extend(parallel_overrides)
+    training_overrides.extend(row.extra_overrides)
 
     run_cfg = {
         "id": row.run_id,
@@ -458,6 +469,7 @@ def _run_pipeline(
     row_root: Path,
     dry_run: bool,
     force: bool,
+    submit_only: bool,
 ) -> int:
     cmd = [
         sys.executable,
@@ -474,6 +486,8 @@ def _run_pipeline(
         "--run-id",
         row.run_id,
     ]
+    if submit_only:
+        cmd.append("--submit-chain")
     if dry_run:
         cmd.append("--dry-run")
     if force:
@@ -495,25 +509,31 @@ def _hardware_label(matrix: dict[str, Any]) -> str:
     return str(defaults.get("hardware", "")).strip()
 
 
-def _peak_tflops_per_gpu(matrix: dict[str, Any]) -> float:
+def _peak_tflops_per_gpu(matrix: dict[str, Any], stage: str | None = None) -> float:
     defaults = matrix.get("defaults", {}) if isinstance(matrix.get("defaults", {}), dict) else {}
     raw = matrix.get("peak_tflops_per_gpu", defaults.get("peak_tflops_per_gpu", 312.0))
+    if stage:
+        stage_cfg = _stage_config(matrix, stage)
+        raw = stage_cfg.get("peak_tflops_per_gpu", raw)
     try:
         return float(raw)
     except (TypeError, ValueError):
         return 312.0
 
 
-def _mfu_gate_pct(matrix: dict[str, Any]) -> float:
+def _mfu_gate_pct(matrix: dict[str, Any], stage: str | None = None) -> float:
     defaults = matrix.get("defaults", {}) if isinstance(matrix.get("defaults", {}), dict) else {}
     raw = matrix.get("mfu_gate_pct", defaults.get("mfu_gate_pct", 30.0))
+    if stage:
+        stage_cfg = _stage_config(matrix, stage)
+        raw = stage_cfg.get("mfu_gate_pct", raw)
     try:
         return float(raw)
     except (TypeError, ValueError):
         return 30.0
 
 
-def _summarize(row: ProbeRow, row_root: Path, matrix: dict[str, Any]) -> dict[str, str]:
+def _summarize(row: ProbeRow, row_root: Path, *, peak_tflops_per_gpu: float) -> dict[str, str]:
     out_csv = row_root / "throughput.csv"
     cmd = [
         sys.executable,
@@ -525,7 +545,7 @@ def _summarize(row: ProbeRow, row_root: Path, matrix: dict[str, Any]) -> dict[st
         "--warmup-iters",
         str(row.warmup_iters),
         "--peak-tflops-per-gpu",
-        str(_peak_tflops_per_gpu(matrix)),
+        str(peak_tflops_per_gpu),
         "--output-csv",
         str(out_csv),
     ]
@@ -537,7 +557,33 @@ def _summarize(row: ProbeRow, row_root: Path, matrix: dict[str, Any]) -> dict[st
     return rows[0] if rows else {}
 
 
+def _latest_slurm_log(row_root: Path) -> Path | None:
+    slurm_root = row_root / "logs" / "chain" / "slurm"
+    if not slurm_root.exists():
+        return None
+    logs = list(slurm_root.glob("chain_train.*.slurm.log"))
+    if not logs:
+        return None
+    return max(logs, key=lambda path: path.stat().st_mtime)
+
+
+def _slurm_exit_code(row_root: Path) -> int | None:
+    latest = _latest_slurm_log(row_root)
+    if latest is None:
+        return None
+    try:
+        text = latest.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    matches = list(SLURM_END_RE.finditer(text))
+    if not matches:
+        return None
+    return int(matches[-1].group("exit"))
+
+
 def _classify_failure(row_root: Path, exit_code: int, metrics: dict[str, str]) -> str:
+    if metrics.get("submission_mode") == "submit_only" and exit_code == 0:
+        return "submitted"
     if exit_code == 0 and metrics:
         return "ok"
     text_parts: list[str] = []
@@ -560,27 +606,35 @@ def _classify_failure(row_root: Path, exit_code: int, metrics: dict[str, str]) -
     return "failed"
 
 
+def _num_experts_for_family(family: str, metadata: dict[str, Any]) -> int:
+    if family == "generic_moe":
+        return int(metadata.get("generic_moe_experts", 0) or 0)
+    if family.startswith("qwen3_"):
+        return int(metadata.get("qwen_moe_experts", 0) or 0)
+    if "mla_moe" in family:
+        return int(metadata.get("mla_experts", 0) or 0)
+    return 0
+
+
 def _write_result(
     row: ProbeRow,
     row_root: Path,
     exit_code: int,
     metrics: dict[str, str],
     matrix: dict[str, Any],
+    *,
+    peak_tflops_per_gpu: float,
 ) -> dict[str, Any]:
     metadata = as_metadata_row(row.family, row.scale_label)
     raw_status = _classify_failure(row_root, exit_code, metrics)
-    num_experts = int(
-        metadata.get("qwen_moe_experts", 0)
-        or metadata.get("generic_moe_experts", 0)
-        or metadata.get("mla_experts", 0)
-    )
+    num_experts = _num_experts_for_family(row.family, metadata)
     if num_experts > 0 and row.expert_parallel > 1 and num_experts % row.expert_parallel != 0:
         raw_status = "invalid_parallelism"
     result: dict[str, Any] = {
         **metadata,
         "run_id": row.run_id,
         "hardware": _hardware_label(matrix),
-        "peak_tflops_per_gpu": _peak_tflops_per_gpu(matrix),
+        "peak_tflops_per_gpu": peak_tflops_per_gpu,
         "stage": row.stage,
         "variant_label": row.variant_label,
         "num_gpus": row.num_gpus,
@@ -597,24 +651,37 @@ def _write_result(
         "train_iters": row.train_iters,
         "warmup_iters": row.warmup_iters,
         "seq_length": row.seq_length,
+        "mfu_peak_tflops_per_gpu": peak_tflops_per_gpu,
         "exit_code": exit_code,
         "status": raw_status,
         "row_root": str(row_root),
     }
     result.update(metrics)
-    result["mfu_gate_pct"] = _mfu_gate_pct(matrix)
+    try:
+        median_tokens_per_second = float(result.get("median_tokens_per_second", "") or 0)
+    except ValueError:
+        median_tokens_per_second = 0.0
+    result["median_tokens_per_second_per_gpu"] = (
+        round(median_tokens_per_second / row.num_gpus, 2) if median_tokens_per_second > 0 else ""
+    )
+    result["mfu_gate_pct"] = _mfu_gate_pct(matrix, row.stage)
     try:
         mfu_pct = float(result.get("mean_mfu_pct_of_peak", "") or 0.0)
     except ValueError:
         mfu_pct = 0.0
     result["promotion_status"] = "promote" if result["status"] == "ok" and mfu_pct >= result["mfu_gate_pct"] else "hold"
-    for budget in (12_000_000_000, 100_000_000_000):
-        key = f"estimated_{budget // 1_000_000_000}b_gpu_hours"
+    for budget, key in (
+        (5_500_000_000, "estimated_5_5b_gpu_hours"),
+        (12_000_000_000, "estimated_12b_gpu_hours"),
+        (100_000_000_000, "estimated_100b_gpu_hours"),
+    ):
         try:
             tok_s = float(result.get("median_tokens_per_second", "") or 0)
         except ValueError:
             tok_s = 0.0
         result[key] = round((budget / tok_s) * row.num_gpus / 3600.0, 3) if tok_s > 0 else ""
+        if key == "estimated_5_5b_gpu_hours":
+            result["estimated_5_5b_wall_hours"] = round((budget / tok_s) / 3600.0, 3) if tok_s > 0 else ""
     (row_root / "probe_result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     return result
 
@@ -644,6 +711,43 @@ def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
         writer.writerows(rows)
 
 
+def _float_value(row: dict[str, Any], key: str, default: float = 0.0) -> float:
+    try:
+        return float(row.get(key, "") or default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _write_mfu_rankings(aggregate_root: Path, rows: list[dict[str, Any]]) -> None:
+    ok_rows = [row for row in rows if row.get("status") == "ok"]
+    ranked = sorted(
+        ok_rows,
+        key=lambda row: (
+            _float_value(row, "mean_mfu_pct_of_peak"),
+            _float_value(row, "median_tokens_per_second_per_gpu"),
+        ),
+        reverse=True,
+    )
+    _write_csv(aggregate_root / "mfu_ranked_results.csv", ranked)
+
+    best_by_family_scale: list[dict[str, Any]] = []
+    groups = sorted({(str(row.get("family", "")), str(row.get("scale_label", ""))) for row in ok_rows})
+    for family, scale_label in groups:
+        group = [row for row in ok_rows if row.get("family") == family and row.get("scale_label") == scale_label]
+        if not group:
+            continue
+        best_by_family_scale.append(
+            max(
+                group,
+                key=lambda row: (
+                    _float_value(row, "mean_mfu_pct_of_peak"),
+                    _float_value(row, "median_tokens_per_second_per_gpu"),
+                ),
+            )
+        )
+    _write_csv(aggregate_root / "best_by_family_scale.csv", best_by_family_scale)
+
+
 def _aggregate(output_root: Path) -> None:
     rows = _collect_results(output_root)
     aggregate_root = output_root / "analysis"
@@ -659,6 +763,10 @@ def _aggregate(output_root: Path) -> None:
             "scale_label": row.get("scale_label", ""),
             "num_gpus": row.get("num_gpus", ""),
             "median_tokens_per_second": row.get("median_tokens_per_second", ""),
+            "median_tokens_per_second_per_gpu": row.get("median_tokens_per_second_per_gpu", ""),
+            "mean_mfu_pct_of_peak": row.get("mean_mfu_pct_of_peak", ""),
+            "estimated_5_5b_wall_hours": row.get("estimated_5_5b_wall_hours", ""),
+            "estimated_5_5b_gpu_hours": row.get("estimated_5_5b_gpu_hours", ""),
             "estimated_12b_gpu_hours": row.get("estimated_12b_gpu_hours", ""),
             "estimated_100b_gpu_hours": row.get("estimated_100b_gpu_hours", ""),
             "status": row.get("status", ""),
@@ -666,6 +774,7 @@ def _aggregate(output_root: Path) -> None:
         for row in rows
     ]
     _write_csv(aggregate_root / "training_time_estimates.csv", estimates)
+    _write_mfu_rankings(aggregate_root, rows)
     _write_promotion_report(aggregate_root / "promotion_report.md", rows)
     _write_charts(aggregate_root, rows)
 
@@ -896,6 +1005,16 @@ def main() -> int:
     )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--force", action="store_true")
+    parser.add_argument(
+        "--submit-only",
+        action="store_true",
+        help="Submit generated row jobs with pipeline.run --submit-chain and do not poll for completion.",
+    )
+    parser.add_argument(
+        "--collect-only",
+        action="store_true",
+        help="Do not launch jobs; resummarize existing row logs and rewrite probe_result.json/analysis.",
+    )
     parser.add_argument("--stop-on-failure", action="store_true")
     args = parser.parse_args()
 
@@ -924,6 +1043,27 @@ def main() -> int:
     }
 
     def run_row(row: ProbeRow) -> tuple[ProbeRow, dict[str, Any]]:
+        if args.collect_only:
+            row_root = _row_root(output_root, row)
+            row_root.mkdir(parents=True, exist_ok=True)
+            existing = row_root / "probe_result.json"
+            existing_result: dict[str, Any] = {}
+            if existing.exists():
+                existing_result = json.loads(existing.read_text(encoding="utf-8"))
+            peak_tflops_per_gpu = _peak_tflops_per_gpu(matrix, row.stage)
+            metrics = _summarize(row, row_root, peak_tflops_per_gpu=peak_tflops_per_gpu)
+            slurm_exit = _slurm_exit_code(row_root)
+            if slurm_exit is None and not metrics and existing_result.get("status") == "submitted":
+                return row, existing_result
+            if slurm_exit is not None:
+                exit_code = slurm_exit
+            elif metrics:
+                exit_code = 0
+            else:
+                exit_code = int(existing_result.get("exit_code", 1) or 1)
+            result = _write_result(row, row_root, exit_code, metrics, matrix, peak_tflops_per_gpu=peak_tflops_per_gpu)
+            return row, result
+
         config_out, profile_name, row_root = _materialize_config(
             config_path=config_path,
             base_profile_name=args.base_profile,
@@ -937,6 +1077,7 @@ def main() -> int:
             if str(existing_result.get("status", "")) not in rerun_statuses:
                 return row, existing_result
         print(f"[RUN] stage={row.stage} run={row.run_id} gpus={row.num_gpus} config={config_out}")
+        peak_tflops_per_gpu = _peak_tflops_per_gpu(matrix, row.stage)
         exit_code = _run_pipeline(
             config_path=config_out,
             profile_name=profile_name,
@@ -944,9 +1085,13 @@ def main() -> int:
             row_root=row_root,
             dry_run=args.dry_run,
             force=args.force,
+            submit_only=args.submit_only,
         )
-        metrics = _summarize(row, row_root, matrix) if not args.dry_run else {}
-        result = _write_result(row, row_root, exit_code, metrics, matrix)
+        if args.submit_only and not args.dry_run:
+            metrics = {"submission_mode": "submit_only"}
+        else:
+            metrics = _summarize(row, row_root, peak_tflops_per_gpu=peak_tflops_per_gpu) if not args.dry_run else {}
+        result = _write_result(row, row_root, exit_code, metrics, matrix, peak_tflops_per_gpu=peak_tflops_per_gpu)
         return row, result
 
     parallelism = max(1, int(args.parallelism))
