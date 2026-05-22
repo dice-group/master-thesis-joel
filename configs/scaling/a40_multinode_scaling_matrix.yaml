@@ -12,8 +12,8 @@ gated_scales:
   - 27b
 
 tokenizer_id_by_family:
-  dense_gpt: generic_qwen
-  generic_moe: generic_qwen
+  dense_gpt: dense_gpt2_bpe_t15
+  generic_moe: generic_moe_gpt2_bpe_t15
 
 defaults:
   hardware: a40
