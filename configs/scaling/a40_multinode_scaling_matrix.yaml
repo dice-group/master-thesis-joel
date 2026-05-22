@@ -378,6 +378,160 @@ stages:
           - model.cuda_graph_warmup_steps=3
           - model.use_te_rng_tracker=true
 
+  mfu30_generic_moe_high_active_wave1:
+    mfu_gate_pct: 30.0
+    families: [generic_moe]
+    scales: [1b3]
+    gpus: [6]
+    train_iters: 80
+    warmup_iters: 16
+    log_interval: 8
+    time: "03:00:00"
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    variants:
+      - label: generic_1b3_e4_ep2_g6_mbs1_gbs96
+        family: generic_moe
+        scale: 1b3
+        gpus: [6]
+        micro_batch_size: 1
+        global_batch_size: 96
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides: &generic_moe_1b3_e4_base_overrides
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - model.moe_token_dispatcher_type=alltoall
+          - model.sequence_parallel=true
+          - model.moe_grouped_gemm=true
+          - model.moe_permute_fusion=true
+          - model.gradient_accumulation_fusion=true
+          - train.manual_gc=true
+          - train.manual_gc_interval=100
+      - label: generic_1b3_e4_ep2_g6_mbs1_gbs120
+        family: generic_moe
+        scale: 1b3
+        gpus: [6]
+        micro_batch_size: 1
+        global_batch_size: 120
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides: *generic_moe_1b3_e4_base_overrides
+      - label: generic_1b3_e4_ep2_g6_mbs2_gbs192
+        family: generic_moe
+        scale: 1b3
+        gpus: [6]
+        micro_batch_size: 2
+        global_batch_size: 192
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides: *generic_moe_1b3_e4_base_overrides
+
+  mfu30_generic_moe_high_active_wave2:
+    mfu_gate_pct: 30.0
+    families: [generic_moe]
+    scales: [1b3, 600m_active]
+    gpus: [6]
+    train_iters: 80
+    warmup_iters: 16
+    log_interval: 8
+    time: "03:00:00"
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    variants:
+      - label: generic_1b3_e4_ep2_g6_mbs2_gbs240
+        family: generic_moe
+        scale: 1b3
+        gpus: [6]
+        micro_batch_size: 2
+        global_batch_size: 240
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides: *generic_moe_1b3_e4_base_overrides
+      - label: generic_1b3_e4_ep2_g6_mbs3_gbs288
+        family: generic_moe
+        scale: 1b3
+        gpus: [6]
+        micro_batch_size: 3
+        global_batch_size: 288
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides: *generic_moe_1b3_e4_base_overrides
+      - label: generic_600m_ep2_g6_mbs4_gbs384_transfer
+        family: generic_moe
+        scale: 600m_active
+        gpus: [6]
+        micro_batch_size: 4
+        global_batch_size: 384
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides: *generic_moe_1b3_e4_base_overrides
+
+  mfu30_generic_moe_high_active_wave3:
+    mfu_gate_pct: 30.0
+    families: [generic_moe]
+    scales: [1b3]
+    gpus: [6]
+    train_iters: 80
+    warmup_iters: 16
+    log_interval: 8
+    micro_batch_size: 2
+    global_batch_size: 192
+    time: "03:00:00"
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    variants:
+      - label: generic_1b3_e8_ep2_g6_mbs1_gbs96_fit
+        family: generic_moe
+        scale: 1b3
+        gpus: [6]
+        micro_batch_size: 1
+        global_batch_size: 96
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - model.num_moe_experts=8
+          - model.moe_token_dispatcher_type=alltoall
+          - model.sequence_parallel=true
+          - model.moe_grouped_gemm=true
+          - model.moe_permute_fusion=true
+          - model.gradient_accumulation_fusion=true
+          - train.manual_gc=true
+          - train.manual_gc_interval=100
+      - label: generic_1b3_e4_ep2_g6_mbs2_gbs192_overlap
+        family: generic_moe
+        scale: 1b3
+        gpus: [6]
+        micro_batch_size: 2
+        global_batch_size: 192
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - model.moe_token_dispatcher_type=alltoall
+          - model.sequence_parallel=true
+          - model.moe_grouped_gemm=true
+          - model.moe_permute_fusion=true
+          - model.gradient_accumulation_fusion=true
+          - model.moe_shared_expert_overlap=false
+          - comm_overlap.overlap_moe_expert_parallel_comm=true
+          - comm_overlap.delay_wgrad_compute=true
+          - train.manual_gc=true
+          - train.manual_gc_interval=100
+      - label: generic_1b3_e4_ep2_g6_mbs2_gbs192_deepep
+        family: generic_moe
+        scale: 1b3
+        gpus: [6]
+        micro_batch_size: 2
+        global_batch_size: 192
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - model.moe_token_dispatcher_type=flex
+          - model.moe_flex_dispatcher_backend=deepep
+          - model.sequence_parallel=true
+          - model.moe_grouped_gemm=true
+          - model.moe_permute_fusion=true
+          - model.gradient_accumulation_fusion=true
+          - train.manual_gc=true
+          - train.manual_gc_interval=100
+
   mfu40_moe_followup:
     mfu_gate_pct: 40.0
     families: [generic_moe]

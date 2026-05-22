@@ -288,6 +288,15 @@ SCALE_ARCH_OVERRIDES: dict[str, dict[str, dict[str, int]]] = {
         },
     },
     "1b3": {
+        "generic_moe": {
+            "num_layers": 40,
+            "hidden_size": 1536,
+            "ffn_hidden_size": 6144,
+            "generic_moe_ffn_hidden_size": 6144,
+            "num_attention_heads": 24,
+            "num_query_groups": 12,
+            "generic_moe_experts": 4,
+        },
         "qwen3_dense": {"ffn_hidden_size": 4096},
         "glm_dense": {"num_layers": 28, "hidden_size": 1536, "ffn_hidden_size": 4096, "num_attention_heads": 24},
         "qwen3_moe_small": {"num_layers": 24, "ffn_hidden_size": 3072},
