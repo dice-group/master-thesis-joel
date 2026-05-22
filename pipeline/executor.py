@@ -442,7 +442,11 @@ class SlurmExecutor:
             # knobs that must survive the sbatch boundary.
             if key in export_keys or key.startswith(export_prefixes):
                 if key == "LD_LIBRARY_PATH":
-                    env_exports.append(f'export {key}="{env[key]}:${{{key}:-}}"')
+                    append_ld = str(env.get("PROOF_APPEND_LD_LIBRARY_PATH", "1")).strip().lower()
+                    if append_ld in {"0", "false", "no"}:
+                        env_exports.append(f'export {key}="{env[key]}"')
+                    else:
+                        env_exports.append(f'export {key}="{env[key]}:${{{key}:-}}"')
                 else:
                     env_exports.append(f'export {key}="{env[key]}"')
 
