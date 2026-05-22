@@ -190,7 +190,8 @@ Canonical portable stages in `configs/scaling/a40_multinode_scaling_matrix.yaml`
 | `portable_dense_small_screen` | Cheap dense GPT bring-up at `150m_active` and `300m` | Validate launcher, memory, and per-GPU throughput before expensive dense calibration rows |
 | `portable_sparse_small_screen` | Generic Switch MoE basis at `150m_active`, `300m`, and `600m_active` | Test EP1 vs EP2, grouped GEMM, permute fusion, all-to-all dispatch, and memory-fit behavior |
 | `mfu30_generic_moe_high_active_wave1` | High-active Generic Switch MoE first pass at new `1b3` scale | Run three parallel fit/MFU rows targeting `>=30%` A40 MFU |
-| `mfu30_generic_moe_high_active_wave2` | High-active follow-up and `600m_active` transfer check | Launch only after Wave 1 has at least one clean row |
+| `mfu30_generic_moe_high_active_rescue` | High-active rescue after `1b3` EP2 OOM | Test 6-GPU selective recompute and 12-GPU EP4/TP2 sharding rows |
+| `mfu30_generic_moe_high_active_wave2` | High-active follow-up and `600m_active` transfer check | Launch only after Wave 1 or rescue has at least one clean row |
 | `mfu30_generic_moe_high_active_wave3` | High-risk E8, overlap, and DeepEP probes | Launch only after a Wave 1/2 row reaches the promotion region |
 | `mfu40_moe_followup` | Generic Switch MoE follow-up at `600m_active` | Compare the best EP/batch/distributed-optimizer recipes against the A40 MFU gate |
 | `dense_1b3_margin_sweep` | Reproduce the known `>40%` A40 dense winner | Confirm `dense_1b3_g6_gbs120_gaf` before using it as the H100 transfer baseline |
@@ -208,11 +209,12 @@ Recommended execution order:
 3. `dense_1b3_margin_sweep` to reproduce the known `~40%` dense row.
 4. `portable_sparse_small_screen` on A40.
 5. `mfu30_generic_moe_high_active_wave1` with `--parallelism 3`; collect and rank from `probe_result.json`.
-6. `mfu30_generic_moe_high_active_wave2` only if Wave 1 has at least one clean fit row.
-7. `mfu30_generic_moe_high_active_wave3` only after a high-active row is near or above `30%` MFU.
-8. `mfu40_moe_followup` only after the high-active recipe has a stable transfer target.
-9. Stage 3 mini scaling-law rehearsal later.
-10. Stage 4 H100 replay later with a separate H100 profile/matrix overlay.
+6. `mfu30_generic_moe_high_active_rescue` if Wave 1 OOMs at `mbs=1`; this is the current next step after the 2026-05-22 Wave 1 result.
+7. `mfu30_generic_moe_high_active_wave2` only if Wave 1 or rescue has at least one clean fit row.
+8. `mfu30_generic_moe_high_active_wave3` only after a high-active row is near or above `30%` MFU.
+9. `mfu40_moe_followup` only after the high-active recipe has a stable transfer target.
+10. Stage 3 mini scaling-law rehearsal later.
+11. Stage 4 H100 replay later with a separate H100 profile/matrix overlay.
 
 Do not infer final H100 MFU from A40 absolute numbers. Use A40 to filter bad
 parallelism, launch wiring, memory pressure, data-path overhead, and
