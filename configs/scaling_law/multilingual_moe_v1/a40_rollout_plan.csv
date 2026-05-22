@@ -1,0 +1,37 @@
+stage,run_id,purpose,ladder,E,K,target_tokens,target_checkpoint,a40_gpus,tensor_parallel,expert_parallel,estimated_a40_gpu_hours,notes
+metadata,all_80,generate and validate all configs without GPU,all,all,all,0,,0,0,0,0.000,python generator and validator only
+dryrun,multilingual_moe_v1_LA_E1_K1,render Bridge command and metadata,A,1,1,0,,1,1,1,0.000,dense baseline
+dryrun,multilingual_moe_v1_LA_E32_K100,render Bridge command and metadata,A,32,100,0,,2,1,2,0.000,use 2-way expert parallelism if one A40 OOMs; avoid 3-way TP for this vocabulary and head grid
+dryrun,multilingual_moe_v1_LD_E32_K100,render Bridge command and metadata,D,32,100,0,,2,1,2,0.000,use 2-way expert parallelism if one A40 OOMs; avoid 3-way TP for this vocabulary and head grid
+a40_init,multilingual_moe_v1_LA_E1_K1,tiny CUDA/config/tokenizer smoke before token-scale training,A,1,1,0,,1,1,1,0.000,dense baseline
+a40_init,multilingual_moe_v1_LA_E1_K100,tiny CUDA/config/tokenizer smoke before token-scale training,A,1,100,0,,1,1,1,0.000,dense baseline
+a40_init,multilingual_moe_v1_LA_E4_K1,tiny CUDA/config/tokenizer smoke before token-scale training,A,4,1,0,,1,1,1,0.000,single A40 first
+a40_init,multilingual_moe_v1_LA_E4_K100,tiny CUDA/config/tokenizer smoke before token-scale training,A,4,100,0,,1,1,1,0.000,single A40 first
+a40_smoke,multilingual_moe_v1_LA_E1_K1,first checkpoint with per-language validation and router diagnostics,A,1,1,500000000,500000000,1,1,1,0.773,dense baseline
+a40_smoke,multilingual_moe_v1_LA_E1_K100,first checkpoint with per-language validation and router diagnostics,A,1,100,500000000,500000000,1,1,1,0.773,dense baseline
+a40_smoke,multilingual_moe_v1_LA_E4_K1,first checkpoint with per-language validation and router diagnostics,A,4,1,500000000,500000000,1,1,1,0.851,single A40 first
+a40_smoke,multilingual_moe_v1_LA_E4_K100,first checkpoint with per-language validation and router diagnostics,A,4,100,500000000,500000000,1,1,1,0.851,single A40 first
+a40_smoke,multilingual_moe_v1_LA_E16_K1,first checkpoint with per-language validation and router diagnostics,A,16,1,500000000,500000000,2,1,2,0.967,use 2-way expert parallelism if one A40 OOMs; avoid 3-way TP for this vocabulary and head grid
+a40_smoke,multilingual_moe_v1_LA_E16_K100,first checkpoint with per-language validation and router diagnostics,A,16,100,500000000,500000000,2,1,2,0.967,use 2-way expert parallelism if one A40 OOMs; avoid 3-way TP for this vocabulary and head grid
+a40_smoke,multilingual_moe_v1_LA_E32_K1,first checkpoint with per-language validation and router diagnostics,A,32,1,500000000,500000000,2,1,2,1.044,use 2-way expert parallelism if one A40 OOMs; avoid 3-way TP for this vocabulary and head grid
+a40_smoke,multilingual_moe_v1_LA_E32_K100,first checkpoint with per-language validation and router diagnostics,A,32,100,500000000,500000000,2,1,2,1.044,use 2-way expert parallelism if one A40 OOMs; avoid 3-way TP for this vocabulary and head grid
+a40_pilot,multilingual_moe_v1_LA_E1_K1,complete ladder-A core pilot trajectory,A,1,1,4000000000,4000000000,1,1,1,6.187,dense baseline
+a40_pilot,multilingual_moe_v1_LA_E1_K4,complete ladder-A core pilot trajectory,A,1,4,4000000000,4000000000,1,1,1,6.187,dense baseline
+a40_pilot,multilingual_moe_v1_LA_E1_K16,complete ladder-A core pilot trajectory,A,1,16,4000000000,4000000000,1,1,1,6.187,dense baseline
+a40_pilot,multilingual_moe_v1_LA_E1_K50,complete ladder-A core pilot trajectory,A,1,50,4000000000,4000000000,1,1,1,6.187,dense baseline
+a40_pilot,multilingual_moe_v1_LA_E1_K100,complete ladder-A core pilot trajectory,A,1,100,4000000000,4000000000,1,1,1,6.187,dense baseline
+a40_pilot,multilingual_moe_v1_LA_E4_K1,complete ladder-A core pilot trajectory,A,4,1,4000000000,4000000000,1,1,1,6.805,single A40 first
+a40_pilot,multilingual_moe_v1_LA_E4_K4,complete ladder-A core pilot trajectory,A,4,4,4000000000,4000000000,1,1,1,6.805,single A40 first
+a40_pilot,multilingual_moe_v1_LA_E4_K16,complete ladder-A core pilot trajectory,A,4,16,4000000000,4000000000,1,1,1,6.805,single A40 first
+a40_pilot,multilingual_moe_v1_LA_E4_K50,complete ladder-A core pilot trajectory,A,4,50,4000000000,4000000000,1,1,1,6.805,single A40 first
+a40_pilot,multilingual_moe_v1_LA_E4_K100,complete ladder-A core pilot trajectory,A,4,100,4000000000,4000000000,1,1,1,6.805,single A40 first
+a40_pilot,multilingual_moe_v1_LA_E16_K1,complete ladder-A core pilot trajectory,A,16,1,4000000000,4000000000,2,1,2,7.733,use 2-way expert parallelism if one A40 OOMs; avoid 3-way TP for this vocabulary and head grid
+a40_pilot,multilingual_moe_v1_LA_E16_K4,complete ladder-A core pilot trajectory,A,16,4,4000000000,4000000000,2,1,2,7.733,use 2-way expert parallelism if one A40 OOMs; avoid 3-way TP for this vocabulary and head grid
+a40_pilot,multilingual_moe_v1_LA_E16_K16,complete ladder-A core pilot trajectory,A,16,16,4000000000,4000000000,2,1,2,7.733,use 2-way expert parallelism if one A40 OOMs; avoid 3-way TP for this vocabulary and head grid
+a40_pilot,multilingual_moe_v1_LA_E16_K50,complete ladder-A core pilot trajectory,A,16,50,4000000000,4000000000,2,1,2,7.733,use 2-way expert parallelism if one A40 OOMs; avoid 3-way TP for this vocabulary and head grid
+a40_pilot,multilingual_moe_v1_LA_E16_K100,complete ladder-A core pilot trajectory,A,16,100,4000000000,4000000000,2,1,2,7.733,use 2-way expert parallelism if one A40 OOMs; avoid 3-way TP for this vocabulary and head grid
+a40_pilot,multilingual_moe_v1_LA_E32_K1,complete ladder-A core pilot trajectory,A,32,1,4000000000,4000000000,2,1,2,8.352,use 2-way expert parallelism if one A40 OOMs; avoid 3-way TP for this vocabulary and head grid
+a40_pilot,multilingual_moe_v1_LA_E32_K4,complete ladder-A core pilot trajectory,A,32,4,4000000000,4000000000,2,1,2,8.352,use 2-way expert parallelism if one A40 OOMs; avoid 3-way TP for this vocabulary and head grid
+a40_pilot,multilingual_moe_v1_LA_E32_K16,complete ladder-A core pilot trajectory,A,32,16,4000000000,4000000000,2,1,2,8.352,use 2-way expert parallelism if one A40 OOMs; avoid 3-way TP for this vocabulary and head grid
+a40_pilot,multilingual_moe_v1_LA_E32_K50,complete ladder-A core pilot trajectory,A,32,50,4000000000,4000000000,2,1,2,8.352,use 2-way expert parallelism if one A40 OOMs; avoid 3-way TP for this vocabulary and head grid
+a40_pilot,multilingual_moe_v1_LA_E32_K100,complete ladder-A core pilot trajectory,A,32,100,4000000000,4000000000,2,1,2,8.352,use 2-way expert parallelism if one A40 OOMs; avoid 3-way TP for this vocabulary and head grid

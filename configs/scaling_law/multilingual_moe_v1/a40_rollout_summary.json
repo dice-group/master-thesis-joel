@@ -1,0 +1,38 @@
+{
+  "effective_a40_flops_per_gpu_hour": 3.6e+17,
+  "notes": [
+    "The A40 estimates are planning estimates, not measured MFU.",
+    "Run a40_init before any 0.5B-token smoke target.",
+    "Avoid 3-way tensor parallelism for this grid."
+  ],
+  "partition_assumptions": {
+    "gpus_per_node": 3,
+    "gpus_total_visible": 30,
+    "max_walltime": "7-00:00:00",
+    "partition": "gpu_a40"
+  },
+  "schema_version": 1,
+  "stage_summary": {
+    "a40_init": {
+      "estimated_a40_gpu_hours": 0.0,
+      "rows": 4
+    },
+    "a40_pilot": {
+      "estimated_a40_gpu_hours": 145.38500000000005,
+      "rows": 20
+    },
+    "a40_smoke": {
+      "estimated_a40_gpu_hours": 7.27,
+      "rows": 8
+    },
+    "dryrun": {
+      "estimated_a40_gpu_hours": 0.0,
+      "rows": 3
+    },
+    "metadata": {
+      "estimated_a40_gpu_hours": 0.0,
+      "rows": 1
+    }
+  },
+  "study_id": "multilingual_moe_v1"
+}

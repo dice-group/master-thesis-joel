@@ -1,0 +1,1648 @@
+{
+  "corpus_manifest_id": "multilingual_moe_v1_hq_first_v0",
+  "fixed_policy": {
+    "data_is_not_an_experimental_axis": true,
+    "dedup_filters": "freeze before training; report manifest hash",
+    "language_sampling": "uniform over active K",
+    "quality_filters": "freeze before training; do not vary in phase 1",
+    "tokenizer": "64k multilingual SentencePiece"
+  },
+  "languages": [
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "afr_Latn",
+      "language_id": "af",
+      "short_code": "af",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "arb_Arab",
+      "language_id": "ar",
+      "short_code": "ar",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "bak_Cyrl",
+      "language_id": "ba",
+      "short_code": "ba",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "bam_Latn",
+      "language_id": "bm",
+      "short_code": "bm",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "ben_Beng",
+      "language_id": "bn",
+      "short_code": "bn",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "cat_Latn",
+      "language_id": "ca",
+      "short_code": "ca",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "ckb_Arab",
+      "language_id": "ckb",
+      "short_code": "ckb",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "cym_Latn",
+      "language_id": "cy",
+      "short_code": "cy",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "deu_Latn",
+      "language_id": "de",
+      "short_code": "de",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "ewe_Latn",
+      "language_id": "ee",
+      "short_code": "ee",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "ell_Grek",
+      "language_id": "el",
+      "short_code": "el",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "eng_Latn",
+      "language_id": "en",
+      "short_code": "en",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "spa_Latn",
+      "language_id": "es",
+      "short_code": "es",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "fas_Arab",
+      "language_id": "fa",
+      "short_code": "fa",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "fil_Latn",
+      "language_id": "fil",
+      "short_code": "fil",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "fra_Latn",
+      "language_id": "fr",
+      "short_code": "fr",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "gug_Latn",
+      "language_id": "gn",
+      "short_code": "gn",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "guj_Gujr",
+      "language_id": "gu",
+      "short_code": "gu",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [
+        "wikimedia/wikipedia",
+        "native_source_or_manual_inventory"
+      ],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": null,
+      "language_id": "ha",
+      "short_code": "ha",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "heb_Hebr",
+      "language_id": "he",
+      "short_code": "he",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "hin_Deva",
+      "language_id": "hi",
+      "short_code": "hi",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "hrv_Latn",
+      "language_id": "hr",
+      "short_code": "hr",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "ind_Latn",
+      "language_id": "id",
+      "short_code": "id",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "ita_Latn",
+      "language_id": "it",
+      "short_code": "it",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "jpn_Jpan",
+      "language_id": "ja",
+      "short_code": "ja",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "jav_Latn",
+      "language_id": "jv",
+      "short_code": "jv",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "kaz_Cyrl",
+      "language_id": "kk",
+      "short_code": "kk",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "kor_Hang",
+      "language_id": "ko",
+      "short_code": "ko",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "mar_Deva",
+      "language_id": "mr",
+      "short_code": "mr",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "zsm_Latn",
+      "language_id": "ms",
+      "short_code": "ms",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "mya_Mymr",
+      "language_id": "my",
+      "short_code": "my",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "nld_Latn",
+      "language_id": "nl",
+      "short_code": "nl",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "nob_Latn",
+      "language_id": "no",
+      "short_code": "no",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "gaz_Latn",
+      "language_id": "om",
+      "short_code": "om",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "pol_Latn",
+      "language_id": "pl",
+      "short_code": "pl",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "pbt_Arab",
+      "language_id": "ps",
+      "short_code": "ps",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "por_Latn",
+      "language_id": "pt",
+      "short_code": "pt",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "ron_Latn",
+      "language_id": "ro",
+      "short_code": "ro",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "rus_Cyrl",
+      "language_id": "ru",
+      "short_code": "ru",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "smo_Latn",
+      "language_id": "sm",
+      "short_code": "sm",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "swe_Latn",
+      "language_id": "sv",
+      "short_code": "sv",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "swh_Latn",
+      "language_id": "sw",
+      "short_code": "sw",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "tel_Telu",
+      "language_id": "te",
+      "short_code": "te",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "tha_Thai",
+      "language_id": "th",
+      "short_code": "th",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "tur_Latn",
+      "language_id": "tr",
+      "short_code": "tr",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "ukr_Cyrl",
+      "language_id": "uk",
+      "short_code": "uk",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "urd_Arab",
+      "language_id": "ur",
+      "short_code": "ur",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "vie_Latn",
+      "language_id": "vi",
+      "short_code": "vi",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "yor_Latn",
+      "language_id": "yo",
+      "short_code": "yo",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "cmn_Hani",
+      "language_id": "zh",
+      "short_code": "zh",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "ces_Latn",
+      "language_id": "ces_Latn",
+      "short_code": "ces",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "hun_Latn",
+      "language_id": "hun_Latn",
+      "short_code": "hun",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "dan_Latn",
+      "language_id": "dan_Latn",
+      "short_code": "dan",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "fin_Latn",
+      "language_id": "fin_Latn",
+      "short_code": "fin",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "slk_Latn",
+      "language_id": "slk_Latn",
+      "short_code": "slk",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "bul_Cyrl",
+      "language_id": "bul_Cyrl",
+      "short_code": "bul",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "bos_Latn",
+      "language_id": "bos_Latn",
+      "short_code": "bos",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "lit_Latn",
+      "language_id": "lit_Latn",
+      "short_code": "lit",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "slv_Latn",
+      "language_id": "slv_Latn",
+      "short_code": "slv",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "ekk_Latn",
+      "language_id": "ekk_Latn",
+      "short_code": "ekk",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "als_Latn",
+      "language_id": "als_Latn",
+      "short_code": "als",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "lvs_Latn",
+      "language_id": "lvs_Latn",
+      "short_code": "lvs",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "azj_Latn",
+      "language_id": "azj_Latn",
+      "short_code": "azj",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "tam_Taml",
+      "language_id": "tam_Taml",
+      "short_code": "tam",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "npi_Deva",
+      "language_id": "npi_Deva",
+      "short_code": "npi",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "mkd_Cyrl",
+      "language_id": "mkd_Cyrl",
+      "short_code": "mkd",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "srp_Cyrl",
+      "language_id": "srp_Cyrl",
+      "short_code": "srp",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "kat_Geor",
+      "language_id": "kat_Geor",
+      "short_code": "kat",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "mal_Mlym",
+      "language_id": "mal_Mlym",
+      "short_code": "mal",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "isl_Latn",
+      "language_id": "isl_Latn",
+      "short_code": "isl",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "glg_Latn",
+      "language_id": "glg_Latn",
+      "short_code": "glg",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "kan_Knda",
+      "language_id": "kan_Knda",
+      "short_code": "kan",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "ary_Arab",
+      "language_id": "ary_Arab",
+      "short_code": "ary",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "bel_Cyrl",
+      "language_id": "bel_Cyrl",
+      "short_code": "bel",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "hye_Armn",
+      "language_id": "hye_Armn",
+      "short_code": "hye",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "khk_Cyrl",
+      "language_id": "khk_Cyrl",
+      "short_code": "khk",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "khm_Khmr",
+      "language_id": "khm_Khmr",
+      "short_code": "khm",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "eus_Latn",
+      "language_id": "eus_Latn",
+      "short_code": "eus",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "lat_Latn",
+      "language_id": "lat_Latn",
+      "short_code": "lat",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "uzn_Cyrl",
+      "language_id": "uzn_Cyrl",
+      "short_code": "uzn",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "ory_Orya",
+      "language_id": "ory_Orya",
+      "short_code": "ory",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "uzn_Latn",
+      "language_id": "uzn_Latn",
+      "short_code": "uzn",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "nno_Latn",
+      "language_id": "nno_Latn",
+      "short_code": "nno",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "sin_Sinh",
+      "language_id": "sin_Sinh",
+      "short_code": "sin",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "som_Latn",
+      "language_id": "som_Latn",
+      "short_code": "som",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "kir_Cyrl",
+      "language_id": "kir_Cyrl",
+      "short_code": "kir",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "pan_Guru",
+      "language_id": "pan_Guru",
+      "short_code": "pan",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "arz_Arab",
+      "language_id": "arz_Arab",
+      "short_code": "arz",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "nrm_Latn",
+      "language_id": "nrm_Latn",
+      "short_code": "nrm",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "tgk_Cyrl",
+      "language_id": "tgk_Cyrl",
+      "short_code": "tgk",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "gle_Latn",
+      "language_id": "gle_Latn",
+      "short_code": "gle",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "srp_Latn",
+      "language_id": "srp_Latn",
+      "short_code": "srp",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "mlt_Latn",
+      "language_id": "mlt_Latn",
+      "short_code": "mlt",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "kmr_Latn",
+      "language_id": "kmr_Latn",
+      "short_code": "kmr",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "bew_Latn",
+      "language_id": "bew_Latn",
+      "short_code": "bew",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "amh_Ethi",
+      "language_id": "amh_Ethi",
+      "short_code": "amh",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "lao_Laoo",
+      "language_id": "lao_Laoo",
+      "short_code": "lao",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "ltz_Latn",
+      "language_id": "ltz_Latn",
+      "short_code": "ltz",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "fry_Latn",
+      "language_id": "fry_Latn",
+      "short_code": "fry",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    },
+    {
+      "fallback_sources": [],
+      "filters": [
+        "fixed_quality_filter_v0",
+        "fixed_dedup_filter_v0"
+      ],
+      "fineweb2_subset": "div_Thaa",
+      "language_id": "div_Thaa",
+      "short_code": "div",
+      "source_selection": "priority_order",
+      "split": {
+        "train": "source_default_train",
+        "validation": "heldout_per_language"
+      },
+      "target_quota": "runtime_uniform_D_tot_over_K"
+    }
+  ],
+  "schema_version": 1,
+  "sources_priority": [
+    {
+      "priority": 1,
+      "role": "native_hq_if_available",
+      "source_id": "native_high_quality"
+    },
+    {
+      "priority": 2,
+      "role": "hq_web_for_supported_languages",
+      "source_id": "epfml/FineWeb2-HQ"
+    },
+    {
+      "priority": 3,
+      "role": "curated_native_floor",
+      "source_id": "wikimedia/wikipedia"
+    },
+    {
+      "priority": 4,
+      "role": "coverage_backbone",
+      "source_id": "HuggingFaceFW/fineweb-2"
+    },
+    {
+      "priority": 5,
+      "role": "english_zh_ja_ar_capability_mix",
+      "source_id": "capability_anchors"
+    }
+  ],
+  "status": "frozen_for_config_generation",
+  "study_id": "multilingual_moe_v1",
+  "target_quota_expression": "D_t = D_tot / K",
+  "target_quota_policy": "uniform_per_active_language_at_runtime",
+  "unit": "tokens"
+}
