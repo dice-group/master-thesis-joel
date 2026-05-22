@@ -11,9 +11,12 @@
       "env": {
         "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
         "BRIDGE_SKIP_JIT_WARMUP": "1",
-        "TMPDIR": "/local/joeldag/tmp",
-        "TMP": "/local/joeldag/tmp",
-        "TEMP": "/local/joeldag/tmp"
+        "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/datasets",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/hub"
       }
     },
     "sample": {
@@ -103,6 +106,12 @@
           "recipe": "qwen3_dense_fair_t1_pretrain_config"
         },
         {
+          "id": "glm_dense_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "glm_dense_fair_t1_pretrain_config"
+        },
+        {
           "id": "qwen3_30b_a3b_moe_fair_t1",
           "kind": "megatron_bridge",
           "backend": "megatron_bridge",
@@ -137,6 +146,12 @@
           "kind": "megatron_bridge",
           "backend": "megatron_bridge",
           "recipe": "deepseek_v3_mla_moe_mtp_fair_t1_pretrain_config"
+        },
+        {
+          "id": "deepseek_v3_mla_moe_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "deepseek_v3_mla_moe_fair_t1_pretrain_config"
         }
       ]
     },
@@ -387,6 +402,15 @@
           "special_tokens": ["<|endoftext|>", "<|im_start|>", "<|im_end|>"]
         },
         {
+          "id": "glm_dense",
+          "family": "glm_like_byte_bpe",
+          "mode": "train_bpe",
+          "pre_tokenizer": "byte_level",
+          "vocab_size": 64000,
+          "model_vocab_size": 64000,
+          "special_tokens": ["<|endoftext|>", "<|system|>", "<|user|>", "<|assistant|>"]
+        },
+        {
           "id": "gemma3",
           "family": "gemma_like_sentencepiece_unigram",
           "mode": "train_unigram",
@@ -454,6 +478,10 @@
           "tokenizer_id": "qwen3"
         },
         {
+          "id": "glm_dense_fair_t1",
+          "tokenizer_id": "glm_dense"
+        },
+        {
           "id": "qwen3_30b_a3b_moe_fair_t1",
           "tokenizer_id": "qwen3"
         },
@@ -475,6 +503,10 @@
         },
         {
           "id": "deepseek_v3_mla_moe_mtp_fair_t1",
+          "tokenizer_id": "deepseek_mla_moe"
+        },
+        {
+          "id": "deepseek_v3_mla_moe_fair_t1",
           "tokenizer_id": "deepseek_mla_moe"
         }
       ]
@@ -526,10 +558,13 @@
         "NVTE_FLASH_ATTN": "0",
         "NVTE_FUSED_ATTN": "0",
         "NVTE_UNFUSED_ATTN": "1",
-        "UV_CACHE_DIR": "/local/joeldag/uv-cache",
-        "TMPDIR": "/local/joeldag/tmp",
-        "TMP": "/local/joeldag/tmp",
-        "TEMP": "/local/joeldag/tmp"
+        "UV_CACHE_DIR": "/scratch/hpc-prf-merlin/shared_cache/tmp/uv-cache",
+        "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/datasets",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/hub"
       }
     },
     "sample": {
@@ -798,9 +833,12 @@
       "env": {
         "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
         "BRIDGE_SKIP_JIT_WARMUP": "1",
-        "TMPDIR": "/local/joeldag/tmp",
-        "TMP": "/local/joeldag/tmp",
-        "TEMP": "/local/joeldag/tmp"
+        "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/datasets",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/hub"
       }
     },
     "sample": {
@@ -954,9 +992,12 @@
       "env": {
         "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
         "BRIDGE_SKIP_JIT_WARMUP": "1",
-        "TMPDIR": "/local/joeldag/tmp",
-        "TMP": "/local/joeldag/tmp",
-        "TEMP": "/local/joeldag/tmp"
+        "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/datasets",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/hub"
       }
     },
     "sample": {

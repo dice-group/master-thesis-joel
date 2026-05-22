@@ -178,6 +178,20 @@
           ]
         },
         {
+          "id": "glm_dense_bpe_t15",
+          "family": "glm_like_byte_bpe",
+          "mode": "train_bpe",
+          "pre_tokenizer": "byte_level",
+          "vocab_size": 128000,
+          "model_vocab_size": 128000,
+          "special_tokens": [
+            "<|endoftext|>",
+            "<|system|>",
+            "<|user|>",
+            "<|assistant|>"
+          ]
+        },
+        {
           "id": "qwen3_30b_a3b_bpe_t15",
           "family": "qwen3_like_byte_bpe",
           "mode": "train_bpe",
@@ -321,6 +335,16 @@
           }
         },
         {
+          "id": "glm_dense_fair_t15",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "glm_dense_fair_t15_pretrain_config",
+          "tokenizer_id": "glm_dense_bpe_t15",
+          "train": {
+            "micro_batch_size": 2
+          }
+        },
+        {
           "id": "qwen3_30b_a3b_moe_fair_t15",
           "kind": "megatron_bridge",
           "backend": "megatron_bridge",
@@ -366,6 +390,13 @@
           "kind": "megatron_bridge",
           "backend": "megatron_bridge",
           "recipe": "deepseek_v3_mla_moe_mtp_fair_t15_pretrain_config",
+          "tokenizer_id": "deepseek_v3_bpe_t15"
+        },
+        {
+          "id": "deepseek_v3_mla_moe_fair_t15",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "deepseek_v3_mla_moe_fair_t15_pretrain_config",
           "tokenizer_id": "deepseek_v3_bpe_t15"
         }
       ]
@@ -432,6 +463,12 @@
           }
         },
         {
+          "id": "glm_dense_fair_t15",
+          "train": {
+            "micro_batch_size": 1
+          }
+        },
+        {
           "id": "qwen3_30b_a3b_moe_fair_t15",
           "train": {
             "micro_batch_size": 1
@@ -463,6 +500,12 @@
         },
         {
           "id": "deepseek_v3_mla_moe_mtp_fair_t15",
+          "train": {
+            "micro_batch_size": 1
+          }
+        },
+        {
+          "id": "deepseek_v3_mla_moe_fair_t15",
           "train": {
             "micro_batch_size": 1
           }
