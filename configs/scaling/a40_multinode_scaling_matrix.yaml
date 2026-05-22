@@ -476,7 +476,183 @@ stages:
           - model.moe_permute_fusion=true
           - model.gradient_accumulation_fusion=true
           - model.recompute_granularity=selective
-          - model.recompute_modules=[moe_act]
+          - model.recompute_modules=['moe_act']
+          - train.manual_gc=true
+          - train.manual_gc_interval=100
+
+  mfu30_generic_moe_high_active_rescue2:
+    mfu_gate_pct: 30.0
+    families: [generic_moe]
+    scales: [1b3]
+    gpus: [6]
+    train_iters: 80
+    warmup_iters: 16
+    log_interval: 8
+    time: "03:00:00"
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    variants:
+      - label: generic_1b3_e4_ep2_g6_mbs1_gbs96_selective_fixed
+        family: generic_moe
+        scale: 1b3
+        gpus: [6]
+        micro_batch_size: 1
+        global_batch_size: 96
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - model.moe_token_dispatcher_type=alltoall
+          - model.sequence_parallel=true
+          - model.moe_grouped_gemm=true
+          - model.moe_permute_fusion=true
+          - model.gradient_accumulation_fusion=true
+          - model.recompute_granularity=selective
+          - model.recompute_modules=['moe_act']
+          - train.manual_gc=true
+          - train.manual_gc_interval=100
+      - label: generic_1b3_e4_ep2_g6_mbs1_gbs120_selective_fixed
+        family: generic_moe
+        scale: 1b3
+        gpus: [6]
+        micro_batch_size: 1
+        global_batch_size: 120
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - model.moe_token_dispatcher_type=alltoall
+          - model.sequence_parallel=true
+          - model.moe_grouped_gemm=true
+          - model.moe_permute_fusion=true
+          - model.gradient_accumulation_fusion=true
+          - model.recompute_granularity=selective
+          - model.recompute_modules=['moe_act']
+          - train.manual_gc=true
+          - train.manual_gc_interval=100
+
+  mfu30_generic_moe_high_active_fitdown:
+    mfu_gate_pct: 30.0
+    families: [generic_moe]
+    scales: [1b27_active, 1b2_active]
+    gpus: [6]
+    train_iters: 80
+    warmup_iters: 16
+    log_interval: 8
+    time: "03:00:00"
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    variants:
+      - label: generic_1b27_e4_ep2_g6_mbs1_gbs96
+        family: generic_moe
+        scale: 1b27_active
+        gpus: [6]
+        micro_batch_size: 1
+        global_batch_size: 96
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides: *generic_moe_1b3_e4_base_overrides
+      - label: generic_1b27_e4_ep2_g6_mbs1_gbs192
+        family: generic_moe
+        scale: 1b27_active
+        gpus: [6]
+        micro_batch_size: 1
+        global_batch_size: 192
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides: *generic_moe_1b3_e4_base_overrides
+      - label: generic_1b2_e4_ep2_g6_mbs1_gbs96
+        family: generic_moe
+        scale: 1b2_active
+        gpus: [6]
+        micro_batch_size: 1
+        global_batch_size: 96
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides: *generic_moe_1b3_e4_base_overrides
+      - label: generic_1b2_e4_ep2_g6_mbs1_gbs192
+        family: generic_moe
+        scale: 1b2_active
+        gpus: [6]
+        micro_batch_size: 1
+        global_batch_size: 192
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides: *generic_moe_1b3_e4_base_overrides
+
+  mfu30_generic_moe_high_active_narrow:
+    mfu_gate_pct: 30.0
+    families: [generic_moe]
+    scales: [1b18_narrow_active, 1b1_narrow_active]
+    gpus: [6]
+    train_iters: 80
+    warmup_iters: 16
+    log_interval: 8
+    time: "03:00:00"
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    variants:
+      - label: generic_1b18n_e4_ep2_g6_mbs1_gbs192
+        family: generic_moe
+        scale: 1b18_narrow_active
+        gpus: [6]
+        micro_batch_size: 1
+        global_batch_size: 192
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides: *generic_moe_1b3_e4_base_overrides
+      - label: generic_1b1n_e4_ep2_g6_mbs1_gbs192
+        family: generic_moe
+        scale: 1b1_narrow_active
+        gpus: [6]
+        micro_batch_size: 1
+        global_batch_size: 192
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides: *generic_moe_1b3_e4_base_overrides
+
+  mfu30_generic_moe_high_active_narrow_recompute:
+    mfu_gate_pct: 30.0
+    families: [generic_moe]
+    scales: [1b1_narrow_active]
+    gpus: [6]
+    train_iters: 80
+    warmup_iters: 16
+    log_interval: 8
+    time: "03:00:00"
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    variants:
+      - label: generic_1b1n_e4_ep2_g6_mbs1_gbs192_recompute_moe
+        family: generic_moe
+        scale: 1b1_narrow_active
+        gpus: [6]
+        micro_batch_size: 1
+        global_batch_size: 192
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - model.moe_token_dispatcher_type=alltoall
+          - model.sequence_parallel=true
+          - model.moe_grouped_gemm=true
+          - model.moe_permute_fusion=true
+          - model.gradient_accumulation_fusion=true
+          - model.recompute_granularity=selective
+          - model.recompute_modules=['moe']
+          - train.manual_gc=true
+          - train.manual_gc_interval=100
+      - label: generic_1b1n_e4_ep2_g6_mbs1_gbs192_recompute_moe_coreattn
+        family: generic_moe
+        scale: 1b1_narrow_active
+        gpus: [6]
+        micro_batch_size: 1
+        global_batch_size: 192
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - model.moe_token_dispatcher_type=alltoall
+          - model.sequence_parallel=true
+          - model.moe_grouped_gemm=true
+          - model.moe_permute_fusion=true
+          - model.gradient_accumulation_fusion=true
+          - model.recompute_granularity=selective
+          - model.recompute_modules=['moe','core_attn']
           - train.manual_gc=true
           - train.manual_gc_interval=100
 
