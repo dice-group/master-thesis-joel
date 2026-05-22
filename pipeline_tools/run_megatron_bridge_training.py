@@ -172,9 +172,37 @@ def _srun_cmd(nnodes: int, extra_args: list[str], inner_cmd: str) -> list[str]:
         "1",
         *extra_args,
         "bash",
-        "-lc",
+        "-c",
         inner_cmd,
     ]
+
+
+def _export_runtime_env(env: dict[str, str]) -> str:
+    keys = [
+        "PATH",
+        "LD_LIBRARY_PATH",
+        "PYTHONPATH",
+        "CONDA_PREFIX",
+        "CONDA_DEFAULT_ENV",
+        "CUDA_HOME",
+        "CUDA_PATH",
+        "CUDA_VISIBLE_DEVICES",
+        "MASTER_ADDR",
+        "MASTER_PORT",
+    ]
+    exports = []
+    for key in keys:
+        value = str(env.get(key, "")).strip()
+        if value:
+            exports.append(f"export {key}={shlex.quote(value)}")
+    return "; ".join(exports)
+
+
+def _with_runtime_env(inner_cmd: str, env: dict[str, str]) -> str:
+    exports = _export_runtime_env(env)
+    if not exports:
+        return inner_cmd
+    return f"{exports}; {inner_cmd}"
 
 
 def _launcher_python_cmd(args: argparse.Namespace) -> list[str]:
@@ -241,6 +269,7 @@ def _run_cuda_preflight(
         if nnodes > 1:
             inner = " ".join(shlex.quote(item) for item in preflight_cmd)
             inner = f"cd {shlex.quote(str(bridge_root))} && {inner}"
+            inner = _with_runtime_env(inner, env)
             subprocess.run(
                 _srun_cmd(nnodes, srun_args, inner),
                 check=True,
@@ -400,6 +429,7 @@ def main() -> int:
             for item in cmd
         )
         inner_cmd = f"cd {shlex.quote(str(bridge_root))} && {inner_cmd}"
+        inner_cmd = _with_runtime_env(inner_cmd, env)
         srun_cmd = _srun_cmd(nnodes, srun_args, inner_cmd)
         subprocess.run(srun_cmd, check=True, cwd=str(bridge_root), env=env)
     else:

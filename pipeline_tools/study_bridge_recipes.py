@@ -161,6 +161,13 @@ FAIR_TIER_ARCH_SPECS = {
             "num_attention_heads": 8,
             "num_query_groups": 4,
         },
+        "glm_dense": {
+            "num_layers": 8,
+            "hidden_size": 512,
+            "ffn_hidden_size": 1536,
+            "num_attention_heads": 8,
+            "num_query_groups": 4,
+        },
         "qwen3_moe": {
             "num_layers": 4,
             "hidden_size": 512,
@@ -211,6 +218,13 @@ FAIR_TIER_ARCH_SPECS = {
             "num_attention_heads": 14,
             "num_query_groups": 7,
         },
+        "glm_dense": {
+            "num_layers": 16,
+            "hidden_size": 768,
+            "ffn_hidden_size": 2048,
+            "num_attention_heads": 12,
+            "num_query_groups": 6,
+        },
         "qwen3_moe": {
             "num_layers": 4,
             "hidden_size": 896,
@@ -256,6 +270,13 @@ FAIR_TIER_ARCH_SPECS = {
         },
         "qwen3_dense": {
             "num_layers": 38,
+            "hidden_size": 1024,
+            "ffn_hidden_size": 3072,
+            "num_attention_heads": 16,
+            "num_query_groups": 8,
+        },
+        "glm_dense": {
+            "num_layers": 32,
             "hidden_size": 1024,
             "ffn_hidden_size": 3072,
             "num_attention_heads": 16,
@@ -318,6 +339,13 @@ FAIR_TIER_ARCH_SPECS = {
             "num_layers": 12,
             "hidden_size": 1536,
             "ffn_hidden_size": 12288,
+            "num_attention_heads": 24,
+            "num_query_groups": 12,
+        },
+        "glm_dense": {
+            "num_layers": 24,
+            "hidden_size": 1536,
+            "ffn_hidden_size": 4096,
             "num_attention_heads": 24,
             "num_query_groups": 12,
         },
@@ -475,6 +503,42 @@ def _qwen3_dense_config(spec: dict[str, int]) -> ConfigContainer:
         hidden_dropout=0.0,
         attention_dropout=0.0,
         share_embeddings_and_output_weights=True,
+        should_pad_vocab=True,
+        tensor_model_parallel_size=1,
+        pipeline_model_parallel_size=1,
+        context_parallel_size=1,
+        sequence_parallel=False,
+        init_method_std=0.02,
+        transformer_impl="local",
+        cuda_graph_impl="none",
+        cross_entropy_loss_fusion=False,
+    )
+    return _finish_qwen_tokenized_local_config(cfg)
+
+
+def _glm_dense_config(spec: dict[str, int]) -> ConfigContainer:
+    cfg = vanilla_gpt_pretrain_config()
+    cfg.model = GPTModelProvider(
+        num_layers=spec["num_layers"],
+        hidden_size=spec["hidden_size"],
+        ffn_hidden_size=spec["ffn_hidden_size"],
+        num_attention_heads=spec["num_attention_heads"],
+        num_query_groups=spec["num_query_groups"],
+        kv_channels=_kv_channels(spec),
+        vocab_size=151552,
+        seq_length=4096,
+        position_embedding_type="rope",
+        rotary_base=10000,
+        normalization="RMSNorm",
+        layernorm_epsilon=1e-6,
+        activation_func=F.silu,
+        gated_linear_unit=True,
+        add_bias_linear=False,
+        add_qkv_bias=False,
+        qk_layernorm=True,
+        hidden_dropout=0.0,
+        attention_dropout=0.0,
+        share_embeddings_and_output_weights=False,
         should_pad_vocab=True,
         tensor_model_parallel_size=1,
         pipeline_model_parallel_size=1,
@@ -1362,6 +1426,12 @@ for _tier_name in FAIR_TIER_SPECS:
         "qwen3_dense",
         _qwen3_dense_config,
     )
+    globals()[f"glm_dense_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(
+        f"glm_dense_fair_{_tier_name}_pretrain_config",
+        _tier_name,
+        "glm_dense",
+        _glm_dense_config,
+    )
     globals()[f"qwen3_30b_a3b_moe_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(
         f"qwen3_30b_a3b_moe_fair_{_tier_name}_pretrain_config",
         _tier_name,
@@ -1398,6 +1468,12 @@ for _tier_name in FAIR_TIER_SPECS:
         "mla_moe",
         lambda spec: _mla_moe_fair_config(spec, kimi_style=False, include_mtp=True),
     )
+    globals()[f"deepseek_v3_mla_moe_fair_{_tier_name}_pretrain_config"] = _make_fair_recipe(
+        f"deepseek_v3_mla_moe_fair_{_tier_name}_pretrain_config",
+        _tier_name,
+        "mla_moe",
+        lambda spec: _mla_moe_fair_config(spec, kimi_style=False, include_mtp=False),
+    )
 
 
 def _make_scaling_recipe(name: str, scale_label: str, arch_key: str, builder):
@@ -1418,12 +1494,14 @@ _SCALING_BUILDERS = {
     "dense": _generic_dense_gpt_config,
     "generic_moe": _generic_moe_gpt_config,
     "qwen3_dense": _qwen3_dense_config,
+    "glm_dense": _glm_dense_config,
     "qwen3_moe_small": lambda spec: _qwen3_moe_fair_config(spec, topk_key="qwen_moe_topk_small"),
     "qwen3_moe_large": lambda spec: _qwen3_moe_fair_config(spec, topk_key="qwen_moe_topk_large"),
     "gemma3": _gemma3_fair_config,
     "nemotron_hybrid": _nemotron_hybrid_fair_config,
     "kimi_mla_moe": lambda spec: _mla_moe_fair_config(spec, kimi_style=True, include_mtp=False),
     "deepseek_mla_moe_mtp": lambda spec: _mla_moe_fair_config(spec, kimi_style=False, include_mtp=True),
+    "deepseek_mla_moe": lambda spec: _mla_moe_fair_config(spec, kimi_style=False, include_mtp=False),
 }
 
 

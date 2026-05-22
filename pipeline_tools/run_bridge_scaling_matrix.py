@@ -69,6 +69,7 @@ class ProbeRow:
     run_id: str
     extra_overrides: tuple[str, ...]
     extra_env: tuple[tuple[str, str], ...]
+    extra_sbatch_flags: tuple[str, ...]
     preflight_cuda: bool
     srun_args: tuple[str, ...]
 
@@ -248,6 +249,13 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                     for source in (variant.get("env", {}),):
                         if isinstance(source, dict):
                             env_items.update({str(k): str(v) for k, v in source.items()})
+                    extra_sbatch_flags: list[str] = []
+                    for source in (
+                        defaults.get("extra_sbatch_flags", []),
+                        stage_cfg.get("extra_sbatch_flags", []),
+                        variant.get("extra_sbatch_flags", []),
+                    ):
+                        extra_sbatch_flags.extend(str(item) for item in _as_list(source) if str(item).strip())
                     rows.append(
                         ProbeRow(
                             stage=stage,
@@ -273,6 +281,7 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                             run_id=row_run_id,
                             extra_overrides=tuple(str(item) for item in variant.get("overrides", []) if str(item).strip()),
                             extra_env=tuple(env_items.items()),
+                            extra_sbatch_flags=tuple(extra_sbatch_flags),
                             preflight_cuda=bool(launch_cfg.get("preflight_cuda", False)),
                             srun_args=tuple(str(item) for item in launch_cfg.get("srun_args", []) if str(item).strip()),
                         )
@@ -306,6 +315,7 @@ def _resource_override(base_profile: dict[str, Any], row: ProbeRow) -> dict[str,
     executor = dict(base_profile.get("executor", {})) if isinstance(base_profile.get("executor", {}), dict) else {}
     extra_flags = [str(item) for item in executor.get("extra_sbatch_flags", []) if str(item).strip()]
     extra_flags = [flag for flag in extra_flags if not flag.startswith("--nodes") and not flag.startswith("--ntasks")]
+    extra_flags.extend(row.extra_sbatch_flags)
     extra_flags.append(f"--nodes={row.num_nodes}")
     if row.num_nodes > 1:
         extra_flags.append("--ntasks-per-node=1")
@@ -477,7 +487,33 @@ def _run_pipeline(
     return int(proc.returncode)
 
 
-def _summarize(row: ProbeRow, row_root: Path) -> dict[str, str]:
+def _hardware_label(matrix: dict[str, Any]) -> str:
+    value = str(matrix.get("hardware", "")).strip()
+    if value:
+        return value
+    defaults = matrix.get("defaults", {}) if isinstance(matrix.get("defaults", {}), dict) else {}
+    return str(defaults.get("hardware", "")).strip()
+
+
+def _peak_tflops_per_gpu(matrix: dict[str, Any]) -> float:
+    defaults = matrix.get("defaults", {}) if isinstance(matrix.get("defaults", {}), dict) else {}
+    raw = matrix.get("peak_tflops_per_gpu", defaults.get("peak_tflops_per_gpu", 312.0))
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return 312.0
+
+
+def _mfu_gate_pct(matrix: dict[str, Any]) -> float:
+    defaults = matrix.get("defaults", {}) if isinstance(matrix.get("defaults", {}), dict) else {}
+    raw = matrix.get("mfu_gate_pct", defaults.get("mfu_gate_pct", 30.0))
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return 30.0
+
+
+def _summarize(row: ProbeRow, row_root: Path, matrix: dict[str, Any]) -> dict[str, str]:
     out_csv = row_root / "throughput.csv"
     cmd = [
         sys.executable,
@@ -488,6 +524,8 @@ def _summarize(row: ProbeRow, row_root: Path) -> dict[str, str]:
         str(row.seq_length),
         "--warmup-iters",
         str(row.warmup_iters),
+        "--peak-tflops-per-gpu",
+        str(_peak_tflops_per_gpu(matrix)),
         "--output-csv",
         str(out_csv),
     ]
@@ -522,7 +560,13 @@ def _classify_failure(row_root: Path, exit_code: int, metrics: dict[str, str]) -
     return "failed"
 
 
-def _write_result(row: ProbeRow, row_root: Path, exit_code: int, metrics: dict[str, str]) -> dict[str, Any]:
+def _write_result(
+    row: ProbeRow,
+    row_root: Path,
+    exit_code: int,
+    metrics: dict[str, str],
+    matrix: dict[str, Any],
+) -> dict[str, Any]:
     metadata = as_metadata_row(row.family, row.scale_label)
     raw_status = _classify_failure(row_root, exit_code, metrics)
     num_experts = int(
@@ -535,6 +579,8 @@ def _write_result(row: ProbeRow, row_root: Path, exit_code: int, metrics: dict[s
     result: dict[str, Any] = {
         **metadata,
         "run_id": row.run_id,
+        "hardware": _hardware_label(matrix),
+        "peak_tflops_per_gpu": _peak_tflops_per_gpu(matrix),
         "stage": row.stage,
         "variant_label": row.variant_label,
         "num_gpus": row.num_gpus,
@@ -556,12 +602,12 @@ def _write_result(row: ProbeRow, row_root: Path, exit_code: int, metrics: dict[s
         "row_root": str(row_root),
     }
     result.update(metrics)
-    result["mfu_gate_pct"] = 30.0
+    result["mfu_gate_pct"] = _mfu_gate_pct(matrix)
     try:
         mfu_pct = float(result.get("mean_mfu_pct_of_peak", "") or 0.0)
     except ValueError:
         mfu_pct = 0.0
-    result["promotion_status"] = "promote" if result["status"] == "ok" and mfu_pct >= 30.0 else "hold"
+    result["promotion_status"] = "promote" if result["status"] == "ok" and mfu_pct >= result["mfu_gate_pct"] else "hold"
     for budget in (12_000_000_000, 100_000_000_000):
         key = f"estimated_{budget // 1_000_000_000}b_gpu_hours"
         try:
@@ -632,15 +678,23 @@ def _write_promotion_report(path: Path, rows: list[dict[str, Any]]) -> None:
         row
         for row in ok_rows
         if str(row.get("promotion_status", "")) == "promote"
-        or float(row.get("mean_mfu_pct_of_peak", "") or 0.0) >= 30.0
+        or float(row.get("mean_mfu_pct_of_peak", "") or 0.0) >= float(row.get("mfu_gate_pct", "") or 30.0)
     ]
     promoted.sort(key=lambda row: float(row.get("mean_mfu_pct_of_peak", "") or 0.0), reverse=True)
+    hardware_labels = sorted({str(row.get("hardware", "")).strip() for row in rows if str(row.get("hardware", "")).strip()})
+    hardware_text = ", ".join(hardware_labels) if hardware_labels else "unspecified"
+    peak_values = sorted({str(row.get("peak_tflops_per_gpu", "")).strip() for row in rows if str(row.get("peak_tflops_per_gpu", "")).strip()})
+    peak_text = ", ".join(peak_values) if peak_values else "312.0"
+    gate_values = sorted({str(row.get("mfu_gate_pct", "")).strip() for row in rows if str(row.get("mfu_gate_pct", "")).strip()})
+    gate_text = ", ".join(gate_values) if gate_values else "30.0"
     lines = [
         "# Throughput Scaling Promotion Report",
         "",
         f"Generated rows: {len(rows)} (excluding {len(rows) - len(non_diag_rows)} launch_diag)",
         f"Passing rows: {len(ok_rows)}",
-        f"MFU promotion gate: 30.0% of A100 BF16 peak",
+        f"Hardware: {hardware_text}",
+        f"MFU denominator TFLOP/s/GPU: {peak_text}",
+        f"MFU promotion gate: {gate_text}% of configured hardware peak",
         f"Promoted rows: {len(promoted)}",
         "",
         "## MFU Gate Passes",
@@ -699,10 +753,12 @@ def _write_promotion_report(path: Path, rows: list[dict[str, Any]]) -> None:
             if status != "ok":
                 blockers[status] = blockers.get(status, 0) + 1
         blocker = max(blockers, key=blockers.get) if blockers else ""
-        if best_mfu >= 30.0:
+        gate = float(best.get("mfu_gate_pct", "") or 30.0) if best else 30.0
+        tune_gate = max(0.0, gate - 5.0)
+        if best_mfu >= gate:
             status = "promote"
             action = "real-data confirmation"
-        elif best_mfu >= 25.0:
+        elif best_mfu >= tune_gate:
             status = "tune"
             action = "focused MFU sweep"
         elif fam_ok:
@@ -889,8 +945,8 @@ def main() -> int:
             dry_run=args.dry_run,
             force=args.force,
         )
-        metrics = _summarize(row, row_root) if not args.dry_run else {}
-        result = _write_result(row, row_root, exit_code, metrics)
+        metrics = _summarize(row, row_root, matrix) if not args.dry_run else {}
+        result = _write_result(row, row_root, exit_code, metrics, matrix)
         return row, result
 
     parallelism = max(1, int(args.parallelism))
