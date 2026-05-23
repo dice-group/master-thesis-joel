@@ -208,6 +208,29 @@ def _with_runtime_env(inner_cmd: str, env: dict[str, str]) -> str:
     return f"{exports}; {inner_cmd}"
 
 
+def _with_nsys_profile(cmd: list[str], args: argparse.Namespace, output_dir: Path) -> list[str]:
+    if not bool(args.nsys_profile):
+        return cmd
+    nsys_dir = Path(args.nsys_output_dir).resolve() if args.nsys_output_dir else output_dir / "nsys"
+    nsys_dir.mkdir(parents=True, exist_ok=True)
+    report_base = nsys_dir / "profile"
+    nsys_cmd = [
+        "nsys",
+        "profile",
+        "-s",
+        "none",
+        "-t",
+        str(args.nsys_trace or "cuda,nvtx,osrt"),
+        "--force-overwrite=true",
+        "--capture-range=cudaProfilerApi",
+        "--capture-range-end=stop",
+        "-o",
+        str(report_base),
+    ]
+    nsys_cmd.extend(str(item) for item in args.nsys_extra_arg if str(item).strip())
+    return nsys_cmd + cmd
+
+
 def _launcher_python_cmd(args: argparse.Namespace) -> list[str]:
     if args.launcher == "uv":
         return ["uv", "run", "--no-sync", "python"]
@@ -315,6 +338,10 @@ def main() -> int:
     parser.add_argument("--preflight-cuda", action="store_true")
     parser.add_argument("--srun-arg", action="append", default=[])
     parser.add_argument("--extra-override", action="append", default=[])
+    parser.add_argument("--nsys-profile", action="store_true")
+    parser.add_argument("--nsys-output-dir", default="")
+    parser.add_argument("--nsys-trace", default="cuda,nvtx,osrt")
+    parser.add_argument("--nsys-extra-arg", action="append", default=[])
     args = parser.parse_args()
 
     bridge_root = Path(args.bridge_root).resolve()
@@ -392,6 +419,7 @@ def main() -> int:
         overrides_path.write_text(json.dumps(json_overrides, indent=2) + "\n", encoding="utf-8")
         cmd.extend(["--overrides-json", str(overrides_path)])
     cmd.extend(str(item) for item in args.extra_override)
+    cmd = _with_nsys_profile(cmd, args, output_dir)
 
     env = dict(os.environ)
     env["NEMO_EXPERIMENTS_DIR"] = str(output_dir / "nemo_experiments")

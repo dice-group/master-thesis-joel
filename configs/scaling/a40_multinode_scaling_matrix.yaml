@@ -1261,6 +1261,100 @@ stages:
           - model.overlap_moe_expert_parallel_comm=true
           - model.moe_shared_expert_overlap=false
 
+  moe_bottleneck_profile_probe:
+    families: [qwen3_235b_a22b_moe]
+    scales: [600m_active]
+    gpus: [3]
+    train_iters: 80
+    warmup_iters: 16
+    log_interval: 8
+    micro_batch_size: 2
+    multi_gpu_micro_batch_size: 2
+    time: "02:30:00"
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    overrides:
+      - model.gradient_accumulation_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_per_layer_logging=true
+      - model.overlap_moe_expert_parallel_comm=true
+      - model.delay_wgrad_compute=true
+      - model.moe_shared_expert_overlap=false
+      - logger.log_timers_to_tensorboard=true
+      - logger.tensorboard_dir={row_root}/runs/tb_logs
+      - logger.tensorboard_log_interval=8
+    variants:
+      - label: baseline_no_profile
+        global_batch_size: 72
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 3, etp: 1}
+      - label: nsys_all_ranks
+        global_batch_size: 72
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 3, etp: 1}
+        launch:
+          nsys_profile: true
+          nsys_output_dir: "{row_root}/runs/nsys"
+          nsys_trace: [cuda, nvtx, osrt]
+        overrides:
+          - profiling.use_nsys_profiler=true
+          - profiling.profile_step_start=24
+          - profiling.profile_step_end=28
+          - profiling.profile_ranks=[0,1,2]
+          - profiling.record_shapes=true
+      - label: pytorch_memory_all_ranks
+        global_batch_size: 72
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 3, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=24
+          - profiling.profile_step_end=28
+          - profiling.profile_ranks=[0,1,2]
+          - profiling.record_memory_history=true
+          - profiling.memory_snapshot_path={row_root}/runs/memory_snapshot.pickle
+          - profiling.pytorch_profiler_collect_shapes=true
+          - profiling.record_shapes=true
+
+  moe_ep1_replication_probe:
+    families: [qwen3_235b_a22b_moe]
+    scales: [600m_active]
+    gpus: [3]
+    train_iters: 80
+    warmup_iters: 16
+    log_interval: 8
+    micro_batch_size: 2
+    multi_gpu_micro_batch_size: 2
+    time: "02:30:00"
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    overrides:
+      - ddp.use_distributed_optimizer=true
+      - optimizer.use_distributed_optimizer=true
+      - model.gradient_accumulation_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_per_layer_logging=true
+      - logger.log_timers_to_tensorboard=true
+      - logger.tensorboard_dir={row_root}/runs/tb_logs
+      - logger.tensorboard_log_interval=8
+    variants:
+      - label: ep1_replicated_no_profile
+        global_batch_size: 72
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: ep1_replicated_nsys_all_ranks
+        global_batch_size: 72
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        launch:
+          nsys_profile: true
+          nsys_output_dir: "{row_root}/runs/nsys"
+          nsys_trace: [cuda, nvtx, osrt]
+        overrides:
+          - profiling.use_nsys_profiler=true
+          - profiling.profile_step_start=24
+          - profiling.profile_step_end=28
+          - profiling.profile_ranks=[0,1,2]
+          - profiling.record_shapes=true
+
   moe_dispatcher_sweep:
     families:
       - qwen3_235b_a22b_moe

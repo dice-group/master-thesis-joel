@@ -122,14 +122,14 @@ Use the cross-project research vault for durable notes that should survive
 individual agent sessions:
 
 ```text
-/local/joeldag/repos/research-vault
+/scratch/hpc-prf-merlin/joel/multilingual-llm-research-vault
 ```
 
 After meaningful research, corpus-planning, debugging, experiment-design, or
 run-analysis work, write a compact session summary to:
 
 ```text
-/local/joeldag/repos/research-vault/000 Inbox/Agent Sessions/
+/scratch/hpc-prf-merlin/joel/multilingual-llm-research-vault/000 Inbox/Agent Sessions/
 ```
 
 Prefer summaries over full transcripts. Include the repo path, task, decisions,

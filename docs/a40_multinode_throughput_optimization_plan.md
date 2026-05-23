@@ -58,11 +58,38 @@ The A40 study uses these repo entrypoints:
 - aggregate outputs: `outputs/pipeline_runs/a40_multinode_throughput_<date>/analysis/`
   and the focused result run
   `outputs/pipeline_runs/a40_mfu_push_20260522/analysis/`,
-  and the MoE-focused result run
-  `outputs/pipeline_runs/a40_moe_push_20260522/analysis/`
+  the MoE-focused result run
+  `outputs/pipeline_runs/a40_moe_push_20260522/analysis/`,
+  and the MoE EP=1 replication probe
+  `outputs/pipeline_runs/a40_moe_ep1_replication_20260523/analysis/`
 
 The A40 base profile extends the existing Noctua2 scaling fixture and changes
 only hardware/QoS-facing fields. The matrix owns the experiment design.
+
+## MoE EP=1 Finding
+
+Status as of 2026-05-23: for the Qwen3 235B-A22B-style `600m_active` MoE
+probe on one 3x A40 node, `EP=1` is better than `EP=3`.
+
+Canonical run directory:
+
+```text
+outputs/pipeline_runs/a40_moe_ep1_replication_20260523/
+```
+
+| variant | TP | PP | CP | EP | DP | MFU | TFLOP/s/GPU | tok/s | max alloc |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `baseline_no_profile` | 1 | 1 | 1 | 3 | 3 | 25.70% | 38.47 | 37064.61 | 31.40 GB |
+| `ep1_replicated_no_profile` | 1 | 1 | 1 | 1 | 3 | 30.14% | 45.11 | 43284.12 | 31.43 GB |
+
+The Nsys comparison confirms the reason:
+
+- `EP=3`: NCCL kernels were `33.0%` of GPU kernel time, about `39.0s`.
+- `EP=1`: NCCL kernels fell to `4.1%`, about `3.7s`.
+
+Interpretation: for this scale, the experts are small enough to replicate on
+each A40. Expert parallelism mostly adds MoE token-dispatch communication, so
+use `EP=1` unless memory forces sharding.
 
 ## Result Snapshot: >40% MFU Reached
 
