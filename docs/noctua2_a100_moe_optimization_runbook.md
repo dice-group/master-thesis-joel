@@ -1,25 +1,26 @@
 # Noctua2 A100 MoE Optimization Runbook
 
-Current promoted A100 baseline, as of 2026-05-23:
+Current promoted A100 baseline, as of 2026-05-24:
 
 ```text
-stage: mfu_winner_comm_nextpass
-variant: ep2_mbs2_conn8_overlap_delay
+stage: mfu_winner_bottleneck_nextpass
+variant: ep2_mbs2_rope_bias_norm_fusions
 scale: 1b3
 parallelism: TP1 PP1 CP1 EP2 ETP1, DP4 EDP2
 batching: MBS2, GBS192, sequence length 4096
 MoE: 8 experts, topk1, capacity_factor 1.0, no expert input padding
 loss: Transformer Engine fused cross entropy
 communication: CUDA_DEVICE_MAX_CONNECTIONS=8, overlap+delay-wgrad enabled
-result: 107.09 TFLOP/s/GPU, 34.32% A100 MFU, 132174.56 median tok/s
+extra fusions: RoPE, bias/dropout, persistent norm, masked softmax
+result: 114.56 TFLOP/s/GPU, 36.72% A100 MFU, 141570.64 median tok/s
 ```
 
 Keep this as the A100 baseline unless a lower-capacity validation run proves
 comparable validation loss and acceptable dropped-assignment metrics, or a
-future CUDA-graph/profiled attention run beats it cleanly. The A40
+future profiled run beats it cleanly. The A40
 `capacity_factor=0.55` result is documented as a benchmark upper bound, not a
-direct A100 replacement. The prior A100 baseline was `105.34` TFLOP/s/GPU,
-`33.76%` MFU with the same model shape and `CUDA_DEVICE_MAX_CONNECTIONS=1`.
+direct A100 replacement. The prior A100 comm-sweep baseline was `107.09`
+TFLOP/s/GPU, `34.32%` MFU without the extra fusion overrides.
 
 This runbook prepares the A100 continuation of the A40 MoE throughput work
 without submitting jobs. The first objective is not architecture novelty. It is
@@ -549,6 +550,8 @@ small ordered ablation queue:
 3. `mfu_winner_cuda_graph_nextpass`
    - attention-only CUDA graph probe with `model.cuda_graph_impl=transformer_engine`
      and `model.cuda_graph_scope=attn`
+   - requires `model.use_te_rng_tracker=true`; without it Bridge fails before
+     training with a Transformer Engine RNG tracker assertion
    - includes overlap and no-overlap controls because delay-wgrad interacts with
      graph capture
 4. `mfu_winner_capacity_quality_validation`
@@ -585,3 +588,180 @@ Interpretation:
    `33.76%` baseline, and it is memory-stable for 100 iterations.
 4. Remaining path to `35%+` is likely CUDA graphs/attention launch overhead or
    a memory fix that makes MBS3 stable, not more broad EP/TP searching.
+
+### CUDA Graph First Result
+
+The first attention-only CUDA graph row was rerun after adding the required
+Transformer Engine RNG tracker flag:
+
+| variant | status | median tok/s | TFLOP/s/GPU | A100 MFU | max alloc | max reserved | decision |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `ep2_mbs2_attn_cuda_graph_overlap_delay` | ok | 131448.82 | 106.30 | 34.07% | 26.575 GB | 29.704 GB | hold |
+| `ep2_mbs2_attn_cuda_graph_no_overlap` | ok | 128283.96 | 103.74 | 33.25% | 26.267 GB | 28.991 GB | hold |
+
+Interpretation:
+
+1. Attention-only CUDA graph capture is valid on this shape and logs `16`
+   graphable layers, but it does not beat the promoted non-graph
+   `conn8_overlap_delay` row.
+2. Reserved memory increases from about `28.425GB` to `29.704GB`, which is not
+   useful while MBS3 is already memory-limited.
+3. Keep CUDA graphs as an analysis path for launch overhead, but do not promote
+   attention-only graphing unless a later graph scope beats `34.32%` MFU.
+
+## 2026-05-24 Current-Winner Bottleneck Profile
+
+The `conn8_overlap_delay` winner was re-profiled under the exact promoted
+communication settings before adding new fusion overrides.
+
+Profiler row:
+
+```text
+stage: mfu_winner_profile
+variant: ep2_mbs2_conn8_overlap_delay_pytorch_allranks
+median tok/s: 130150.10
+profiler TFLOP/s/GPU: 89.08
+profiler MFU: 28.55%
+trace dir: outputs/pipeline_runs/noctua2_a100_moe_prep_20260523/mfu_winner_profile/qwen3_235b_a22b_moe/1b3/g4/ep2_mbs2_conn8_overlap_delay_pytorch_allranks/torch_profile/
+```
+
+Use the clean non-profiler row for throughput. This profile is only for kernel
+attribution. Kernel-time buckets across all four ranks:
+
+| bucket | total | share | main observation |
+| --- | ---: | ---: | --- |
+| GEMM | 22.48 s | 32.09% | useful compute is still too small a share |
+| attention | 13.75 s | 19.63% | already cuDNN fused SDPA, mostly bprop |
+| elementwise/copy | 13.09 s | 18.69% | many small PyTorch add/mul/copy/cat kernels |
+| NCCL | 12.54 s | 17.90% | mainly EP send/recv plus all-reduce/all-gather |
+| norm | 3.21 s | 4.59% | TE RMSNorm fwd/bwd kernels visible but not dominant alone |
+| router/permute | 1.94 s | 2.77% | router fusion and permute fusion are working |
+| memcpy/memset | 0.46 s | 0.66% | not the main issue |
+| other | 2.58 s | 3.68% | CE, softmax, optimizer, reductions |
+
+Decision from this profile:
+
+1. Do not chase FlashAttention blindly; the profile already shows cuDNN fused
+   SDPA kernels and attention-only CUDA graphs were slower.
+2. Attack the elementwise/copy and norm bucket with missing fusion flags.
+3. Try larger expert FFN only as a memory-headroom experiment, because the
+   profile still needs a larger GEMM share.
+4. Keep `CUDA_DEVICE_MAX_CONNECTIONS=8` plus overlap+delay-wgrad; NCCL is
+   visible but the previous comm sweep already found this best.
+
+## 2026-05-24 Bottleneck Nextpass Results
+
+Stage: `mfu_winner_bottleneck_nextpass`.
+
+All successful rows use the same base as the prior winner:
+`1b3 / TP1 PP1 CP1 EP2 ETP1 / DP4 EDP2 / MBS2 / GBS192 / 8 experts /
+topk1 / cap1.0 / no padding / TE fused CE / grouped GEMM / router fusion /
+permute fusion / alltoall / CUDA_DEVICE_MAX_CONNECTIONS=8 /
+overlap+delay-wgrad`.
+
+| variant | status | median tok/s | TFLOP/s/GPU | A100 MFU | max alloc | max reserved | decision |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `ep2_mbs2_rope_bias_norm_fusions` | ok | 141570.64 | 114.56 | 36.72% | 26.541 GB | 28.412 GB | promote |
+| `ep2_mbs2_explicit_fused_attn` | ok | 132525.36 | 107.07 | 34.32% | 26.571 GB | 28.425 GB | equivalent control |
+| `ep2_mbs2_flash_attn_backend` | failed | n/a | n/a | n/a | n/a | n/a | TE reported no available dot-product attention backend |
+| `ep2_mbs2_moe_ffn4096` | OOM | partial 132610.28 | n/a | n/a | 32.595 GB | 34.030 GB | hold; too little 40GB headroom |
+
+Promoted fusion overrides:
+
+```text
+model.apply_rope_fusion=true
+model.bias_dropout_fusion=true
+model.persist_layer_norm=true
+model.masked_softmax_fusion=true
+```
+
+Interpretation:
+
+1. The bottleneck pass achieved the target: the stable A100 MoE row moved from
+   `34.32%` to `36.72%` MFU without increasing memory.
+2. `attention_backend=auto` was already selecting the right fused attention
+   path; explicit fused attention is numerically equivalent.
+3. FlashAttention is not runnable for this TE/input combination under the
+   current Noctua2 environment.
+4. Increasing expert FFN to `4096` raises memory pressure too much for
+   40 GB A100 at this batch/sequence length. Revisit only with recompute,
+   lower MBS, 80 GB A100, or H100/H200.
+5. Next action is `mfu_winner_fusion_profile` to confirm whether the promoted
+   fusion row reduced elementwise/copy, norm, or attention time in the trace.
+
+### Fusion Winner Profile
+
+The promoted fusion row was profiled with the same all-rank PyTorch profiler
+window:
+
+```text
+stage: mfu_winner_fusion_profile
+variant: ep2_mbs2_rope_bias_norm_fusions_pytorch_allranks
+median tok/s: 134591.57
+profiler TFLOP/s/GPU: 93.97
+profiler MFU: 30.12%
+trace dir: outputs/pipeline_runs/noctua2_a100_moe_prep_20260523/mfu_winner_fusion_profile/qwen3_235b_a22b_moe/1b3/g4/ep2_mbs2_rope_bias_norm_fusions_pytorch_allranks/torch_profile/
+```
+
+Again, use the clean non-profiler row for throughput. The profile confirms the
+source of the gain:
+
+| bucket | before share | after share | before total | after total | interpretation |
+| --- | ---: | ---: | ---: | ---: | --- |
+| GEMM | 32.09% | 33.38% | 22.48 s | 25.56 s | useful compute share rises slightly |
+| attention | 19.63% | 18.00% | 13.75 s | 13.79 s | similar absolute time, lower share |
+| elementwise/copy | 18.69% | 11.43% | 13.09 s | 8.76 s | main improvement from fusion pass |
+| NCCL | 17.90% | 24.28% | 12.54 s | 18.60 s | now the largest exposed bucket in profile |
+| norm | 4.59% | 4.31% | 3.21 s | 3.30 s | mostly unchanged |
+| router/permute | 2.77% | 2.75% | 1.94 s | 2.11 s | already small |
+| memcpy/memset | 0.66% | 0.61% | 0.46 s | 0.47 s | unchanged |
+| other | 3.68% | 5.22% | 2.58 s | 4.00 s | includes fused RoPE and CE/optimizer kernels |
+
+The profile also shows rank-level NCCL imbalance: ranks 1 and 2 spend about
+`30-37%` of profiled GPU kernel time in NCCL, while ranks 0 and 3 are about
+`9-13%`. Therefore the next focused follow-up is
+`mfu_winner_fusion_comm_nextpass`, which re-tests `CUDA_DEVICE_MAX_CONNECTIONS`
+and overlap/no-overlap after enabling the fusions.
+
+### Fusion Communication Follow-Up
+
+Stage: `mfu_winner_fusion_comm_nextpass`.
+
+The fusion-specific communication sweep did not beat the promoted
+`CUDA_DEVICE_MAX_CONNECTIONS=8` plus overlap+delay-wgrad row.
+
+| variant | status | median tok/s | TFLOP/s/GPU | A100 MFU | max alloc | max reserved | decision |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `ep2_mbs2_rope_bias_norm_fusions` | ok | 141570.64 | 114.56 | 36.72% | 26.541 GB | 28.412 GB | keep promoted |
+| `ep2_mbs2_fusions_conn32_overlap_delay` | ok | 140589.94 | 113.60 | 36.41% | 26.542 GB | 28.383 GB | close but lower |
+| `ep2_mbs2_fusions_conn1_overlap_delay` | ok | 135312.93 | 109.47 | 35.09% | 26.542 GB | 28.379 GB | hold |
+| `ep2_mbs2_fusions_conn8_no_overlap` | ok | 134481.10 | 109.23 | 35.01% | 26.234 GB | 28.370 GB | hold |
+
+Decision:
+
+1. Keep `CUDA_DEVICE_MAX_CONNECTIONS=8`.
+2. Keep `model.overlap_moe_expert_parallel_comm=true`.
+3. Keep `model.delay_wgrad_compute=true`.
+4. The remaining NCCL imbalance is real in the profiler, but the simple
+   connection/no-overlap knobs do not improve end-to-end throughput.
+
+### Fusion Communication Follow-Up
+
+Stage: `mfu_winner_fusion_comm_nextpass`.
+
+| variant | status | median tok/s | TFLOP/s/GPU | A100 MFU | max alloc | max reserved | decision |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `ep2_mbs2_rope_bias_norm_fusions` | ok | 141570.64 | 114.56 | 36.72% | 26.541 GB | 28.412 GB | keep promoted winner |
+| `ep2_mbs2_fusions_conn32_overlap_delay` | ok | 140589.94 | 113.60 | 36.41% | 26.542 GB | 28.383 GB | hold |
+| `ep2_mbs2_fusions_conn1_overlap_delay` | ok | 135312.93 | 109.47 | 35.09% | 26.542 GB | 28.379 GB | hold |
+| `ep2_mbs2_fusions_conn8_no_overlap` | ok | 134481.10 | 109.23 | 35.01% | 26.234 GB | 28.370 GB | hold |
+
+Decision:
+
+1. Keep `CUDA_DEVICE_MAX_CONNECTIONS=8`.
+2. Keep `model.overlap_moe_expert_parallel_comm=true` and
+   `model.delay_wgrad_compute=true`.
+3. The profiler-exposed NCCL bucket is real, but changing connection count or
+   disabling overlap does not improve clean throughput. The next comm path
+   would need deeper dispatcher/rank-placement work, not another small
+   `CUDA_DEVICE_MAX_CONNECTIONS` sweep.
