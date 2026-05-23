@@ -7,3 +7,6 @@
 [submodule "scripts/eval/latest_checkpoint/lm-evaluation-harness"]
 	path = scripts/eval/latest_checkpoint/lm-evaluation-harness
 	url = git@github.com:dice-group/lm-evaluation-harness.git
+[submodule "master_thesis"]
+	path = master_thesis
+	url = git@github.com:JoelDag/master_thesis.git
