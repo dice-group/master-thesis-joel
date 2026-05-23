@@ -139,6 +139,7 @@ if str(os.environ.get("PROOF_DISABLE_MEGATRON_JIT_FUSER", "")).strip() == "1":
 
 import megatron.bridge.recipes as bridge_recipes
 
+from megatron.bridge.training.comm_overlap import CommOverlapConfig
 from megatron.bridge.training.config import ConfigContainer, GPTDatasetConfig, MockGPTDatasetConfig
 from megatron.bridge.training.gpt_step import forward_step as gpt_forward_step
 from megatron.bridge.training.pretrain import pretrain
@@ -327,7 +328,13 @@ def _parse_override_value(key: str, raw: str):
         return raw
 
 
+def _ensure_nested_override_parent(config: ConfigContainer, key: str) -> None:
+    if key.startswith("comm_overlap.") and getattr(config, "comm_overlap", None) is None:
+        config.comm_overlap = CommOverlapConfig(tp_comm_overlap=False)
+
+
 def _set_nested_attr(config: ConfigContainer, key: str, value) -> None:
+    _ensure_nested_override_parent(config, key)
     target = config
     fields = key.lstrip("+").split(".")
     for field in fields[:-1]:

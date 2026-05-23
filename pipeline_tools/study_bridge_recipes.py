@@ -575,6 +575,7 @@ def _mla_moe_fair_config(
     *,
     kimi_style: bool,
     include_mtp: bool,
+    glm_style: bool = False,
 ) -> ConfigContainer:
     bridge_gpt_provider.mtp_block_spec = _local_mtp_block_spec
     cfg = vanilla_gpt_pretrain_config()
@@ -613,7 +614,7 @@ def _mla_moe_fair_config(
         gated_linear_unit=True,
         add_bias_linear=False,
         add_qkv_bias=False,
-        qk_layernorm=kimi_style,
+        qk_layernorm=kimi_style or glm_style,
         hidden_dropout=0.0,
         attention_dropout=0.0,
         share_embeddings_and_output_weights=True,
@@ -625,7 +626,7 @@ def _mla_moe_fair_config(
             max(512, spec["ffn_hidden_size"] // 2),
         ),
         moe_layer_freq=[0] + [1] * (spec["num_layers"] - 1),
-        moe_router_topk=spec["kimi_topk"] if kimi_style else spec["deepseek_topk"],
+        moe_router_topk=spec["kimi_topk"] if kimi_style else spec.get("glm_topk", spec["deepseek_topk"]),
         moe_router_num_groups=1,
         moe_router_group_topk=1,
         moe_router_topk_scaling_factor=1.0,
@@ -635,13 +636,13 @@ def _mla_moe_fair_config(
         moe_router_load_balancing_type="seq_aux_loss",
         moe_router_dtype="fp32",
         moe_aux_loss_coeff=1e-3,
-        moe_grouped_gemm=False,
-        moe_token_dispatcher_type="allgather",
-        moe_permute_fusion=False,
-        moe_shared_expert_overlap=False,
+        moe_grouped_gemm=glm_style,
+        moe_token_dispatcher_type="alltoall" if glm_style else "allgather",
+        moe_permute_fusion=glm_style,
+        moe_shared_expert_overlap=glm_style,
         moe_router_force_load_balancing=False,
         mtp_num_layers=1 if include_mtp else 0,
-        mtp_loss_scaling_factor=0.1,
+        mtp_loss_scaling_factor=0.3 if glm_style else 0.1,
         tensor_model_parallel_size=1,
         pipeline_model_parallel_size=1,
         context_parallel_size=1,
@@ -1424,6 +1425,7 @@ _SCALING_BUILDERS = {
     "nemotron_hybrid": _nemotron_hybrid_fair_config,
     "kimi_mla_moe": lambda spec: _mla_moe_fair_config(spec, kimi_style=True, include_mtp=False),
     "deepseek_mla_moe_mtp": lambda spec: _mla_moe_fair_config(spec, kimi_style=False, include_mtp=True),
+    "glm45_air_moe": lambda spec: _mla_moe_fair_config(spec, kimi_style=False, include_mtp=True, glm_style=True),
 }
 
 

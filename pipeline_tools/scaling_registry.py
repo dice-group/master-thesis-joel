@@ -53,6 +53,11 @@ ARCHITECTURE_FAMILIES = {
         "tokenizer_id": "deepseek_v3_bpe_t15",
         "builder": "deepseek_mla_moe_mtp",
     },
+    "glm45_air_moe": {
+        "arch_key": "glm45_air_moe",
+        "tokenizer_id": "glm45_air_moe_bpe_t15",
+        "builder": "glm45_air_moe",
+    },
 }
 
 
@@ -206,6 +211,7 @@ SCALE_ARCH_OVERRIDES: dict[str, dict[str, dict[str, int]]] = {
         "gemma3": {"num_layers": 4, "hidden_size": 512, "ffn_hidden_size": 1280, "num_attention_heads": 8},
         "nemotron_hybrid": {"num_layers": 8, "hidden_size": 512, "ffn_hidden_size": 1536, "num_attention_heads": 8},
         "mla_moe": {"num_layers": 4, "hidden_size": 384, "ffn_hidden_size": 1024, "num_attention_heads": 6},
+        "glm45_air_moe": {"num_layers": 4, "hidden_size": 512, "ffn_hidden_size": 1024, "num_attention_heads": 8, "mla_experts": 4, "glm_topk": 2},
     },
     "300m": {
         "dense": {"num_layers": 8, "hidden_size": 1280, "ffn_hidden_size": 2560, "num_attention_heads": 10},
@@ -216,6 +222,7 @@ SCALE_ARCH_OVERRIDES: dict[str, dict[str, dict[str, int]]] = {
         "gemma3": {"num_layers": 12, "hidden_size": 896, "ffn_hidden_size": 2048, "num_attention_heads": 14},
         "nemotron_hybrid": {"num_layers": 16, "hidden_size": 1024, "ffn_hidden_size": 3072, "num_attention_heads": 16},
         "mla_moe": {"num_layers": 8, "hidden_size": 512, "ffn_hidden_size": 1536, "num_attention_heads": 8},
+        "glm45_air_moe": {"num_layers": 8, "hidden_size": 768, "ffn_hidden_size": 1536, "num_attention_heads": 12, "mla_experts": 4, "glm_topk": 2},
     },
     "600m_active": {
         "dense": {"num_layers": 36, "hidden_size": 1024, "ffn_hidden_size": 4096, "num_attention_heads": 16},
@@ -233,6 +240,16 @@ SCALE_ARCH_OVERRIDES: dict[str, dict[str, dict[str, int]]] = {
             "mla_moe_ffn_hidden_size": 768,
             "mla_shared_expert_intermediate_size": 1024,
         },
+        "glm45_air_moe": {
+            "num_layers": 24,
+            "hidden_size": 1024,
+            "ffn_hidden_size": 2048,
+            "num_attention_heads": 16,
+            "mla_experts": 8,
+            "glm_topk": 2,
+            "mla_moe_ffn_hidden_size": 768,
+            "mla_shared_expert_intermediate_size": 1024,
+        },
     },
     "1b3": {
         "qwen3_dense": {"ffn_hidden_size": 4096},
@@ -240,6 +257,7 @@ SCALE_ARCH_OVERRIDES: dict[str, dict[str, dict[str, int]]] = {
         "qwen3_moe_large": {"num_layers": 16, "ffn_hidden_size": 3072},
         "gemma3": {"ffn_hidden_size": 3072},
         "mla_moe": {"hidden_size": 1280, "ffn_hidden_size": 3072, "num_attention_heads": 20},
+        "glm45_air_moe": {"hidden_size": 1280, "ffn_hidden_size": 3072, "num_attention_heads": 20, "mla_experts": 8, "glm_topk": 2},
     },
     "2b7": {
         "qwen3_dense": {"ffn_hidden_size": 5504},
@@ -247,6 +265,7 @@ SCALE_ARCH_OVERRIDES: dict[str, dict[str, dict[str, int]]] = {
         "qwen3_moe_large": {"num_layers": 20, "ffn_hidden_size": 4096},
         "gemma3": {"ffn_hidden_size": 4096},
         "mla_moe": {"hidden_size": 1536, "ffn_hidden_size": 4096, "num_attention_heads": 24},
+        "glm45_air_moe": {"hidden_size": 1536, "ffn_hidden_size": 4096, "num_attention_heads": 24, "mla_experts": 8, "glm_topk": 2},
     },
     "6b_to_8b": {
         "qwen3_dense": {"ffn_hidden_size": 8192},
@@ -254,6 +273,7 @@ SCALE_ARCH_OVERRIDES: dict[str, dict[str, dict[str, int]]] = {
         "qwen3_moe_large": {"num_layers": 28, "ffn_hidden_size": 6144},
         "gemma3": {"ffn_hidden_size": 6144},
         "mla_moe": {"hidden_size": 2048, "ffn_hidden_size": 6144, "num_attention_heads": 32},
+        "glm45_air_moe": {"hidden_size": 2048, "ffn_hidden_size": 6144, "num_attention_heads": 32, "mla_experts": 12, "glm_topk": 2},
     },
     "13b": {
         "qwen3_dense": {"ffn_hidden_size": 11008},
@@ -261,6 +281,7 @@ SCALE_ARCH_OVERRIDES: dict[str, dict[str, dict[str, int]]] = {
         "qwen3_moe_large": {"num_layers": 32, "ffn_hidden_size": 8192},
         "gemma3": {"ffn_hidden_size": 8192},
         "mla_moe": {"hidden_size": 3072, "ffn_hidden_size": 8192, "num_attention_heads": 24},
+        "glm45_air_moe": {"hidden_size": 3072, "ffn_hidden_size": 8192, "num_attention_heads": 24, "mla_experts": 16, "glm_topk": 2},
     },
     "27b": {
         "qwen3_dense": {"ffn_hidden_size": 13824},
@@ -268,6 +289,7 @@ SCALE_ARCH_OVERRIDES: dict[str, dict[str, dict[str, int]]] = {
         "qwen3_moe_large": {"num_layers": 40, "ffn_hidden_size": 10240},
         "gemma3": {"ffn_hidden_size": 10240},
         "mla_moe": {"hidden_size": 4096, "ffn_hidden_size": 11008, "num_attention_heads": 32},
+        "glm45_air_moe": {"hidden_size": 4096, "ffn_hidden_size": 11008, "num_attention_heads": 32, "mla_experts": 24, "glm_topk": 2},
     },
 }
 
@@ -348,7 +370,7 @@ def estimate_params(family: str, spec: dict[str, int], vocab_size: int = 128_000
         active = embedding + layers * (dense_no_mlp + expert)
         return total, active
 
-    if family in {"qwen3_30b_a3b_moe", "qwen3_235b_a22b_moe", "kimi_k25_mla_moe", "deepseek_v3_mla_moe_mtp"}:
+    if family in {"qwen3_30b_a3b_moe", "qwen3_235b_a22b_moe", "kimi_k25_mla_moe", "deepseek_v3_mla_moe_mtp", "glm45_air_moe"}:
         dense_no_mlp = _dense_layer_params(spec, gated=True, gqa=True) - hidden * int(spec["ffn_hidden_size"]) * 3
         if family.startswith("qwen3"):
             experts = int(spec.get("qwen_moe_experts", 1))
@@ -356,11 +378,16 @@ def estimate_params(family: str, spec: dict[str, int], vocab_size: int = 128_000
             expert_ffn = int(spec["ffn_hidden_size"])
         else:
             experts = int(spec.get("mla_experts", 1))
-            topk = int(spec.get("kimi_topk" if family.startswith("kimi") else "deepseek_topk", 1))
+            if family.startswith("kimi"):
+                topk = int(spec.get("kimi_topk", 1))
+            elif family.startswith("deepseek"):
+                topk = int(spec.get("deepseek_topk", 1))
+            else:
+                topk = int(spec.get("glm_topk", spec.get("deepseek_topk", 1)))
             expert_ffn = int(spec.get("mla_moe_ffn_hidden_size", max(256, spec["ffn_hidden_size"] // 4)))
         expert = hidden * expert_ffn * 3
         shared = hidden * int(spec.get("mla_shared_expert_intermediate_size", 0)) * 3
-        mtp = layers * hidden * hidden if family.startswith("deepseek") else 0
+        mtp = layers * hidden * hidden if family.startswith(("deepseek", "glm45")) else 0
         total = embedding + layers * (dense_no_mlp + experts * expert + shared) + mtp
         active = embedding + layers * (dense_no_mlp + topk * expert + shared) + mtp
         return total, active
@@ -420,6 +447,7 @@ def as_metadata_row(family: str, scale_label: str) -> dict[str, Any]:
         "qwen_moe_topk_large",
         "kimi_topk",
         "deepseek_topk",
+        "glm_topk",
     ):
         if key in recipe.spec:
             row[key] = recipe.spec[key]

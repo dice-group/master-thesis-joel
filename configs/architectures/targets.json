@@ -92,6 +92,20 @@
         "deepseek_v3_pretrain_config"
       ],
       "notes": "Small local MLA + MoE + MTP proxy; native Bridge recipes remain cluster-scale targets."
+    },
+    {
+      "id": "glm45_air_moe_proxy",
+      "family": "glm45_air_moe",
+      "status": "scaling_enabled_proxy",
+      "profile": "bridge_arch_fair_t15_a40_mfu",
+      "run_id": "glm45_air_moe_scale_600m_active",
+      "recipe": "glm45_air_moe_scale_600m_active_pretrain_config",
+      "inspired_by": "zai-org/GLM-4.5-Air",
+      "bridge_native_recipes": [
+        "glm45_air_106b_pretrain_config",
+        "glm45_355b_pretrain_config"
+      ],
+      "notes": "Study-local GLM-4.5-Air-style sparse MoE/MTP proxy for A40 MFU tuning; uses the orchestration repo recipe path and does not patch the Bridge submodule."
     }
   ]
 }

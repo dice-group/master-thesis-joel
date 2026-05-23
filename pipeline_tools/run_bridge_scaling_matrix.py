@@ -33,11 +33,14 @@ from pipeline_tools.scaling_registry import (
 
 
 FAILURE_PATTERNS = [
-    ("cuda_launch", re.compile(r"Megatron requires CUDA|cuda_available[\"']?\s*:\s*false|cuda_device_count[\"']?\s*:\s*0", re.IGNORECASE)),
-    ("invalid_parallelism", re.compile(r"num_moe_experts.*must be divisible|expert.*parallel.*size.*not.*divide|experts.*not divisible by.*ranks|expert_model_parallel_size.*invalid", re.IGNORECASE)),
-    ("nccl", re.compile(r"NCCL error|NCCL WARN|DistBackendError|NCCL_ERROR|ncclInternalError|ncclInvalidArgument", re.IGNORECASE)),
+    ("cuda_launch", re.compile(r"Megatron requires CUDA|cuda_available[\"']?\s*:\s*false|cuda_device_count[\"']?\s*:\s*0|Driver/library version mismatch", re.IGNORECASE)),
+    ("invalid_parallelism", re.compile(r"num_moe_experts.*must be divisible|expert.*parallel.*size.*not.*divide|experts.*not divisible by.*ranks|expert_model_parallel_size.*invalid|virtual_pipeline_model_parallel_size must be specified", re.IGNORECASE)),
+    ("triton_cache", re.compile(r"FileNotFoundError.*(?:\.triton/cache|triton_cache)|_permute_kernel\.json|TRITON_CACHE_DIR", re.IGNORECASE)),
     ("oom", re.compile(r"out of memory|OUT_OF_MEMORY|torch\.OutOfMemoryError", re.IGNORECASE)),
-    ("missing_kernel", re.compile(r"No module named 'scaled_masked_softmax_cuda'|missing.*kernel", re.IGNORECASE)),
+    ("nccl", re.compile(r"NCCL error|NCCL WARN|DistBackendError|NCCL_ERROR|ncclInternalError|ncclInvalidArgument", re.IGNORECASE)),
+    ("deepep_nvshmem_disabled", re.compile(r"NVSHMEM is disable during compilation|NVSHMEM is disabled during compilation", re.IGNORECASE)),
+    ("deepep_unsupported_ep_ranks", re.compile(r"Unsupported number of EP ranks", re.IGNORECASE)),
+    ("missing_kernel", re.compile(r"No module named 'scaled_masked_softmax_cuda'|missing.*kernel|DeepEP is not installed", re.IGNORECASE)),
     ("attention_backend", re.compile(r"No dot product attention backend is available", re.IGNORECASE)),
     ("config_error", re.compile(r"ConfigAttributeError|ValidationError|ValueError|KeyError", re.IGNORECASE)),
     ("timeout", re.compile(r"TIMEOUT|DUE TO TIME LIMIT", re.IGNORECASE)),
@@ -59,18 +62,31 @@ class ProbeRow:
     context_parallel: int
     expert_parallel: int
     data_parallel: int
+    expert_tensor_parallel: int
+    expert_data_parallel: int
     global_batch_size: int
     micro_batch_size: int
     train_iters: int
     warmup_iters: int
     log_interval: int
+    save_interval: int
     seq_length: int
     time_limit: str
     run_id: str
     extra_overrides: tuple[str, ...]
     extra_env: tuple[tuple[str, str], ...]
+    extra_sbatch_flags: tuple[str, ...]
     preflight_cuda: bool
     srun_args: tuple[str, ...]
+    nsys_profile: bool
+    nsys_output_dir: str
+    nsys_trace: tuple[str, ...]
+    nsys_capture_range: str
+    nsys_capture_range_end: str
+    nsys_extra_args: tuple[str, ...]
+    mfu_gate_pct: float
+    peak_tflops_per_gpu: float
+    accelerator_label: str
 
 
 def _load_yaml(path: Path) -> dict[str, Any]:
@@ -132,6 +148,7 @@ def _parallelism(matrix: dict[str, Any], family: str, scale_label: str, num_gpus
         "pp": 1,
         "cp": 1,
         "ep": 1,
+        "etp": 1,
     }
     if "moe" in family and num_gpus > 1:
         defaults["tp"] = max(1, min(2, num_gpus))
@@ -147,9 +164,17 @@ def _parallelism(matrix: dict[str, Any], family: str, scale_label: str, num_gpus
             value = overrides.get(key)
             if isinstance(value, dict):
                 defaults.update({str(k): int(v) for k, v in value.items()})
-    used = max(1, defaults["tp"] * defaults["pp"] * defaults["cp"] * defaults["ep"])
-    defaults["dp"] = max(1, num_gpus // used)
-    return defaults
+    return _finalize_parallelism(defaults, num_gpus=num_gpus)
+
+
+def _finalize_parallelism(parallel: dict[str, int], *, num_gpus: int) -> dict[str, int]:
+    for key in ("tp", "pp", "cp", "ep", "etp"):
+        parallel[key] = max(1, int(parallel.get(key, 1)))
+    attn_model_size = max(1, parallel["tp"] * parallel["pp"] * parallel["cp"])
+    expert_model_size = max(1, parallel["etp"] * parallel["ep"] * parallel["pp"])
+    parallel["dp"] = max(1, num_gpus // attn_model_size)
+    parallel["edp"] = max(1, num_gpus // expert_model_size)
+    return parallel
 
 
 def _matches_filter(raw: dict[str, Any], key: str, value: str | int) -> bool:
@@ -201,7 +226,7 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
     scales = [str(item) for item in _as_list(stage_cfg.get("scales", []))]
     gpu_counts = [int(item) for item in _as_list(stage_cfg.get("gpus", [1]))]
     gated_scales = {str(item) for item in _as_list(matrix.get("gated_scales", []))}
-    max_gpus_per_node = int(defaults.get("max_gpus_per_node", 8))
+    max_gpus_per_node = int(stage_cfg.get("max_gpus_per_node", defaults.get("max_gpus_per_node", 8)))
     rows: list[ProbeRow] = []
     for family in families:
         if family not in ARCHITECTURE_FAMILIES:
@@ -229,11 +254,11 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                     variant_parallel = variant.get("parallelism")
                     if isinstance(variant_parallel, dict):
                         parallel.update({str(k): int(v) for k, v in variant_parallel.items()})
-                        used = max(1, parallel["tp"] * parallel["pp"] * parallel["cp"] * parallel["ep"])
-                        parallel["dp"] = max(1, num_gpus // used)
+                        parallel = _finalize_parallelism(parallel, num_gpus=num_gpus)
                     train_iters = int(variant.get("train_iters", stage_cfg.get("train_iters", defaults.get("train_iters", 50))))
                     warmup_iters = int(variant.get("warmup_iters", stage_cfg.get("warmup_iters", defaults.get("warmup_iters", 10))))
                     log_interval = int(variant.get("log_interval", stage_cfg.get("log_interval", defaults.get("log_interval", 5))))
+                    save_interval = int(variant.get("save_interval", stage_cfg.get("save_interval", defaults.get("save_interval", 0))))
                     seq_length = int(variant.get("seq_length", stage_cfg.get("seq_length", defaults.get("seq_length", 4096))))
                     global_batch_size = int(variant.get("global_batch_size", stage_cfg.get("global_batch_size", defaults.get("global_batch_size", 32))))
                     micro_batch_size = int(variant.get("micro_batch_size", _micro_batch(matrix, family, scale_label, num_gpus, stage_cfg)))
@@ -248,6 +273,32 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                     for source in (variant.get("env", {}),):
                         if isinstance(source, dict):
                             env_items.update({str(k): str(v) for k, v in source.items()})
+                    extra_sbatch_flags: list[str] = []
+                    for source in (
+                        defaults.get("extra_sbatch_flags", []),
+                        stage_cfg.get("extra_sbatch_flags", []),
+                        variant.get("extra_sbatch_flags", []),
+                    ):
+                        extra_sbatch_flags.extend(str(item) for item in _as_list(source) if str(item).strip())
+                    mfu_gate_pct = float(variant.get("mfu_gate_pct", stage_cfg.get("mfu_gate_pct", defaults.get("mfu_gate_pct", 30.0))))
+                    peak_tflops_per_gpu = float(variant.get("peak_tflops_per_gpu", stage_cfg.get("peak_tflops_per_gpu", defaults.get("peak_tflops_per_gpu", 312.0))))
+                    accelerator_label = str(variant.get("accelerator_label", stage_cfg.get("accelerator_label", defaults.get("accelerator_label", "A100 BF16"))))
+                    metadata = as_metadata_row(family, scale_label)
+                    num_heads = int(metadata.get("num_attention_heads", 1) or 1)
+                    num_experts = int(metadata.get("qwen_moe_experts", 0) or metadata.get("generic_moe_experts", 0) or metadata.get("mla_experts", 0) or metadata.get("glm_moe_experts", 0) or 0)
+                    attn_model_size = max(1, parallel["tp"] * parallel["pp"] * parallel["cp"])
+                    expert_model_size = max(1, parallel["etp"] * parallel["ep"] * parallel["pp"])
+                    if attn_model_size > num_gpus or num_gpus % attn_model_size != 0:
+                        continue
+                    if expert_model_size > num_gpus or num_gpus % expert_model_size != 0:
+                        continue
+                    if num_heads % max(1, parallel["tp"]) != 0:
+                        continue
+                    if num_experts > 0 and parallel["ep"] > 1 and num_experts % parallel["ep"] != 0:
+                        continue
+                    denom = max(1, micro_batch_size * parallel["dp"])
+                    if global_batch_size % denom != 0:
+                        continue
                     rows.append(
                         ProbeRow(
                             stage=stage,
@@ -263,18 +314,31 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                             context_parallel=parallel["cp"],
                             expert_parallel=parallel["ep"],
                             data_parallel=parallel["dp"],
+                            expert_tensor_parallel=parallel["etp"],
+                            expert_data_parallel=parallel["edp"],
                             global_batch_size=global_batch_size,
                             micro_batch_size=max(1, micro_batch_size),
                             train_iters=train_iters,
                             warmup_iters=warmup_iters,
                             log_interval=log_interval,
+                            save_interval=save_interval,
                             seq_length=seq_length,
                             time_limit=str(variant.get("time", stage_cfg.get("time", defaults.get("time", "01:00:00")))),
                             run_id=row_run_id,
                             extra_overrides=tuple(str(item) for item in variant.get("overrides", []) if str(item).strip()),
                             extra_env=tuple(env_items.items()),
+                            extra_sbatch_flags=tuple(extra_sbatch_flags),
                             preflight_cuda=bool(launch_cfg.get("preflight_cuda", False)),
                             srun_args=tuple(str(item) for item in launch_cfg.get("srun_args", []) if str(item).strip()),
+                            nsys_profile=bool(launch_cfg.get("nsys_profile", False)),
+                            nsys_output_dir=str(launch_cfg.get("nsys_output_dir", "")).strip(),
+                            nsys_trace=tuple(str(item) for item in _as_list(launch_cfg.get("nsys_trace", [])) if str(item).strip()),
+                            nsys_capture_range=str(launch_cfg.get("nsys_capture_range", "")).strip(),
+                            nsys_capture_range_end=str(launch_cfg.get("nsys_capture_range_end", "")).strip(),
+                            nsys_extra_args=tuple(str(item) for item in _as_list(launch_cfg.get("nsys_extra_args", [])) if str(item).strip()),
+                            mfu_gate_pct=mfu_gate_pct,
+                            peak_tflops_per_gpu=peak_tflops_per_gpu,
+                            accelerator_label=accelerator_label,
                         )
                     )
     return rows
@@ -293,6 +357,15 @@ def _base_training_overrides(profile: dict[str, Any]) -> list[str]:
     return [str(item) for item in overrides] if isinstance(overrides, list) else []
 
 
+def _has_override_key(overrides: list[str], key: str) -> bool:
+    prefix = f"{key}="
+    return any(str(item).strip().startswith(prefix) for item in overrides)
+
+
+def _render_row_template(value: str, *, row_root: Path) -> str:
+    return str(value).replace("{row_root}", str(row_root))
+
+
 def _gres_with_count(base_gres: str, gpus_per_node: int) -> str:
     parts = base_gres.split(":")
     if len(parts) >= 3 and parts[0] == "gpu":
@@ -306,6 +379,7 @@ def _resource_override(base_profile: dict[str, Any], row: ProbeRow) -> dict[str,
     executor = dict(base_profile.get("executor", {})) if isinstance(base_profile.get("executor", {}), dict) else {}
     extra_flags = [str(item) for item in executor.get("extra_sbatch_flags", []) if str(item).strip()]
     extra_flags = [flag for flag in extra_flags if not flag.startswith("--nodes") and not flag.startswith("--ntasks")]
+    extra_flags.extend(row.extra_sbatch_flags)
     extra_flags.append(f"--nodes={row.num_nodes}")
     if row.num_nodes > 1:
         extra_flags.append("--ntasks-per-node=1")
@@ -348,7 +422,22 @@ def _materialize_config(
     stage_env = stage_cfg.get("env", {})
     if isinstance(stage_env, dict):
         runtime_env.update({str(k): str(v) for k, v in stage_env.items()})
-    runtime_env.update(dict(row.extra_env))
+    runtime_env.update(
+        {key: _render_row_template(value, row_root=row_root) for key, value in dict(row.extra_env).items()}
+    )
+
+    training_overrides = _base_training_overrides(base_profile)
+    training_overrides.extend(
+        _render_row_template(str(item), row_root=row_root)
+        for item in defaults.get("overrides", [])
+        if str(item).strip()
+    )
+    training_overrides.extend(
+        _render_row_template(str(item), row_root=row_root)
+        for item in stage_cfg.get("overrides", [])
+        if str(item).strip()
+    )
+    training_overrides.extend(_render_row_template(item, row_root=row_root) for item in row.extra_overrides)
 
     parallel_overrides = [
         f"model.tensor_model_parallel_size={row.tensor_parallel}",
@@ -357,16 +446,14 @@ def _materialize_config(
     ]
     if "moe" in row.family or row.expert_parallel > 1:
         parallel_overrides.append(f"model.expert_model_parallel_size={row.expert_parallel}")
-    if row.expert_parallel > 1:
+        parallel_overrides.append(f"model.expert_tensor_parallel_size={row.expert_tensor_parallel}")
+    if row.expert_parallel > 1 and not _has_override_key(training_overrides, "model.moe_token_dispatcher_type"):
         parallel_overrides.append("model.moe_token_dispatcher_type=alltoall")
-    if row.tensor_parallel > 1 or row.expert_parallel > 1:
+    if (row.tensor_parallel > 1 or row.expert_parallel > 1) and not _has_override_key(training_overrides, "model.sequence_parallel"):
         parallel_overrides.append("model.sequence_parallel=true")
-
-    training_overrides = _base_training_overrides(base_profile)
-    training_overrides.extend(str(item) for item in defaults.get("overrides", []) if str(item).strip())
-    training_overrides.extend(str(item) for item in stage_cfg.get("overrides", []) if str(item).strip())
-    training_overrides.extend(row.extra_overrides)
     training_overrides.extend(parallel_overrides)
+    if row.save_interval <= 0:
+        training_overrides.append("checkpoint.save_interval=0")
 
     run_cfg = {
         "id": row.run_id,
@@ -402,6 +489,7 @@ def _materialize_config(
                 "global_batch_size": row.global_batch_size,
                 "micro_batch_size": row.micro_batch_size,
                 "log_interval": row.log_interval,
+                "save_interval": row.save_interval,
                 "token_budget_tokens": "",
             },
             "eval": {
@@ -412,6 +500,12 @@ def _materialize_config(
             "launch": {
                 "preflight_cuda": row.preflight_cuda,
                 "srun_args": list(row.srun_args),
+                "nsys_profile": row.nsys_profile,
+                "nsys_output_dir": _render_row_template(row.nsys_output_dir, row_root=row_root),
+                "nsys_trace": list(row.nsys_trace),
+                "nsys_capture_range": row.nsys_capture_range,
+                "nsys_capture_range_end": row.nsys_capture_range_end,
+                "nsys_extra_args": list(row.nsys_extra_args),
             },
             "runs": [run_cfg],
         },
@@ -488,6 +582,8 @@ def _summarize(row: ProbeRow, row_root: Path) -> dict[str, str]:
         str(row.seq_length),
         "--warmup-iters",
         str(row.warmup_iters),
+        "--peak-tflops-per-gpu",
+        str(row.peak_tflops_per_gpu),
         "--output-csv",
         str(out_csv),
     ]
@@ -529,6 +625,7 @@ def _write_result(row: ProbeRow, row_root: Path, exit_code: int, metrics: dict[s
         metadata.get("qwen_moe_experts", 0)
         or metadata.get("generic_moe_experts", 0)
         or metadata.get("mla_experts", 0)
+        or metadata.get("glm_moe_experts", 0)
     )
     if num_experts > 0 and row.expert_parallel > 1 and num_experts % row.expert_parallel != 0:
         raw_status = "invalid_parallelism"
@@ -546,6 +643,8 @@ def _write_result(row: ProbeRow, row_root: Path, exit_code: int, metrics: dict[s
         "cp": row.context_parallel,
         "ep": row.expert_parallel,
         "dp": row.data_parallel,
+        "etp": row.expert_tensor_parallel,
+        "edp": row.expert_data_parallel,
         "global_batch_size": row.global_batch_size,
         "micro_batch_size": row.micro_batch_size,
         "train_iters": row.train_iters,
@@ -556,12 +655,14 @@ def _write_result(row: ProbeRow, row_root: Path, exit_code: int, metrics: dict[s
         "row_root": str(row_root),
     }
     result.update(metrics)
-    result["mfu_gate_pct"] = 30.0
+    result["mfu_gate_pct"] = row.mfu_gate_pct
+    result["peak_tflops_per_gpu"] = row.peak_tflops_per_gpu
+    result["accelerator_label"] = row.accelerator_label
     try:
         mfu_pct = float(result.get("mean_mfu_pct_of_peak", "") or 0.0)
     except ValueError:
         mfu_pct = 0.0
-    result["promotion_status"] = "promote" if result["status"] == "ok" and mfu_pct >= 30.0 else "hold"
+    result["promotion_status"] = "promote" if result["status"] == "ok" and mfu_pct >= row.mfu_gate_pct else "hold"
     for budget in (12_000_000_000, 100_000_000_000):
         key = f"estimated_{budget // 1_000_000_000}b_gpu_hours"
         try:
@@ -624,15 +725,26 @@ def _aggregate(output_root: Path) -> None:
     _write_charts(aggregate_root, rows)
 
 
+
+def _report_gate(rows: list[dict[str, Any]]) -> str:
+    for row in rows:
+        gate = row.get("mfu_gate_pct", "")
+        accelerator = row.get("accelerator_label", "")
+        peak = row.get("peak_tflops_per_gpu", "")
+        if gate and accelerator:
+            suffix = f" peak ({peak} TFLOP/s/GPU)" if peak else " peak"
+            return f"{gate}% of {accelerator}{suffix}"
+    return "30.0% of A100 BF16 peak"
+
 def _write_promotion_report(path: Path, rows: list[dict[str, Any]]) -> None:
-    non_diag_rows = [row for row in rows if str(row.get("stage", "")) != "launch_diag"]
+    non_diag_rows = [row for row in rows if "launch_diag" not in str(row.get("stage", ""))]
     ok_rows = [row for row in non_diag_rows if row.get("status") == "ok"]
     ok_rows.sort(key=lambda row: float(row.get("estimated_12b_gpu_hours", "") or 1e30))
     promoted = [
         row
         for row in ok_rows
         if str(row.get("promotion_status", "")) == "promote"
-        or float(row.get("mean_mfu_pct_of_peak", "") or 0.0) >= 30.0
+        or float(row.get("mean_mfu_pct_of_peak", "") or 0.0) >= float(row.get("mfu_gate_pct", 30.0) or 30.0)
     ]
     promoted.sort(key=lambda row: float(row.get("mean_mfu_pct_of_peak", "") or 0.0), reverse=True)
     lines = [
@@ -640,7 +752,7 @@ def _write_promotion_report(path: Path, rows: list[dict[str, Any]]) -> None:
         "",
         f"Generated rows: {len(rows)} (excluding {len(rows) - len(non_diag_rows)} launch_diag)",
         f"Passing rows: {len(ok_rows)}",
-        f"MFU promotion gate: 30.0% of A100 BF16 peak",
+        f"MFU promotion gate: {_report_gate(rows)}",
         f"Promoted rows: {len(promoted)}",
         "",
         "## MFU Gate Passes",
@@ -699,7 +811,8 @@ def _write_promotion_report(path: Path, rows: list[dict[str, Any]]) -> None:
             if status != "ok":
                 blockers[status] = blockers.get(status, 0) + 1
         blocker = max(blockers, key=blockers.get) if blockers else ""
-        if best_mfu >= 30.0:
+        gate = float(best.get("mfu_gate_pct", 30.0) or 30.0) if best else 30.0
+        if best_mfu >= gate:
             status = "promote"
             action = "real-data confirmation"
         elif best_mfu >= 25.0:
@@ -832,6 +945,10 @@ def main() -> int:
     parser.add_argument("--max-gpus", type=int, default=1)
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--parallelism", type=int, default=1)
+    parser.add_argument("--families", default="", help="Comma-separated architecture families to include.")
+    parser.add_argument("--scales", default="", help="Comma-separated scale labels to include.")
+    parser.add_argument("--gpus", default="", help="Comma-separated GPU counts to include.")
+    parser.add_argument("--variants", default="", help="Comma-separated variant labels to include.")
     parser.add_argument(
         "--rerun-status",
         action="append",
@@ -854,6 +971,22 @@ def main() -> int:
     config_path = args.config if args.config.is_absolute() else REPO_ROOT / args.config
     matrix = _load_yaml(matrix_path)
     rows = _build_rows(matrix, args.stage, max_gpus=max(1, int(args.max_gpus)))
+
+    def _csv_filter(raw: str) -> set[str]:
+        return {item.strip() for item in str(raw).split(",") if item.strip()}
+
+    families = _csv_filter(args.families)
+    scales = _csv_filter(args.scales)
+    variants = _csv_filter(args.variants)
+    gpu_filter = {int(item) for item in _csv_filter(args.gpus)}
+    if families:
+        rows = [row for row in rows if row.family in families]
+    if scales:
+        rows = [row for row in rows if row.scale_label in scales]
+    if gpu_filter:
+        rows = [row for row in rows if row.num_gpus in gpu_filter]
+    if variants:
+        rows = [row for row in rows if row.variant_label in variants]
     if args.limit > 0:
         rows = rows[: args.limit]
     manifest_path = output_root / f"{args.stage}_planned_rows.csv"

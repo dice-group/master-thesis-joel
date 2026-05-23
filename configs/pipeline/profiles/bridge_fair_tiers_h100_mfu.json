@@ -1,0 +1,75 @@
+{
+  "bridge_arch_fair_t15_h100_mfu": {
+    "extends": "bridge_arch_fair_t15_tokenizer_12b_fineweb200_otus",
+    "output_root": "outputs/pipeline_runs/bridge_arch_fair_t15_h100_mfu",
+    "logs_dir": "outputs/pipeline_runs/bridge_arch_fair_t15_h100_mfu/logs",
+    "run_naming": {
+      "experiment_tag": "bridge-arch-h100-mfu",
+      "language_count_hint": 200
+    },
+    "execution": {
+      "cluster_strategy": "reuse tokenizer-aware multilingual data, submit one-node H100 MoE MFU probes via scaling matrix",
+      "resource_policy": "use one gpu_h100 node with four H100 GPUs; promote rows meeting the H100 40% MFU gate"
+    },
+    "executor": {
+      "type": "slurm",
+      "cuda_visible_devices": "",
+      "partition": "gpu_h100",
+      "gres": "gpu:h100:4",
+      "cpus_per_task": 64,
+      "mem": "512G",
+      "time": "02:00:00",
+      "modules": [
+        "toolchain/foss/2024a",
+        "system/CUDA/12.6.0",
+        "lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0"
+      ],
+      "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
+      "conda_env": "bridge-train",
+      "poll_interval_seconds": 60,
+      "extra_sbatch_flags": [
+        "--signal=USR1@300"
+      ]
+    },
+    "runtime": {
+      "env": {
+        "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
+        "BRIDGE_SKIP_JIT_WARMUP": "1",
+        "BRIDGE_PREFER_VENV_CUDA_LIBS": "1",
+        "BRIDGE_LOG_THROUGHPUT": "1",
+        "BRIDGE_THROUGHPUT_WINDOW_SIZE": "20",
+        "LD_LIBRARY_PATH": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/gcc/x86_64-conda-linux-gnu/13.4.0:${LD_LIBRARY_PATH}",
+        "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
+        "CUDA_DEVICE_MAX_CONNECTIONS": "1",
+        "NVTE_FLASH_ATTN": "0",
+        "NVTE_FUSED_ATTN": "1",
+        "NVTE_UNFUSED_ATTN": "0",
+        "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/datasets",
+        "HF_HUB_OFFLINE": "0",
+        "TRANSFORMERS_OFFLINE": "0",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/hub",
+        "TOKENIZERS_PARALLELISM": "false"
+      }
+    },
+    "training": {
+      "launcher": "python",
+      "parallel_slurm_jobs": false,
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t15_h100_mfu/runs"
+    },
+    "tokenization": {
+      "output_dir": "/scratch/hpc-prf-merlin/joel/multilingual-megatron-study/outputs/pipeline_runs/bridge_arch_fair_t15_tokenizer_12b_fineweb200_otus/tokenized_megatron"
+    },
+    "benchmark": {
+      "enabled": false,
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t15_h100_mfu/benchmarks"
+    },
+    "summary": {
+      "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t15_h100_mfu/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t15_h100_mfu/gate.json"
+    }
+  }
+}

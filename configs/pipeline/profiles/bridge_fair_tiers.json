@@ -11,9 +11,12 @@
       "env": {
         "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
         "BRIDGE_SKIP_JIT_WARMUP": "1",
-        "TMPDIR": "/local/joeldag/tmp",
-        "TMP": "/local/joeldag/tmp",
-        "TEMP": "/local/joeldag/tmp"
+        "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/datasets",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/hub"
       }
     },
     "sample": {
@@ -39,7 +42,7 @@
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_local/tokenized_megatron",
       "model_name": "Qwen/Qwen3-0.6B",
       "tokenizer_type": "HuggingFaceTokenizer",
-      "launcher": "uv",
+      "launcher": "python",
       "num_proc": 2,
       "workers": 2,
       "max_length": 128,
@@ -57,7 +60,7 @@
       "dataset": "llm-pretrain",
       "seq_length": 128,
       "nproc_per_node": 1,
-      "launcher": "uv",
+      "launcher": "python",
       "train": {
         "train_iters": 3,
         "global_batch_size": 4,
@@ -163,7 +166,7 @@
       "env": {
         "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
         "BRIDGE_SKIP_JIT_WARMUP": "1",
-        "UV_CACHE_DIR": "/tmp/uv-cache",
+        "UV_CACHE_DIR": "/scratch/hpc-prf-merlin/shared_cache/tmp/joeldag/uv-cache",
         "TMPDIR": "/tmp",
         "TMP": "/tmp",
         "TEMP": "/tmp"
@@ -526,10 +529,13 @@
         "NVTE_FLASH_ATTN": "0",
         "NVTE_FUSED_ATTN": "0",
         "NVTE_UNFUSED_ATTN": "1",
-        "UV_CACHE_DIR": "/local/joeldag/uv-cache",
-        "TMPDIR": "/local/joeldag/tmp",
-        "TMP": "/local/joeldag/tmp",
-        "TEMP": "/local/joeldag/tmp"
+        "UV_CACHE_DIR": "/scratch/hpc-prf-merlin/shared_cache/tmp/joeldag/uv-cache",
+        "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/datasets",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/hub"
       }
     },
     "sample": {
@@ -798,9 +804,12 @@
       "env": {
         "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
         "BRIDGE_SKIP_JIT_WARMUP": "1",
-        "TMPDIR": "/local/joeldag/tmp",
-        "TMP": "/local/joeldag/tmp",
-        "TEMP": "/local/joeldag/tmp"
+        "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/datasets",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/hub"
       }
     },
     "sample": {
@@ -826,7 +835,7 @@
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t2_local/tokenized_megatron",
       "model_name": "Qwen/Qwen3-0.6B",
       "tokenizer_type": "HuggingFaceTokenizer",
-      "launcher": "uv",
+      "launcher": "python",
       "num_proc": 2,
       "workers": 2,
       "max_length": 128,
@@ -844,7 +853,7 @@
       "dataset": "llm-pretrain",
       "seq_length": 128,
       "nproc_per_node": 1,
-      "launcher": "uv",
+      "launcher": "python",
       "train": {
         "train_iters": 3,
         "global_batch_size": 4,
@@ -954,9 +963,12 @@
       "env": {
         "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
         "BRIDGE_SKIP_JIT_WARMUP": "1",
-        "TMPDIR": "/local/joeldag/tmp",
-        "TMP": "/local/joeldag/tmp",
-        "TEMP": "/local/joeldag/tmp"
+        "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/datasets",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/hub"
       }
     },
     "sample": {
@@ -982,7 +994,7 @@
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t3_local/tokenized_megatron",
       "model_name": "Qwen/Qwen3-0.6B",
       "tokenizer_type": "HuggingFaceTokenizer",
-      "launcher": "uv",
+      "launcher": "python",
       "num_proc": 2,
       "workers": 2,
       "max_length": 128,
@@ -1000,7 +1012,7 @@
       "dataset": "llm-pretrain",
       "seq_length": 128,
       "nproc_per_node": 1,
-      "launcher": "uv",
+      "launcher": "python",
       "train": {
         "train_iters": 3,
         "global_batch_size": 4,

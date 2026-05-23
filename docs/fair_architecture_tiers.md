@@ -31,6 +31,7 @@ Each tier currently runs these nine recipe families:
 - `nemotron_hybrid_fair_t*`
 - `kimi_k25_mla_moe_fair_t*`
 - `deepseek_v3_mla_moe_mtp_fair_t*`
+- `glm45_air_moe_scale_*` for A40 scaling/probe profiles
 
 The recipe functions are registered in `pipeline_tools/study_bridge_recipes.py`.
 The profile definitions live in
@@ -205,6 +206,26 @@ failed with mixed CUDA runtime libraries (`libcudart.so.12` and
 The H100 profiles are still T1 proxy-model profiles. They optimize the local
 training launch and token throughput; they do not change the architecture
 mechanisms being compared.
+
+## A40 MFU Tuning Profiles
+
+`bridge_arch_fair_t15_a40_mfu` is the A40 base profile for architecture throughput tuning. It uses `gpu_a40` with `nocont` QoS, scratch-backed temp/cache paths, Bridge throughput logging, BF16 mixed precision, Transformer Engine, and the A40 MFU denominator used by the scaling matrix.
+
+Run staged probes with:
+
+```bash
+python pipeline_tools/run_bridge_scaling_matrix.py \
+  --base-profile bridge_arch_fair_t15_a40_mfu \
+  --matrix configs/scaling/a40_arch_mfu_matrix.yaml \
+  --output-root outputs/pipeline_runs/a40_arch_mfu \
+  --stage a40_launch_diag \
+  --max-gpus 4 \
+  --force
+```
+
+The A40 matrix promotes rows only when `mean_mfu_pct_of_peak >= 40.0` using `149.7` BF16 TFLOP/s/GPU as the peak denominator. Report both the best efficient row per family and the nearest matched active-parameter row.
+
+The A40 matrix also adds a GLM-4.5-Air-style sparse MoE/MTP proxy family, `glm45_air_moe`, inspired by Bridge's native GLM recipes but implemented in the orchestration layer for from-scratch architecture comparison.
 
 ## T1 Parameter Confirmation
 

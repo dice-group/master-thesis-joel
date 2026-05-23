@@ -1,0 +1,165 @@
+schema_version: 1
+
+families:
+  - qwen3_30b_a3b_moe
+
+tokenizer_id_by_family:
+  qwen3_30b_a3b_moe: qwen3_30b_a3b_bpe_t15
+
+defaults:
+  accelerator_label: H100 BF16
+  peak_tflops_per_gpu: 756.0
+  mfu_gate_pct: 40.0
+  seq_length: 4096
+  global_batch_size: 512
+  micro_batch_size: 4
+  warmup_iters: 30
+  log_interval: 5
+  time: "02:00:00"
+  max_gpus_per_node: 4
+  launch:
+    preflight_cuda: true
+    srun_args:
+      - --mpi=pmix
+      - --cpu-bind=none
+      - --gpu-bind=none
+  env:
+    BRIDGE_LOG_THROUGHPUT: "1"
+    BRIDGE_THROUGHPUT_WINDOW_SIZE: "20"
+    PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+    CUDA_DEVICE_MAX_CONNECTIONS: "1"
+    NVTE_FLASH_ATTN: "0"
+    NVTE_FUSED_ATTN: "1"
+    NVTE_UNFUSED_ATTN: "0"
+  overrides:
+    - mixed_precision=bf16_mixed
+    - model.transformer_impl=transformer_engine
+    - model.attention_backend=auto
+    - model.masked_softmax_fusion=false
+    - model.cross_entropy_loss_fusion=true
+    - model.gradient_accumulation_fusion=false
+    - model.cuda_graph_impl=none
+    - model.moe_grouped_gemm=true
+    - model.moe_permute_fusion=true
+    - model.moe_shared_expert_overlap=false
+    - dist.distributed_backend=nccl
+    - profiling.record_memory_history=false
+    - checkpoint.async_save=false
+    - ddp.use_distributed_optimizer=true
+    - optimizer.use_distributed_optimizer=true
+    - dataset.split='1,0,0'
+
+parallelism_overrides:
+  qwen3_30b_a3b_moe:4: {tp: 1, pp: 1, cp: 1, ep: 4}
+
+stages:
+  h100_qwen30_one_node_mfu:
+    families: [qwen3_30b_a3b_moe]
+    scales: [300m, 600m_active, 1b3]
+    gpus: [4]
+    max_gpus_per_node: 4
+    train_iters: 120
+    warmup_iters: 30
+    log_interval: 5
+    time: "02:00:00"
+    variants:
+      - label: 300m_mbs8_gbs512_overlap
+        scale: 300m
+        global_batch_size: 512
+        micro_batch_size: 8
+        overrides: &ep4_overlap_overrides
+          - model.moe_token_dispatcher_type=alltoall
+          - comm_overlap.overlap_moe_expert_parallel_comm=true
+          - comm_overlap.delay_wgrad_compute=true
+      - label: 300m_mbs16_gbs1024_overlap
+        scale: 300m
+        global_batch_size: 1024
+        micro_batch_size: 16
+        overrides: *ep4_overlap_overrides
+      - label: 600m_mbs4_gbs512_overlap
+        scale: 600m_active
+        global_batch_size: 512
+        micro_batch_size: 4
+        overrides: *ep4_overlap_overrides
+      - label: 600m_mbs8_gbs1024_overlap
+        scale: 600m_active
+        global_batch_size: 1024
+        micro_batch_size: 8
+        overrides: *ep4_overlap_overrides
+      - label: 1b3_mbs2_gbs512_overlap
+        scale: 1b3
+        global_batch_size: 512
+        micro_batch_size: 2
+        overrides: *ep4_overlap_overrides
+      - label: 1b3_mbs4_gbs1024_overlap
+        scale: 1b3
+        global_batch_size: 1024
+        micro_batch_size: 4
+        overrides: *ep4_overlap_overrides
+
+  h100_qwen30_ep1_replicated_mfu:
+    families: [qwen3_30b_a3b_moe]
+    scales: [300m, 600m_active]
+    gpus: [4]
+    max_gpus_per_node: 4
+    train_iters: 120
+    warmup_iters: 30
+    log_interval: 5
+    time: "02:00:00"
+    variants:
+      - label: 300m_ep1_mbs16_gbs1024
+        scale: 300m
+        global_batch_size: 1024
+        micro_batch_size: 16
+        parallelism: &ep1_parallel {tp: 1, pp: 1, cp: 1, ep: 1}
+        overrides: &ep1_replicated_overrides
+          - model.moe_token_dispatcher_type=allgather
+          - comm_overlap.overlap_moe_expert_parallel_comm=false
+          - comm_overlap.delay_wgrad_compute=false
+          - model.sequence_parallel=false
+      - label: 300m_ep1_mbs32_gbs2048
+        scale: 300m
+        global_batch_size: 2048
+        micro_batch_size: 32
+        parallelism: *ep1_parallel
+        overrides: *ep1_replicated_overrides
+      - label: 600m_ep1_mbs8_gbs1024
+        scale: 600m_active
+        global_batch_size: 1024
+        micro_batch_size: 8
+        parallelism: *ep1_parallel
+        overrides: *ep1_replicated_overrides
+      - label: 600m_ep1_mbs16_gbs2048
+        scale: 600m_active
+        global_batch_size: 2048
+        micro_batch_size: 16
+        parallelism: *ep1_parallel
+        overrides: *ep1_replicated_overrides
+
+  h100_qwen30_ep1_profile:
+    families: [qwen3_30b_a3b_moe]
+    scales: [600m_active]
+    gpus: [4]
+    max_gpus_per_node: 4
+    train_iters: 45
+    warmup_iters: 10
+    log_interval: 1
+    time: "01:30:00"
+    variants:
+      - label: 600m_ep1_mbs8_gbs1024_torchprof
+        scale: 600m_active
+        global_batch_size: 1024
+        micro_batch_size: 8
+        parallelism: *ep1_parallel
+        overrides:
+          - model.moe_token_dispatcher_type=allgather
+          - comm_overlap.overlap_moe_expert_parallel_comm=false
+          - comm_overlap.delay_wgrad_compute=false
+          - model.sequence_parallel=false
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=12
+          - profiling.profile_step_end=18
+          - profiling.profile_ranks=[0,1,2,3]
+          - profiling.record_shapes=true
+          - profiling.pytorch_profiler_collect_shapes=true
+          - profiling.pytorch_profiler_collect_callstack=false
