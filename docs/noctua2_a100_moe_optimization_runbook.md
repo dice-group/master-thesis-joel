@@ -3,20 +3,23 @@
 Current promoted A100 baseline, as of 2026-05-23:
 
 ```text
-stage: mfu_stability_nextpass
-variant: ep2_mbs2_experts8_cap100_te_ce
+stage: mfu_winner_comm_nextpass
+variant: ep2_mbs2_conn8_overlap_delay
 scale: 1b3
 parallelism: TP1 PP1 CP1 EP2 ETP1, DP4 EDP2
 batching: MBS2, GBS192, sequence length 4096
 MoE: 8 experts, topk1, capacity_factor 1.0, no expert input padding
 loss: Transformer Engine fused cross entropy
-result: 105.34 TFLOP/s/GPU, 33.76% A100 MFU, 130140.41 median tok/s
+communication: CUDA_DEVICE_MAX_CONNECTIONS=8, overlap+delay-wgrad enabled
+result: 107.09 TFLOP/s/GPU, 34.32% A100 MFU, 132174.56 median tok/s
 ```
 
 Keep this as the A100 baseline unless a lower-capacity validation run proves
-comparable validation loss and acceptable dropped-assignment metrics. The A40
+comparable validation loss and acceptable dropped-assignment metrics, or a
+future CUDA-graph/profiled attention run beats it cleanly. The A40
 `capacity_factor=0.55` result is documented as a benchmark upper bound, not a
-direct A100 replacement.
+direct A100 replacement. The prior A100 baseline was `105.34` TFLOP/s/GPU,
+`33.76%` MFU with the same model shape and `CUDA_DEVICE_MAX_CONNECTIONS=1`.
 
 This runbook prepares the A100 continuation of the A40 MoE throughput work
 without submitting jobs. The first objective is not architecture novelty. It is
@@ -404,6 +407,7 @@ Important failed or weaker controls:
 | --- | --- | --- |
 | `ep2_mbs2_experts8_cap100` with native CE | OOM after reaching about 31.8% MFU | failed around iteration 70 on the large logits/cross-entropy allocation |
 | `ep2_mbs3_experts8_cap100` with native CE | OOM immediately | microbatch 3 still exceeds 40 GB A100 headroom |
+| `ep2_mbs3_experts8_cap100_te_ce` | OOM after reaching 36.75% parsed partial MFU | TE fused CE improves throughput enough to cross 35% transiently, but MBS3 still hits the output projection/logits memory cliff on 40 GB A100 |
 | `ep2_mbs2_experts12_cap100` with native CE | OOM immediately | 12 experts adds memory pressure without fitting the target batch |
 | `tp2_sp_ep2_mbs2_experts8_cap100_native_ce` | terminated after one log point | only 51.2 TFLOP/s/GPU at iteration 10; TP/SP overhead dominates this model size |
 | `tp2_sp_ep2_mbs2_experts8_cap100_te_ce` | terminated before training signal | no evidence that TP2 is competitive here |
@@ -520,3 +524,64 @@ Decision:
    counters enabled.
 3. Only promote lower A100 capacity factors if validation loss and drop
    metrics stay close to `cf=1.0` or `cf=0.75`.
+
+## 2026-05-23 Focused Ablation Queue
+
+The broad search should stop after the `34.32%` MFU winner. The next work is a
+small ordered ablation queue:
+
+1. `mfu_winner_mbs3_probe`
+   - exact promoted winner, but `MBS=3`, `GBS=288`
+   - keeps `8 experts`, `topk1`, `capacity_factor=1.0`, no padding, `EP=2`,
+     TE fused CE
+   - result: OOM at the output projection/logits path after iteration 70
+   - parser captured a partial post-warmup upper bound of `114.65`
+     TFLOP/s/GPU, `36.75%` MFU, and `143448.41` median tok/s, with peak
+     memory `29.871GB` allocated and `32.252GB` reserved before the late OOM
+   - decision: do not promote MBS3 on A100 40 GB until the logits/CE memory
+     path has more headroom; keep MBS2 as the stable baseline
+2. `mfu_winner_comm_nextpass`
+   - stable `MBS=2` winner with `CUDA_DEVICE_MAX_CONNECTIONS=1/8/32`
+   - compares overlap+delay-wgrad against no-overlap controls
+   - result: `conn8_overlap_delay` wins and is promoted
+   - keep `CUDA_DEVICE_MAX_CONNECTIONS=8` with overlap+delay-wgrad enabled as
+     the default A100 setting for this shape
+3. `mfu_winner_cuda_graph_nextpass`
+   - attention-only CUDA graph probe with `model.cuda_graph_impl=transformer_engine`
+     and `model.cuda_graph_scope=attn`
+   - includes overlap and no-overlap controls because delay-wgrad interacts with
+     graph capture
+4. `mfu_winner_capacity_quality_validation`
+   - quality-gated capacity sweep for `cf=1.25`, `1.0`, `0.75`, `0.65`, and
+     `0.55`
+   - validation and `BRIDGE_MOE_TOKEN_DROP_METRICS=1` are required before any
+     low-capacity row can replace the `cf=1.0` baseline
+
+Do not restart TP2/SP for this shape unless the objective changes to fitting a
+larger model. Prior TP2/SP evidence showed lower memory but unacceptable MFU.
+
+### Communication Sweep Results
+
+All rows use the same `1b3` Qwen3-style Switch MoE shape: TP1 PP1 CP1 EP2
+ETP1, DP4 EDP2, MBS2, GBS192, 8 experts, topk1, `capacity_factor=1.0`, no
+expert input padding, TE fused CE, grouped GEMM, router fusion, and permute
+fusion.
+
+| variant | status | median tok/s | TFLOP/s/GPU | A100 MFU | max alloc | max reserved | decision |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `ep2_mbs2_conn8_overlap_delay` | ok | 132174.56 | 107.09 | 34.32% | 26.575 GB | 28.425 GB | promote |
+| `ep2_mbs2_conn32_overlap_delay` | ok | 130669.10 | 105.67 | 33.87% | 26.570 GB | 28.469 GB | hold |
+| `ep2_mbs2_conn1_overlap_delay` | ok | 130420.98 | 105.13 | 33.70% | 26.570 GB | 28.456 GB | prior-equivalent |
+| `ep2_mbs2_conn1_no_overlap` | ok | 128573.39 | 103.41 | 33.15% | 26.267 GB | 28.467 GB | hold |
+| `ep2_mbs2_conn8_no_overlap` | ok | 126199.64 | 102.19 | 32.75% | 26.267 GB | 28.465 GB | hold |
+
+Interpretation:
+
+1. `CUDA_DEVICE_MAX_CONNECTIONS=8` is the best tested A100 communication
+   setting for this EP2/MBS2 shape.
+2. Overlap+delay-wgrad is required; both no-overlap controls are slower even
+   though their allocated memory is slightly lower.
+3. The improvement is modest but real: `34.32%` MFU versus the prior promoted
+   `33.76%` baseline, and it is memory-stable for 100 iterations.
+4. Remaining path to `35%+` is likely CUDA graphs/attention launch overhead or
+   a memory fix that makes MBS3 stable, not more broad EP/TP searching.
