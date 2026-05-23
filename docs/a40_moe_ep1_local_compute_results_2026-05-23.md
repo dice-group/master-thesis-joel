@@ -69,9 +69,26 @@ Best MFU row:
 
 - EP=1, DP=3, TP=1, PP=1, CP=1, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=0.55, no padding: `43.93% MFU`, `63,458.55 tok/s`, `30.907GB`, `OK`.
 
+Interpretation: this is the A40 benchmark winner, not yet a production-safe
+pretraining recipe. With Megatron-Core token dropping, expert capacity is:
+
+```text
+capacity = tokens_per_rank * topk * capacity_factor / num_experts
+```
+
+Tokens or assignments above capacity are dropped. `capacity_factor=0.55` is
+therefore aggressive and likely wins by reducing routed expert work. Treat it
+as a performance upper bound until dropped-assignment rate and validation loss
+match safer baselines.
+
 Previous locked baseline:
 
 - EP=1, DP=3, TP=1, PP=1, CP=1, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=0.75, no padding: `37.39% MFU`, `54,194 tok/s`, `33.738GB`, `OK`.
+
+Safer baselines to keep:
+
+- EP=1, DP=3, TP=1, PP=1, CP=1, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=0.75, no padding: `37.39% MFU`, `54,194 tok/s`, `33.738GB`, `OK`.
+- EP=1, DP=3, TP=1, PP=1, CP=1, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=1.0, no padding: closest profiled capacity-1.0 row had `32.35%` profiled MFU and `46,868.84 tok/s` under Nsight overhead.
 
 Other viable rows:
 
@@ -125,10 +142,44 @@ EP=1, DP=3, 12 experts, top-4, MBS=3, dropless, profiled control:
 ## Conclusions
 
 - Keep `EP=1` for this 600M-active Qwen3 MoE shape. Earlier EP=3 was communication-bound; EP=1 reduced NCCL to about `3-5%` in these local-compute profiles.
-- Best MFU path is currently 12 experts, top-4, MBS3, no padding, capacity_factor `0.55`: `43.93%` MFU.
+- Best MFU benchmark path is currently 12 experts, top-4, MBS3, no padding, capacity_factor `0.55`: `43.93%` MFU.
 - `capacity_factor=0.60` and `0.65` also exceed `40%` MFU. Higher capacity regresses: `0.70` is `38.74%`, `0.80` is `36.07%`, and `0.90` is `34.92%`.
 - Treat `capacity_factor=0.55` as a performance winner only until token-drop/quality impact is checked on a real-data run. The short fixture logs did not expose an explicit dropped-token counter.
+- Production decision rule: use `cf=0.55` only if validation loss matches `cf=1.0` or `cf=0.75` and dropped-assignment rate is low/stable. If quality degrades, prefer `cf=0.65` or `cf=0.75`.
 - Best tok/s path is 8 experts, top-2, MBS4, no padding: `72.7k tok/s`, but only `33.08%` MFU.
 - Partial attention CUDA graphs were not useful here. The successful graph rows matched or slightly underperformed their non-graph controls, while some graph rows OOMed.
 - Larger expert FFN can improve compute density, but current MBS4 attempts OOM. Retry only with MBS3 or lower capacity if this path remains interesting.
 - The remaining bottleneck is local MoE fragmentation, not inter-node communication: routing/permutation/copy is about `30-33%`, elementwise is about `17-21%`, and CUDA API time is dominated by memcpy, kernel launches, and stream sync.
+
+## Required Validation Before Production
+
+Add explicit token-dropping metrics before treating low capacity factors as
+training recipes. `moe_per_layer_logging` currently covers MoE loss tracking,
+but the short A40 fixture logs did not expose the assignment-drop counters
+needed for a production decision.
+
+Track per MoE layer:
+
+- `routed_assignments`
+- `kept_assignments`
+- `dropped_assignments`
+- `dropped_assignment_rate`
+- `tokens_with_zero_kept_experts`
+- `tokens_with_1_kept_expert`
+- `tokens_with_2_kept_experts`
+- `tokens_with_3_kept_experts`
+- `tokens_with_4_kept_experts`
+
+Validation matrix:
+
+| config | purpose |
+| --- | --- |
+| `cf=1.0` | conservative reference |
+| `cf=0.75` | safer high-MFU baseline |
+| `cf=0.65` | still >40% MFU, likely less risky than 0.55 |
+| `cf=0.55` | benchmark winner |
+
+Run with the same seed, same data, same token budget, and compare validation
+loss plus dropped-assignment metrics. Do not promote `cf=0.55` to real
+pretraining if loss or dropped-token statistics diverge from `cf=1.0` or
+`cf=0.75`.

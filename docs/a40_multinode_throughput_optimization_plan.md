@@ -78,11 +78,17 @@ Final A40 MoE MFU push result from the same note:
 
 - Best MFU: `ep1_e12_top4_mbs3_gbs108_cf055_no_pad`, `43.93%` MFU,
   `63,458.55 tok/s`, `30.907GB`.
+- Treat `cf=0.55` as an A40 benchmark winner, not production-safe yet. It is
+  likely winning by reducing routed expert work through token dropping.
+- Keep safer baselines locked for comparison: `cf=0.75` and `cf=1.0`.
 - Conservative profiled reference: `ep1_profile_e12_top4_mbs3_gbs108_cf075_no_pad`,
   exact Nsight CSV exported under
   `outputs/pipeline_runs/a40_moe_ep1_winner_exact_profile_20260523/analysis/nsys_csv/`.
 - Caveat: `capacity_factor=0.55` must be quality-checked on real data because
   the short fixture logs did not expose an explicit dropped-token counter.
+- Required production gate: compare `cf=1.0`, `cf=0.75`, `cf=0.65`, and
+  `cf=0.55` with the same seed/data/token budget, and track routed, kept, and
+  dropped expert assignments per MoE layer.
 
 Canonical run directory:
 
