@@ -101,6 +101,20 @@ Next validation stage: `moe_ep1_capacity_long_validation` runs `cf=1.0`,
 parseable token-drop metrics, and `validation.eval_micro_batch_size=1` to avoid
 the `cf=1.0` validation OOM.
 
+Long-validation result from
+`outputs/pipeline_runs/a40_moe_ep1_capacity_long_validation_20260523`:
+
+- High-MFU candidate: EP=1, DP=3, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=0.65, no padding: `40.23% MFU`, `57.84k tok/s`, `33.635GB`, final validation-set loss `0.1736522`, last-100 drop rate `35.60%`, last-100 zero-kept avg `465.72`, max `4766`.
+- Safer capacity candidate: EP=1, DP=3, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=0.75, no padding: `36.07% MFU`, `51.82k tok/s`, `34.673GB`, final validation-set loss `0.2059351`, last-100 drop rate `25.66%`, last-100 zero-kept avg `0`, max `0`.
+- Reference baseline: EP=1, DP=3, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=1.0, no padding: partial only, `33.02% MFU`, `47.31k tok/s`, `36.627GB`, last validation loss `0.1773861` at iter 600, last-100 drop rate `5.95%`, zero-kept avg/max `0/0`; OOMed again during validation.
+
+Decision after the 1000-step run: `cf=0.65` is the best completed `>40%` A40
+MFU row, but it is not production-clean under the strict zero-kept gate.
+`cf=0.75` is the safer capacity row by token-drop metrics, but it misses the
+`40%` MFU target and has noisy fixture validation. A complete `cf=1.0`
+reference still needs a lowered train microbatch, because the eval microbatch
+override did not change the OOM logits shape.
+
 Safer baselines to keep:
 
 - EP=1, DP=3, TP=1, PP=1, CP=1, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=0.75, no padding: `37.39% MFU`, `54,194 tok/s`, `33.738GB`, `OK`.
@@ -161,7 +175,8 @@ EP=1, DP=3, 12 experts, top-4, MBS=3, dropless, profiled control:
 - Best MFU benchmark path is currently 12 experts, top-4, MBS3, no padding, capacity_factor `0.55`: `43.93%` MFU.
 - `capacity_factor=0.60` and `0.65` also exceed `40%` MFU. Higher capacity regresses: `0.70` is `38.74%`, `0.80` is `36.07%`, and `0.90` is `34.92%`.
 - Treat `capacity_factor=0.55` as a benchmark winner only. The parsed drop run shows about `45.1%` late dropped assignments plus zero-kept tokens, which is too risky for production pretraining without longer quality evidence.
-- Promote `capacity_factor=0.65` as the current training candidate: it keeps `>40%` MFU with close short validation loss, about `35.3%` late dropped assignments, and no late zero-kept tokens.
+- Treat `capacity_factor=0.65` as the current high-MFU candidate: the 1000-step run keeps `>40%` MFU, but still has nonzero late zero-kept tokens.
+- Treat `capacity_factor=0.75` as the safer token-drop candidate: the final 100 train records had zero zero-kept tokens, but MFU was only `36.07%`.
 - Best tok/s path is 8 experts, top-2, MBS4, no padding: `72.7k tok/s`, but only `33.08%` MFU.
 - Partial attention CUDA graphs were not useful here. The successful graph rows matched or slightly underperformed their non-graph controls, while some graph rows OOMed.
 - Larger expert FFN can improve compute density, but current MBS4 attempts OOM. Retry only with MBS3 or lower capacity if this path remains interesting.
@@ -196,7 +211,9 @@ Reproducible stages:
   counters logged.
 - `moe_ep1_capacity_long_validation`: runs `cf=1.0`, `0.75`, and `0.65` for
   longer validation with `validation.eval_micro_batch_size=1` to complete the
-  `cf=1.0` reference.
+  `cf=1.0` reference. Result: `cf=1.0` still OOMed during validation, so the
+  next reference run should reduce train `micro_batch_size`, not only eval
+  microbatch.
 
 Validation matrix:
 
