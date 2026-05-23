@@ -60,6 +60,8 @@ Result tables:
 - `outputs/pipeline_runs/a40_moe_ep1_next_mfu_cuda_graph_retry_20260523/analysis/all_probe_results.csv`
 - `outputs/pipeline_runs/a40_moe_ep1_final_mfu_push_20260523/analysis/all_probe_results.csv`
 - `outputs/pipeline_runs/a40_moe_ep1_winner_exact_profile_20260523/analysis/all_probe_results.csv`
+- `outputs/pipeline_runs/a40_moe_ep1_capacity_quality_validation_20260523/analysis/all_probe_results.csv`
+- `outputs/pipeline_runs/a40_moe_ep1_capacity_quality_dropmetrics_20260523/analysis/all_probe_results.csv`
 - `outputs/pipeline_runs/a40_moe_ep1_winner_exact_profile_20260523/analysis/nsys_csv/`
 - `outputs/pipeline_runs/a40_moe_ep1_selected_profile_20260523/analysis/nsys_csv/`
 
@@ -84,6 +86,20 @@ match safer baselines.
 Previous locked baseline:
 
 - EP=1, DP=3, TP=1, PP=1, CP=1, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=0.75, no padding: `37.39% MFU`, `54,194 tok/s`, `33.738GB`, `OK`.
+
+## Capacity Validation Decision
+
+Use `cf=0.65` as the current A40 production candidate, not `cf=0.55`.
+
+- MFU benchmark only: EP=1, DP=3, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=0.55, no padding: `43.01% MFU`, `61.9k tok/s`, validation loss@200 `0.1789085`, late drop rate `45.1%`, zero-kept tokens observed.
+- Current training candidate: EP=1, DP=3, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=0.65, no padding: `40.38% MFU`, `58.0k tok/s`, validation loss@200 `0.1784106`, late drop rate `35.3%`, no late zero-kept tokens.
+- Conservative fallback: EP=1, DP=3, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=0.75, no padding: `36.27% MFU`, `52.0k tok/s`, validation loss@200 `0.1783282`, late drop rate `25.1%`, no late zero-kept tokens.
+- Reference baseline: EP=1, DP=3, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=1.0, no padding: partial only, `33.17% MFU`, `47.8k tok/s`, validation loss@100 `0.1779728`, late partial drop rate `6.4%`; OOMed during validation vocab-logits allocation.
+
+Next validation stage: `moe_ep1_capacity_long_validation` runs `cf=1.0`,
+`0.75`, and `0.65` for 1000 train iterations with the same seed/data/tokens,
+parseable token-drop metrics, and `validation.eval_micro_batch_size=1` to avoid
+the `cf=1.0` validation OOM.
 
 Safer baselines to keep:
 
@@ -144,8 +160,8 @@ EP=1, DP=3, 12 experts, top-4, MBS=3, dropless, profiled control:
 - Keep `EP=1` for this 600M-active Qwen3 MoE shape. Earlier EP=3 was communication-bound; EP=1 reduced NCCL to about `3-5%` in these local-compute profiles.
 - Best MFU benchmark path is currently 12 experts, top-4, MBS3, no padding, capacity_factor `0.55`: `43.93%` MFU.
 - `capacity_factor=0.60` and `0.65` also exceed `40%` MFU. Higher capacity regresses: `0.70` is `38.74%`, `0.80` is `36.07%`, and `0.90` is `34.92%`.
-- Treat `capacity_factor=0.55` as a performance winner only until token-drop/quality impact is checked on a real-data run. The short fixture logs did not expose an explicit dropped-token counter.
-- Production decision rule: use `cf=0.55` only if validation loss matches `cf=1.0` or `cf=0.75` and dropped-assignment rate is low/stable. If quality degrades, prefer `cf=0.65` or `cf=0.75`.
+- Treat `capacity_factor=0.55` as a benchmark winner only. The parsed drop run shows about `45.1%` late dropped assignments plus zero-kept tokens, which is too risky for production pretraining without longer quality evidence.
+- Promote `capacity_factor=0.65` as the current training candidate: it keeps `>40%` MFU with close short validation loss, about `35.3%` late dropped assignments, and no late zero-kept tokens.
 - Best tok/s path is 8 experts, top-2, MBS4, no padding: `72.7k tok/s`, but only `33.08%` MFU.
 - Partial attention CUDA graphs were not useful here. The successful graph rows matched or slightly underperformed their non-graph controls, while some graph rows OOMed.
 - Larger expert FFN can improve compute density, but current MBS4 attempts OOM. Retry only with MBS3 or lower capacity if this path remains interesting.
@@ -153,15 +169,11 @@ EP=1, DP=3, 12 experts, top-4, MBS=3, dropless, profiled control:
 
 ## Required Validation Before Production
 
-Add explicit token-dropping metrics before treating low capacity factors as
-training recipes. `moe_per_layer_logging` currently covers MoE loss tracking,
-but the short A40 fixture logs did not expose the assignment-drop counters
-needed for a production decision.
-
 Implementation note: the study runner now supports opt-in Bridge-side token-drop
 metrics through `BRIDGE_MOE_TOKEN_DROP_METRICS=1`. The hook wraps the
 Megatron-Core router token-dropping helper at runtime without editing
-`external/Megatron-Bridge/3rdparty/Megatron-LM/`.
+`external/Megatron-Bridge/3rdparty/Megatron-LM/` and emits parseable
+`[moe_token_drop]` lines in Slurm logs.
 
 Track per MoE layer:
 
@@ -182,6 +194,9 @@ Reproducible stages:
 - `moe_ep1_capacity_quality_validation`: runs `cf=1.0`, `0.75`, `0.65`, and
   `0.55` with the same seed/data/tokens, validation enabled, and token-drop
   counters logged.
+- `moe_ep1_capacity_long_validation`: runs `cf=1.0`, `0.75`, and `0.65` for
+  longer validation with `validation.eval_micro_batch_size=1` to complete the
+  `cf=1.0` reference.
 
 Validation matrix:
 

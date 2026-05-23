@@ -2038,6 +2038,55 @@ stages:
         overrides:
           - model.moe_expert_capacity_factor=0.55
 
+  moe_ep1_capacity_long_validation:
+    families: [qwen3_235b_a22b_moe]
+    scales: [600m_active]
+    gpus: [3]
+    train_iters: 1000
+    warmup_iters: 50
+    log_interval: 20
+    eval_interval: 100
+    eval_iters: 5
+    micro_batch_size: 3
+    multi_gpu_micro_batch_size: 3
+    time: "04:30:00"
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    env:
+      BRIDGE_MOE_TOKEN_DROP_METRICS: "1"
+    overrides:
+      - ddp.use_distributed_optimizer=true
+      - optimizer.use_distributed_optimizer=true
+      - model.gradient_accumulation_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_per_layer_logging=false
+      - logger.log_timers_to_tensorboard=true
+      - profiling.use_nsys_profiler=false
+      - profiling.record_shapes=false
+      - profiling.record_memory_history=false
+      - dataset.split='95,5,0'
+      - validation.eval_micro_batch_size=1
+      - validation.eval_global_batch_size=108
+      - model.moe_pad_expert_input_to_capacity=false
+    variants:
+      - label: ep1_e12_top4_mbs3_gbs108_cf100_no_pad_long_quality_evalmbs1
+        global_batch_size: 108
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - model.moe_expert_capacity_factor=1.0
+      - label: ep1_e12_top4_mbs3_gbs108_cf075_no_pad_long_quality_evalmbs1
+        global_batch_size: 108
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - model.moe_expert_capacity_factor=0.75
+      - label: ep1_e12_top4_mbs3_gbs108_cf065_no_pad_long_quality_evalmbs1
+        global_batch_size: 108
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - model.moe_expert_capacity_factor=0.65
+
   moe_dispatcher_sweep:
     families:
       - qwen3_235b_a22b_moe
