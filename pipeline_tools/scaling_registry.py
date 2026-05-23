@@ -53,6 +53,11 @@ ARCHITECTURE_FAMILIES = {
         "tokenizer_id": "deepseek_v3_bpe_t15",
         "builder": "deepseek_mla_moe_mtp",
     },
+    "deepseek_v3_mla_moe": {
+        "arch_key": "mla_moe",
+        "tokenizer_id": "deepseek_v3_bpe_t15",
+        "builder": "deepseek_mla_moe",
+    },
     "glm45_air_moe": {
         "arch_key": "glm45_air_moe",
         "tokenizer_id": "glm45_air_moe_bpe_t15",
@@ -370,7 +375,14 @@ def estimate_params(family: str, spec: dict[str, int], vocab_size: int = 128_000
         active = embedding + layers * (dense_no_mlp + expert)
         return total, active
 
-    if family in {"qwen3_30b_a3b_moe", "qwen3_235b_a22b_moe", "kimi_k25_mla_moe", "deepseek_v3_mla_moe_mtp", "glm45_air_moe"}:
+    if family in {
+        "qwen3_30b_a3b_moe",
+        "qwen3_235b_a22b_moe",
+        "kimi_k25_mla_moe",
+        "deepseek_v3_mla_moe_mtp",
+        "deepseek_v3_mla_moe",
+        "glm45_air_moe",
+    }:
         dense_no_mlp = _dense_layer_params(spec, gated=True, gqa=True) - hidden * int(spec["ffn_hidden_size"]) * 3
         if family.startswith("qwen3"):
             experts = int(spec.get("qwen_moe_experts", 1))
@@ -387,7 +399,7 @@ def estimate_params(family: str, spec: dict[str, int], vocab_size: int = 128_000
             expert_ffn = int(spec.get("mla_moe_ffn_hidden_size", max(256, spec["ffn_hidden_size"] // 4)))
         expert = hidden * expert_ffn * 3
         shared = hidden * int(spec.get("mla_shared_expert_intermediate_size", 0)) * 3
-        mtp = layers * hidden * hidden if family.startswith(("deepseek", "glm45")) else 0
+        mtp = layers * hidden * hidden if family in {"deepseek_v3_mla_moe_mtp", "glm45_air_moe"} else 0
         total = embedding + layers * (dense_no_mlp + experts * expert + shared) + mtp
         active = embedding + layers * (dense_no_mlp + topk * expert + shared) + mtp
         return total, active

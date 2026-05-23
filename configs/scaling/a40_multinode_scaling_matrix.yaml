@@ -35,6 +35,7 @@ tokenizer_id_by_family:
   kimi_k25_mla_moe: kimi_mla_moe
   deepseek_v3_mla_moe_mtp: deepseek_mla_moe
   deepseek_v3_mla_moe: deepseek_mla_moe
+  glm45_air_moe: deepseek_mla_moe
 
 defaults:
   hardware: a40
@@ -161,6 +162,8 @@ parallelism_overrides:
   deepseek_v3_mla_moe: {tp: 1, pp: 1, cp: 1, ep: 1}
   deepseek_v3_mla_moe:3: {tp: 1, pp: 1, cp: 1, ep: 3}
   deepseek_v3_mla_moe:9: {tp: 3, pp: 1, cp: 1, ep: 3}
+  glm45_air_moe: {tp: 1, pp: 1, cp: 1, ep: 1}
+  glm45_air_moe:3: {tp: 1, pp: 1, cp: 1, ep: 1}
 
 stages:
   launch_diag:
@@ -1552,6 +1555,1208 @@ stages:
         overrides:
           - model.moe_expert_capacity_factor=0.75
           - model.moe_pad_expert_input_to_capacity=false
+
+  moe_ep1_sota_transfer_short:
+    families:
+      - qwen3_235b_a22b_moe
+      - kimi_k25_mla_moe
+      - deepseek_v3_mla_moe_mtp
+      - deepseek_v3_mla_moe
+      - glm45_air_moe
+    scales: [600m_active]
+    gpus: [3]
+    train_iters: 80
+    warmup_iters: 16
+    log_interval: 8
+    micro_batch_size: 3
+    time: "02:30:00"
+    mfu_gate_pct: 30.0
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    overrides: &sota_ep1_transfer_overrides
+      - ddp.use_distributed_optimizer=true
+      - optimizer.use_distributed_optimizer=true
+      - model.gradient_accumulation_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_token_dispatcher_type=allgather
+      - model.moe_expert_capacity_factor=0.75
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_per_layer_logging=false
+      - model.moe_shared_expert_overlap=false
+      - comm_overlap.overlap_moe_expert_parallel_comm=false
+      - comm_overlap.delay_wgrad_compute=false
+      - logger.log_timers_to_tensorboard=false
+      - profiling.use_nsys_profiler=false
+      - profiling.record_shapes=false
+      - profiling.record_memory_history=false
+      - model.sequence_parallel=false
+    variants:
+      - label: qwen235_ep1_mbs3_gbs108_cf075_no_pad
+        family: qwen3_235b_a22b_moe
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: &sota_ep1_parallel {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: kimi_ep1_mbs3_gbs108_cf075_no_pad
+        family: kimi_k25_mla_moe
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mtp_ep1_mbs3_gbs108_cf075_no_pad
+        family: deepseek_v3_mla_moe_mtp
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mla_ep1_mbs3_gbs108_cf075_no_pad
+        family: deepseek_v3_mla_moe
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+      - label: glm45_ep1_mbs3_gbs108_cf075_no_pad
+        family: glm45_air_moe
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+
+  moe_ep1_sota_transfer_profile:
+    families:
+      - qwen3_235b_a22b_moe
+      - kimi_k25_mla_moe
+      - deepseek_v3_mla_moe_mtp
+      - deepseek_v3_mla_moe
+      - glm45_air_moe
+    scales: [600m_active]
+    gpus: [3]
+    train_iters: 64
+    warmup_iters: 16
+    log_interval: 8
+    micro_batch_size: 3
+    time: "03:00:00"
+    mfu_gate_pct: 30.0
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    launch:
+      nsys_profile: true
+      nsys_output_dir: "{row_root}/runs/nsys"
+      nsys_trace: [cuda, nvtx, osrt]
+      nsys_capture_range: full
+    overrides:
+      - ddp.use_distributed_optimizer=true
+      - optimizer.use_distributed_optimizer=true
+      - model.gradient_accumulation_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_token_dispatcher_type=allgather
+      - model.moe_expert_capacity_factor=0.75
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_per_layer_logging=false
+      - model.moe_shared_expert_overlap=false
+      - comm_overlap.overlap_moe_expert_parallel_comm=false
+      - comm_overlap.delay_wgrad_compute=false
+      - logger.log_timers_to_tensorboard=false
+      - profiling.use_nsys_profiler=true
+      - profiling.profile_step_start=24
+      - profiling.profile_step_end=32
+      - profiling.profile_ranks=[0,1,2]
+      - profiling.record_shapes=true
+      - profiling.record_memory_history=false
+      - model.sequence_parallel=false
+    variants:
+      - label: qwen235_ep1_profile_mbs3_gbs108_cf075_no_pad
+        family: qwen3_235b_a22b_moe
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+      - label: kimi_ep1_profile_mbs3_gbs108_cf075_no_pad
+        family: kimi_k25_mla_moe
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mtp_ep1_profile_mbs3_gbs108_cf075_no_pad
+        family: deepseek_v3_mla_moe_mtp
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mla_ep1_profile_mbs3_gbs108_cf075_no_pad
+        family: deepseek_v3_mla_moe
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+      - label: glm45_ep1_profile_mbs3_gbs108_cf075_no_pad
+        family: glm45_air_moe
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+
+  moe_ep1_sota_transfer_fallback_mbs2:
+    families:
+      - kimi_k25_mla_moe
+      - deepseek_v3_mla_moe_mtp
+      - deepseek_v3_mla_moe
+      - glm45_air_moe
+    scales: [600m_active]
+    gpus: [3]
+    train_iters: 80
+    warmup_iters: 16
+    log_interval: 8
+    micro_batch_size: 2
+    multi_gpu_micro_batch_size: 2
+    time: "02:30:00"
+    mfu_gate_pct: 30.0
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    overrides: *sota_ep1_transfer_overrides
+    variants:
+      - label: kimi_ep1_mbs2_gbs72_cf075_no_pad
+        family: kimi_k25_mla_moe
+        micro_batch_size: 2
+        multi_gpu_micro_batch_size: 2
+        global_batch_size: 72
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mtp_ep1_mbs2_gbs72_cf075_no_pad
+        family: deepseek_v3_mla_moe_mtp
+        micro_batch_size: 2
+        multi_gpu_micro_batch_size: 2
+        global_batch_size: 72
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mla_ep1_mbs2_gbs72_cf075_no_pad
+        family: deepseek_v3_mla_moe
+        micro_batch_size: 2
+        multi_gpu_micro_batch_size: 2
+        global_batch_size: 72
+        parallelism: *sota_ep1_parallel
+      - label: glm45_ep1_mbs2_gbs72_cf075_no_pad
+        family: glm45_air_moe
+        micro_batch_size: 2
+        multi_gpu_micro_batch_size: 2
+        global_batch_size: 72
+        parallelism: *sota_ep1_parallel
+
+  moe_ep1_sota_transfer_profile_fit:
+    families:
+      - qwen3_235b_a22b_moe
+      - kimi_k25_mla_moe
+      - deepseek_v3_mla_moe_mtp
+      - deepseek_v3_mla_moe
+      - glm45_air_moe
+    scales: [600m_active]
+    gpus: [3]
+    train_iters: 64
+    warmup_iters: 16
+    log_interval: 8
+    micro_batch_size: 2
+    multi_gpu_micro_batch_size: 2
+    time: "03:00:00"
+    mfu_gate_pct: 30.0
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    launch:
+      nsys_profile: true
+      nsys_output_dir: "{row_root}/runs/nsys"
+      nsys_trace: [cuda, nvtx, osrt]
+      nsys_capture_range: full
+    overrides:
+      - ddp.use_distributed_optimizer=true
+      - optimizer.use_distributed_optimizer=true
+      - model.gradient_accumulation_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_token_dispatcher_type=allgather
+      - model.moe_expert_capacity_factor=0.75
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_per_layer_logging=false
+      - model.moe_shared_expert_overlap=false
+      - comm_overlap.overlap_moe_expert_parallel_comm=false
+      - comm_overlap.delay_wgrad_compute=false
+      - logger.log_timers_to_tensorboard=false
+      - profiling.use_nsys_profiler=true
+      - profiling.profile_step_start=24
+      - profiling.profile_step_end=32
+      - profiling.profile_ranks=[0,1,2]
+      - profiling.record_shapes=true
+      - profiling.record_memory_history=false
+      - model.sequence_parallel=false
+    variants:
+      - label: qwen235_ep1_profile_mbs3_gbs108_cf075_no_pad
+        family: qwen3_235b_a22b_moe
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+      - label: kimi_ep1_profile_mbs2_gbs72_cf075_no_pad
+        family: kimi_k25_mla_moe
+        micro_batch_size: 2
+        multi_gpu_micro_batch_size: 2
+        global_batch_size: 72
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mtp_ep1_profile_mbs2_gbs72_cf075_no_pad
+        family: deepseek_v3_mla_moe_mtp
+        micro_batch_size: 2
+        multi_gpu_micro_batch_size: 2
+        global_batch_size: 72
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mla_ep1_profile_mbs2_gbs72_cf075_no_pad
+        family: deepseek_v3_mla_moe
+        micro_batch_size: 2
+        multi_gpu_micro_batch_size: 2
+        global_batch_size: 72
+        parallelism: *sota_ep1_parallel
+      - label: glm45_ep1_profile_mbs2_gbs72_cf075_no_pad
+        family: glm45_air_moe
+        micro_batch_size: 2
+        multi_gpu_micro_batch_size: 2
+        global_batch_size: 72
+        parallelism: *sota_ep1_parallel
+
+  moe_ep1_sota_transfer_tp2_fit_sweep:
+    families:
+      - kimi_k25_mla_moe
+      - deepseek_v3_mla_moe_mtp
+      - deepseek_v3_mla_moe
+      - glm45_air_moe
+    scales: [600m_active]
+    gpus: [6]
+    train_iters: 80
+    warmup_iters: 16
+    log_interval: 8
+    micro_batch_size: 3
+    multi_gpu_micro_batch_size: 3
+    time: "02:30:00"
+    mfu_gate_pct: 30.0
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    overrides: &sota_ep1_tp2_overrides
+      - ddp.use_distributed_optimizer=true
+      - optimizer.use_distributed_optimizer=true
+      - model.gradient_accumulation_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_token_dispatcher_type=allgather
+      - model.moe_expert_capacity_factor=0.75
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_per_layer_logging=false
+      - model.moe_shared_expert_overlap=false
+      - comm_overlap.overlap_moe_expert_parallel_comm=false
+      - comm_overlap.delay_wgrad_compute=false
+      - logger.log_timers_to_tensorboard=false
+      - profiling.use_nsys_profiler=false
+      - profiling.record_shapes=false
+      - profiling.record_memory_history=false
+      - model.sequence_parallel=false
+    variants:
+      - label: kimi_ep1_tp2_mbs3_gbs108_cf075_no_pad
+        family: kimi_k25_mla_moe
+        gpus: [6]
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: &sota_ep1_tp2_parallel {tp: 2, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: kimi_ep1_tp2_mbs4_gbs144_cf075_no_pad
+        family: kimi_k25_mla_moe
+        gpus: [6]
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: *sota_ep1_tp2_parallel
+      - label: deepseek_mtp_ep1_tp2_mbs3_gbs108_cf075_no_pad
+        family: deepseek_v3_mla_moe_mtp
+        gpus: [6]
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_tp2_parallel
+      - label: deepseek_mtp_ep1_tp2_mbs4_gbs144_cf075_no_pad
+        family: deepseek_v3_mla_moe_mtp
+        gpus: [6]
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: *sota_ep1_tp2_parallel
+      - label: deepseek_mla_ep1_tp2_mbs3_gbs108_cf075_no_pad
+        family: deepseek_v3_mla_moe
+        gpus: [6]
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_tp2_parallel
+      - label: deepseek_mla_ep1_tp2_mbs4_gbs144_cf075_no_pad
+        family: deepseek_v3_mla_moe
+        gpus: [6]
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: *sota_ep1_tp2_parallel
+      - label: glm45_ep1_tp2_mbs3_gbs108_cf075_no_pad
+        family: glm45_air_moe
+        gpus: [6]
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_tp2_parallel
+      - label: glm45_ep1_tp2_mbs4_gbs144_cf075_no_pad
+        family: glm45_air_moe
+        gpus: [6]
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: *sota_ep1_tp2_parallel
+
+  moe_ep1_sota_transfer_profile_tp2_fit:
+    families:
+      - qwen3_235b_a22b_moe
+      - kimi_k25_mla_moe
+      - deepseek_v3_mla_moe_mtp
+      - deepseek_v3_mla_moe
+      - glm45_air_moe
+    scales: [600m_active]
+    gpus: [3, 6]
+    train_iters: 64
+    warmup_iters: 16
+    log_interval: 8
+    micro_batch_size: 3
+    multi_gpu_micro_batch_size: 3
+    time: "03:00:00"
+    mfu_gate_pct: 30.0
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    launch:
+      nsys_profile: true
+      nsys_output_dir: "{row_root}/runs/nsys"
+      nsys_trace: [cuda, nvtx, osrt]
+      nsys_capture_range: full
+    overrides:
+      - ddp.use_distributed_optimizer=true
+      - optimizer.use_distributed_optimizer=true
+      - model.gradient_accumulation_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_token_dispatcher_type=allgather
+      - model.moe_expert_capacity_factor=0.75
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_per_layer_logging=false
+      - model.moe_shared_expert_overlap=false
+      - comm_overlap.overlap_moe_expert_parallel_comm=false
+      - comm_overlap.delay_wgrad_compute=false
+      - logger.log_timers_to_tensorboard=false
+      - profiling.use_nsys_profiler=true
+      - profiling.profile_step_start=24
+      - profiling.profile_step_end=32
+      - profiling.profile_ranks=[0,1,2]
+      - profiling.record_shapes=true
+      - profiling.record_memory_history=false
+      - model.sequence_parallel=false
+    variants:
+      - label: qwen235_ep1_profile_mbs3_gbs108_cf075_no_pad
+        family: qwen3_235b_a22b_moe
+        gpus: [3]
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+        overrides:
+          - model.sequence_parallel=false
+      - label: kimi_ep1_tp2_profile_mbs3_gbs108_cf075_no_pad
+        family: kimi_k25_mla_moe
+        gpus: [6]
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_tp2_parallel
+      - label: deepseek_mtp_ep1_tp2_profile_mbs3_gbs108_cf075_no_pad
+        family: deepseek_v3_mla_moe_mtp
+        gpus: [6]
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_tp2_parallel
+      - label: deepseek_mla_ep1_tp2_profile_mbs3_gbs108_cf075_no_pad
+        family: deepseek_v3_mla_moe
+        gpus: [6]
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_tp2_parallel
+      - label: glm45_ep1_tp2_profile_mbs3_gbs108_cf075_no_pad
+        family: glm45_air_moe
+        gpus: [6]
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_tp2_parallel
+
+  moe_ep1_sota_transfer_300m_fit_sweep:
+    families:
+      - kimi_k25_mla_moe
+      - deepseek_v3_mla_moe_mtp
+      - deepseek_v3_mla_moe
+      - glm45_air_moe
+    scales: [300m]
+    gpus: [3]
+    train_iters: 80
+    warmup_iters: 16
+    log_interval: 8
+    micro_batch_size: 8
+    multi_gpu_micro_batch_size: 8
+    time: "02:00:00"
+    mfu_gate_pct: 30.0
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    overrides: *sota_ep1_transfer_overrides
+    variants:
+      - label: kimi_300m_ep1_mbs8_gbs192_cf075_no_pad
+        family: kimi_k25_mla_moe
+        scale: 300m
+        micro_batch_size: 8
+        multi_gpu_micro_batch_size: 8
+        global_batch_size: 192
+        parallelism: *sota_ep1_parallel
+      - label: kimi_300m_ep1_mbs12_gbs216_cf075_no_pad
+        family: kimi_k25_mla_moe
+        scale: 300m
+        micro_batch_size: 12
+        multi_gpu_micro_batch_size: 12
+        global_batch_size: 216
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mtp_300m_ep1_mbs8_gbs192_cf075_no_pad
+        family: deepseek_v3_mla_moe_mtp
+        scale: 300m
+        micro_batch_size: 8
+        multi_gpu_micro_batch_size: 8
+        global_batch_size: 192
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mtp_300m_ep1_mbs12_gbs216_cf075_no_pad
+        family: deepseek_v3_mla_moe_mtp
+        scale: 300m
+        micro_batch_size: 12
+        multi_gpu_micro_batch_size: 12
+        global_batch_size: 216
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mla_300m_ep1_mbs8_gbs192_cf075_no_pad
+        family: deepseek_v3_mla_moe
+        scale: 300m
+        micro_batch_size: 8
+        multi_gpu_micro_batch_size: 8
+        global_batch_size: 192
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mla_300m_ep1_mbs12_gbs216_cf075_no_pad
+        family: deepseek_v3_mla_moe
+        scale: 300m
+        micro_batch_size: 12
+        multi_gpu_micro_batch_size: 12
+        global_batch_size: 216
+        parallelism: *sota_ep1_parallel
+      - label: glm45_300m_ep1_mbs8_gbs192_cf075_no_pad
+        family: glm45_air_moe
+        scale: 300m
+        micro_batch_size: 8
+        multi_gpu_micro_batch_size: 8
+        global_batch_size: 192
+        parallelism: *sota_ep1_parallel
+      - label: glm45_300m_ep1_mbs12_gbs216_cf075_no_pad
+        family: glm45_air_moe
+        scale: 300m
+        micro_batch_size: 12
+        multi_gpu_micro_batch_size: 12
+        global_batch_size: 216
+        parallelism: *sota_ep1_parallel
+
+  moe_ep1_sota_transfer_profile_300m_fit:
+    families:
+      - qwen3_235b_a22b_moe
+      - kimi_k25_mla_moe
+      - deepseek_v3_mla_moe_mtp
+      - deepseek_v3_mla_moe
+      - glm45_air_moe
+    scales: [300m, 600m_active]
+    gpus: [3]
+    train_iters: 64
+    warmup_iters: 16
+    log_interval: 8
+    micro_batch_size: 12
+    multi_gpu_micro_batch_size: 12
+    time: "03:00:00"
+    mfu_gate_pct: 30.0
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    launch:
+      nsys_profile: true
+      nsys_output_dir: "{row_root}/runs/nsys"
+      nsys_trace: [cuda, nvtx, osrt]
+      nsys_capture_range: full
+    overrides:
+      - ddp.use_distributed_optimizer=true
+      - optimizer.use_distributed_optimizer=true
+      - model.gradient_accumulation_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_token_dispatcher_type=allgather
+      - model.moe_expert_capacity_factor=0.75
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_per_layer_logging=false
+      - model.moe_shared_expert_overlap=false
+      - comm_overlap.overlap_moe_expert_parallel_comm=false
+      - comm_overlap.delay_wgrad_compute=false
+      - logger.log_timers_to_tensorboard=false
+      - profiling.use_nsys_profiler=true
+      - profiling.profile_step_start=24
+      - profiling.profile_step_end=32
+      - profiling.profile_ranks=[0,1,2]
+      - profiling.record_shapes=true
+      - profiling.record_memory_history=false
+      - model.sequence_parallel=false
+    variants:
+      - label: qwen235_ep1_profile_mbs3_gbs108_cf075_no_pad
+        family: qwen3_235b_a22b_moe
+        scale: 600m_active
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+      - label: kimi_300m_ep1_profile_mbs12_gbs216_cf075_no_pad
+        family: kimi_k25_mla_moe
+        scale: 300m
+        micro_batch_size: 12
+        multi_gpu_micro_batch_size: 12
+        global_batch_size: 216
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mtp_300m_ep1_profile_mbs12_gbs216_cf075_no_pad
+        family: deepseek_v3_mla_moe_mtp
+        scale: 300m
+        micro_batch_size: 12
+        multi_gpu_micro_batch_size: 12
+        global_batch_size: 216
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mla_300m_ep1_profile_mbs12_gbs216_cf075_no_pad
+        family: deepseek_v3_mla_moe
+        scale: 300m
+        micro_batch_size: 12
+        multi_gpu_micro_batch_size: 12
+        global_batch_size: 216
+        parallelism: *sota_ep1_parallel
+      - label: glm45_300m_ep1_profile_mbs12_gbs216_cf075_no_pad
+        family: glm45_air_moe
+        scale: 300m
+        micro_batch_size: 12
+        multi_gpu_micro_batch_size: 12
+        global_batch_size: 216
+        parallelism: *sota_ep1_parallel
+
+  moe_ep1_sota_transfer_300m_fallback_mbs4:
+    families:
+      - kimi_k25_mla_moe
+      - deepseek_v3_mla_moe_mtp
+      - deepseek_v3_mla_moe
+      - glm45_air_moe
+    scales: [300m]
+    gpus: [3]
+    train_iters: 80
+    warmup_iters: 16
+    log_interval: 8
+    micro_batch_size: 4
+    multi_gpu_micro_batch_size: 4
+    time: "02:00:00"
+    mfu_gate_pct: 30.0
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    overrides: *sota_ep1_transfer_overrides
+    variants:
+      - label: kimi_300m_ep1_mbs4_gbs144_cf075_no_pad
+        family: kimi_k25_mla_moe
+        scale: 300m
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: *sota_ep1_parallel
+      - label: kimi_300m_ep1_mbs6_gbs162_cf075_no_pad
+        family: kimi_k25_mla_moe
+        scale: 300m
+        micro_batch_size: 6
+        multi_gpu_micro_batch_size: 6
+        global_batch_size: 162
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mtp_300m_ep1_mbs4_gbs144_cf075_no_pad
+        family: deepseek_v3_mla_moe_mtp
+        scale: 300m
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mtp_300m_ep1_mbs6_gbs162_cf075_no_pad
+        family: deepseek_v3_mla_moe_mtp
+        scale: 300m
+        micro_batch_size: 6
+        multi_gpu_micro_batch_size: 6
+        global_batch_size: 162
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mla_300m_ep1_mbs4_gbs144_cf075_no_pad
+        family: deepseek_v3_mla_moe
+        scale: 300m
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mla_300m_ep1_mbs6_gbs162_cf075_no_pad
+        family: deepseek_v3_mla_moe
+        scale: 300m
+        micro_batch_size: 6
+        multi_gpu_micro_batch_size: 6
+        global_batch_size: 162
+        parallelism: *sota_ep1_parallel
+      - label: glm45_300m_ep1_mbs4_gbs144_cf075_no_pad
+        family: glm45_air_moe
+        scale: 300m
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: *sota_ep1_parallel
+      - label: glm45_300m_ep1_mbs6_gbs162_cf075_no_pad
+        family: glm45_air_moe
+        scale: 300m
+        micro_batch_size: 6
+        multi_gpu_micro_batch_size: 6
+        global_batch_size: 162
+        parallelism: *sota_ep1_parallel
+
+  moe_ep1_sota_transfer_profile_300m_mbs4:
+    families:
+      - qwen3_235b_a22b_moe
+      - kimi_k25_mla_moe
+      - deepseek_v3_mla_moe_mtp
+      - deepseek_v3_mla_moe
+      - glm45_air_moe
+    scales: [300m, 600m_active]
+    gpus: [3]
+    train_iters: 64
+    warmup_iters: 16
+    log_interval: 8
+    micro_batch_size: 4
+    multi_gpu_micro_batch_size: 4
+    time: "03:00:00"
+    mfu_gate_pct: 30.0
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    launch:
+      nsys_profile: true
+      nsys_output_dir: "{row_root}/runs/nsys"
+      nsys_trace: [cuda, nvtx, osrt]
+      nsys_capture_range: full
+    overrides:
+      - ddp.use_distributed_optimizer=true
+      - optimizer.use_distributed_optimizer=true
+      - model.gradient_accumulation_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_token_dispatcher_type=allgather
+      - model.moe_expert_capacity_factor=0.75
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_per_layer_logging=false
+      - model.moe_shared_expert_overlap=false
+      - comm_overlap.overlap_moe_expert_parallel_comm=false
+      - comm_overlap.delay_wgrad_compute=false
+      - logger.log_timers_to_tensorboard=false
+      - profiling.use_nsys_profiler=true
+      - profiling.profile_step_start=24
+      - profiling.profile_step_end=32
+      - profiling.profile_ranks=[0,1,2]
+      - profiling.record_shapes=true
+      - profiling.record_memory_history=false
+      - model.sequence_parallel=false
+    variants:
+      - label: qwen235_ep1_profile_mbs3_gbs108_cf075_no_pad
+        family: qwen3_235b_a22b_moe
+        scale: 600m_active
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+      - label: kimi_300m_ep1_profile_mbs4_gbs144_cf075_no_pad
+        family: kimi_k25_mla_moe
+        scale: 300m
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mtp_300m_ep1_profile_mbs4_gbs144_cf075_no_pad
+        family: deepseek_v3_mla_moe_mtp
+        scale: 300m
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mla_300m_ep1_profile_mbs4_gbs144_cf075_no_pad
+        family: deepseek_v3_mla_moe
+        scale: 300m
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: *sota_ep1_parallel
+      - label: glm45_300m_ep1_profile_mbs4_gbs144_cf075_no_pad
+        family: glm45_air_moe
+        scale: 300m
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: *sota_ep1_parallel
+
+  moe_ep1_sota_transfer_300m_ceoff_fit:
+    families:
+      - kimi_k25_mla_moe
+      - deepseek_v3_mla_moe_mtp
+      - deepseek_v3_mla_moe
+      - glm45_air_moe
+    scales: [300m]
+    gpus: [3]
+    train_iters: 80
+    warmup_iters: 16
+    log_interval: 8
+    micro_batch_size: 3
+    multi_gpu_micro_batch_size: 3
+    time: "02:00:00"
+    mfu_gate_pct: 30.0
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    overrides: &sota_ep1_ceoff_overrides
+      - ddp.use_distributed_optimizer=true
+      - optimizer.use_distributed_optimizer=true
+      - model.gradient_accumulation_fusion=true
+      - model.cross_entropy_loss_fusion=false
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_token_dispatcher_type=allgather
+      - model.moe_expert_capacity_factor=0.75
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_per_layer_logging=false
+      - model.moe_shared_expert_overlap=false
+      - comm_overlap.overlap_moe_expert_parallel_comm=false
+      - comm_overlap.delay_wgrad_compute=false
+      - logger.log_timers_to_tensorboard=false
+      - profiling.use_nsys_profiler=false
+      - profiling.record_shapes=false
+      - profiling.record_memory_history=false
+      - model.sequence_parallel=false
+    variants:
+      - label: kimi_300m_ep1_mbs3_gbs108_ceoff_cf075_no_pad
+        family: kimi_k25_mla_moe
+        scale: 300m
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+      - label: kimi_300m_ep1_mbs4_gbs144_ceoff_cf075_no_pad
+        family: kimi_k25_mla_moe
+        scale: 300m
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mtp_300m_ep1_mbs3_gbs108_ceoff_cf075_no_pad
+        family: deepseek_v3_mla_moe_mtp
+        scale: 300m
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mtp_300m_ep1_mbs4_gbs144_ceoff_cf075_no_pad
+        family: deepseek_v3_mla_moe_mtp
+        scale: 300m
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mla_300m_ep1_mbs3_gbs108_ceoff_cf075_no_pad
+        family: deepseek_v3_mla_moe
+        scale: 300m
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mla_300m_ep1_mbs4_gbs144_ceoff_cf075_no_pad
+        family: deepseek_v3_mla_moe
+        scale: 300m
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: *sota_ep1_parallel
+      - label: glm45_300m_ep1_mbs3_gbs108_ceoff_cf075_no_pad
+        family: glm45_air_moe
+        scale: 300m
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+      - label: glm45_300m_ep1_mbs4_gbs144_ceoff_cf075_no_pad
+        family: glm45_air_moe
+        scale: 300m
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: *sota_ep1_parallel
+
+  moe_ep1_sota_transfer_profile_300m_ceoff:
+    families:
+      - qwen3_235b_a22b_moe
+      - kimi_k25_mla_moe
+      - deepseek_v3_mla_moe_mtp
+      - deepseek_v3_mla_moe
+      - glm45_air_moe
+    scales: [100m, 300m, 600m_active]
+    gpus: [3]
+    train_iters: 64
+    warmup_iters: 16
+    log_interval: 8
+    micro_batch_size: 3
+    multi_gpu_micro_batch_size: 3
+    time: "03:00:00"
+    mfu_gate_pct: 30.0
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    launch:
+      nsys_profile: true
+      nsys_output_dir: "{row_root}/runs/nsys"
+      nsys_trace: [cuda, nvtx, osrt]
+      nsys_capture_range: full
+    overrides:
+      - ddp.use_distributed_optimizer=true
+      - optimizer.use_distributed_optimizer=true
+      - model.gradient_accumulation_fusion=true
+      - model.cross_entropy_loss_fusion=false
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_token_dispatcher_type=allgather
+      - model.moe_expert_capacity_factor=0.75
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_per_layer_logging=false
+      - model.moe_shared_expert_overlap=false
+      - comm_overlap.overlap_moe_expert_parallel_comm=false
+      - comm_overlap.delay_wgrad_compute=false
+      - logger.log_timers_to_tensorboard=false
+      - profiling.use_nsys_profiler=true
+      - profiling.profile_step_start=24
+      - profiling.profile_step_end=32
+      - profiling.profile_ranks=[0,1,2]
+      - profiling.record_shapes=true
+      - profiling.record_memory_history=false
+      - model.sequence_parallel=false
+    variants:
+      - label: qwen235_ep1_profile_mbs3_gbs108_cf075_no_pad
+        family: qwen3_235b_a22b_moe
+        scale: 600m_active
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+        overrides:
+          - model.cross_entropy_loss_fusion=true
+      - label: kimi_300m_ep1_profile_mbs3_gbs108_ceoff_cf075_no_pad
+        family: kimi_k25_mla_moe
+        scale: 300m
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mtp_300m_ep1_profile_mbs3_gbs108_ceoff_cf075_no_pad
+        family: deepseek_v3_mla_moe_mtp
+        scale: 300m
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mla_300m_ep1_profile_mbs3_gbs108_ceoff_cf075_no_pad
+        family: deepseek_v3_mla_moe
+        scale: 300m
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+      - label: glm45_100m_ep1_profile_mbs4_gbs144_ceoff_cf075_no_pad
+        family: glm45_air_moe
+        scale: 100m
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: *sota_ep1_parallel
+
+  moe_ep1_sota_transfer_torch_profile_300m_ceoff:
+    families:
+      - qwen3_235b_a22b_moe
+      - kimi_k25_mla_moe
+      - deepseek_v3_mla_moe_mtp
+      - deepseek_v3_mla_moe
+      - glm45_air_moe
+    scales: [100m, 300m, 600m_active]
+    gpus: [3]
+    train_iters: 48
+    warmup_iters: 16
+    log_interval: 8
+    micro_batch_size: 3
+    multi_gpu_micro_batch_size: 3
+    time: "03:00:00"
+    mfu_gate_pct: 30.0
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    overrides:
+      - ddp.use_distributed_optimizer=true
+      - optimizer.use_distributed_optimizer=true
+      - model.gradient_accumulation_fusion=true
+      - model.cross_entropy_loss_fusion=false
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_token_dispatcher_type=allgather
+      - model.moe_expert_capacity_factor=0.75
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_per_layer_logging=true
+      - model.moe_shared_expert_overlap=false
+      - comm_overlap.overlap_moe_expert_parallel_comm=false
+      - comm_overlap.delay_wgrad_compute=false
+      - logger.log_timers_to_tensorboard=true
+      - logger.tensorboard_dir={row_root}/runs/tb_logs
+      - logger.tensorboard_log_interval=8
+      - profiling.use_pytorch_profiler=true
+      - profiling.profile_step_start=24
+      - profiling.profile_step_end=32
+      - profiling.profile_ranks=[0,1,2]
+      - profiling.record_memory_history=true
+      - profiling.memory_snapshot_path={row_root}/runs/memory_snapshot.pickle
+      - profiling.pytorch_profiler_collect_shapes=true
+      - profiling.record_shapes=true
+      - model.sequence_parallel=false
+    variants:
+      - label: qwen235_ep1_torchprof_mbs3_gbs108_cf075_no_pad
+        family: qwen3_235b_a22b_moe
+        scale: 600m_active
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+        overrides:
+          - model.cross_entropy_loss_fusion=true
+      - label: kimi_300m_ep1_torchprof_mbs3_gbs108_ceoff_cf075_no_pad
+        family: kimi_k25_mla_moe
+        scale: 300m
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mtp_300m_ep1_torchprof_mbs3_gbs108_ceoff_cf075_no_pad
+        family: deepseek_v3_mla_moe_mtp
+        scale: 300m
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mla_300m_ep1_torchprof_mbs3_gbs108_ceoff_cf075_no_pad
+        family: deepseek_v3_mla_moe
+        scale: 300m
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+      - label: glm45_100m_ep1_torchprof_mbs4_gbs144_ceoff_cf075_no_pad
+        family: glm45_air_moe
+        scale: 100m
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: *sota_ep1_parallel
+
+  moe_ep1_sota_transfer_glm_100m_ceoff_fit:
+    families: [glm45_air_moe]
+    scales: [100m]
+    gpus: [3]
+    train_iters: 80
+    warmup_iters: 16
+    log_interval: 8
+    micro_batch_size: 4
+    multi_gpu_micro_batch_size: 4
+    time: "02:00:00"
+    mfu_gate_pct: 30.0
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    overrides: *sota_ep1_ceoff_overrides
+    variants:
+      - label: glm45_100m_ep1_mbs4_gbs144_ceoff_cf075_no_pad
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: *sota_ep1_parallel
+      - label: glm45_100m_ep1_mbs6_gbs216_ceoff_cf075_no_pad
+        micro_batch_size: 6
+        multi_gpu_micro_batch_size: 6
+        global_batch_size: 216
+        parallelism: *sota_ep1_parallel
+      - label: glm45_100m_ep1_mbs8_gbs288_ceoff_cf075_no_pad
+        micro_batch_size: 8
+        multi_gpu_micro_batch_size: 8
+        global_batch_size: 288
+        parallelism: *sota_ep1_parallel
+
+  moe_ep1_sota_transfer_600m_ceoff_fit:
+    families:
+      - kimi_k25_mla_moe
+      - deepseek_v3_mla_moe_mtp
+      - deepseek_v3_mla_moe
+      - glm45_air_moe
+    scales: [600m_active]
+    gpus: [3]
+    train_iters: 80
+    warmup_iters: 16
+    log_interval: 8
+    micro_batch_size: 1
+    multi_gpu_micro_batch_size: 1
+    time: "02:30:00"
+    mfu_gate_pct: 30.0
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    overrides: *sota_ep1_ceoff_overrides
+    variants:
+      - label: kimi_600m_ep1_mbs1_gbs72_ceoff_cf075_no_pad
+        family: kimi_k25_mla_moe
+        micro_batch_size: 1
+        multi_gpu_micro_batch_size: 1
+        global_batch_size: 72
+        parallelism: *sota_ep1_parallel
+      - label: kimi_600m_ep1_mbs2_gbs72_ceoff_cf075_no_pad
+        family: kimi_k25_mla_moe
+        micro_batch_size: 2
+        multi_gpu_micro_batch_size: 2
+        global_batch_size: 72
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mtp_600m_ep1_mbs1_gbs72_ceoff_cf075_no_pad
+        family: deepseek_v3_mla_moe_mtp
+        micro_batch_size: 1
+        multi_gpu_micro_batch_size: 1
+        global_batch_size: 72
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mtp_600m_ep1_mbs2_gbs72_ceoff_cf075_no_pad
+        family: deepseek_v3_mla_moe_mtp
+        micro_batch_size: 2
+        multi_gpu_micro_batch_size: 2
+        global_batch_size: 72
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mla_600m_ep1_mbs1_gbs72_ceoff_cf075_no_pad
+        family: deepseek_v3_mla_moe
+        micro_batch_size: 1
+        multi_gpu_micro_batch_size: 1
+        global_batch_size: 72
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mla_600m_ep1_mbs2_gbs72_ceoff_cf075_no_pad
+        family: deepseek_v3_mla_moe
+        micro_batch_size: 2
+        multi_gpu_micro_batch_size: 2
+        global_batch_size: 72
+        parallelism: *sota_ep1_parallel
+      - label: glm45_600m_ep1_mbs1_gbs72_ceoff_cf075_no_pad
+        family: glm45_air_moe
+        micro_batch_size: 1
+        multi_gpu_micro_batch_size: 1
+        global_batch_size: 72
+        parallelism: *sota_ep1_parallel
+      - label: glm45_600m_ep1_mbs2_gbs72_ceoff_cf075_no_pad
+        family: glm45_air_moe
+        micro_batch_size: 2
+        multi_gpu_micro_batch_size: 2
+        global_batch_size: 72
+        parallelism: *sota_ep1_parallel
+
+  moe_ep1_sota_transfer_profile_600m_ceoff:
+    families:
+      - qwen3_235b_a22b_moe
+      - kimi_k25_mla_moe
+      - deepseek_v3_mla_moe_mtp
+      - deepseek_v3_mla_moe
+      - glm45_air_moe
+    scales: [600m_active]
+    gpus: [3]
+    train_iters: 64
+    warmup_iters: 16
+    log_interval: 8
+    micro_batch_size: 2
+    multi_gpu_micro_batch_size: 2
+    time: "03:00:00"
+    mfu_gate_pct: 30.0
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    launch:
+      nsys_profile: true
+      nsys_output_dir: "{row_root}/runs/nsys"
+      nsys_trace: [cuda, nvtx, osrt]
+      nsys_capture_range: full
+    overrides:
+      - ddp.use_distributed_optimizer=true
+      - optimizer.use_distributed_optimizer=true
+      - model.gradient_accumulation_fusion=true
+      - model.cross_entropy_loss_fusion=false
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_token_dispatcher_type=allgather
+      - model.moe_expert_capacity_factor=0.75
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_per_layer_logging=false
+      - model.moe_shared_expert_overlap=false
+      - comm_overlap.overlap_moe_expert_parallel_comm=false
+      - comm_overlap.delay_wgrad_compute=false
+      - logger.log_timers_to_tensorboard=false
+      - profiling.use_nsys_profiler=true
+      - profiling.profile_step_start=24
+      - profiling.profile_step_end=32
+      - profiling.profile_ranks=[0,1,2]
+      - profiling.record_shapes=true
+      - profiling.record_memory_history=false
+      - model.sequence_parallel=false
+    variants:
+      - label: qwen235_ep1_profile_mbs3_gbs108_cf075_no_pad
+        family: qwen3_235b_a22b_moe
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 108
+        parallelism: *sota_ep1_parallel
+        overrides:
+          - model.cross_entropy_loss_fusion=true
+      - label: kimi_600m_ep1_profile_mbs2_gbs72_ceoff_cf075_no_pad
+        family: kimi_k25_mla_moe
+        micro_batch_size: 2
+        multi_gpu_micro_batch_size: 2
+        global_batch_size: 72
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mtp_600m_ep1_profile_mbs2_gbs72_ceoff_cf075_no_pad
+        family: deepseek_v3_mla_moe_mtp
+        micro_batch_size: 2
+        multi_gpu_micro_batch_size: 2
+        global_batch_size: 72
+        parallelism: *sota_ep1_parallel
+      - label: deepseek_mla_600m_ep1_profile_mbs2_gbs72_ceoff_cf075_no_pad
+        family: deepseek_v3_mla_moe
+        micro_batch_size: 2
+        multi_gpu_micro_batch_size: 2
+        global_batch_size: 72
+        parallelism: *sota_ep1_parallel
+      - label: glm45_600m_ep1_profile_mbs2_gbs72_ceoff_cf075_no_pad
+        family: glm45_air_moe
+        micro_batch_size: 2
+        multi_gpu_micro_batch_size: 2
+        global_batch_size: 72
+        parallelism: *sota_ep1_parallel
 
   moe_ep1_local_compute_fallback_sweep:
     families: [qwen3_235b_a22b_moe]

@@ -1424,6 +1424,7 @@ _SCALING_BUILDERS = {
     "gemma3": _gemma3_fair_config,
     "nemotron_hybrid": _nemotron_hybrid_fair_config,
     "kimi_mla_moe": lambda spec: _mla_moe_fair_config(spec, kimi_style=True, include_mtp=False),
+    "deepseek_mla_moe": lambda spec: _mla_moe_fair_config(spec, kimi_style=False, include_mtp=False),
     "deepseek_mla_moe_mtp": lambda spec: _mla_moe_fair_config(spec, kimi_style=False, include_mtp=True),
     "glm45_air_moe": lambda spec: _mla_moe_fair_config(spec, kimi_style=False, include_mtp=True, glm_style=True),
 }
