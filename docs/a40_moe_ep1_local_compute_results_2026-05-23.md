@@ -7,6 +7,8 @@ Matrix config: [`configs/scaling/a40_multinode_scaling_matrix.yaml`](../configs/
 Run stages:
 - `moe_ep1_next_mfu_sweep`
 - `moe_ep1_next_mfu_cuda_graph_retry`
+- `moe_ep1_winner_exact_profile`
+- `moe_ep1_final_mfu_push`
 - profiler evidence from `moe_ep1_profile_selected`
 
 Commands:
@@ -31,24 +33,60 @@ python -m pipeline_tools.run_bridge_scaling_matrix \
   --max-gpus 3 \
   --parallelism 4 \
   --rerun-status dry_run,failed
+
+python -m pipeline_tools.run_bridge_scaling_matrix \
+  --config configs/pipeline \
+  --base-profile bridge_arch_fair_t15_a40_scaling_probe_fixture \
+  --matrix configs/scaling/a40_multinode_scaling_matrix.yaml \
+  --output-root outputs/pipeline_runs/a40_moe_ep1_winner_exact_profile_20260523 \
+  --stage moe_ep1_winner_exact_profile \
+  --max-gpus 3 \
+  --parallelism 1 \
+  --rerun-status dry_run,failed
+
+python -m pipeline_tools.run_bridge_scaling_matrix \
+  --config configs/pipeline \
+  --base-profile bridge_arch_fair_t15_a40_scaling_probe_fixture \
+  --matrix configs/scaling/a40_multinode_scaling_matrix.yaml \
+  --output-root outputs/pipeline_runs/a40_moe_ep1_final_mfu_push_20260523 \
+  --stage moe_ep1_final_mfu_push \
+  --max-gpus 3 \
+  --parallelism 4 \
+  --rerun-status dry_run,failed
 ```
 
 Result tables:
 - `outputs/pipeline_runs/a40_moe_ep1_next_mfu_20260523/analysis/all_probe_results.csv`
 - `outputs/pipeline_runs/a40_moe_ep1_next_mfu_cuda_graph_retry_20260523/analysis/all_probe_results.csv`
+- `outputs/pipeline_runs/a40_moe_ep1_final_mfu_push_20260523/analysis/all_probe_results.csv`
+- `outputs/pipeline_runs/a40_moe_ep1_winner_exact_profile_20260523/analysis/all_probe_results.csv`
+- `outputs/pipeline_runs/a40_moe_ep1_winner_exact_profile_20260523/analysis/nsys_csv/`
 - `outputs/pipeline_runs/a40_moe_ep1_selected_profile_20260523/analysis/nsys_csv/`
 
 ## Latest Sweep Results
 
 Best MFU row:
 
+- EP=1, DP=3, TP=1, PP=1, CP=1, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=0.55, no padding: `43.93% MFU`, `63,458.55 tok/s`, `30.907GB`, `OK`.
+
+Previous locked baseline:
+
 - EP=1, DP=3, TP=1, PP=1, CP=1, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=0.75, no padding: `37.39% MFU`, `54,194 tok/s`, `33.738GB`, `OK`.
 
 Other viable rows:
 
+- EP=1, DP=3, TP=1, PP=1, CP=1, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=0.60, no padding: `42.47% MFU`, `61,339.47 tok/s`, `31.780GB`, `OK`.
+- EP=1, DP=3, TP=1, PP=1, CP=1, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=0.65, no padding: `41.39% MFU`, `59,934.15 tok/s`, `32.635GB`, `OK`.
+- EP=1, DP=3, TP=1, PP=1, CP=1, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=0.70, no padding: `38.74% MFU`, `56,134.33 tok/s`, `33.437GB`, `OK`.
+- EP=1, DP=3, TP=1, PP=1, CP=1, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=0.80, no padding: `36.07% MFU`, `52,281.17 tok/s`, `34.622GB`, `OK`.
+- EP=1, DP=3, TP=1, PP=1, CP=1, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=0.90, no padding: `34.92% MFU`, `50,510.74 tok/s`, `35.619GB`, `OK`.
 - EP=1, DP=3, TP=1, PP=1, CP=1, 8 experts, top-2, MBS=4, GBS=144, capacity_factor=1.0, no padding: `33.08% MFU`, `72,666.61 tok/s`, `29.134GB`, `OK`.
 - EP=1, DP=3, TP=1, PP=1, CP=1, 8 experts, top-3, MBS=4, GBS=144, capacity_factor=1.0, no padding: `34.47% MFU`, `59,846.13 tok/s`, `33.915GB`, `OK`.
 - EP=1, DP=3, TP=1, PP=1, CP=1, 4 experts, top-1, MBS=3, GBS=108, moe_ffn_hidden_size=4096, capacity_factor=1.0, no padding: `32.60% MFU`, `71,582.18 tok/s`, `24.204GB`, `OK`.
+- EP=1, DP=3, TP=1, PP=1, CP=1, 10 experts, top-4, MBS=3, GBS=108, capacity_factor=0.75, no padding: `38.31% MFU`, `55,472.99 tok/s`, `31.705GB`, `OK`.
+- EP=1, DP=3, TP=1, PP=1, CP=1, 8 experts, top-4, MBS=3, GBS=108, capacity_factor=0.75, no padding: `37.94% MFU`, `54,706.37 tok/s`, `30.967GB`, `OK`.
+- EP=1, DP=3, TP=1, PP=1, CP=1, 12 experts, top-3, MBS=3, GBS=108, capacity_factor=0.75, no padding: `36.49% MFU`, `63,749.82 tok/s`, `30.543GB`, `OK`.
+- EP=1, DP=3, TP=1, PP=1, CP=1, 10 experts, top-3, MBS=3, GBS=108, capacity_factor=0.75, no padding: `36.06% MFU`, `63,008.65 tok/s`, `28.026GB`, `OK`.
 - EP=1, DP=3, TP=1, PP=1, CP=1, 8 experts, top-2, MBS=4, GBS=144, capacity_factor=1.0, no padding, CUDA graph attention: `33.05% MFU`, `72,510.50 tok/s`, `29.134GB`, `OK`.
 - EP=1, DP=3, TP=1, PP=1, CP=1, 6 experts, top-2, MBS=4, GBS=144, capacity_factor=1.0, no padding, CUDA graph attention: `32.97% MFU`, `72,367.27 tok/s`, `28.490GB`, `OK`.
 
@@ -64,10 +102,10 @@ Failed or non-promotable rows:
 
 The latest sweep rows were clean MFU runs, not all Nsight-profiled. Exact kernel CSVs exist for selected analogues in `outputs/pipeline_runs/a40_moe_ep1_selected_profile_20260523/analysis/nsys_csv/`.
 
-EP=1, DP=3, 12 experts, top-4, MBS=3, capacity_factor=1.0, no padding, profiled analogue for the `capacity_factor=0.75` winner:
-- GPU kernels: GEMM `39.49%` / `44.166s` / `152,836` launches; routing/permute/copy/sort/cat `29.98%` / `33.533s` / `151,409` launches; elementwise/vector `16.70%` / `18.682s` / `95,824` launches.
-- Other GPU kernels: attention `8.10%` / `9.054s` / `6,048` launches; NCCL `4.65%` / `5.202s` / `18,886` launches.
-- CUDA API: `cudaMemcpyAsync` `43.10%` / `38.974s` / `7,661` calls; `cudaLaunchKernel` `25.40%` / `22.980s` / `408,114` calls; `cudaStreamSynchronize` `17.20%` / `15.575s` / `4,488` calls.
+EP=1, DP=3, 12 experts, top-4, MBS=3, capacity_factor=0.75, no padding, exact profiled baseline:
+- GPU kernels: GEMM `38.57%` / `38.994s` / `151,847` launches; routing/permute/copy/sort/cat `29.52%` / `29.845s` / `151,293` launches; elementwise/vector `16.73%` / `16.917s` / `95,132` launches.
+- Other GPU kernels: attention `8.86%` / `8.957s` / `6,048` launches; NCCL `5.12%` / `5.176s` / `18,744` launches.
+- CUDA API: `cudaMemcpyAsync` `41.90%` / `34.021s` / `7,656` calls; `cudaLaunchKernel` `25.60%` / `20.786s` / `406,826` calls; `cudaStreamSynchronize` `18.80%` / `15.272s` / `4,488` calls.
 
 EP=1, DP=3, 6 experts, top-2, MBS=4, capacity_factor default, no padding, profiled analogue for top-2 MBS4 rows:
 - GPU kernels: routing/permute/copy/sort/cat `32.60%` / `34.407s` / `140,558` launches; GEMM `30.86%` / `32.570s` / `79,411` launches; elementwise/vector `20.58%` / `21.713s` / `92,634` launches.
@@ -87,7 +125,9 @@ EP=1, DP=3, 12 experts, top-4, MBS=3, dropless, profiled control:
 ## Conclusions
 
 - Keep `EP=1` for this 600M-active Qwen3 MoE shape. Earlier EP=3 was communication-bound; EP=1 reduced NCCL to about `3-5%` in these local-compute profiles.
-- Best MFU path is currently 12 experts, top-4, MBS3, no padding, capacity_factor `0.75`: `37.39%` MFU.
+- Best MFU path is currently 12 experts, top-4, MBS3, no padding, capacity_factor `0.55`: `43.93%` MFU.
+- `capacity_factor=0.60` and `0.65` also exceed `40%` MFU. Higher capacity regresses: `0.70` is `38.74%`, `0.80` is `36.07%`, and `0.90` is `34.92%`.
+- Treat `capacity_factor=0.55` as a performance winner only until token-drop/quality impact is checked on a real-data run. The short fixture logs did not expose an explicit dropped-token counter.
 - Best tok/s path is 8 experts, top-2, MBS4, no padding: `72.7k tok/s`, but only `33.08%` MFU.
 - Partial attention CUDA graphs were not useful here. The successful graph rows matched or slightly underperformed their non-graph controls, while some graph rows OOMed.
 - Larger expert FFN can improve compute density, but current MBS4 attempts OOM. Retry only with MBS3 or lower capacity if this path remains interesting.
