@@ -34,10 +34,13 @@ from pipeline_tools.scaling_registry import (
 
 FAILURE_PATTERNS = [
     ("cuda_launch", re.compile(r"Megatron requires CUDA|cuda_available[\"']?\s*:\s*false|cuda_device_count[\"']?\s*:\s*0", re.IGNORECASE)),
-    ("invalid_parallelism", re.compile(r"num_moe_experts.*must be divisible|expert.*parallel.*size.*not.*divide|experts.*not divisible by.*ranks|expert_model_parallel_size.*invalid", re.IGNORECASE)),
+    ("invalid_parallelism", re.compile(r"num_moe_experts.*must be divisible|expert.*parallel.*size.*not.*divide|experts.*not divisible by.*ranks|expert_model_parallel_size.*invalid|virtual_pipeline_model_parallel_size must be specified", re.IGNORECASE)),
+    ("triton_cache", re.compile(r"FileNotFoundError.*(?:\.triton/cache|triton_cache)|_permute_kernel\.json|TRITON_CACHE_DIR", re.IGNORECASE)),
     ("nccl", re.compile(r"NCCL error|NCCL WARN|DistBackendError|NCCL_ERROR|ncclInternalError|ncclInvalidArgument", re.IGNORECASE)),
     ("oom", re.compile(r"out of memory|OUT_OF_MEMORY|torch\.OutOfMemoryError", re.IGNORECASE)),
-    ("missing_kernel", re.compile(r"No module named 'scaled_masked_softmax_cuda'|missing.*kernel", re.IGNORECASE)),
+    ("deepep_nvshmem_disabled", re.compile(r"NVSHMEM is disable during compilation|NVSHMEM is disabled during compilation", re.IGNORECASE)),
+    ("deepep_unsupported_ep_ranks", re.compile(r"Unsupported number of EP ranks", re.IGNORECASE)),
+    ("missing_kernel", re.compile(r"No module named 'scaled_masked_softmax_cuda'|missing.*kernel|DeepEP is not installed", re.IGNORECASE)),
     ("attention_backend", re.compile(r"No dot product attention backend is available", re.IGNORECASE)),
     ("config_error", re.compile(r"ConfigAttributeError|ValidationError|ValueError|KeyError", re.IGNORECASE)),
     ("timeout", re.compile(r"TIMEOUT|DUE TO TIME LIMIT", re.IGNORECASE)),
@@ -302,6 +305,11 @@ def _base_training_overrides(profile: dict[str, Any]) -> list[str]:
     return [str(item) for item in overrides] if isinstance(overrides, list) else []
 
 
+def _has_override_key(overrides: list[str], key: str) -> bool:
+    prefix = f"{key}="
+    return any(str(item).strip().startswith(prefix) for item in overrides)
+
+
 def _gres_with_count(base_gres: str, gpus_per_node: int) -> str:
     parts = base_gres.split(":")
     if len(parts) >= 3 and parts[0] == "gpu":
@@ -360,6 +368,11 @@ def _materialize_config(
         runtime_env.update({str(k): str(v) for k, v in stage_env.items()})
     runtime_env.update(dict(row.extra_env))
 
+    training_overrides = _base_training_overrides(base_profile)
+    training_overrides.extend(str(item) for item in defaults.get("overrides", []) if str(item).strip())
+    training_overrides.extend(str(item) for item in stage_cfg.get("overrides", []) if str(item).strip())
+    training_overrides.extend(row.extra_overrides)
+
     parallel_overrides = [
         f"model.tensor_model_parallel_size={row.tensor_parallel}",
         f"model.pipeline_model_parallel_size={row.pipeline_parallel}",
@@ -367,15 +380,12 @@ def _materialize_config(
     ]
     if "moe" in row.family or row.expert_parallel > 1:
         parallel_overrides.append(f"model.expert_model_parallel_size={row.expert_parallel}")
-    if row.expert_parallel > 1:
+    if row.expert_parallel > 1 and not _has_override_key(training_overrides, "model.moe_token_dispatcher_type"):
         parallel_overrides.append("model.moe_token_dispatcher_type=alltoall")
-    if row.tensor_parallel > 1 or row.expert_parallel > 1:
+    if (
+        row.tensor_parallel > 1 or row.expert_parallel > 1
+    ) and not _has_override_key(training_overrides, "model.sequence_parallel"):
         parallel_overrides.append("model.sequence_parallel=true")
-
-    training_overrides = _base_training_overrides(base_profile)
-    training_overrides.extend(str(item) for item in defaults.get("overrides", []) if str(item).strip())
-    training_overrides.extend(str(item) for item in stage_cfg.get("overrides", []) if str(item).strip())
-    training_overrides.extend(row.extra_overrides)
     training_overrides.extend(parallel_overrides)
 
     run_cfg = {
@@ -945,7 +955,9 @@ def main() -> int:
             dry_run=args.dry_run,
             force=args.force,
         )
-        metrics = _summarize(row, row_root, matrix) if not args.dry_run else {}
+        if args.dry_run:
+            return row, {"status": "dry_run", "exit_code": exit_code}
+        metrics = _summarize(row, row_root, matrix)
         result = _write_result(row, row_root, exit_code, metrics, matrix)
         return row, result
 

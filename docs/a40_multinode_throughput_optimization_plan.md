@@ -57,7 +57,9 @@ The A40 study uses these repo entrypoints:
 - driver: `pipeline_tools/run_bridge_scaling_matrix.py`
 - aggregate outputs: `outputs/pipeline_runs/a40_multinode_throughput_<date>/analysis/`
   and the focused result run
-  `outputs/pipeline_runs/a40_mfu_push_20260522/analysis/`
+  `outputs/pipeline_runs/a40_mfu_push_20260522/analysis/`,
+  and the MoE-focused result run
+  `outputs/pipeline_runs/a40_moe_push_20260522/analysis/`
 
 The A40 base profile extends the existing Noctua2 scaling fixture and changes
 only hardware/QoS-facing fields. The matrix owns the experiment design.
@@ -163,6 +165,221 @@ Recommended next actions:
    beat the current dense GPT row on A40 without further recipe work.
 4. Fix MLA/MoE fit rows before throughput tuning: use legal TP/EP combinations
    and handle the 600M DeepSeek OOM path before trying MFU pushes.
+
+
+## Architecture Inclusion Push Results
+
+Status as of 2026-05-22: the follow-up architecture push added GLM, Qwen
+1.3B dense, MoE, MLA/MoE, Gemma, and Nemotron repair stages to the same A40
+matrix path. The run did not beat the dense GPT A40 winner, but it established
+which families are near the dense target and which need recipe or memory work
+before meaningful MFU tuning.
+
+Canonical run directory:
+
+```text
+outputs/pipeline_runs/a40_arch_push_20260522/
+```
+
+Canonical result artifacts:
+
+- aggregate report:
+  `outputs/pipeline_runs/a40_arch_push_20260522/analysis/promotion_report.md`
+- full probe table:
+  `outputs/pipeline_runs/a40_arch_push_20260522/analysis/all_probe_results.csv`
+- updated scaling matrix:
+  `configs/scaling/a40_multinode_scaling_matrix.yaml`
+
+Best architecture rows from this push:
+
+| family | scale | variant | GPUs | tok/s | TFLOP/s/GPU | MFU | interpretation |
+| --- | --- | --- | ---: | ---: | ---: | ---: | --- |
+| `glm_dense` | `1b3` | `glm_1b3_g6_gbs120_gaf` | 6 | 59480.49 | 59.53 | 39.77% | closest new architecture row; below dense GPT winner |
+| `qwen3_dense` | `1b3` | `qwen_1b3_g6_gbs120_gaf` | 6 | 68157.33 | 59.47 | 39.73% | best Qwen dense row; also below dense GPT winner |
+| `qwen3_dense` | `1b3` | `qwen_1b3_g9_gbs180_gaf` | 9 | 101895.48 | 59.20 | 39.55% | scales throughput, but MFU falls slightly versus 6 GPUs |
+| `glm_dense` | `1b3` | `glm_1b3_g9_gbs180_gaf` | 9 | 88324.51 | 58.94 | 39.37% | similar 9-GPU pattern to Qwen |
+| `qwen3_dense` | `600m_active` | `qwen_600m_g6_mbs3_gbs216_gaf` | 6 | 80653.44 | 56.71 | 37.89% | healthy but less compute-dense than 1.3B |
+| `glm_dense` | `600m_active` | `glm_600m_g6_mbs2_gbs192_gaf` | 6 | 89242.54 | 53.73 | 35.89% | useful dense comparison row |
+
+MoE and repair-stage outcomes:
+
+| family | scale | best variant or blocker | outcome |
+| --- | --- | --- | --- |
+| `qwen3_235b_a22b_moe` | `600m_active` | `qwen235_ep3_g3_mbs2_gbs72_gaf` | best MoE row: `23.46%` MFU, `35.11` TFLOP/s/GPU |
+| `generic_moe` | `600m_active` | `generic_ep2_g6_mbs2_gbs96_distopt_gaf` | `22.10%` MFU; useful plumbing baseline, not dense-competitive |
+| `qwen3_30b_a3b_moe` | `600m_active` | `qwen30_ep3_g3_mbs2_gbs72_gaf` | OOM on A40 |
+| `kimi_k25_mla_moe` | `300m` | `kimi_300m_ep2_g6_mbs2_gbs144_gaf` | runs as diagnostic, `4.88%` counted MFU |
+| `deepseek_v3_mla_moe_mtp` | `300m` | `deepseek_300m_ep2_g6_mbs2_gbs144_gaf` | runs as diagnostic, `5.87%` counted MFU |
+| `deepseek_v3_mla_moe` | `300m` | `deepseek_mtp_off_300m_ep2_g6_mbs2_gbs144_gaf` | MTP-off control runs, `4.73%` counted MFU |
+| Kimi/DeepSeek MLA 600M | `600m_active` | TP2+EP3 and EP6 repair rows | TP+EP conflicts with sequence-parallel/torch LayerNorm; EP-only rows OOM |
+| `gemma3` | `300m` | `gemma_300m_g3_mbs1_fit` | runs as diagnostic, `6.75%` MFU |
+| `gemma3` | `600m_active` | `gemma_600m_tp2_g6_mbs1_seqpar` | TP2 repair now fits, `5.08%` MFU, high GPU util but poor model FLOP rate |
+| `nemotron_hybrid` | `300m` | `nemotron_300m_g3_mbs1_fit` | runs as diagnostic, `10.15%` MFU |
+| `nemotron_hybrid` | `600m_active` | `nemotron_600m_tp2_g6_mbs1_seqpar` | TP2 repair now fits, `8.95%` MFU, still diagnostic |
+
+Implementation lessons from this pass:
+
+1. GLM and Qwen dense 1.3B are the only new families close to the A40 `40%`
+   target. They should be kept for H100 transfer, but the dense GPT row remains
+   the current A40 winner at `41.38%` MFU.
+2. The 6-GPU shape is still the best MFU target. 9-GPU rows improve absolute
+   tokens per second but lose a small amount of per-GPU MFU.
+3. MoE rows are now runnable enough for plumbing and accounting work, but their
+   counted MFU is much lower than dense on A40. Do not use them as the next A40
+   `>40%` candidate without active-parameter/accounting and kernel work.
+4. MLA/MoE 600M needs recipe-level work before throughput tuning. The current
+   local stack cannot combine TP+EP without sequence parallel, while sequence
+   parallel trips the torch LayerNorm path; EP-only fallback rows hit the A40
+   memory wall.
+5. Gemma and Nemotron 600M TP2 fit once sequence parallel is disabled, but
+   their counted MFU is far below the dense target (`5.08%` and `8.95%`).
+   Treat them as architecture-coverage diagnostics, not A40 MFU candidates.
+6. The scaling driver now respects an explicit `model.sequence_parallel=` row
+   override instead of unconditionally appending sequence parallel for TP/EP
+   rows. This keeps fit-repair rows auditable and prevents hidden override
+   conflicts.
+
+
+## MoE-Only A40 Push Results
+
+Status as of 2026-05-22: the MoE-only implementation pass added a dedicated
+health, baseline, fusion/overlap, dispatcher, topology, active-compute,
+MLA/MoE repair, and winner-push path to the A40 matrix. The best MoE row is
+now materially better than the earlier MoE baseline, but still far below the
+A40 dense `>40%` winner.
+
+Canonical run directory:
+
+```text
+outputs/pipeline_runs/a40_moe_push_20260522/
+```
+
+Canonical result artifacts:
+
+- aggregate report:
+  `outputs/pipeline_runs/a40_moe_push_20260522/analysis/promotion_report.md`
+- full probe table:
+  `outputs/pipeline_runs/a40_moe_push_20260522/analysis/all_probe_results.csv`
+- updated scaling matrix:
+  `configs/scaling/a40_multinode_scaling_matrix.yaml`
+
+Best confirmed MoE rows from this pass:
+
+| family | scale | variant | GPUs | TFLOP/s/GPU | MFU | interpretation |
+| --- | --- | --- | ---: | ---: | ---: | --- |
+| `qwen3_235b_a22b_moe` | `600m_active` | `qwen235_ep3_g3_ep_overlap_delay_wgrad` | 3 | 38.19 | 25.51% | current MoE winner; EP overlap plus delayed wgrad is the best tested knob |
+| `qwen3_235b_a22b_moe` | `600m_active` | `qwen235_ep3_g3_ep_overlap` | 3 | 38.07 | 25.43% | nearly identical; EP communication overlap is the main gain |
+| `qwen3_235b_a22b_moe` | `600m_active` | `qwen235_ep3_g3_force_balance` | 3 | 36.86 | 24.62% | useful secondary knob, but weaker than EP overlap |
+| `qwen3_235b_a22b_moe` | `600m_active` | `qwen235_ep3_g3_router_fusion` | 3 | 35.01 | 23.39% | roughly neutral versus baseline |
+| `generic_moe` | `600m_active` | `generic_ep2_g6_mbs2_gbs96_profile` | 6 | 34.01 | 22.72% | plumbing baseline; lower MFU than Qwen EP3 |
+| `qwen3_235b_a22b_moe` | `1b3` | `qwen235_1b3_ep3_pp2_g6_mbs1_gbs96_ep_overlap_delay_wgrad` | 6 | 33.63 | 22.46% | larger PP2 topology is slower per GPU than 600M g3 |
+
+Negative results that matter:
+
+| variant | outcome | implication |
+| --- | --- | --- |
+| `qwen235_600m_ep3_g3_mbs3_gbs108_ep_overlap_delay_wgrad` | OOM | the winning overlap recipe is already near the A40 memory wall at mbs2 |
+| `qwen235_600m_ep3_g3_mbs4_gbs144_ep_overlap_delay_wgrad` | OOM | larger microbatch is not the near-term path without memory work |
+| `qwen235_1b3_ep3_pp3_g9_mbs1_gbs144_ep_overlap_delay_wgrad` | invalid parallelism | PP3 + VPP2 is not valid for the current 24-layer shape/settings |
+| `generic_moe_g6_ep2_nccl` first attempt | Triton cache race | shared `TRITON_CACHE_DIR`/`TRITON_HOME` export plus disabling permute fusion for health fixed the immediate false-NCCL symptom |
+
+Implementation changes from this pass:
+
+1. Added MoE-specific matrix stages: `moe_a40_health_probe`,
+   `moe_baseline_profile`, `moe_fusion_overlap_sweep`,
+   `moe_dispatcher_sweep`, `moe_topology_parallel_folding_sweep`,
+   `moe_active_compute_sweep`, `mla_moe_repair_lane`, and
+   `moe_winner_push_sweep`.
+2. Fixed dry-run safety in the scaling driver so dry-runs no longer write
+   misleading `probe_result.json` files.
+3. Fixed explicit dispatcher overrides so rows can set
+   `model.moe_token_dispatcher_type=flex` without being overwritten by the
+   default `alltoall` append.
+4. Exported `TRITON_CACHE_DIR`, `TRITON_HOME`, and
+   `PROOF_TRITON_CACHE_PARENT` through the Bridge training wrapper so Slurm
+   ranks see the shared Triton cache settings.
+5. Added Triton-cache and EP-overlap/VPP failure classification so root causes
+   are not hidden as generic NCCL or failed statuses.
+
+Current MoE diagnosis:
+
+- The largest gain came from overlapping MoE expert-parallel communication.
+  `delay_wgrad_compute=true` added only a small extra margin, but it is the
+  current best row.
+- More GPUs are not automatically better for MoE MFU on A40. The 1.3B PP2 g6
+  row was slower than the 600M EP3 g3 row, despite using more GPUs and a larger
+  model.
+- The best MoE row is memory-constrained. `mbs3` and `mbs4` OOM with the best
+  overlap recipe, while the successful mbs2 row already reserves about 93% of
+  A40 VRAM.
+- The current path to `>40%` MoE MFU is not another broad A40 sweep. It needs
+  memory reduction or a different accounting/architecture setup: selective
+  recompute, cheaper logits/loss memory, better PP/VPP combinations, or H100
+  FP8/Transformer Engine behavior.
+- Use the MoE A40 results as a launch and recipe-quality baseline. The dense
+  GPT row remains the only confirmed A40 `>40%` MFU training row.
+
+Recommended next MoE work:
+
+1. Add a memory-reduction lane for the 600M EP3 winner: selective activation
+   recompute, no checkpoint save, optimizer-state reductions where legal, and
+   one mbs3 retry only after memory drops.
+2. Add valid PP/VPP candidates only where the layer count divides cleanly.
+   For 24 layers, PP2 with VPP2 is valid; PP3 needs a different VPP choice or
+   no EP A2A overlap.
+3. Revisit dispatcher `flex`/DeepEP only after the current alltoall winner is
+   stable; do not spend large runs on dispatcher rows before fit is proven.
+4. Treat MLA/MoE as a separate repair lane until 600M rows fit cleanly. Kimi
+   and DeepSeek diagnostics should not be compared to Qwen MoE MFU until their
+   active-parameter accounting and memory behavior are reliable.
+5. On H100, start from `qwen235_ep3_g3_ep_overlap_delay_wgrad`, then retune
+   microbatch, FP8/TE, and dispatcher settings rather than replaying the full
+   A40 matrix.
+
+The next executable lane is now encoded as
+`moe_memory_dispatcher_push_sweep`. Run it in this order:
+
+1. Memory rows on 3 GPUs: compare the mbs2 winner with selective recompute,
+   then retry mbs3 with selective and full recompute. This tests whether A40
+   memory headroom can be converted into a larger useful microbatch.
+2. Dispatcher rows on 3 GPUs: test Flex/DeepEP with 12 and 20 SMs while keeping
+   the same mbs2 baseline and EP-overlap/delayed-wgrad recipe. This isolates
+   communication-dispatch improvements from memory changes.
+3. Combined memory plus dispatcher row: retry mbs3 with selective recompute and
+   Flex/DeepEP only after both ingredients are represented independently.
+4. One 9-GPU row: scale the current mbs2 alltoall winner only after per-GPU
+   behavior is understood. Do not move to 15+ GPUs until this row improves or
+   at least preserves MFU.
+
+Expected A40 ceiling: a good outcome is roughly `30-35%` MoE MFU. The dense
+`>40%` result should not be treated as directly reachable for MoE on A40 unless
+memory and dispatcher overheads improve materially.
+
+Executed outcome for `moe_memory_dispatcher_push_sweep`:
+
+| variant | GPUs | status | TFLOP/s/GPU | MFU | interpretation |
+| --- | ---: | --- | ---: | ---: | --- |
+| `qwen235_600m_ep3_g9_mbs2_gbs216_overlap_delay_wgrad` | 9 | ok | 36.60 | 24.45% | scales tokens/sec, but loses MFU versus the 3-GPU winner |
+| `qwen235_600m_ep3_g3_mbs3_selective_recompute_overlap_delay_wgrad` | 3 | ok | 36.26 | 24.22% | mbs3 now fits, but recompute cost outweighs overhead amortization |
+| `qwen235_600m_ep3_g3_mbs2_selective_recompute_overlap_delay_wgrad` | 3 | ok | 35.63 | 23.80% | reduces VRAM substantially, but slows the winner recipe |
+| `qwen235_600m_ep3_g3_mbs3_full_recompute_fit` | 3 | ok | 26.81 | 17.91% | proves memory headroom, but full recompute is far too expensive |
+| Flex/DeepEP rows | 3 | deepep_nvshmem_disabled | n/a | n/a | DeepEP v1 can be built/imported for SM86 only with NVSHMEM disabled, but Flex dispatch aborts because the runtime still needs NVSHMEM paths |
+
+DeepEP follow-up on 2026-05-22: the official V2 path was not usable on A40 in
+the current environment because it targets Hopper/SM90 plus newer CUDA/NCCL Gin
+APIs. A patched legacy `v1.2.1+9af0e0d` build for `TORCH_CUDA_ARCH_LIST=8.6`
+installed and imported, but first rejected EP=3; after adding a local EP=3
+config entry, all three Flex rows failed inside DeepEP with
+`NVSHMEM is disable during compilation`. Rebuilding the legacy path with
+NVSHMEM exposed reached compile-time failures in Hopper/TMA/FP8/NVSHMEM-internal
+code, so the current A40 setup does not have a working DeepEP Flex dispatcher.
+
+Conclusion: the next A40 blocker is not just memory. Selective recompute makes
+mbs3 fit but drops MFU; full recompute creates large memory headroom but is too
+slow. Dispatcher optimization via DeepEP is blocked on a compatible NVSHMEM/EP
+dispatcher build rather than on Python package availability. The current MoE
+winner therefore remains `qwen235_ep3_g3_ep_overlap_delay_wgrad` at `25.51%`
+MFU.
 
 ## Historical >40% MFU Gap
 
@@ -303,8 +520,8 @@ The current scaling registry and matrix include these runnable families:
 | `generic_moe` | study MoE baseline | EP2 + distributed optimizer fits, but only `22.42%` MFU | use for MoE plumbing, not near-term MFU target |
 | `qwen3_30b_a3b_moe` | Qwen MoE proxy | fits at 3 GPUs, `20.08%` MFU | lower priority unless H100 MoE behavior differs sharply |
 | `qwen3_235b_a22b_moe` | Qwen large-MoE proxy | best current MoE, `23.63%` MFU after follow-up | keep as main Qwen MoE candidate |
-| `gemma3` | Gemma-style dense/GQA proxy | 600M-active default g3 OOM | add TP/memory-fit diagnostics before promotion |
-| `nemotron_hybrid` | hybrid attention/Mamba proxy | 600M-active default g3 OOM | add TP or smaller-scale fit diagnostics |
+| `gemma3` | Gemma-style dense/GQA proxy | 600M-active TP2 repair fits at `5.08%` MFU | diagnostic only; needs recipe/kernel work before promotion |
+| `nemotron_hybrid` | hybrid attention/Mamba proxy | 600M-active TP2 repair fits at `8.95%` MFU | diagnostic only; keep for H100 architecture coverage |
 | `kimi_k25_mla_moe` | Kimi-style MLA + MoE proxy | 600M-active default g3 OOM | needs MLA/MoE memory-fit rows, likely TP+EP |
 | `deepseek_v3_mla_moe_mtp` | DeepSeek-style MLA + MoE + MTP proxy | corrected EP3 row OOM on A40 | needs smaller scale or TP+EP diagnostics |
 | `deepseek_v3_mla_moe` | DeepSeek-style MLA + MoE proxy, MTP off | newly wired as explicit MTP-off control | use only to isolate MTP fit/throughput cost |

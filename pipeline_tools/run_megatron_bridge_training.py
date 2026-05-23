@@ -189,6 +189,9 @@ def _export_runtime_env(env: dict[str, str]) -> str:
         "CUDA_VISIBLE_DEVICES",
         "MASTER_ADDR",
         "MASTER_PORT",
+        "TRITON_CACHE_DIR",
+        "TRITON_HOME",
+        "PROOF_TRITON_CACHE_PARENT",
     ]
     exports = []
     for key in keys:
