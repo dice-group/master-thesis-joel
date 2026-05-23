@@ -182,6 +182,7 @@ def _export_runtime_env(env: dict[str, str]) -> str:
         "PATH",
         "LD_LIBRARY_PATH",
         "PYTHONPATH",
+        "PYTHON_EXEC",
         "CONDA_PREFIX",
         "CONDA_DEFAULT_ENV",
         "CUDA_HOME",

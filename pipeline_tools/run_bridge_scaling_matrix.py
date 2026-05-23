@@ -433,6 +433,10 @@ def _materialize_config(
         if str(item).strip()
     )
     training_overrides.extend(_render_row_template(item, row_root=row_root) for item in row.extra_overrides)
+    if any(item.strip() == "profiling.use_pytorch_profiler=true" for item in training_overrides) and not _has_override_key(
+        training_overrides, "logger.tensorboard_dir"
+    ):
+        training_overrides.append(f"logger.tensorboard_dir={row_root / 'tensorboard'}")
 
     parallel_overrides = [
         f"model.tensor_model_parallel_size={row.tensor_parallel}",

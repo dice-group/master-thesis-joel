@@ -1178,6 +1178,8 @@
     },
     "training": {
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t15_noctua2_scaling_probe_fixture/runs",
+      "launcher": "python",
+      "python_executable": "/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/pipeline_tools/python_noctua2_bridge_train.sh",
       "seq_length": 4096,
       "train": {
         "train_iters": 50,
