@@ -69,6 +69,8 @@ class ProbeRow:
     train_iters: int
     warmup_iters: int
     log_interval: int
+    eval_interval: int
+    eval_iters: int
     seq_length: int
     time_limit: str
     run_id: str
@@ -273,6 +275,8 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                     train_iters = int(variant.get("train_iters", stage_cfg.get("train_iters", defaults.get("train_iters", 50))))
                     warmup_iters = int(variant.get("warmup_iters", stage_cfg.get("warmup_iters", defaults.get("warmup_iters", 10))))
                     log_interval = int(variant.get("log_interval", stage_cfg.get("log_interval", defaults.get("log_interval", 5))))
+                    eval_interval = int(variant.get("eval_interval", stage_cfg.get("eval_interval", train_iters)))
+                    eval_iters = int(variant.get("eval_iters", stage_cfg.get("eval_iters", 0)))
                     seq_length = int(variant.get("seq_length", stage_cfg.get("seq_length", defaults.get("seq_length", 4096))))
                     global_batch_size = int(variant.get("global_batch_size", stage_cfg.get("global_batch_size", defaults.get("global_batch_size", 32))))
                     micro_batch_size = int(variant.get("micro_batch_size", _micro_batch(matrix, family, scale_label, num_gpus, stage_cfg)))
@@ -316,6 +320,8 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                             train_iters=train_iters,
                             warmup_iters=warmup_iters,
                             log_interval=log_interval,
+                            eval_interval=eval_interval,
+                            eval_iters=eval_iters,
                             seq_length=seq_length,
                             time_limit=str(variant.get("time", stage_cfg.get("time", defaults.get("time", "01:00:00")))),
                             run_id=row_run_id,
@@ -481,8 +487,8 @@ def _materialize_config(
                 "token_budget_tokens": "",
             },
             "eval": {
-                "eval_interval": row.train_iters,
-                "eval_iters": 0,
+                "eval_interval": row.eval_interval,
+                "eval_iters": row.eval_iters,
             },
             "overrides": training_overrides,
             "launch": {

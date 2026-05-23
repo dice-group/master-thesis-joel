@@ -158,6 +158,11 @@ training recipes. `moe_per_layer_logging` currently covers MoE loss tracking,
 but the short A40 fixture logs did not expose the assignment-drop counters
 needed for a production decision.
 
+Implementation note: the study runner now supports opt-in Bridge-side token-drop
+metrics through `BRIDGE_MOE_TOKEN_DROP_METRICS=1`. The hook wraps the
+Megatron-Core router token-dropping helper at runtime without editing
+`external/Megatron-Bridge/3rdparty/Megatron-LM/`.
+
 Track per MoE layer:
 
 - `routed_assignments`
@@ -165,10 +170,18 @@ Track per MoE layer:
 - `dropped_assignments`
 - `dropped_assignment_rate`
 - `tokens_with_zero_kept_experts`
-- `tokens_with_1_kept_expert`
+- `tokens_with_1_kept_experts`
 - `tokens_with_2_kept_experts`
 - `tokens_with_3_kept_experts`
 - `tokens_with_4_kept_experts`
+
+Reproducible stages:
+
+- `moe_ep1_a40_locked_baselines`: locks `cf=0.55` as the MFU benchmark and
+  `cf=0.75` as the safer A40 baseline.
+- `moe_ep1_capacity_quality_validation`: runs `cf=1.0`, `0.75`, `0.65`, and
+  `0.55` with the same seed/data/tokens, validation enabled, and token-drop
+  counters logged.
 
 Validation matrix:
 
