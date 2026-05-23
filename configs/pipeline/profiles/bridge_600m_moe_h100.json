@@ -1,0 +1,149 @@
+{
+  "bridge_600m_moe_h100_profile_local": {
+    "extends": "bridge_arch_fair_t15_otus_100step_util_probe",
+    "output_root": "outputs/pipeline_runs/h100_600m_moe_single_gpu/base_profile",
+    "logs_dir": "outputs/pipeline_runs/h100_600m_moe_single_gpu/base_profile/logs",
+    "run_naming": {
+      "experiment_tag": "h100-600m-moe-single-gpu",
+      "language_count_hint": 4
+    },
+    "executor": {
+      "type": "local"
+    },
+    "runtime": {
+      "env": {
+        "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
+        "BRIDGE_LOG_THROUGHPUT": "1",
+        "BRIDGE_THROUGHPUT_WINDOW_SIZE": "20",
+        "BRIDGE_PREFER_VENV_CUDA_LIBS": "0",
+        "CUDA_DEVICE_MAX_CONNECTIONS": "1",
+        "NVTE_FLASH_ATTN": "0",
+        "NVTE_FUSED_ATTN": "0",
+        "NVTE_UNFUSED_ATTN": "1",
+        "TMPDIR": "/local/joeldag/tmp",
+        "TMP": "/local/joeldag/tmp",
+        "TEMP": "/local/joeldag/tmp",
+        "HF_HOME": "outputs/cache/huggingface",
+        "HF_DATASETS_CACHE": "outputs/cache/huggingface/datasets",
+        "TRANSFORMERS_CACHE": "outputs/cache/huggingface/hub",
+        "TOKENIZERS_PARALLELISM": "false"
+      }
+    },
+    "sample": {
+      "enabled": true,
+      "output_dir": "outputs/pipeline_runs/h100_600m_moe_single_gpu/base_profile/sampled",
+      "source_type": "json",
+      "data_files": "sample_data/fixtures/multilingual_4lang/arb_Arab.jsonl,sample_data/fixtures/multilingual_4lang/hun_Latn.jsonl,sample_data/fixtures/multilingual_4lang/xho_Latn.jsonl,sample_data/fixtures/multilingual_4lang/zul_Latn.jsonl",
+      "languages": [
+        "arb_Arab",
+        "hun_Latn",
+        "xho_Latn",
+        "zul_Latn"
+      ],
+      "per_language_target": 4096,
+      "sampling_mode": "equal_documents",
+      "allow_upsample": true,
+      "fail_on_missing": true
+    },
+    "tokenizer_training": {
+      "enabled": true,
+      "output_dir": "outputs/pipeline_runs/h100_600m_moe_single_gpu/base_profile/tokenizers",
+      "text_key": "text",
+      "max_samples": 512,
+      "max_sample_fraction": 0.0,
+      "vocab_size": 64000,
+      "model_vocab_size": 64000,
+      "mode": "train_bpe",
+      "normalizer": "nfkc",
+      "pre_tokenizer": "byte_level",
+      "min_frequency": 2,
+      "unk_token": "<unk>",
+      "bos_token": "<s>",
+      "eos_token": "</s>",
+      "pad_token": "<pad>",
+      "tokenizers": [
+        {
+          "id": "generic_moe_gpt2_bpe_t15",
+          "family": "gpt2_byte_bpe",
+          "mode": "train_bpe",
+          "pre_tokenizer": "byte_level",
+          "vocab_size": 64000,
+          "model_vocab_size": 64000,
+          "unk_token": "<|endoftext|>",
+          "bos_token": "<|endoftext|>",
+          "eos_token": "<|endoftext|>",
+          "pad_token": "<|endoftext|>",
+          "special_tokens": [
+            "<|endoftext|>"
+          ]
+        }
+      ]
+    },
+    "tokenization": {
+      "enabled": true,
+      "backend": "megatron_gpt",
+      "output_dir": "outputs/pipeline_runs/h100_600m_moe_single_gpu/base_profile/tokenized_megatron",
+      "launcher": "python",
+      "python_executable": "python3",
+      "num_proc": 4,
+      "workers": 4,
+      "max_length": 2048,
+      "append_eod": true,
+      "blend_weight_policy": "equal"
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/h100_600m_moe_single_gpu/base_profile/runs",
+      "launcher": "python",
+      "python_executable": "/local/joeldag/miniconda3/envs/bridge-train/bin/python",
+      "seq_length": 2048,
+      "train": {
+        "train_iters": 120,
+        "global_batch_size": 32,
+        "micro_batch_size": 2,
+        "log_interval": 5,
+        "token_budget_tokens": ""
+      },
+      "eval": {
+        "eval_interval": 120,
+        "eval_iters": 0
+      },
+      "overrides": [
+        "mixed_precision=bf16_mixed",
+        "model.transformer_impl=transformer_engine",
+        "model.attention_backend=unfused",
+        "model.masked_softmax_fusion=false",
+        "model.cross_entropy_loss_fusion=true",
+        "model.gradient_accumulation_fusion=false",
+        "model.cuda_graph_impl=none",
+        "dist.distributed_backend=nccl",
+        "profiling.record_memory_history=false",
+        "checkpoint.save=null",
+        "checkpoint.save_interval=0",
+        "checkpoint.async_save=false",
+        "ddp.use_distributed_optimizer=false",
+        "optimizer.use_distributed_optimizer=false",
+        "dataset.split='1,0,0'"
+      ],
+      "runs": [
+        {
+          "id": "generic_moe_fair_t15",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "generic_moe_fair_t15_pretrain_config",
+          "tokenizer_id": "generic_moe_gpt2_bpe_t15",
+          "train": {
+            "micro_batch_size": 2
+          }
+        }
+      ]
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/h100_600m_moe_single_gpu/base_profile/benchmarks"
+    },
+    "summary": {
+      "baseline_id": "generic_moe_fair_t15",
+      "summary_csv": "outputs/pipeline_runs/h100_600m_moe_single_gpu/base_profile/summary.csv",
+      "gate_json": "outputs/pipeline_runs/h100_600m_moe_single_gpu/base_profile/gate.json"
+    }
+  }
+}
