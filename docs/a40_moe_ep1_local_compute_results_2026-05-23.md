@@ -104,8 +104,8 @@ the `cf=1.0` validation OOM.
 Long-validation result from
 `outputs/pipeline_runs/a40_moe_ep1_capacity_long_validation_20260523`:
 
-- High-MFU candidate: EP=1, DP=3, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=0.65, no padding: `40.23% MFU`, `57.84k tok/s`, `33.635GB`, final validation-set loss `0.1736522`, last-100 drop rate `35.60%`, last-100 zero-kept avg `465.72`, max `4766`.
-- Safer capacity candidate: EP=1, DP=3, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=0.75, no padding: `36.07% MFU`, `51.82k tok/s`, `34.673GB`, final validation-set loss `0.2059351`, last-100 drop rate `25.66%`, last-100 zero-kept avg `0`, max `0`.
+- High-MFU candidate: EP=1, DP=3, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=0.65, no padding: `40.23% MFU`, `57.84k tok/s`, `33.635GB`, final validation loss `0.1720872`, last-100 drop rate `35.60%`, last-100 zero-kept avg `465.72`, max `4766`.
+- Safer capacity candidate: EP=1, DP=3, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=0.75, no padding: `36.07% MFU`, `51.82k tok/s`, `34.673GB`, final validation loss `0.2134420`, last-100 drop rate `25.66%`, last-100 zero-kept avg `0`, max `0`.
 - Reference baseline: EP=1, DP=3, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=1.0, no padding: partial only, `33.02% MFU`, `47.31k tok/s`, `36.627GB`, last validation loss `0.1773861` at iter 600, last-100 drop rate `5.95%`, zero-kept avg/max `0/0`; OOMed again during validation.
 
 Decision after the 1000-step run: `cf=0.65` is the best completed `>40%` A40
@@ -113,7 +113,8 @@ MFU row, but it is not production-clean under the strict zero-kept gate.
 `cf=0.75` is the safer capacity row by token-drop metrics, but it misses the
 `40%` MFU target and has noisy fixture validation. A complete `cf=1.0`
 reference still needs a lowered train microbatch, because the eval microbatch
-override did not change the OOM logits shape.
+override did not change the OOM logits shape. The follow-up stage is
+`moe_ep1_capacity_reference_mbs2_validation`.
 
 Safer baselines to keep:
 
@@ -214,6 +215,9 @@ Reproducible stages:
   `cf=1.0` reference. Result: `cf=1.0` still OOMed during validation, so the
   next reference run should reduce train `micro_batch_size`, not only eval
   microbatch.
+- `moe_ep1_capacity_reference_mbs2_validation`: reruns only the `cf=1.0`
+  reference with MBS=2, GBS=108, and the same validation cadence to avoid the
+  validation logits OOM.
 
 Validation matrix:
 
