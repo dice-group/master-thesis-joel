@@ -743,25 +743,6 @@ Decision:
 2. Keep `model.overlap_moe_expert_parallel_comm=true`.
 3. Keep `model.delay_wgrad_compute=true`.
 4. The remaining NCCL imbalance is real in the profiler, but the simple
-   connection/no-overlap knobs do not improve end-to-end throughput.
-
-### Fusion Communication Follow-Up
-
-Stage: `mfu_winner_fusion_comm_nextpass`.
-
-| variant | status | median tok/s | TFLOP/s/GPU | A100 MFU | max alloc | max reserved | decision |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| `ep2_mbs2_rope_bias_norm_fusions` | ok | 141570.64 | 114.56 | 36.72% | 26.541 GB | 28.412 GB | keep promoted winner |
-| `ep2_mbs2_fusions_conn32_overlap_delay` | ok | 140589.94 | 113.60 | 36.41% | 26.542 GB | 28.383 GB | hold |
-| `ep2_mbs2_fusions_conn1_overlap_delay` | ok | 135312.93 | 109.47 | 35.09% | 26.542 GB | 28.379 GB | hold |
-| `ep2_mbs2_fusions_conn8_no_overlap` | ok | 134481.10 | 109.23 | 35.01% | 26.234 GB | 28.370 GB | hold |
-
-Decision:
-
-1. Keep `CUDA_DEVICE_MAX_CONNECTIONS=8`.
-2. Keep `model.overlap_moe_expert_parallel_comm=true` and
-   `model.delay_wgrad_compute=true`.
-3. The profiler-exposed NCCL bucket is real, but changing connection count or
-   disabling overlap does not improve clean throughput. The next comm path
-   would need deeper dispatcher/rank-placement work, not another small
-   `CUDA_DEVICE_MAX_CONNECTIONS` sweep.
+   connection/no-overlap knobs do not improve end-to-end throughput. The next
+   communication path needs deeper dispatcher/rank-placement work, not another
+   small `CUDA_DEVICE_MAX_CONNECTIONS` sweep.
