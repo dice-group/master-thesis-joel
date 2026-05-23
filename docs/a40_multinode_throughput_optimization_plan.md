@@ -71,6 +71,9 @@ only hardware/QoS-facing fields. The matrix owns the experiment design.
 Status as of 2026-05-23: for the Qwen3 235B-A22B-style `600m_active` MoE
 probe on one 3x A40 node, `EP=1` is better than `EP=3`.
 
+Follow-up local-compute sweep and Nsight kernel findings are documented in
+[`docs/a40_moe_ep1_local_compute_results_2026-05-23.md`](a40_moe_ep1_local_compute_results_2026-05-23.md).
+
 Canonical run directory:
 
 ```text
