@@ -15,12 +15,12 @@ extra fusions: RoPE, bias/dropout, persistent norm, masked softmax
 result: 114.56 TFLOP/s/GPU, 36.72% A100 MFU, 141570.64 median tok/s
 ```
 
-Keep this as the A100 baseline unless a lower-capacity validation run proves
-comparable validation loss and acceptable dropped-assignment metrics, or a
-future profiled run beats it cleanly. The A40
-`capacity_factor=0.55` result is documented as a benchmark upper bound, not a
-direct A100 replacement. The prior A100 comm-sweep baseline was `107.09`
-TFLOP/s/GPU, `34.32%` MFU without the extra fusion overrides.
+Keep this as the A100 throughput baseline unless a future clean row beats it.
+For actual pretraining, keep `capacity_factor=1.0` as the current
+quality-gated candidate and verify dropped tokens on real multilingual data.
+The A40 `capacity_factor=0.55` result is documented as a benchmark upper
+bound, not a direct A100 replacement. The prior A100 comm-sweep baseline was
+`107.09` TFLOP/s/GPU, `34.32%` MFU without the extra fusion overrides.
 
 This runbook prepares the A100 continuation of the A40 MoE throughput work
 without submitting jobs. The first objective is not architecture novelty. It is
@@ -555,8 +555,7 @@ small ordered ablation queue:
    - includes overlap and no-overlap controls because delay-wgrad interacts with
      graph capture
 4. `mfu_winner_capacity_quality_validation`
-   - quality-gated capacity sweep for `cf=1.25`, `1.0`, `0.75`, `0.65`, and
-     `0.55`
+   - quality-gated capacity sweep for `cf=1.25`, `1.0`, and `0.75`
    - validation and `BRIDGE_MOE_TOKEN_DROP_METRICS=1` are required before any
      low-capacity row can replace the `cf=1.0` baseline
 
@@ -746,3 +745,105 @@ Decision:
    connection/no-overlap knobs do not improve end-to-end throughput. The next
    communication path needs deeper dispatcher/rank-placement work, not another
    small `CUDA_DEVICE_MAX_CONNECTIONS` sweep.
+
+## 2026-05-24 Targeted Validation After 36.72% Baseline
+
+After the fusion winner, broad MoE tuning stopped. The follow-up work checked
+only the remaining risks: capacity quality, dropless comparison, topology/rank
+placement, and a light NCCL algorithm/protocol sweep.
+
+### Topology Check
+
+Topology job `32826055` ran on `n2gpu1218` with `CUDA_VISIBLE_DEVICES=0,1,2,3`.
+`nvidia-smi topo -m` showed `NV4` for every GPU-to-GPU pair. Native
+`nccl-tests` binaries were not available in `PATH`, so the helper
+`pipeline_tools/a100_nccl_topology_sweep.py` used torch/NCCL pair benchmarks.
+
+Representative 256 MiB all-to-all bandwidths:
+
+| GPU pair | effective GB/s |
+| --- | ---: |
+| `0-1` | 111.70 |
+| `0-2` | 111.79 |
+| `0-3` | 111.49 |
+| `1-2` | 111.96 |
+| `1-3` | 111.82 |
+| `2-3` | 111.71 |
+
+Decision: topology does not explain the profiled NCCL imbalance. All local
+pairs are effectively equivalent NVLink pairs for this node type.
+
+### Rank Placement Sweep
+
+All rows use the promoted fusion settings:
+`1b3 / TP1 PP1 CP1 EP2 ETP1 / DP4 EDP2 / MBS2 / GBS192 / 8 experts /
+topk1 / cap1.0 / no padding / TE fused CE / grouped GEMM / router fusion /
+permute fusion / RoPE/bias-dropout/persistent-norm/masked-softmax fusions /
+alltoall / CUDA_DEVICE_MAX_CONNECTIONS=8 / overlap+delay-wgrad`.
+
+| variant | rank order | median tok/s | TFLOP/s/GPU | A100 MFU | max alloc | max reserved | decision |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `ep2_mbs2_rank_order_0123_pairs_01_23` | `0,1,2,3` | 140980.59 | 114.29 | 36.63% | 26.539 GB | 28.328 GB | keep default |
+| `ep2_mbs2_rank_order_0213_pairs_02_13` | `0,2,1,3` | 140261.46 | 112.99 | 36.21% | 26.546 GB | 28.406 GB | hold |
+| `ep2_mbs2_rank_order_0312_pairs_03_12` | `0,3,1,2` | 140091.56 | 112.96 | 36.20% | 26.543 GB | 28.374 GB | hold |
+
+Decision: keep the default `CUDA_VISIBLE_DEVICES=0,1,2,3`. Rank placement did
+not improve over the clean `36.72%` promoted run.
+
+### Capacity Quality Validation
+
+These rows ran 200 iterations with validation every 50 iterations and
+`BRIDGE_MOE_TOKEN_DROP_METRICS=1`. They include
+`dataset.num_workers=0` and `dataset.persistent_workers=false`; the first
+quality attempt failed during validation because worker processes aborted after
+CUDA initialization.
+
+| capacity mode | median tok/s | TFLOP/s/GPU | A100 MFU | max reserved | final val loss | final PPL | last-20 train drop | final train drop | decision |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `cf=0.75`, no padding | 134841.96 | 110.11 | 35.29% | 27.930 GB | 0.1790036 | 1.196025 | 25.76% | 25.61% | reject; too many drops |
+| `cf=1.0`, no padding | 132851.10 | 107.69 | 34.52% | 28.303 GB | 0.1780650 | 1.194903 | 6.05% | 5.91% | best quality/perf candidate |
+| `cf=1.25`, no padding | 130044.65 | 105.13 | 33.70% | 28.666 GB | 0.1782212 | 1.195090 | 1.90% | 1.23% | hold; slower, no quality gain |
+| dropless | 131373.06 | 106.25 | 34.06% | 35.916 GB | 0.1781980 | 1.195062 | 0.00% | 0.00% | hold; high memory |
+
+Decision:
+
+1. Keep `cf=1.0` no-padding as the current A100 training candidate, but gate it
+   on real multilingual drop-rate and loss/perplexity checks. The fixture shows
+   quality similar to dropless, but a final train drop rate near `5.9%` is not
+   something to assume safe at corpus scale.
+2. Do not promote `cf=0.75` despite higher MFU. A final train drop rate near
+   `25.6%` is too high for pretraining quality.
+3. Do not promote `cf=1.25`; it lowers drops to about `1.2%` final but is
+   slower than both `cf=1.0` and dropless on this fixture.
+4. Dropless validates the quality baseline but reserves `35.916GB`, leaving too
+   little 40 GB A100 headroom for longer runs, MBS3, or larger shapes.
+
+### NCCL Algorithm And Protocol Sweep
+
+| variant | status | median tok/s | TFLOP/s/GPU | A100 MFU | max reserved | decision |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| promoted default | ok | 141570.64 | 114.56 | 36.72% | 28.412 GB | keep |
+| `NCCL_ALGO=Ring`, `NCCL_PROTO=Simple` | ok | 140884.61 | 113.86 | 36.49% | 28.366 GB | hold |
+| `NCCL_ALGO=Ring`, `NCCL_PROTO=LL128` | ok | 140150.23 | 113.46 | 36.36% | 28.374 GB | hold |
+| `NCCL_ALGO=Tree`, `NCCL_PROTO=Simple` | failed | n/a | n/a | n/a | n/a | invalid for AllGather int8 |
+
+Decision: do not force NCCL algo/proto for the baseline. Keep the default NCCL
+algorithm selection with `CUDA_DEVICE_MAX_CONNECTIONS=8`.
+
+### Current State
+
+The promoted A100 throughput baseline remains
+`ep2_mbs2_rope_bias_norm_fusions` at `114.56 TFLOP/s/GPU`, `36.72%` MFU, and
+`141570.64` median tok/s. The best real pretraining candidate is the same
+configuration with `capacity_factor=1.0`, no padding, and a mandatory quality
+gate for dropped tokens on the actual multilingual corpus.
+
+The remaining bottlenecks are no longer broad MoE layout issues:
+
+1. Communication exposure remains visible in profiler, but topology, rank
+   order, connection count, overlap, and light NCCL proto/algorithm knobs do
+   not beat the baseline.
+2. MBS3 remains the main performance path, but it needs a real memory fix in
+   the output projection/logits/CE path.
+3. Capacity dropping is the main quality risk to validate before long
+   multilingual pretraining.
