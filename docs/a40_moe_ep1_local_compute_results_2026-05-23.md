@@ -116,6 +116,18 @@ reference still needs a lowered train microbatch, because the eval microbatch
 override did not change the OOM logits shape. The follow-up stage is
 `moe_ep1_capacity_reference_mbs2_validation`.
 
+`cf=1.0` MBS=2 reference result from
+`outputs/pipeline_runs/a40_moe_ep1_capacity_reference_mbs2_validation_20260523`:
+
+- Conservative reference: EP=1, DP=3, 12 experts, top-4, MBS=2, GBS=108, capacity_factor=1.0, no padding: completed on Slurm job `1717780` in `02:46:07`, final perf line `31.13% MFU`, `44.71k tok/s`, max allocated/reserved memory `28.820/31.222GB`, final validation loss `0.2207973`, final validation-set loss `0.1993199`, last-100 drop rate `5.74%`, last-100 zero-kept avg/max `0/0`.
+
+Decision after the MBS=2 reference: lowering train MBS fixes the `cf=1.0`
+validation OOM and gives a clean low-drop reference, but it is far below the
+`40%` MFU target. Keep `cf=1.0` MBS=2 as the conservative quality anchor, keep
+`cf=0.75` as the safer capacity fallback, and keep `cf=0.65` as the current
+`>40%` A40 candidate only if longer validation tolerates its nonzero zero-kept
+tail.
+
 Safer baselines to keep:
 
 - EP=1, DP=3, TP=1, PP=1, CP=1, 12 experts, top-4, MBS=3, GBS=108, capacity_factor=0.75, no padding: `37.39% MFU`, `54,194 tok/s`, `33.738GB`, `OK`.
@@ -217,7 +229,8 @@ Reproducible stages:
   microbatch.
 - `moe_ep1_capacity_reference_mbs2_validation`: reruns only the `cf=1.0`
   reference with MBS=2, GBS=108, and the same validation cadence to avoid the
-  validation logits OOM.
+  validation logits OOM. Result: completed; use it as the conservative
+  low-drop reference, not as an MFU candidate.
 
 Validation matrix:
 
