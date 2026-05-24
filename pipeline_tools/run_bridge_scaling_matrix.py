@@ -67,6 +67,7 @@ class ProbeRow:
     global_batch_size: int
     micro_batch_size: int
     train_iters: int
+    token_budget_tokens: str
     warmup_iters: int
     log_interval: int
     eval_interval: int
@@ -273,6 +274,12 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                             f"num_experts={num_experts} is not divisible by ep={parallel['ep']}"
                         )
                     train_iters = int(variant.get("train_iters", stage_cfg.get("train_iters", defaults.get("train_iters", 50))))
+                    token_budget_tokens = str(
+                        variant.get(
+                            "token_budget_tokens",
+                            stage_cfg.get("token_budget_tokens", defaults.get("token_budget_tokens", "")),
+                        )
+                    ).strip()
                     warmup_iters = int(variant.get("warmup_iters", stage_cfg.get("warmup_iters", defaults.get("warmup_iters", 10))))
                     log_interval = int(variant.get("log_interval", stage_cfg.get("log_interval", defaults.get("log_interval", 5))))
                     eval_interval = int(variant.get("eval_interval", stage_cfg.get("eval_interval", train_iters)))
@@ -318,6 +325,7 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                             global_batch_size=global_batch_size,
                             micro_batch_size=max(1, micro_batch_size),
                             train_iters=train_iters,
+                            token_budget_tokens=token_budget_tokens,
                             warmup_iters=warmup_iters,
                             log_interval=log_interval,
                             eval_interval=eval_interval,
@@ -488,7 +496,7 @@ def _materialize_config(
                 "global_batch_size": row.global_batch_size,
                 "micro_batch_size": row.micro_batch_size,
                 "log_interval": row.log_interval,
-                "token_budget_tokens": "",
+                "token_budget_tokens": row.token_budget_tokens,
             },
             "eval": {
                 "eval_interval": row.eval_interval,
@@ -677,6 +685,7 @@ def _write_result(
         "global_batch_size": row.global_batch_size,
         "micro_batch_size": row.micro_batch_size,
         "train_iters": row.train_iters,
+        "token_budget_tokens": row.token_budget_tokens,
         "warmup_iters": row.warmup_iters,
         "seq_length": row.seq_length,
         "exit_code": exit_code,

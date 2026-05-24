@@ -1057,6 +1057,71 @@ def pilot_switch_swiglu_pretrain_config() -> ConfigContainer:
     return cfg
 
 
+def _thesis_switch_swiglu_config(spec: dict[str, int]) -> ConfigContainer:
+    cfg = vanilla_gpt_pretrain_config()
+    experts = int(spec.get("thesis_moe_experts", spec.get("generic_moe_experts", 1)))
+    cfg.model = GPTModelProvider(
+        num_layers=int(spec["num_layers"]),
+        hidden_size=int(spec["hidden_size"]),
+        ffn_hidden_size=int(spec["ffn_hidden_size"]),
+        moe_ffn_hidden_size=int(spec["ffn_hidden_size"]),
+        num_attention_heads=int(spec["num_attention_heads"]),
+        num_query_groups=int(spec.get("num_query_groups", spec["num_attention_heads"])),
+        kv_channels=_kv_channels(spec),
+        vocab_size=int(spec.get("vocab_size", 64_000)),
+        seq_length=int(spec.get("seq_length", 2048)),
+        position_embedding_type="rope",
+        rotary_base=10000,
+        normalization="RMSNorm",
+        layernorm_epsilon=1e-6,
+        activation_func=F.silu,
+        gated_linear_unit=True,
+        add_bias_linear=False,
+        add_qkv_bias=False,
+        qk_layernorm=False,
+        hidden_dropout=0.0,
+        attention_dropout=0.0,
+        share_embeddings_and_output_weights=False,
+        should_pad_vocab=True,
+        tensor_model_parallel_size=1,
+        pipeline_model_parallel_size=1,
+        context_parallel_size=1,
+        expert_model_parallel_size=1,
+        expert_tensor_parallel_size=1,
+        sequence_parallel=False,
+        init_method_std=0.02,
+        transformer_impl="transformer_engine",
+        transformer_layer_spec=_pilot_local_layer_spec,
+        attention_backend="auto",
+        cuda_graph_impl="none",
+        cross_entropy_loss_fusion=True,
+    )
+    if experts > 1:
+        cfg.model.num_moe_experts = experts
+        cfg.model.moe_layer_freq = 1
+        cfg.model.moe_router_topk = 1
+        cfg.model.moe_router_pre_softmax = True
+        cfg.model.moe_router_load_balancing_type = "aux_loss"
+        cfg.model.moe_aux_loss_coeff = 1e-3
+        cfg.model.moe_token_dispatcher_type = "alltoall"
+        cfg.model.moe_router_score_function = "softmax"
+        cfg.model.moe_router_dtype = "fp32"
+        cfg.model.moe_grouped_gemm = True
+        cfg.model.moe_permute_fusion = True
+        cfg.model.moe_router_fusion = True
+        cfg.model.moe_router_force_load_balancing = False
+    cfg.tokenizer.tokenizer_type = "HuggingFaceTokenizer"
+    cfg.tokenizer.vocab_size = cfg.model.vocab_size
+    cfg.dataset.seq_length = cfg.model.seq_length
+    cfg.model.bf16 = True
+    cfg.optimizer.bf16 = True
+    cfg.optimizer.use_distributed_optimizer = False
+    cfg.ddp.use_distributed_optimizer = False
+    cfg.ddp.overlap_grad_reduce = False
+    cfg.ddp.overlap_param_gather = False
+    return cfg
+
+
 def _qwen3_moe_proxy_config(
     *,
     num_layers: int,
@@ -1502,6 +1567,7 @@ _SCALING_BUILDERS = {
     "kimi_mla_moe": lambda spec: _mla_moe_fair_config(spec, kimi_style=True, include_mtp=False),
     "deepseek_mla_moe_mtp": lambda spec: _mla_moe_fair_config(spec, kimi_style=False, include_mtp=True),
     "deepseek_mla_moe": lambda spec: _mla_moe_fair_config(spec, kimi_style=False, include_mtp=False),
+    "thesis_switch_swiglu": _thesis_switch_swiglu_config,
 }
 
 

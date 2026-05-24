@@ -1,0 +1,144 @@
+# Thesis A100 Switch MoE Grid
+
+This document maps the master-thesis proposal grid into this repository's
+Megatron Bridge throughput harness.
+
+Source of truth:
+
+- `master_thesis/docs/THESIS_EXPERIMENT_DECISION_RECORD_2026-05-24.md`
+- `master_thesis/proposal/sections/experimental_setup_appendix.tex`
+
+## Encoded Recipe
+
+Family: `thesis_switch_swiglu`
+
+Fixed Stage 1 recipe:
+
+```text
+decoder-only Transformer
+seq_length=2048
+vocab_size=64000
+untied input/output embeddings
+RoPE, RMSNorm, SwiGLU
+BF16 mixed precision
+Switch-style MoE FFN in every block for E>1
+topk=1 token-choice routing
+G=1, non-fine-grained experts
+moe_ffn_hidden_size = 3 * hidden_size
+```
+
+`E=1` is implemented as a true dense SwiGLU baseline, not as a
+one-expert MoE layer. This avoids router overhead contaminating the dense
+scaling-law baseline.
+
+## Encoded Scales
+
+| scale labels | layers | hidden | heads | expert FFN | active params | max token budget |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `thesis_a_e{1,4,16,32}` | 8 | 512 | 8 | 1536 | 92,807,168 | 8B |
+| `thesis_b_e{1,4,16,32}` | 12 | 768 | 12 | 2304 | 190,334,976 | 16B |
+| `thesis_c_e{1,4,16,32}` | 16 | 1024 | 16 | 3072 | 349,208,576 | 32B |
+| `thesis_d_e{1,4,16,32}` | 20 | 1280 | 20 | 3840 | 589,875,200 | 32B |
+
+Stored parameter counts vary with `E`:
+
+| ladder | E=1 | E=4 | E=16 | E=32 |
+| --- | ---: | ---: | ---: | ---: |
+| A | 92.807M | 149.430M | 375.923M | 677.913M |
+| B | 190.335M | 381.438M | 1.146B | 2.165B |
+| C | 349.209M | 802.193M | 2.614B | 5.030B |
+| D | 589.875M | 1.475B | 5.014B | 9.732B |
+
+Validate the encoded grid with:
+
+```bash
+python pipeline_tools/validate_thesis_scaling_grid.py \
+  --csv outputs/thesis_switch_grid.csv \
+  --markdown outputs/thesis_switch_grid.md
+```
+
+## A100 MFU Probe Matrix
+
+Matrix:
+
+```text
+configs/scaling/noctua2_a100_thesis_switch_moe_mfu_matrix.yaml
+```
+
+The matrix uses the A100 settings promoted during the Qwen MoE optimization:
+
+```text
+Transformer Engine BF16
+TE fused cross entropy
+grouped GEMM
+router and permute fusion
+RoPE, bias/dropout, persistent norm, masked softmax fusions
+alltoall dispatcher
+overlap_moe_expert_parallel_comm=true
+delay_wgrad_compute=true
+CUDA_DEVICE_MAX_CONNECTIONS=8
+```
+
+Recommended execution order:
+
+1. `smoke_a_e1_e4`
+   - validates dense and MoE recipe construction on 1 and 4 GPUs.
+2. `dense_e1_mfu_sweep`
+   - sweeps dense MBS for all ladders.
+3. `moe_e4_mfu_sweep`
+   - tests `EP=1/2/4` and MBS growth for small expert count.
+4. `moe_e16_mfu_sweep`
+   - tests `EP=2/4`; `EP=1` is intentionally skipped because large ladders
+     would replicate too many expert weights.
+5. `moe_e32_mfu_sweep`
+   - tests `EP=2/4` with conservative MBS values.
+
+Dry-run example:
+
+```bash
+/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-noctua2/bin/python \
+  pipeline_tools/run_bridge_scaling_matrix.py \
+  --config configs/pipeline \
+  --base-profile bridge_arch_fair_t15_noctua2_scaling_probe_fixture \
+  --matrix configs/scaling/noctua2_a100_thesis_switch_moe_mfu_matrix.yaml \
+  --output-root outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260524 \
+  --stage smoke_a_e1_e4 \
+  --max-gpus 4 \
+  --dry-run
+```
+
+Then submit one stage at a time after inspecting the dry-run configs.
+
+## Promotion Rule
+
+For each `(ladder, E)`, promote exactly one A100 training layout:
+
+```text
+TP, PP, CP, EP, ETP, DP/EDP
+micro_batch_size
+global_batch_size
+capacity mode
+expected MFU
+tokens/sec
+max allocated/reserved memory
+drop-rate diagnostics for MoE rows
+```
+
+For Stage 1 scaling-law runs, prefer dropless routing. If dropless cannot fit,
+fall back to `capacity_factor=1.0` with no padding and mandatory dropped-token
+logging. Lower capacity factors may be useful MFU diagnostics, but they should
+not define the scaling-law loss surface unless real-corpus validation proves
+the drop rate is harmless.
+
+## Full Proposal Templates
+
+The matrix includes `proposal_ladder_*_full_budget_template` stages for the
+maximum token budgets. They are templates, not the first jobs to submit. Exact
+checkpoint/eval intervals must be derived from the promoted global batch size
+so checkpoints land on the proposal token points:
+
+```text
+A: 0.5B, 1B, 2B, 4B, 8B
+B: 0.5B, 1B, 2B, 4B, 8B, 16B
+C/D: 0.5B, 1B, 2B, 4B, 8B, 16B, 32B
+```

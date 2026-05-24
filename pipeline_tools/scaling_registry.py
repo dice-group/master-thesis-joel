@@ -63,10 +63,86 @@ ARCHITECTURE_FAMILIES = {
         "tokenizer_id": "deepseek_v3_bpe_t15",
         "builder": "deepseek_mla_moe",
     },
+    "thesis_switch_swiglu": {
+        "arch_key": "thesis_switch_swiglu",
+        "tokenizer_id": "qwen3",
+        "builder": "thesis_switch_swiglu",
+    },
 }
 
 
-SCALE_SPECS: dict[str, dict[str, int]] = {
+THESIS_SWITCH_LADDERS: dict[str, dict[str, int | tuple[int, ...] | str]] = {
+    "a": {
+        "thesis_ladder": "A",
+        "target_active_params": 92_807_168,
+        "num_layers": 8,
+        "hidden_size": 512,
+        "ffn_hidden_size": 1_536,
+        "num_attention_heads": 8,
+        "num_query_groups": 8,
+        "seq_length": 2_048,
+        "vocab_size": 64_000,
+        "checkpoint_token_budgets": (500_000_000, 1_000_000_000, 2_000_000_000, 4_000_000_000, 8_000_000_000),
+        "max_token_budget": 8_000_000_000,
+    },
+    "b": {
+        "thesis_ladder": "B",
+        "target_active_params": 190_334_976,
+        "num_layers": 12,
+        "hidden_size": 768,
+        "ffn_hidden_size": 2_304,
+        "num_attention_heads": 12,
+        "num_query_groups": 12,
+        "seq_length": 2_048,
+        "vocab_size": 64_000,
+        "checkpoint_token_budgets": (500_000_000, 1_000_000_000, 2_000_000_000, 4_000_000_000, 8_000_000_000, 16_000_000_000),
+        "max_token_budget": 16_000_000_000,
+    },
+    "c": {
+        "thesis_ladder": "C",
+        "target_active_params": 349_208_576,
+        "num_layers": 16,
+        "hidden_size": 1_024,
+        "ffn_hidden_size": 3_072,
+        "num_attention_heads": 16,
+        "num_query_groups": 16,
+        "seq_length": 2_048,
+        "vocab_size": 64_000,
+        "checkpoint_token_budgets": (500_000_000, 1_000_000_000, 2_000_000_000, 4_000_000_000, 8_000_000_000, 16_000_000_000, 32_000_000_000),
+        "max_token_budget": 32_000_000_000,
+    },
+    "d": {
+        "thesis_ladder": "D",
+        "target_active_params": 589_875_200,
+        "num_layers": 20,
+        "hidden_size": 1_280,
+        "ffn_hidden_size": 3_840,
+        "num_attention_heads": 20,
+        "num_query_groups": 20,
+        "seq_length": 2_048,
+        "vocab_size": 64_000,
+        "checkpoint_token_budgets": (500_000_000, 1_000_000_000, 2_000_000_000, 4_000_000_000, 8_000_000_000, 16_000_000_000, 32_000_000_000),
+        "max_token_budget": 32_000_000_000,
+    },
+}
+
+THESIS_SWITCH_EXPERT_COUNTS = (1, 4, 16, 32)
+
+
+def _thesis_switch_scale_specs() -> dict[str, dict[str, int | tuple[int, ...] | str]]:
+    specs: dict[str, dict[str, int | tuple[int, ...] | str]] = {}
+    for ladder_key, ladder_spec in THESIS_SWITCH_LADDERS.items():
+        for experts in THESIS_SWITCH_EXPERT_COUNTS:
+            spec = dict(ladder_spec)
+            spec["thesis_moe_experts"] = experts
+            spec["generic_moe_experts"] = experts
+            spec["moe_router_topk"] = 1
+            spec["target_total_params"] = 0
+            specs[f"thesis_{ladder_key}_e{experts}"] = spec
+    return specs
+
+
+SCALE_SPECS: dict[str, dict[str, Any]] = {
     "100m": {
         "target_total_params": 100_000_000,
         "target_active_params": 100_000_000,
@@ -204,6 +280,7 @@ SCALE_SPECS: dict[str, dict[str, int]] = {
         "deepseek_topk": 2,
     },
 }
+SCALE_SPECS.update(_thesis_switch_scale_specs())
 
 
 SCALE_ARCH_OVERRIDES: dict[str, dict[str, dict[str, int]]] = {
@@ -297,12 +374,12 @@ class ScalingRecipe:
     run_id: str
     recipe: str
     tokenizer_id: str
-    spec: dict[str, int]
+    spec: dict[str, Any]
     estimated_total_params: int
     estimated_active_params: int
 
 
-def scale_spec(scale_label: str, arch_key: str) -> dict[str, int]:
+def scale_spec(scale_label: str, arch_key: str) -> dict[str, Any]:
     if scale_label not in SCALE_SPECS:
         raise KeyError(f"Unknown scale label: {scale_label}")
     spec = dict(SCALE_SPECS[scale_label])
@@ -334,10 +411,11 @@ def _dense_layer_params(spec: dict[str, int], *, gated: bool, gqa: bool) -> int:
     return attn + mlp + norms
 
 
-def estimate_params(family: str, spec: dict[str, int], vocab_size: int = 128_000) -> tuple[int, int]:
+def estimate_params(family: str, spec: dict[str, Any], vocab_size: int = 128_000) -> tuple[int, int]:
     hidden = int(spec["hidden_size"])
     layers = int(spec["num_layers"])
-    embedding = vocab_size * hidden
+    embedding_vocab = int(spec.get("vocab_size", vocab_size))
+    embedding = embedding_vocab * hidden
     if family == "dense_gpt":
         per_layer = _dense_layer_params(spec, gated=False, gqa=False)
         total = embedding + layers * per_layer
@@ -357,6 +435,18 @@ def estimate_params(family: str, spec: dict[str, int], vocab_size: int = 128_000
         mamba_extra = hidden * hidden * 3
         total = embedding + layers * (per_layer + mamba_extra // 2)
         return total, total
+
+    if family == "thesis_switch_swiglu":
+        # The thesis proposal's N_act counts use untied input/output embeddings,
+        # top-1 Switch routing, SwiGLU experts, RoPE, and no attention biases.
+        embedding = 2 * embedding_vocab * hidden
+        attn = 4 * hidden * hidden
+        norms = 2 * hidden
+        expert = hidden * int(spec["ffn_hidden_size"]) * 3
+        experts = int(spec.get("thesis_moe_experts", spec.get("generic_moe_experts", 1)))
+        total = embedding + layers * (attn + experts * expert + norms)
+        active = embedding + layers * (attn + expert + norms)
+        return total, active
 
     if family == "generic_moe":
         dense_no_mlp = _dense_layer_params(spec, gated=False, gqa=False) - hidden * int(spec["ffn_hidden_size"]) * 2
@@ -444,7 +534,14 @@ def as_metadata_row(family: str, scale_label: str) -> dict[str, Any]:
         "qwen_moe_topk_large",
         "kimi_topk",
         "deepseek_topk",
+        "thesis_ladder",
+        "thesis_moe_experts",
+        "moe_router_topk",
+        "max_token_budget",
     ):
         if key in recipe.spec:
             row[key] = recipe.spec[key]
+    checkpoints = recipe.spec.get("checkpoint_token_budgets")
+    if isinstance(checkpoints, tuple):
+        row["checkpoint_token_budgets"] = ",".join(str(item) for item in checkpoints)
     return row
