@@ -835,6 +835,180 @@ stages:
           - model.moe_expert_capacity_factor=1.5
           - model.moe_pad_expert_input_to_capacity=false
 
+  focused_memory_recovery_d_e4_b_e16:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_d_e4, thesis_b_e16]
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    time: "01:00:00"
+    env:
+      BRIDGE_MOE_TOKEN_DROP_METRICS: "1"
+      TORCH_NCCL_AVOID_RECORD_STREAMS: "1"
+    variants:
+      - label: d_e4_ep1_mbs3_distopt_gbs72
+        scales: [thesis_d_e4]
+        global_batch_size: 72
+        micro_batch_size: 3
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: d_e4_ep1_mbs4_distopt_gbs64
+        scales: [thesis_d_e4]
+        global_batch_size: 64
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: d_e4_ep1_mbs4_selective_distopt_gbs64
+        scales: [thesis_d_e4]
+        global_batch_size: 64
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+          - model.recompute_granularity=selective
+          - model.recompute_modules=null
+          - model.recompute_method=null
+          - model.recompute_num_layers=null
+      - label: b_e16_ep1_mbs12_distopt_gbs384
+        scales: [thesis_b_e16]
+        global_batch_size: 384
+        micro_batch_size: 12
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: b_e16_ep1_mbs16_distopt_gbs512
+        scales: [thesis_b_e16]
+        global_batch_size: 512
+        micro_batch_size: 16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: b_e16_ep1_mbs16_selective_distopt_gbs512
+        scales: [thesis_b_e16]
+        global_batch_size: 512
+        micro_batch_size: 16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+          - model.recompute_granularity=selective
+          - model.recompute_modules=null
+          - model.recompute_method=null
+          - model.recompute_num_layers=null
+
+  focused_a_e32_batch_recovery:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_a_e32]
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    time: "01:00:00"
+    env:
+      BRIDGE_MOE_TOKEN_DROP_METRICS: "1"
+      TORCH_NCCL_AVOID_RECORD_STREAMS: "1"
+    variants:
+      - label: a_e32_ep1_mbs28_distopt_gbs448
+        global_batch_size: 448
+        micro_batch_size: 28
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: a_e32_ep1_mbs30_distopt_gbs480
+        global_batch_size: 480
+        micro_batch_size: 30
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: a_e32_ep1_mbs32_distopt_gbs512
+        global_batch_size: 512
+        micro_batch_size: 32
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: a_e32_ep1_mbs32_selective_distopt_gbs512
+        global_batch_size: 512
+        micro_batch_size: 32
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+          - model.recompute_granularity=selective
+          - model.recompute_modules=null
+          - model.recompute_method=null
+          - model.recompute_num_layers=null
+
+  focused_ep_comm_profiles:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_b_e32, thesis_c_e16, thesis_d_e4]
+    gpus: [4]
+    train_iters: 24
+    warmup_iters: 6
+    log_interval: 1
+    time: "01:00:00"
+    variants:
+      - label: b_e32_ep2_mbs4_overlap_profile
+        scales: [thesis_b_e32]
+        global_batch_size: 256
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+      - label: c_e16_ep2_mbs2_overlap_profile
+        scales: [thesis_c_e16]
+        global_batch_size: 128
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+      - label: d_e4_ep2_mbs2_overlap_profile
+        scales: [thesis_d_e4]
+        global_batch_size: 64
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+
   d_e32_multinode_fit:
     families: [thesis_switch_swiglu]
     scales: [thesis_d_e32]
