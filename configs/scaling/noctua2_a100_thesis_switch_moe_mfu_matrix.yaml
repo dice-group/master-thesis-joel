@@ -110,6 +110,755 @@ stages:
       - label: conservative
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
 
+  first_wave_a_e1_e4_clean_profile:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_a_e1, thesis_a_e4]
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    global_batch_size: 128
+    time: "01:00:00"
+    variants:
+      - label: dense_clean_mbs16
+        scales: [thesis_a_e1]
+        micro_batch_size: 16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: dense_profile_mbs16
+        scales: [thesis_a_e1]
+        train_iters: 20
+        warmup_iters: 5
+        micro_batch_size: 16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+      - label: moe_ep1_clean_mbs8
+        scales: [thesis_a_e4]
+        micro_batch_size: 8
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: moe_ep2_clean_mbs8
+        scales: [thesis_a_e4]
+        micro_batch_size: 8
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+      - label: moe_ep4_clean_mbs8
+        scales: [thesis_a_e4]
+        micro_batch_size: 8
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4, etp: 1}
+      - label: moe_ep2_profile_mbs8
+        scales: [thesis_a_e4]
+        train_iters: 20
+        warmup_iters: 5
+        micro_batch_size: 8
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+      - label: moe_ep4_profile_mbs8
+        scales: [thesis_a_e4]
+        train_iters: 20
+        warmup_iters: 5
+        micro_batch_size: 8
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+
+  a_e4_ep1_batch_nextpass:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_a_e4]
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    time: "01:00:00"
+    variants:
+      - label: ep1_clean_mbs12_gbs192
+        global_batch_size: 192
+        micro_batch_size: 12
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: ep1_clean_mbs16_gbs256
+        global_batch_size: 256
+        micro_batch_size: 16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: ep1_profile_mbs16_gbs256
+        train_iters: 20
+        warmup_iters: 5
+        global_batch_size: 256
+        micro_batch_size: 16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+
+  first_wave_b_e1_e4_clean_profile:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_b_e1, thesis_b_e4]
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    global_batch_size: 256
+    time: "01:00:00"
+    variants:
+      - label: dense_clean_mbs16
+        scales: [thesis_b_e1]
+        micro_batch_size: 16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: dense_profile_mbs16
+        scales: [thesis_b_e1]
+        train_iters: 20
+        warmup_iters: 5
+        micro_batch_size: 16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+      - label: moe_ep1_clean_mbs16
+        scales: [thesis_b_e4]
+        micro_batch_size: 16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: moe_ep1_profile_mbs16
+        scales: [thesis_b_e4]
+        train_iters: 20
+        warmup_iters: 5
+        micro_batch_size: 16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+      - label: moe_ep2_clean_mbs16
+        scales: [thesis_b_e4]
+        micro_batch_size: 16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+      - label: moe_ep2_profile_mbs16
+        scales: [thesis_b_e4]
+        train_iters: 20
+        warmup_iters: 5
+        micro_batch_size: 16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+
+  c_d_e1_e4_safe_profile:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_c_e1, thesis_c_e4, thesis_d_e1, thesis_d_e4]
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    time: "01:00:00"
+    variants:
+      - label: c_dense_clean_mbs8_gbs128
+        scales: [thesis_c_e1]
+        global_batch_size: 128
+        micro_batch_size: 8
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: c_dense_profile_mbs8_gbs128
+        scales: [thesis_c_e1]
+        train_iters: 20
+        warmup_iters: 5
+        global_batch_size: 128
+        micro_batch_size: 8
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+      - label: c_moe_ep1_clean_mbs8_gbs128
+        scales: [thesis_c_e4]
+        global_batch_size: 128
+        micro_batch_size: 8
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: c_moe_ep1_profile_mbs8_gbs128
+        scales: [thesis_c_e4]
+        train_iters: 20
+        warmup_iters: 5
+        global_batch_size: 128
+        micro_batch_size: 8
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+      - label: d_dense_clean_mbs4_gbs64
+        scales: [thesis_d_e1]
+        global_batch_size: 64
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: d_dense_profile_mbs4_gbs64
+        scales: [thesis_d_e1]
+        train_iters: 20
+        warmup_iters: 5
+        global_batch_size: 64
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+      - label: d_moe_ep1_clean_mbs4_gbs64
+        scales: [thesis_d_e4]
+        global_batch_size: 64
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: d_moe_ep1_profile_mbs4_gbs64
+        scales: [thesis_d_e4]
+        train_iters: 20
+        warmup_iters: 5
+        global_batch_size: 64
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+
+  d_e4_sharded_recovery:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_d_e4]
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    global_batch_size: 64
+    time: "01:00:00"
+    variants:
+      - label: ep2_clean_mbs1_gbs64
+        micro_batch_size: 1
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+      - label: ep2_clean_mbs2_gbs64
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+      - label: ep4_clean_mbs1_gbs64
+        micro_batch_size: 1
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4, etp: 1}
+      - label: ep4_clean_mbs2_gbs64
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4, etp: 1}
+      - label: ep2_profile_mbs2_gbs64
+        train_iters: 20
+        warmup_iters: 5
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+      - label: ep4_profile_mbs2_gbs64
+        train_iters: 20
+        warmup_iters: 5
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+
+  d_e4_tp2_recovery:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_d_e4]
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    global_batch_size: 64
+    time: "01:00:00"
+    variants:
+      - label: tp2_sp_ep1_clean_mbs2_gbs64
+        micro_batch_size: 2
+        parallelism: {tp: 2, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - model.sequence_parallel=true
+      - label: tp2_sp_ep1_clean_mbs4_gbs64
+        micro_batch_size: 4
+        parallelism: {tp: 2, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - model.sequence_parallel=true
+      - label: tp2_sp_ep2_clean_mbs2_gbs64
+        micro_batch_size: 2
+        parallelism: {tp: 2, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.sequence_parallel=true
+      - label: tp2_sp_ep2_clean_mbs4_gbs64
+        micro_batch_size: 4
+        parallelism: {tp: 2, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.sequence_parallel=true
+      - label: tp2_sp_ep1_profile_mbs4_gbs64
+        train_iters: 20
+        warmup_iters: 5
+        micro_batch_size: 4
+        parallelism: {tp: 2, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - model.sequence_parallel=true
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+      - label: tp2_sp_ep2_profile_mbs4_gbs64
+        train_iters: 20
+        warmup_iters: 5
+        micro_batch_size: 4
+        parallelism: {tp: 2, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.sequence_parallel=true
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+
+  d_e4_ep1_low_mbs_recovery:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_d_e4]
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    global_batch_size: 64
+    time: "01:00:00"
+    variants:
+      - label: ep1_clean_mbs1_gbs64
+        micro_batch_size: 1
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: ep1_clean_mbs2_gbs64
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: ep1_clean_mbs3_gbs64
+        micro_batch_size: 3
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: ep1_profile_mbs2_gbs64
+        train_iters: 20
+        warmup_iters: 5
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+      - label: ep1_profile_mbs3_gbs64
+        train_iters: 20
+        warmup_iters: 5
+        micro_batch_size: 3
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+
+  d_e4_capacity_fallback:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_d_e4]
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    global_batch_size: 64
+    time: "01:00:00"
+    variants:
+      - label: ep1_cf100_clean_mbs2_gbs64
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        env:
+          BRIDGE_MOE_TOKEN_DROP_METRICS: "1"
+        overrides:
+          - model.moe_expert_capacity_factor=1.0
+          - model.moe_pad_expert_input_to_capacity=false
+      - label: ep1_cf100_clean_mbs3_gbs64
+        micro_batch_size: 3
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        env:
+          BRIDGE_MOE_TOKEN_DROP_METRICS: "1"
+        overrides:
+          - model.moe_expert_capacity_factor=1.0
+          - model.moe_pad_expert_input_to_capacity=false
+      - label: ep1_cf100_clean_mbs4_gbs64
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        env:
+          BRIDGE_MOE_TOKEN_DROP_METRICS: "1"
+        overrides:
+          - model.moe_expert_capacity_factor=1.0
+          - model.moe_pad_expert_input_to_capacity=false
+      - label: ep1_cf100_profile_mbs3_gbs64
+        train_iters: 20
+        warmup_iters: 5
+        micro_batch_size: 3
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        env:
+          BRIDGE_MOE_TOKEN_DROP_METRICS: "1"
+        overrides:
+          - model.moe_expert_capacity_factor=1.0
+          - model.moe_pad_expert_input_to_capacity=false
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+
+  d_e4_ep1_gbs_scale:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_d_e4]
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    micro_batch_size: 2
+    time: "01:00:00"
+    variants:
+      - label: ep1_dropless_mbs2_gbs128
+        global_batch_size: 128
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: ep1_dropless_mbs2_gbs256
+        global_batch_size: 256
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: ep1_dropless_profile_mbs2_gbs128
+        train_iters: 20
+        warmup_iters: 5
+        global_batch_size: 128
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+
+  e16_e32_initial_fit:
+    families: [thesis_switch_swiglu]
+    scales:
+      - thesis_a_e16
+      - thesis_b_e16
+      - thesis_c_e16
+      - thesis_d_e16
+      - thesis_a_e32
+      - thesis_b_e32
+      - thesis_c_e32
+      - thesis_d_e32
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    global_batch_size: 64
+    time: "01:00:00"
+    variants:
+      - label: a_e16_ep1_mbs4_gbs64
+        scales: [thesis_a_e16]
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: b_e16_ep1_mbs2_gbs64
+        scales: [thesis_b_e16]
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: c_e16_ep2_mbs1_gbs64
+        scales: [thesis_c_e16]
+        micro_batch_size: 1
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+      - label: d_e16_ep4_mbs1_gbs64
+        scales: [thesis_d_e16]
+        micro_batch_size: 1
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4, etp: 1}
+      - label: a_e32_ep1_mbs2_gbs64
+        scales: [thesis_a_e32]
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: b_e32_ep2_mbs1_gbs64
+        scales: [thesis_b_e32]
+        micro_batch_size: 1
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+      - label: c_e32_ep4_mbs1_gbs64
+        scales: [thesis_c_e32]
+        micro_batch_size: 1
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4, etp: 1}
+      - label: d_e32_ep4_mbs1_gbs64
+        scales: [thesis_d_e32]
+        micro_batch_size: 1
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4, etp: 1}
+
+  e16_e32_batch_scale:
+    families: [thesis_switch_swiglu]
+    scales:
+      - thesis_a_e16
+      - thesis_b_e16
+      - thesis_c_e16
+      - thesis_d_e16
+      - thesis_a_e32
+      - thesis_b_e32
+      - thesis_c_e32
+      - thesis_d_e32
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    time: "01:00:00"
+    variants:
+      - label: a_e16_ep1_mbs16_gbs256
+        scales: [thesis_a_e16]
+        global_batch_size: 256
+        micro_batch_size: 16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: a_e16_ep1_mbs32_gbs512
+        scales: [thesis_a_e16]
+        global_batch_size: 512
+        micro_batch_size: 32
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: b_e16_ep1_mbs4_gbs128
+        scales: [thesis_b_e16]
+        global_batch_size: 128
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: b_e16_ep1_mbs8_gbs256
+        scales: [thesis_b_e16]
+        global_batch_size: 256
+        micro_batch_size: 8
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: c_e16_ep2_mbs2_gbs128
+        scales: [thesis_c_e16]
+        global_batch_size: 128
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+      - label: d_e16_ep4_mbs2_gbs128
+        scales: [thesis_d_e16]
+        global_batch_size: 128
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4, etp: 1}
+      - label: a_e32_ep1_mbs8_gbs128
+        scales: [thesis_a_e32]
+        global_batch_size: 128
+        micro_batch_size: 8
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: a_e32_ep1_mbs16_gbs256
+        scales: [thesis_a_e32]
+        global_batch_size: 256
+        micro_batch_size: 16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: b_e32_ep2_mbs2_gbs128
+        scales: [thesis_b_e32]
+        global_batch_size: 128
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+      - label: b_e32_ep2_mbs4_gbs256
+        scales: [thesis_b_e32]
+        global_batch_size: 256
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+      - label: c_e32_ep4_mbs2_gbs128
+        scales: [thesis_c_e32]
+        global_batch_size: 128
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4, etp: 1}
+      - label: d_e32_tp2_sp_ep4_mbs1_gbs64
+        scales: [thesis_d_e32]
+        global_batch_size: 64
+        micro_batch_size: 1
+        parallelism: {tp: 2, pp: 1, cp: 1, ep: 4, etp: 1}
+        overrides:
+          - model.sequence_parallel=true
+
+  e16_e32_recovery_next:
+    families: [thesis_switch_swiglu]
+    scales:
+      - thesis_a_e32
+      - thesis_b_e32
+      - thesis_c_e16
+      - thesis_d_e16
+      - thesis_c_e32
+      - thesis_d_e32
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    time: "01:00:00"
+    variants:
+      - label: a_e32_ep1_mbs24_gbs384
+        scales: [thesis_a_e32]
+        global_batch_size: 384
+        micro_batch_size: 24
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: a_e32_ep1_mbs32_gbs512
+        scales: [thesis_a_e32]
+        global_batch_size: 512
+        micro_batch_size: 32
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: b_e32_ep1_mbs1_gbs64
+        scales: [thesis_b_e32]
+        global_batch_size: 64
+        micro_batch_size: 1
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: b_e32_ep1_mbs2_gbs64
+        scales: [thesis_b_e32]
+        global_batch_size: 64
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: c_e16_ep1_mbs1_gbs64
+        scales: [thesis_c_e16]
+        global_batch_size: 64
+        micro_batch_size: 1
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: c_e16_ep1_mbs2_gbs64
+        scales: [thesis_c_e16]
+        global_batch_size: 64
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: d_e16_ep2_mbs1_gbs64
+        scales: [thesis_d_e16]
+        global_batch_size: 64
+        micro_batch_size: 1
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+      - label: c_e32_ep2_mbs1_gbs64
+        scales: [thesis_c_e32]
+        global_batch_size: 64
+        micro_batch_size: 1
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+      - label: d_e32_tp4_sp_ep4_mbs1_gbs64
+        scales: [thesis_d_e32]
+        global_batch_size: 64
+        micro_batch_size: 1
+        parallelism: {tp: 4, pp: 1, cp: 1, ep: 4, etp: 1}
+        overrides:
+          - model.sequence_parallel=true
+
+  a_e32_final_rescue:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_a_e32]
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    time: "01:00:00"
+    variants:
+      - label: ep1_dropless_mbs28_gbs448
+        global_batch_size: 448
+        micro_batch_size: 28
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: ep1_dropless_mbs30_gbs480
+        global_batch_size: 480
+        micro_batch_size: 30
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+
+  d_e4_capacity_quality_rescue:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_d_e4]
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    global_batch_size: 64
+    time: "01:00:00"
+    variants:
+      - label: ep1_cf125_clean_mbs3_gbs64
+        micro_batch_size: 3
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        env:
+          BRIDGE_MOE_TOKEN_DROP_METRICS: "1"
+        overrides:
+          - model.moe_expert_capacity_factor=1.25
+          - model.moe_pad_expert_input_to_capacity=false
+      - label: ep1_cf125_clean_mbs4_gbs64
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        env:
+          BRIDGE_MOE_TOKEN_DROP_METRICS: "1"
+        overrides:
+          - model.moe_expert_capacity_factor=1.25
+          - model.moe_pad_expert_input_to_capacity=false
+      - label: ep1_cf150_clean_mbs3_gbs64
+        micro_batch_size: 3
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        env:
+          BRIDGE_MOE_TOKEN_DROP_METRICS: "1"
+        overrides:
+          - model.moe_expert_capacity_factor=1.5
+          - model.moe_pad_expert_input_to_capacity=false
+      - label: ep1_cf150_clean_mbs4_gbs64
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        env:
+          BRIDGE_MOE_TOKEN_DROP_METRICS: "1"
+        overrides:
+          - model.moe_expert_capacity_factor=1.5
+          - model.moe_pad_expert_input_to_capacity=false
+
+  final_edge_rescue:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_a_e32, thesis_d_e4]
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    time: "01:00:00"
+    variants:
+      - label: a_e32_ep1_dropless_mbs31_gbs496
+        scales: [thesis_a_e32]
+        global_batch_size: 496
+        micro_batch_size: 31
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: d_e4_ep1_cf125_mbs3_gbs72
+        scales: [thesis_d_e4]
+        global_batch_size: 72
+        micro_batch_size: 3
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        env:
+          BRIDGE_MOE_TOKEN_DROP_METRICS: "1"
+        overrides:
+          - model.moe_expert_capacity_factor=1.25
+          - model.moe_pad_expert_input_to_capacity=false
+      - label: d_e4_ep1_cf150_mbs3_gbs72
+        scales: [thesis_d_e4]
+        global_batch_size: 72
+        micro_batch_size: 3
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        env:
+          BRIDGE_MOE_TOKEN_DROP_METRICS: "1"
+        overrides:
+          - model.moe_expert_capacity_factor=1.5
+          - model.moe_pad_expert_input_to_capacity=false
+
+  d_e32_multinode_fit:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_d_e32]
+    gpus: [8]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    time: "01:30:00"
+    variants:
+      - label: ep8_mbs1_gbs64
+        global_batch_size: 64
+        micro_batch_size: 1
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 8, etp: 1}
+      - label: ep8_mbs2_gbs128
+        global_batch_size: 128
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 8, etp: 1}
+      - label: tp2_sp_ep8_mbs1_gbs64
+        global_batch_size: 64
+        micro_batch_size: 1
+        parallelism: {tp: 2, pp: 1, cp: 1, ep: 8, etp: 1}
+        overrides:
+          - model.sequence_parallel=true
+
   dense_e1_mfu_sweep:
     families: [thesis_switch_swiglu]
     scales: [thesis_a_e1, thesis_b_e1, thesis_c_e1, thesis_d_e1]

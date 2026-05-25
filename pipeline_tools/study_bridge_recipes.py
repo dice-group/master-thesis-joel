@@ -1064,7 +1064,7 @@ def _thesis_switch_swiglu_config(spec: dict[str, int]) -> ConfigContainer:
         num_layers=int(spec["num_layers"]),
         hidden_size=int(spec["hidden_size"]),
         ffn_hidden_size=int(spec["ffn_hidden_size"]),
-        moe_ffn_hidden_size=int(spec["ffn_hidden_size"]),
+        moe_ffn_hidden_size=int(spec["ffn_hidden_size"]) if experts > 1 else None,
         num_attention_heads=int(spec["num_attention_heads"]),
         num_query_groups=int(spec.get("num_query_groups", spec["num_attention_heads"])),
         kv_channels=_kv_channels(spec),

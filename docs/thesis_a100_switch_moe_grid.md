@@ -57,6 +57,20 @@ python pipeline_tools/validate_thesis_scaling_grid.py \
   --markdown outputs/thesis_switch_grid.md
 ```
 
+Validate the A100 MFU matrix invariants with:
+
+```bash
+python pipeline_tools/report_thesis_a100_core_promotions.py \
+  --validate-matrix
+```
+
+This preflight checks the dataset-independent optimization rules for the core
+grid: `seq_length=2048`, A100 peak denominator, one 4-GPU node, `TP=PP=CP=1`,
+the expected dense/MoE variant coverage, dropless MoE defaults, Transformer
+Engine BF16/fused-CE settings, grouped GEMM, router/permute fusion, all-to-all
+dispatch, communication overlap, delay-wgrad, and
+`CUDA_DEVICE_MAX_CONNECTIONS=8`.
+
 ## A100 MFU Probe Matrix
 
 Matrix:
@@ -108,6 +122,22 @@ Dry-run example:
 ```
 
 Then submit one stage at a time after inspecting the dry-run configs.
+
+After a stage finishes, aggregate the results and refresh the core promotion
+report:
+
+```bash
+python pipeline_tools/run_bridge_scaling_matrix.py \
+  --config configs/pipeline \
+  --base-profile bridge_arch_fair_t15_noctua2_scaling_probe_fixture \
+  --matrix configs/scaling/noctua2_a100_thesis_switch_moe_mfu_matrix.yaml \
+  --output-root outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260524 \
+  --stage aggregate
+
+python pipeline_tools/report_thesis_a100_core_promotions.py \
+  --results-csv outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260524/analysis/all_probe_results.csv \
+  --output-md docs/a100_core_model_optimization_report.md
+```
 
 ## Promotion Rule
 

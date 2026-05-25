@@ -460,6 +460,9 @@ def _materialize_config(
         row.tensor_parallel > 1 or row.expert_parallel > 1
     ) and not _has_override_key(training_overrides, "model.sequence_parallel"):
         parallel_overrides.append("model.sequence_parallel=true")
+    if row.expert_parallel <= 1:
+        parallel_overrides.append("model.overlap_moe_expert_parallel_comm=false")
+        parallel_overrides.append("model.delay_wgrad_compute=false")
     training_overrides.extend(parallel_overrides)
 
     run_cfg = {
