@@ -1869,6 +1869,63 @@ stages:
     micro_batch_size: 4
     time: "24:00:00"
 
+  poc_ab_e1_e4_e16_full_budget:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_a_e1, thesis_a_e4, thesis_a_e16, thesis_b_e1, thesis_b_e4, thesis_b_e16]
+    gpus: [4]
+    train_iters: 1
+    warmup_iters: 20
+    log_interval: 20
+    time: "16:00:00"
+    variants:
+      - label: poc_a_e1_kgrid_8b
+        scales: [thesis_a_e1]
+        token_budget_tokens: 8000000000
+        global_batch_size: 128
+        micro_batch_size: 16
+        time: "04:00:00"
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: poc_a_e4_kgrid_8b
+        scales: [thesis_a_e4]
+        token_budget_tokens: 8000000000
+        global_batch_size: 256
+        micro_batch_size: 16
+        time: "04:00:00"
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: poc_a_e16_kgrid_8b
+        scales: [thesis_a_e16]
+        token_budget_tokens: 8000000000
+        global_batch_size: 512
+        micro_batch_size: 32
+        time: "04:00:00"
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: poc_b_e1_kgrid_16b
+        scales: [thesis_b_e1]
+        token_budget_tokens: 16000000000
+        global_batch_size: 256
+        micro_batch_size: 16
+        time: "12:00:00"
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: poc_b_e4_kgrid_16b
+        scales: [thesis_b_e4]
+        token_budget_tokens: 16000000000
+        global_batch_size: 256
+        micro_batch_size: 16
+        time: "16:00:00"
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: poc_b_e16_kgrid_16b
+        scales: [thesis_b_e16]
+        token_budget_tokens: 16000000000
+        global_batch_size: 576
+        micro_batch_size: 18
+        time: "16:00:00"
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+
   proposal_ladder_b_full_budget_template:
     families: [thesis_switch_swiglu]
     scales: [thesis_b_e1, thesis_b_e4, thesis_b_e16, thesis_b_e32]

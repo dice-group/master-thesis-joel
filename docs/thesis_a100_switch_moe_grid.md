@@ -238,3 +238,9 @@ A: 0.5B, 1B, 2B, 4B, 8B
 B: 0.5B, 1B, 2B, 4B, 8B, 16B
 C/D: 0.5B, 1B, 2B, 4B, 8B, 16B, 32B
 ```
+
+For the one-day Noctua2 POC, the locked launch subset is documented in
+`docs/a100_poc_scaling_run_plan_2026-05-25.md`. It uses A/B only, expert
+counts E1/E4/E16, and K={1,16,50,200}, for 24 total runs and 288B total planned
+training tokens. The corresponding matrix stage is
+`poc_ab_e1_e4_e16_full_budget`.
