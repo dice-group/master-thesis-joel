@@ -142,6 +142,36 @@ decision. `alltoall + overlap + delay_wgrad` was slower than the best existing
 EP2 baselines for B/E32 and C/E16, and Flex/DeepEP cannot be evaluated with the
 current Noctua2 DeepEP build because NVSHMEM support is disabled.
 
+### Inefficient EP2 Recovery Pass
+
+The next focused pass kept `TP=1`, `PP=1`, `ETP=1`, added distributed optimizer
+plus DP overlap, kept router dtype at FP32, and swept larger microbatches plus
+`CUDA_DEVICE_MAX_CONNECTIONS=1/2/8` for the most actionable EP2 rows.
+
+| scale | variant | result |
+| --- | --- | --- |
+| C/E16 | `c_e16_ep2_mbs4_cm1_distopt_gbs256` | failed: stalled before training |
+| C/E16 | `c_e16_ep2_mbs4_cm2_distopt_gbs256` | 26.05% MFU, 81.26 TFLOP/s/GPU, 176771.97 tok/s, 26.836/30.621 GB |
+| C/E16 | `c_e16_ep2_mbs4_cm8_distopt_gbs256` | 24.42% MFU, 76.20 TFLOP/s/GPU, 164896.37 tok/s, 26.828/30.753 GB |
+| C/E16 | `c_e16_ep2_mbs6_cm2_distopt_gbs384` | failed: stalled before training |
+| C/E16 | `c_e16_ep2_mbs8_cm2_distopt_gbs512` | failed: NCCL error |
+| B/E32 | `b_e32_ep2_mbs6_cm1_distopt_gbs384` | 20.27% MFU, 63.24 TFLOP/s/GPU, 293247.82 tok/s, 22.448/27.575 GB |
+| B/E32 | `b_e32_ep2_mbs6_cm2_distopt_gbs384` | failed: stalled before training |
+| B/E32 | `b_e32_ep2_mbs6_cm8_distopt_gbs384` | 22.73% MFU, 70.90 TFLOP/s/GPU, 294709.39 tok/s, 22.449/27.313 GB |
+| B/E32 | `b_e32_ep2_mbs8_cm2_distopt_gbs512` | 24.01% MFU, 74.91 TFLOP/s/GPU, 348265.77 tok/s, 25.235/31.912 GB |
+| B/E32 | `b_e32_ep2_mbs10_cm8_distopt_gbs640` | 25.29% MFU, 78.91 TFLOP/s/GPU, 364544.57 tok/s, 28.262/35.257 GB |
+| B/E32 | `b_e32_ep2_mbs10_cm2_distopt_gbs640` | failed: 0% GPU utilization and 5 MB VRAM on all GPUs before cancellation |
+| B/E32 | `b_e32_ep2_mbs12_cm8_distopt_gbs768` | failed: 0% GPU utilization and 5 MB VRAM on all GPUs before cancellation |
+
+Conclusion: B/E32 and C/E16 improve materially with larger local batches and
+the right connection setting, but still do not reach the 30% MFU floor. Promote
+`C/E16 MBS4 CM2` and `B/E32 MBS10 CM8` as the best current A100 rows, with a
+systems-limited caveat.
+
+PyTorch profiler rows for the recovered EP2 winners stalled before training
+with 0% GPU utilization. Use Nsight Systems for any further attribution, or
+profile a simpler non-distopt EP2 variant if PyTorch profiler is required.
+
 ### Winner Nsight Validation
 
 Nsight Systems traces were captured for the three newly frozen EP1 winners.

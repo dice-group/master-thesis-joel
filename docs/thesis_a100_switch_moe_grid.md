@@ -195,6 +195,15 @@ MoE overlap and delayed wgrad reached only 17.78% MFU for B/E32 and 14.74% MFU
 for C/E16. Flex/DeepEP could not be evaluated on the current Noctua2 build
 because DeepEP reports that NVSHMEM was disabled at compilation time.
 
+The later EP2 recovery pass improved the two most actionable systems-limited
+rows by increasing local batch size, enabling distributed optimizer plus DP
+overlap, keeping router dtype FP32, and sweeping
+`CUDA_DEVICE_MAX_CONNECTIONS`. B/E32 now uses `EP2 MBS10 GBS640 CM8` at 25.29%
+MFU, and C/E16 now uses `EP2 MBS4 GBS256 CM2` at 26.05% MFU. These are the best
+current A100 rows, but they still remain below the 30% compute-clean threshold.
+PyTorch profiler rows for these recovered EP2 configs stalled before training;
+use Nsight Systems for further attribution.
+
 Nsight Systems traces were captured for the three recovered EP1 winners. They
 are attribution evidence only because trace/export overhead lowers the measured
 MFU. These traces predate the final clean MBS expansion pass for B/E16 and

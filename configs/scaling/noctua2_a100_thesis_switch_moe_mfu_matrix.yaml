@@ -1277,6 +1277,457 @@ stages:
           - ddp.overlap_grad_reduce=true
           - ddp.overlap_param_gather=true
 
+  focused_inefficient_ep2_mbs_cm_sweep:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_c_e16, thesis_b_e32]
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    time: "01:00:00"
+    variants:
+      - label: c_e16_ep2_mbs4_cm1_distopt_gbs256
+        scales: [thesis_c_e16]
+        global_batch_size: 256
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "1"
+        overrides:
+          - model.moe_router_dtype=fp32
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: c_e16_ep2_mbs4_cm2_distopt_gbs256
+        scales: [thesis_c_e16]
+        global_batch_size: 256
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "2"
+        overrides:
+          - model.moe_router_dtype=fp32
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: c_e16_ep2_mbs4_cm8_distopt_gbs256
+        scales: [thesis_c_e16]
+        global_batch_size: 256
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "8"
+        overrides:
+          - model.moe_router_dtype=fp32
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: c_e16_ep2_mbs6_cm2_distopt_gbs384
+        scales: [thesis_c_e16]
+        global_batch_size: 384
+        micro_batch_size: 6
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "2"
+        overrides:
+          - model.moe_router_dtype=fp32
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: c_e16_ep2_mbs8_cm2_distopt_gbs512
+        scales: [thesis_c_e16]
+        global_batch_size: 512
+        micro_batch_size: 8
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "2"
+        overrides:
+          - model.moe_router_dtype=fp32
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: b_e32_ep2_mbs6_cm1_distopt_gbs384
+        scales: [thesis_b_e32]
+        global_batch_size: 384
+        micro_batch_size: 6
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "1"
+        overrides:
+          - model.moe_router_dtype=fp32
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: b_e32_ep2_mbs6_cm2_distopt_gbs384
+        scales: [thesis_b_e32]
+        global_batch_size: 384
+        micro_batch_size: 6
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "2"
+        overrides:
+          - model.moe_router_dtype=fp32
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: b_e32_ep2_mbs6_cm8_distopt_gbs384
+        scales: [thesis_b_e32]
+        global_batch_size: 384
+        micro_batch_size: 6
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "8"
+        overrides:
+          - model.moe_router_dtype=fp32
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: b_e32_ep2_mbs8_cm2_distopt_gbs512
+        scales: [thesis_b_e32]
+        global_batch_size: 512
+        micro_batch_size: 8
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "2"
+        overrides:
+          - model.moe_router_dtype=fp32
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+
+  # Diagnostic only: PyTorch-profiler variants in this EP2/distopt region
+  # stalled before training on Noctua2. Prefer Nsight Systems or a simpler
+  # non-distopt profiler row for further attribution.
+  focused_inefficient_ep2_profiles_next:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_c_e16, thesis_b_e32]
+    gpus: [4]
+    train_iters: 24
+    warmup_iters: 6
+    log_interval: 1
+    time: "01:00:00"
+    variants:
+      - label: c_e16_ep2_mbs4_cm2_distopt_profile_gbs256
+        scales: [thesis_c_e16]
+        global_batch_size: 256
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "2"
+        overrides:
+          - model.moe_router_dtype=fp32
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+      - label: c_e16_ep2_mbs6_cm2_distopt_profile_gbs384
+        scales: [thesis_c_e16]
+        global_batch_size: 384
+        micro_batch_size: 6
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "2"
+        overrides:
+          - model.moe_router_dtype=fp32
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+      - label: b_e32_ep2_mbs6_cm2_distopt_profile_gbs384
+        scales: [thesis_b_e32]
+        global_batch_size: 384
+        micro_batch_size: 6
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "2"
+        overrides:
+          - model.moe_router_dtype=fp32
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+      - label: b_e32_ep2_mbs8_cm2_distopt_profile_gbs512
+        scales: [thesis_b_e32]
+        global_batch_size: 512
+        micro_batch_size: 8
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "2"
+        overrides:
+          - model.moe_router_dtype=fp32
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+
+  # Diagnostic only: submitted recovered-winner PyTorch-profiler rows also
+  # stalled before training with 0% GPU utilization.
+  focused_inefficient_winner_profiles:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_c_e16, thesis_b_e32]
+    gpus: [4]
+    train_iters: 24
+    warmup_iters: 6
+    log_interval: 1
+    time: "01:00:00"
+    variants:
+      - label: c_e16_ep2_mbs4_cm2_distopt_profile_gbs256
+        scales: [thesis_c_e16]
+        global_batch_size: 256
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "2"
+        overrides:
+          - model.moe_router_dtype=fp32
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+      - label: b_e32_ep2_mbs8_cm2_distopt_profile_gbs512
+        scales: [thesis_b_e32]
+        global_batch_size: 512
+        micro_batch_size: 8
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "2"
+        overrides:
+          - model.moe_router_dtype=fp32
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+
+  focused_b_e32_mbs_edge_next:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_b_e32]
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    time: "01:00:00"
+    variants:
+      - label: b_e32_ep2_mbs10_cm8_distopt_gbs640
+        global_batch_size: 640
+        micro_batch_size: 10
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "8"
+        overrides:
+          - model.moe_router_dtype=fp32
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: b_e32_ep2_mbs12_cm8_distopt_gbs768
+        global_batch_size: 768
+        micro_batch_size: 12
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "8"
+        overrides:
+          - model.moe_router_dtype=fp32
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: b_e32_ep2_mbs10_cm2_distopt_gbs640
+        global_batch_size: 640
+        micro_batch_size: 10
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "2"
+        overrides:
+          - model.moe_router_dtype=fp32
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+
+  focused_inefficient_pp_rescue_g4:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_c_e32, thesis_d_e16]
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    time: "01:00:00"
+    variants:
+      - label: c_e32_pp2_ep2_mbs2_selective_distopt_gbs128
+        scales: [thesis_c_e32]
+        global_batch_size: 128
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 2, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.moe_router_dtype=fp32
+          - model.recompute_granularity=selective
+          - model.recompute_modules=null
+          - model.recompute_method=null
+          - model.recompute_num_layers=null
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: c_e32_pp2_ep2_mbs4_selective_distopt_gbs128
+        scales: [thesis_c_e32]
+        global_batch_size: 128
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 2, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.moe_router_dtype=fp32
+          - model.recompute_granularity=selective
+          - model.recompute_modules=null
+          - model.recompute_method=null
+          - model.recompute_num_layers=null
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: d_e16_pp2_ep2_mbs2_selective_distopt_gbs64
+        scales: [thesis_d_e16]
+        global_batch_size: 64
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 2, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.moe_router_dtype=fp32
+          - model.recompute_granularity=selective
+          - model.recompute_modules=null
+          - model.recompute_method=null
+          - model.recompute_num_layers=null
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: d_e16_pp2_ep2_mbs4_selective_distopt_gbs64
+        scales: [thesis_d_e16]
+        global_batch_size: 64
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 2, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.moe_router_dtype=fp32
+          - model.recompute_granularity=selective
+          - model.recompute_modules=null
+          - model.recompute_method=null
+          - model.recompute_num_layers=null
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: d_e16_pp2_ep2_mbs4_full_distopt_gbs64
+        scales: [thesis_d_e16]
+        global_batch_size: 64
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 2, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.moe_router_dtype=fp32
+          - model.recompute_granularity=full
+          - model.recompute_method=uniform
+          - model.recompute_num_layers=1
+          - model.recompute_modules=null
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+
+  focused_d_e32_pp_rescue_g8:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_d_e32]
+    gpus: [8]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    time: "01:30:00"
+    variants:
+      - label: d_e32_pp2_ep4_mbs1_selective_distopt_gbs64
+        global_batch_size: 64
+        micro_batch_size: 1
+        parallelism: {tp: 1, pp: 2, cp: 1, ep: 4, etp: 1}
+        overrides:
+          - model.moe_router_dtype=fp32
+          - model.recompute_granularity=selective
+          - model.recompute_modules=null
+          - model.recompute_method=null
+          - model.recompute_num_layers=null
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: d_e32_pp2_ep4_mbs2_selective_distopt_gbs64
+        global_batch_size: 64
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 2, cp: 1, ep: 4, etp: 1}
+        overrides:
+          - model.moe_router_dtype=fp32
+          - model.recompute_granularity=selective
+          - model.recompute_modules=null
+          - model.recompute_method=null
+          - model.recompute_num_layers=null
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: d_e32_pp4_ep2_mbs1_selective_distopt_gbs64
+        global_batch_size: 64
+        micro_batch_size: 1
+        parallelism: {tp: 1, pp: 4, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.moe_router_dtype=fp32
+          - model.recompute_granularity=selective
+          - model.recompute_modules=null
+          - model.recompute_method=null
+          - model.recompute_num_layers=null
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: d_e32_pp4_ep2_mbs2_selective_distopt_gbs64
+        global_batch_size: 64
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 4, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.moe_router_dtype=fp32
+          - model.recompute_granularity=selective
+          - model.recompute_modules=null
+          - model.recompute_method=null
+          - model.recompute_num_layers=null
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+
   d_e32_multinode_fit:
     families: [thesis_switch_swiglu]
     scales: [thesis_d_e32]
