@@ -1115,6 +1115,168 @@ stages:
           - profiling.profile_step_end=12
           - profiling.profile_ranks=[0,1,2,3]
 
+  focused_ep1_mbs_expansion_nextpass:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_d_e4, thesis_b_e16, thesis_a_e32]
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    time: "01:00:00"
+    variants:
+      - label: d_e4_ep1_mbs5_distopt_gbs80
+        scales: [thesis_d_e4]
+        global_batch_size: 80
+        micro_batch_size: 5
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: d_e4_ep1_mbs6_distopt_gbs96
+        scales: [thesis_d_e4]
+        global_batch_size: 96
+        micro_batch_size: 6
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: b_e16_ep1_mbs18_distopt_gbs576
+        scales: [thesis_b_e16]
+        global_batch_size: 576
+        micro_batch_size: 18
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: b_e16_ep1_mbs20_distopt_gbs640
+        scales: [thesis_b_e16]
+        global_batch_size: 640
+        micro_batch_size: 20
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: a_e32_ep1_mbs33_distopt_gbs528
+        scales: [thesis_a_e32]
+        global_batch_size: 528
+        micro_batch_size: 33
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: a_e32_ep1_mbs34_distopt_gbs544
+        scales: [thesis_a_e32]
+        global_batch_size: 544
+        micro_batch_size: 34
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+
+  focused_ep1_cuda_graph_nextpass:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_d_e4, thesis_b_e16, thesis_a_e32]
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    time: "01:00:00"
+    variants:
+      - label: d_e4_ep1_mbs4_distopt_attn_cuda_graph_gbs64
+        scales: [thesis_d_e4]
+        global_batch_size: 64
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+          - model.cuda_graph_impl=transformer_engine
+          - model.cuda_graph_scope=attn
+          - model.cuda_graph_warmup_steps=5
+          - model.use_te_rng_tracker=true
+      - label: b_e16_ep1_mbs16_distopt_attn_cuda_graph_gbs512
+        scales: [thesis_b_e16]
+        global_batch_size: 512
+        micro_batch_size: 16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+          - model.cuda_graph_impl=transformer_engine
+          - model.cuda_graph_scope=attn
+          - model.cuda_graph_warmup_steps=5
+          - model.use_te_rng_tracker=true
+      - label: a_e32_ep1_mbs30_distopt_attn_cuda_graph_gbs480
+        scales: [thesis_a_e32]
+        global_batch_size: 480
+        micro_batch_size: 30
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+          - model.cuda_graph_impl=transformer_engine
+          - model.cuda_graph_scope=attn
+          - model.cuda_graph_warmup_steps=5
+          - model.use_te_rng_tracker=true
+
+  focused_ep1_edge_mbs_nextpass:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_d_e4, thesis_b_e16]
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    time: "01:00:00"
+    variants:
+      - label: d_e4_ep1_mbs7_distopt_gbs112
+        scales: [thesis_d_e4]
+        global_batch_size: 112
+        micro_batch_size: 7
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: d_e4_ep1_mbs8_distopt_gbs128
+        scales: [thesis_d_e4]
+        global_batch_size: 128
+        micro_batch_size: 8
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+      - label: b_e16_ep1_mbs19_distopt_gbs608
+        scales: [thesis_b_e16]
+        global_batch_size: 608
+        micro_batch_size: 19
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+
   d_e32_multinode_fit:
     families: [thesis_switch_swiglu]
     scales: [thesis_d_e32]

@@ -22,9 +22,11 @@ Final validation pass: the narrow EP2 dispatcher retry did not rescue the
 communication-bound rows. `alltoall + overlap + delay_wgrad` reached only
 17.78% MFU for B/E32 and 14.74% MFU for C/E16, and Flex/DeepEP is blocked on
 this Noctua2 build because DeepEP was compiled without NVSHMEM support. The
-three newly frozen EP1 winners have Nsight Systems traces under
+previously frozen EP1 winners have Nsight Systems traces under
 `focused_winner_nsys_profiles/*/nsys/profile.nsys-rep`; exported CUDA summaries
-are in `analysis/nsys_winner_stats/`.
+are in `analysis/nsys_winner_stats/`. A follow-up clean microbatch expansion
+pass improved D/E4 and B/E16 further; those clean rows are now the source of
+truth for promotion.
 
 ## Promoted Layouts
 
@@ -36,14 +38,14 @@ are in `analysis/nsys_winner_stats/`.
 | A | 32 | `thesis_a_e32` | ok | 1/1/1/1/1 | 4/4 | 30 | 480 | 2048 | dropless | 30.66 | 95.66 | 232661.17 | 1056.3 | 28.236/35.205 GB | not logged |
 | B | 1 | `thesis_b_e1` | ok | 1/1/1/1/1 | 4/4 | 16 | 256 | 2048 | dense | 45.19 | 140.99 | 146867.61 | 892.45 | 21.853/24.568 GB | n/a |
 | B | 4 | `thesis_b_e4` | ok | 1/1/1/1/1 | 4/4 | 16 | 256 | 2048 | dropless | 35.49 | 110.73 | 115258.53 | 1137.2 | 27.822/29.247 GB | not logged |
-| B | 16 | `thesis_b_e16` | ok | 1/1/1/1/1 | 4/4 | 16 | 512 | 2048 | dropless | 34.51 | 107.69 | 113259.16 | 2314.55 | 31.33/34.584 GB | not logged |
+| B | 16 | `thesis_b_e16` | ok | 1/1/1/1/1 | 4/4 | 18 | 576 | 2048 | dropless | 35.18 | 109.77 | 114944.07 | 2565.7 | 33.906/37.793 GB | not logged |
 | B | 32 | `thesis_b_e32` | ok | 1/1/1/2/1 | 4/2 | 4 | 256 | 2048 | dropless | 16.03 | 50.0 | 52345.05 | 2504.0 | 26.955/30.444 GB | not logged |
 | C | 1 | `thesis_c_e1` | ok | 1/1/1/1/1 | 4/4 | 8 | 128 | 2048 | dense | 47.51 | 148.22 | 77824.49 | 842.1 | 21.034/22.511 GB | n/a |
 | C | 4 | `thesis_c_e4` | ok | 1/1/1/1/1 | 4/4 | 8 | 128 | 2048 | dropless | 36.69 | 114.47 | 60044.89 | 1091.45 | 31.379/31.923 GB | not logged |
 | C | 16 | `thesis_c_e16` | ok | 1/1/1/2/1 | 4/2 | 2 | 128 | 2048 | dropless | 15.72 | 49.03 | 26537.63 | 2469.55 | 30.836/32.571 GB | not logged |
 | C | 32 | `thesis_c_e32` | ok | 1/1/1/4/1 | 4/1 | 2 | 128 | 2048 | dropless | 14.35 | 44.78 | 23508.56 | 2787.75 | 31.707/34.219 GB | not logged |
 | D | 1 | `thesis_d_e1` | ok | 1/1/1/1/1 | 4/4 | 4 | 64 | 2048 | dense | 48.08 | 150.02 | 44564.12 | 735.3 | 21.63/23.056 GB | n/a |
-| D | 4 | `thesis_d_e4` | ok | 1/1/1/1/1 | 4/4 | 4 | 64 | 2048 | dropless | 35.43 | 110.53 | 33986.41 | 964.15 | 25.996/26.328 GB | not logged |
+| D | 4 | `thesis_d_e4` | ok | 1/1/1/1/1 | 4/4 | 7 | 112 | 2048 | dropless | 39.33 | 122.71 | 37201.34 | 1541.45 | 35.469/37.533 GB | not logged |
 | D | 16 | `thesis_d_e16` | ok | 1/1/1/4/1 | 4/1 | 1 | 64 | 2048 | dropless | 11.05 | 34.46 | 10170.24 | 3221.95 | 31.251/33.97 GB | not logged |
 | D | 32 | `thesis_d_e32` | ok | 1/1/1/8/1 | 8/1 | 1 | 64 | 2048 | dropless | 8.86 | 27.66 | 8571.73 | 1911.4 | 31.812/34.819 GB | not logged |
 
@@ -59,14 +61,14 @@ Use the matrix driver and the generated per-row profile for exact reruns.
 | `thesis_a_e32` | `focused_a_e32_batch_recovery` | `a_e32_ep1_mbs30_distopt_gbs480` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/focused_a_e32_batch_recovery/thesis_switch_swiglu/thesis_a_e32/g4/a_e32_ep1_mbs30_distopt_gbs480/scaling_config.json` | `scaling_focused_a_e32_batch_recovery_thesis_switch_swiglu_thesis_a_e32_g4` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/focused_a_e32_batch_recovery/thesis_switch_swiglu/thesis_a_e32/g4/a_e32_ep1_mbs30_distopt_gbs480` |
 | `thesis_b_e1` | `first_wave_b_e1_e4_clean_profile` | `dense_clean_mbs16` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/first_wave_b_e1_e4_clean_profile/thesis_switch_swiglu/thesis_b_e1/g4/dense_clean_mbs16/scaling_config.json` | `scaling_first_wave_b_e1_e4_clean_profile_thesis_switch_swiglu_thesis_b_e1_g4` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/first_wave_b_e1_e4_clean_profile/thesis_switch_swiglu/thesis_b_e1/g4/dense_clean_mbs16` |
 | `thesis_b_e4` | `first_wave_b_e1_e4_clean_profile` | `moe_ep1_clean_mbs16` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/first_wave_b_e1_e4_clean_profile/thesis_switch_swiglu/thesis_b_e4/g4/moe_ep1_clean_mbs16/scaling_config.json` | `scaling_first_wave_b_e1_e4_clean_profile_thesis_switch_swiglu_thesis_b_e4_g4` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/first_wave_b_e1_e4_clean_profile/thesis_switch_swiglu/thesis_b_e4/g4/moe_ep1_clean_mbs16` |
-| `thesis_b_e16` | `focused_memory_recovery_d_e4_b_e16` | `b_e16_ep1_mbs16_distopt_gbs512` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/focused_memory_recovery_d_e4_b_e16/thesis_switch_swiglu/thesis_b_e16/g4/b_e16_ep1_mbs16_distopt_gbs512/scaling_config.json` | `scaling_focused_memory_recovery_d_e4_b_e16_thesis_switch_swiglu_thesis_b_e16_g4` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/focused_memory_recovery_d_e4_b_e16/thesis_switch_swiglu/thesis_b_e16/g4/b_e16_ep1_mbs16_distopt_gbs512` |
+| `thesis_b_e16` | `focused_ep1_mbs_expansion_nextpass` | `b_e16_ep1_mbs18_distopt_gbs576` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/focused_ep1_mbs_expansion_nextpass/thesis_switch_swiglu/thesis_b_e16/g4/b_e16_ep1_mbs18_distopt_gbs576/scaling_config.json` | `scaling_focused_ep1_mbs_expansion_nextpass_thesis_switch_swiglu_thesis_b_e16_g4` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/focused_ep1_mbs_expansion_nextpass/thesis_switch_swiglu/thesis_b_e16/g4/b_e16_ep1_mbs18_distopt_gbs576` |
 | `thesis_b_e32` | `e16_e32_batch_scale` | `b_e32_ep2_mbs4_gbs256` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/e16_e32_batch_scale/thesis_switch_swiglu/thesis_b_e32/g4/b_e32_ep2_mbs4_gbs256/scaling_config.json` | `scaling_e16_e32_batch_scale_thesis_switch_swiglu_thesis_b_e32_g4` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/e16_e32_batch_scale/thesis_switch_swiglu/thesis_b_e32/g4/b_e32_ep2_mbs4_gbs256` |
 | `thesis_c_e1` | `c_d_e1_e4_safe_profile` | `c_dense_clean_mbs8_gbs128` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/c_d_e1_e4_safe_profile/thesis_switch_swiglu/thesis_c_e1/g4/c_dense_clean_mbs8_gbs128/scaling_config.json` | `scaling_c_d_e1_e4_safe_profile_thesis_switch_swiglu_thesis_c_e1_g4` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/c_d_e1_e4_safe_profile/thesis_switch_swiglu/thesis_c_e1/g4/c_dense_clean_mbs8_gbs128` |
 | `thesis_c_e4` | `c_d_e1_e4_safe_profile` | `c_moe_ep1_clean_mbs8_gbs128` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/c_d_e1_e4_safe_profile/thesis_switch_swiglu/thesis_c_e4/g4/c_moe_ep1_clean_mbs8_gbs128/scaling_config.json` | `scaling_c_d_e1_e4_safe_profile_thesis_switch_swiglu_thesis_c_e4_g4` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/c_d_e1_e4_safe_profile/thesis_switch_swiglu/thesis_c_e4/g4/c_moe_ep1_clean_mbs8_gbs128` |
 | `thesis_c_e16` | `e16_e32_batch_scale` | `c_e16_ep2_mbs2_gbs128` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/e16_e32_batch_scale/thesis_switch_swiglu/thesis_c_e16/g4/c_e16_ep2_mbs2_gbs128/scaling_config.json` | `scaling_e16_e32_batch_scale_thesis_switch_swiglu_thesis_c_e16_g4` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/e16_e32_batch_scale/thesis_switch_swiglu/thesis_c_e16/g4/c_e16_ep2_mbs2_gbs128` |
 | `thesis_c_e32` | `e16_e32_batch_scale` | `c_e32_ep4_mbs2_gbs128` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/e16_e32_batch_scale/thesis_switch_swiglu/thesis_c_e32/g4/c_e32_ep4_mbs2_gbs128/scaling_config.json` | `scaling_e16_e32_batch_scale_thesis_switch_swiglu_thesis_c_e32_g4` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/e16_e32_batch_scale/thesis_switch_swiglu/thesis_c_e32/g4/c_e32_ep4_mbs2_gbs128` |
 | `thesis_d_e1` | `c_d_e1_e4_safe_profile` | `d_dense_clean_mbs4_gbs64` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/c_d_e1_e4_safe_profile/thesis_switch_swiglu/thesis_d_e1/g4/d_dense_clean_mbs4_gbs64/scaling_config.json` | `scaling_c_d_e1_e4_safe_profile_thesis_switch_swiglu_thesis_d_e1_g4` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/c_d_e1_e4_safe_profile/thesis_switch_swiglu/thesis_d_e1/g4/d_dense_clean_mbs4_gbs64` |
-| `thesis_d_e4` | `focused_memory_recovery_d_e4_b_e16` | `d_e4_ep1_mbs4_distopt_gbs64` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/focused_memory_recovery_d_e4_b_e16/thesis_switch_swiglu/thesis_d_e4/g4/d_e4_ep1_mbs4_distopt_gbs64/scaling_config.json` | `scaling_focused_memory_recovery_d_e4_b_e16_thesis_switch_swiglu_thesis_d_e4_g4` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/focused_memory_recovery_d_e4_b_e16/thesis_switch_swiglu/thesis_d_e4/g4/d_e4_ep1_mbs4_distopt_gbs64` |
+| `thesis_d_e4` | `focused_ep1_edge_mbs_nextpass` | `d_e4_ep1_mbs7_distopt_gbs112` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/focused_ep1_edge_mbs_nextpass/thesis_switch_swiglu/thesis_d_e4/g4/d_e4_ep1_mbs7_distopt_gbs112/scaling_config.json` | `scaling_focused_ep1_edge_mbs_nextpass_thesis_switch_swiglu_thesis_d_e4_g4` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/focused_ep1_edge_mbs_nextpass/thesis_switch_swiglu/thesis_d_e4/g4/d_e4_ep1_mbs7_distopt_gbs112` |
 | `thesis_d_e16` | `e16_e32_initial_fit` | `d_e16_ep4_mbs1_gbs64` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/e16_e32_initial_fit/thesis_switch_swiglu/thesis_d_e16/g4/d_e16_ep4_mbs1_gbs64/scaling_config.json` | `scaling_e16_e32_initial_fit_thesis_switch_swiglu_thesis_d_e16_g4` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/e16_e32_initial_fit/thesis_switch_swiglu/thesis_d_e16/g4/d_e16_ep4_mbs1_gbs64` |
 | `thesis_d_e32` | `d_e32_multinode_fit` | `ep8_mbs1_gbs64` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/d_e32_multinode_fit/thesis_switch_swiglu/thesis_d_e32/g8/ep8_mbs1_gbs64/scaling_config.json` | `scaling_d_e32_multinode_fit_thesis_switch_swiglu_thesis_d_e32_g8` | `/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/d_e32_multinode_fit/thesis_switch_swiglu/thesis_d_e32/g8/ep8_mbs1_gbs64` |
 
@@ -90,6 +92,9 @@ Use the matrix driver and the generated per-row profile for exact reruns.
 | variant | TP/PP/CP/EP/ETP | MBS | MFU % | tok/s | reason |
 | --- | --- | ---: | ---: | ---: | --- |
 | `a_e32_ep1_mbs32_distopt_gbs512` | 1/1/1/1/1 | 32 | 30.59 | 930909.09 | near tie; simpler promoted layout preferred |
+| `a_e32_ep1_mbs33_distopt_gbs528` | 1/1/1/1/1 | 33 | 30.61 | 929868.43 | near tie; lower MFU and higher memory than promoted MBS30 |
+| `a_e32_ep1_mbs30_distopt_attn_cuda_graph_gbs480` | 1/1/1/1/1 | 30 | 30.26 | 919244.44 | attention CUDA graph was slower |
+| `a_e32_ep1_mbs34_distopt_gbs544` | 1/1/1/1/1 | 34 | n/a | n/a | OOM in logits/output path |
 | `a_e32_ep1_mbs28_distopt_gbs448` | 1/1/1/1/1 | 28 | 30.36 | 922624.57 | near tie; simpler promoted layout preferred |
 | `a_e32_ep1_mbs32_selective_distopt_gbs512` | 1/1/1/1/1 | 32 | 29.73 | 903399.67 | lower MFU |
 | `a_e32_ep1_mbs24_gbs384` | 1/1/1/1/1 | 24 | 29.2 | 887821.18 | lower MFU |
@@ -119,6 +124,10 @@ Use the matrix driver and the generated per-row profile for exact reruns.
 
 | variant | TP/PP/CP/EP/ETP | MBS | MFU % | tok/s | reason |
 | --- | --- | ---: | ---: | ---: | --- |
+| `b_e16_ep1_mbs20_distopt_gbs640` | 1/1/1/1/1 | 20 | n/a | n/a | memory-ceiling failure surfaced as NCCL unhandled CUDA error |
+| `b_e16_ep1_mbs19_distopt_gbs608` | 1/1/1/1/1 | 19 | n/a | n/a | memory-ceiling failure surfaced as NCCL CUDA calloc async failure |
+| `b_e16_ep1_mbs16_distopt_attn_cuda_graph_gbs512` | 1/1/1/1/1 | 16 | 34.55 | 448214.75 | attention CUDA graph did not beat MBS18 |
+| `b_e16_ep1_mbs16_distopt_gbs512` | 1/1/1/1/1 | 16 | 34.51 | 453036.64 | lower MFU than promoted MBS18 |
 | `b_e16_ep1_mbs16_selective_distopt_gbs512` | 1/1/1/1/1 | 16 | 33.64 | 438762.27 | lower MFU |
 | `b_e16_ep1_mbs12_distopt_gbs384` | 1/1/1/1/1 | 12 | 33.5 | 440874.54 | lower MFU |
 | `b_e16_ep1_mbs8_gbs256` | 1/1/1/1/1 | 8 | 29.68 | 391756.71 | lower MFU |
@@ -180,7 +189,12 @@ Use the matrix driver and the generated per-row profile for exact reruns.
 
 | variant | TP/PP/CP/EP/ETP | MBS | MFU % | tok/s | reason |
 | --- | --- | ---: | ---: | ---: | --- |
-| `ep1_cf100_clean_mbs4_gbs64` | 1/1/1/1/1 | 4 | 40.11 | 154666.35 | near tie; simpler promoted layout preferred |
+| `ep1_cf100_clean_mbs4_gbs64` | 1/1/1/1/1 | 4 | 40.11 | 154666.35 | throughput-only capacity fallback; not promoted for study-clean dropless policy |
+| `d_e4_ep1_mbs8_distopt_gbs128` | 1/1/1/1/1 | 8 | n/a | n/a | OOM in logits/output path |
+| `d_e4_ep1_mbs6_distopt_gbs96` | 1/1/1/1/1 | 6 | 38.84 | 146487.35 | lower MFU than promoted MBS7 |
+| `d_e4_ep1_mbs5_distopt_gbs80` | 1/1/1/1/1 | 5 | 37.63 | 142543.94 | lower MFU than promoted MBS7 |
+| `d_e4_ep1_mbs4_distopt_attn_cuda_graph_gbs64` | 1/1/1/1/1 | 4 | 37.12 | 137312.87 | attention CUDA graph did not beat MBS7 |
+| `d_e4_ep1_mbs4_distopt_gbs64` | 1/1/1/1/1 | 4 | 35.43 | 135945.64 | lower MFU than promoted MBS7 |
 | `d_e4_ep1_mbs4_selective_distopt_gbs64` | 1/1/1/1/1 | 4 | 34.78 | 130582.32 | near tie; simpler promoted layout preferred |
 | `d_e4_ep1_mbs3_distopt_gbs72` | 1/1/1/1/1 | 3 | 32.04 | 121482.95 | lower MFU |
 | `ep1_cf100_clean_mbs2_gbs64` | 1/1/1/1/1 | 2 | 27.19 | 104017.14 | lower MFU |
@@ -216,8 +230,9 @@ for rows that cannot fit EP1 under clean dropless routing; the current A100
 evidence classifies those rows as systems-limited rather than architecture-
 optimal.
 
-Nsight validation of the three recovered EP1 rows confirms the remaining
-bottleneck is kernel mix, not EP all-to-all:
+Nsight validation of the previously recovered EP1 rows confirms the remaining
+bottleneck is kernel mix, not EP all-to-all. The later clean MBS expansion pass
+then improved B/E16 and D/E4 without changing the policy.
 
 | row | clean MFU source of truth | Nsight profiled MFU | main CUDA kernel split |
 | --- | ---: | ---: | --- |
@@ -226,4 +241,5 @@ bottleneck is kernel mix, not EP all-to-all:
 | A/E32 EP1 MBS30 | 30.66% | 28.02% | GEMM 35.3%, copy/misc 15.4%, elementwise 14.5%, attention 10.3%, NCCL 8.6% |
 
 The Nsight rows include trace/export overhead and should not replace the clean
-promotion metrics.
+promotion metrics. Current promoted clean rows are D/E4 MBS7 at 39.33% MFU,
+B/E16 MBS18 at 35.18% MFU, and A/E32 MBS30 at 30.66% MFU.

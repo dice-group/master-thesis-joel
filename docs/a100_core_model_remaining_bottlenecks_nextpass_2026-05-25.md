@@ -162,4 +162,42 @@ outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/analysis/nsys_
 
 The profiled MFU rows include trace/export overhead and are attribution
 evidence only. The clean non-profiler rows remain the source of truth for
-promotion: D/E4 35.43%, B/E16 34.51%, A/E32 30.66%.
+promotion.
+
+### EP1 Microbatch Expansion Follow-Up
+
+After the Nsight pass, the remaining useful lever was to push EP1 microbatch
+size until memory failed. This was run as a clean non-profiler pass with the
+same distributed optimizer and DP-overlap policy.
+
+| scale | variant | result |
+| --- | --- | --- |
+| D/E4 | `d_e4_ep1_mbs5_distopt_gbs80` | 37.63% MFU, 117.40 TFLOP/s/GPU, 29.259/31.269 GB |
+| D/E4 | `d_e4_ep1_mbs6_distopt_gbs96` | 38.84% MFU, 121.18 TFLOP/s/GPU, 32.239/33.989 GB |
+| D/E4 | `d_e4_ep1_mbs7_distopt_gbs112` | 39.33% MFU, 122.71 TFLOP/s/GPU, 35.469/37.533 GB |
+| D/E4 | `d_e4_ep1_mbs8_distopt_gbs128` | failed OOM in logits/output path after trying to allocate 1.95 GiB |
+| B/E16 | `b_e16_ep1_mbs18_distopt_gbs576` | 35.18% MFU, 109.77 TFLOP/s/GPU, 33.906/37.793 GB |
+| B/E16 | `b_e16_ep1_mbs19_distopt_gbs608` | failed at memory ceiling, surfaced as NCCL CUDA calloc async failure |
+| B/E16 | `b_e16_ep1_mbs20_distopt_gbs640` | failed at memory ceiling, surfaced as NCCL unhandled CUDA error |
+| A/E32 | `a_e32_ep1_mbs33_distopt_gbs528` | 30.61% MFU, 95.51 TFLOP/s/GPU, 30.430/38.290 GB |
+| A/E32 | `a_e32_ep1_mbs34_distopt_gbs544` | failed OOM in logits/output path |
+
+Conclusion: the best A100 clean rows are now D/E4 MBS7 at 39.33% MFU, B/E16
+MBS18 at 35.18% MFU, and A/E32 MBS30 at 30.66% MFU. D/E4 MBS8 and B/E16
+MBS19+ are beyond the practical 40GB memory edge under the current logits/CE
+path.
+
+### Attention CUDA Graph Follow-Up
+
+Attention-only CUDA graph capture was tested after the MBS expansion pass.
+
+| scale | variant | result |
+| --- | --- | --- |
+| D/E4 | `d_e4_ep1_mbs4_distopt_attn_cuda_graph_gbs64` | 37.12% MFU, 115.80 TFLOP/s/GPU, 25.996/26.328 GB |
+| B/E16 | `b_e16_ep1_mbs16_distopt_attn_cuda_graph_gbs512` | 34.55% MFU, 107.79 TFLOP/s/GPU, 31.330/34.584 GB |
+| A/E32 | `a_e32_ep1_mbs30_distopt_attn_cuda_graph_gbs480` | 30.26% MFU, 94.41 TFLOP/s/GPU, 28.236/35.205 GB |
+
+Conclusion: attention-only CUDA graph is not promoted. It improved D/E4 MBS4
+against the older MBS4 clean row, but did not beat D/E4 MBS7. It was neutral or
+slower for B/E16 and A/E32. Keep MBS expansion as the current optimization
+path, not CUDA graph capture.

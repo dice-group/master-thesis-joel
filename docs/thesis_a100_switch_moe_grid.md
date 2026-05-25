@@ -182,8 +182,8 @@ dropping:
 | row | canonical clean A100 config | MFU |
 | --- | --- | ---: |
 | A/E32 | EP1, MBS30, GBS480, distributed optimizer + DP overlap | 30.66% |
-| B/E16 | EP1, MBS16, GBS512, distributed optimizer + DP overlap | 34.51% |
-| D/E4 | EP1, MBS4, GBS64, distributed optimizer + DP overlap | 35.43% |
+| B/E16 | EP1, MBS18, GBS576, distributed optimizer + DP overlap | 35.18% |
+| D/E4 | EP1, MBS7, GBS112, distributed optimizer + DP overlap | 39.33% |
 
 Selective recomputation is disabled by default for these A100 thesis rows
 because it reduced MFU in the focused pass. EP2+ rows remain feasible, but the
@@ -197,7 +197,8 @@ because DeepEP reports that NVSHMEM was disabled at compilation time.
 
 Nsight Systems traces were captured for the three recovered EP1 winners. They
 are attribution evidence only because trace/export overhead lowers the measured
-MFU. The clean rows above remain the source of truth.
+MFU. These traces predate the final clean MBS expansion pass for B/E16 and
+D/E4, so the clean rows above remain the source of truth.
 
 | row | Nsight artifact | main CUDA kernel split |
 | --- | --- | --- |
@@ -209,6 +210,12 @@ Scaling-law interpretation: dense and EP1 MoE rows are compute-clean after
 this policy. Rows that require EP2+ are hardware/topology-constrained A100
 observations and should be caveated separately from architecture-optimal
 scaling-law points.
+
+Final MBS expansion note: D/E4 improves monotonically through MBS7 and OOMs at
+MBS8, making MBS7 the practical 40GB edge. B/E16 improves to MBS18 and then
+fails at MBS19/20 with memory-ceiling NCCL CUDA errors. A/E32 does not improve
+past MBS30; MBS33 is a near tie at 30.61% MFU with higher memory pressure, and
+MBS34 OOMs.
 
 ## Full Proposal Templates
 
