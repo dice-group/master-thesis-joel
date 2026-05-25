@@ -160,6 +160,56 @@ logging. Lower capacity factors may be useful MFU diagnostics, but they should
 not define the scaling-law loss surface unless real-corpus validation proves
 the drop rate is harmless.
 
+## Frozen A100 Core Policy
+
+For Noctua2 A100 scaling-law runs, expert parallelism is not a throughput
+optimization at the studied model sizes. Use `EP=1` whenever it fits. Use
+`EP>1` only when EP1 cannot fit memory under clean dropless routing.
+
+The preferred memory-recovery path is distributed optimizer plus DP
+communication overlap:
+
+```text
+ddp.use_distributed_optimizer=true
+optimizer.use_distributed_optimizer=true
+ddp.overlap_grad_reduce=true
+ddp.overlap_param_gather=true
+```
+
+The focused A100 pass recovered the key memory-ceiling rows without token
+dropping:
+
+| row | canonical clean A100 config | MFU |
+| --- | --- | ---: |
+| A/E32 | EP1, MBS30, GBS480, distributed optimizer + DP overlap | 30.66% |
+| B/E16 | EP1, MBS16, GBS512, distributed optimizer + DP overlap | 34.51% |
+| D/E4 | EP1, MBS4, GBS64, distributed optimizer + DP overlap | 35.43% |
+
+Selective recomputation is disabled by default for these A100 thesis rows
+because it reduced MFU in the focused pass. EP2+ rows remain feasible, but the
+profiled representatives are communication-bound: B/E32 EP2 and C/E16 EP2
+spent about 52% of CUDA kernel time in NCCL, and D/E4 EP2 spent about 39.5%.
+
+The last narrow EP2 dispatcher retry did not change this rule. `alltoall` with
+MoE overlap and delayed wgrad reached only 17.78% MFU for B/E32 and 14.74% MFU
+for C/E16. Flex/DeepEP could not be evaluated on the current Noctua2 build
+because DeepEP reports that NVSHMEM was disabled at compilation time.
+
+Nsight Systems traces were captured for the three recovered EP1 winners. They
+are attribution evidence only because trace/export overhead lowers the measured
+MFU. The clean rows above remain the source of truth.
+
+| row | Nsight artifact | main CUDA kernel split |
+| --- | --- | --- |
+| D/E4 EP1 MBS4 | `focused_winner_nsys_profiles/.../d_e4_ep1_mbs4_distopt_nsys_gbs64/nsys/profile.nsys-rep` | GEMM 41.9%, copy/misc 15.7%, NCCL 10.9%, elementwise 10.6%, attention 10.4% |
+| B/E16 EP1 MBS16 | `focused_winner_nsys_profiles/.../b_e16_ep1_mbs16_distopt_nsys_gbs512/nsys/profile.nsys-rep` | GEMM 40.6%, copy/misc 17.9%, elementwise 12.6%, attention 11.9%, NCCL 4.3% |
+| A/E32 EP1 MBS30 | `focused_winner_nsys_profiles/.../a_e32_ep1_mbs30_distopt_nsys_gbs480/nsys/profile.nsys-rep` | GEMM 35.3%, copy/misc 15.4%, elementwise 14.5%, attention 10.3%, NCCL 8.6% |
+
+Scaling-law interpretation: dense and EP1 MoE rows are compute-clean after
+this policy. Rows that require EP2+ are hardware/topology-constrained A100
+observations and should be caveated separately from architecture-optimal
+scaling-law points.
+
 ## Full Proposal Templates
 
 The matrix includes `proposal_ladder_*_full_budget_template` stages for the

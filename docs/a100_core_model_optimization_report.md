@@ -7,6 +7,25 @@ Promotion policy: prefer dropless MoE routing; use `capacity_factor=1.0`
 without expert-input padding only as the first fallback and report drop
 metrics. Lower capacity factors are diagnostics only.
 
+Frozen A100 policy: use `EP=1` whenever it fits. Use distributed optimizer plus
+DP communication overlap to recover memory and increase microbatch size. Do not
+enable selective recompute by default for these A100 rows; it reduced MFU in the
+focused pass. Treat `EP>1` as a memory fallback, not a throughput optimization,
+unless a dispatcher/topology pass reduces exposed NCCL below the stop threshold.
+
+Systems-validity note: dense rows and EP1 MoE rows are compute-clean after this
+policy. Rows that require EP2+ are feasible but hardware/topology constrained
+on this A100 setup because local expert batches are small and all-to-all is
+exposed.
+
+Final validation pass: the narrow EP2 dispatcher retry did not rescue the
+communication-bound rows. `alltoall + overlap + delay_wgrad` reached only
+17.78% MFU for B/E32 and 14.74% MFU for C/E16, and Flex/DeepEP is blocked on
+this Noctua2 build because DeepEP was compiled without NVSHMEM support. The
+three newly frozen EP1 winners have Nsight Systems traces under
+`focused_winner_nsys_profiles/*/nsys/profile.nsys-rep`; exported CUDA summaries
+are in `analysis/nsys_winner_stats/`.
+
 ## Promoted Layouts
 
 | ladder | E | scale | status | TP/PP/CP/EP/ETP | DP/EDP | MBS | GBS | seq | capacity | MFU % | TFLOP/s/GPU | tok/s/GPU | step ms | memory alloc/reserved | drop metrics |
@@ -177,3 +196,34 @@ Profile only promoted or near-promoted rows: one dense winner, best E4,
 best E16, best E32, and every promoted row below 30% MFU. Profiler rows
 are attribution evidence only; clean non-profiler rows remain the MFU
 source of truth.
+
+## Final A100 Policy
+
+For Noctua2 A100 scaling-law runs, `EP=1` is the default and preferred layout
+whenever it fits. Memory recovery should use distributed optimizer plus DP
+communication overlap:
+
+```text
+ddp.use_distributed_optimizer=true
+optimizer.use_distributed_optimizer=true
+ddp.overlap_grad_reduce=true
+ddp.overlap_param_gather=true
+```
+
+Selective recomputation is disabled by default for this core grid because it
+reduced MFU in the focused pass. `EP>1` should be used only as a memory fallback
+for rows that cannot fit EP1 under clean dropless routing; the current A100
+evidence classifies those rows as systems-limited rather than architecture-
+optimal.
+
+Nsight validation of the three recovered EP1 rows confirms the remaining
+bottleneck is kernel mix, not EP all-to-all:
+
+| row | clean MFU source of truth | Nsight profiled MFU | main CUDA kernel split |
+| --- | ---: | ---: | --- |
+| D/E4 EP1 MBS4 | 35.43% | 31.82% | GEMM 41.9%, copy/misc 15.7%, NCCL 10.9%, elementwise 10.6%, attention 10.4% |
+| B/E16 EP1 MBS16 | 34.51% | 32.17% | GEMM 40.6%, copy/misc 17.9%, elementwise 12.6%, attention 11.9%, NCCL 4.3% |
+| A/E32 EP1 MBS30 | 30.66% | 28.02% | GEMM 35.3%, copy/misc 15.4%, elementwise 14.5%, attention 10.3%, NCCL 8.6% |
+
+The Nsight rows include trace/export overhead and should not replace the clean
+promotion metrics.

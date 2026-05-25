@@ -1009,6 +1009,112 @@ stages:
           - profiling.profile_step_end=12
           - profiling.profile_ranks=[0,1,2,3]
 
+  focused_ep2_dispatcher_last_chance:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_b_e32, thesis_c_e16]
+    gpus: [4]
+    train_iters: 30
+    warmup_iters: 8
+    log_interval: 1
+    time: "01:00:00"
+    variants:
+      - label: b_e32_ep2_mbs4_alltoall_overlap_gbs256
+        scales: [thesis_b_e32]
+        global_batch_size: 256
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.moe_token_dispatcher_type=alltoall
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: b_e32_ep2_mbs4_flex_deepep_gbs256
+        scales: [thesis_b_e32]
+        global_batch_size: 256
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.moe_token_dispatcher_type=flex
+          - model.moe_flex_dispatcher_backend=deepep
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: c_e16_ep2_mbs2_alltoall_overlap_gbs128
+        scales: [thesis_c_e16]
+        global_batch_size: 128
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.moe_token_dispatcher_type=alltoall
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: c_e16_ep2_mbs2_flex_deepep_gbs128
+        scales: [thesis_c_e16]
+        global_batch_size: 128
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.moe_token_dispatcher_type=flex
+          - model.moe_flex_dispatcher_backend=deepep
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+
+  focused_winner_nsys_profiles:
+    families: [thesis_switch_swiglu]
+    scales: [thesis_d_e4, thesis_b_e16, thesis_a_e32]
+    gpus: [4]
+    train_iters: 24
+    warmup_iters: 6
+    log_interval: 1
+    time: "01:00:00"
+    launch:
+      nsys_profile: true
+      nsys_output_dir: "{row_root}/nsys"
+      # Noctua2's Nsight Systems build does not expose "nccl" as a trace
+      # category; NCCL activity is still visible through CUDA/NVTX ranges.
+      nsys_trace: [cuda, nvtx, osrt, cudnn]
+    variants:
+      - label: d_e4_ep1_mbs4_distopt_nsys_gbs64
+        scales: [thesis_d_e4]
+        global_batch_size: 64
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+          - profiling.use_nsys_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+      - label: b_e16_ep1_mbs16_distopt_nsys_gbs512
+        scales: [thesis_b_e16]
+        global_batch_size: 512
+        micro_batch_size: 16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+          - profiling.use_nsys_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+      - label: a_e32_ep1_mbs30_distopt_nsys_gbs480
+        scales: [thesis_a_e32]
+        global_batch_size: 480
+        micro_batch_size: 30
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+          - profiling.use_nsys_profiler=true
+          - profiling.profile_step_start=8
+          - profiling.profile_step_end=12
+          - profiling.profile_ranks=[0,1,2,3]
+
   d_e32_multinode_fit:
     families: [thesis_switch_swiglu]
     scales: [thesis_d_e32]

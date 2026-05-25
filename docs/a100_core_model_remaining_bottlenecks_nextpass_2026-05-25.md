@@ -127,3 +127,39 @@ Conclusion: EP2 remains communication-bound on these small expert-batch rows.
 The main EP kernels are NCCL send/recv and all-gather. Keep EP1 whenever it
 fits; treat B/E32, C/E16, C/E32, D/E16, and D/E32 as systems-limited on A100
 40GB unless a better dispatcher/topology path is available.
+
+### EP2 Last-Chance Dispatcher Pass
+
+| scale | variant | result |
+| --- | --- | --- |
+| B/E32 | `b_e32_ep2_mbs4_alltoall_overlap_gbs256` | 17.78% MFU, 55.47 TFLOP/s/GPU, 26.953/30.604 GB |
+| B/E32 | `b_e32_ep2_mbs4_flex_deepep_gbs256` | failed: DeepEP reports `NVSHMEM is disable during compilation` |
+| C/E16 | `c_e16_ep2_mbs2_alltoall_overlap_gbs128` | 14.74% MFU, 45.99 TFLOP/s/GPU, 30.834/32.565 GB |
+| C/E16 | `c_e16_ep2_mbs2_flex_deepep_gbs128` | failed: DeepEP reports `NVSHMEM is disable during compilation` |
+
+Conclusion: the narrow EP2 last-chance pass did not change the promotion
+decision. `alltoall + overlap + delay_wgrad` was slower than the best existing
+EP2 baselines for B/E32 and C/E16, and Flex/DeepEP cannot be evaluated with the
+current Noctua2 DeepEP build because NVSHMEM support is disabled.
+
+### Winner Nsight Validation
+
+Nsight Systems traces were captured for the three newly frozen EP1 winners.
+Noctua2's Nsight Systems build does not accept `nccl` as a trace category, so
+the rerun uses `cuda,nvtx,osrt,cudnn`; NCCL kernels still appear in the CUDA
+kernel summary. Trace artifacts are stored under each row's `nsys/profile.nsys-rep`,
+with exported CSV summaries in:
+
+```text
+outputs/pipeline_runs/noctua2_a100_thesis_switch_moe_mfu_20260525/analysis/nsys_winner_stats/
+```
+
+| scale | profile row | profiled MFU | steady-state note | CUDA kernel split |
+| --- | --- | ---: | --- | --- |
+| D/E4 | `d_e4_ep1_mbs4_distopt_nsys_gbs64` | 31.82% | live non-export steps around 111-116 TFLOP/s/GPU | GEMM 41.9%, copy/misc 15.7%, NCCL 10.9%, elementwise 10.6%, attention 10.4%, norm 3.0% |
+| B/E16 | `b_e16_ep1_mbs16_distopt_nsys_gbs512` | 32.17% | live non-export steps around 108-110 TFLOP/s/GPU | GEMM 40.6%, copy/misc 17.9%, elementwise 12.6%, attention 11.9%, NCCL 4.3%, norm 1.9% |
+| A/E32 | `a_e32_ep1_mbs30_distopt_nsys_gbs480` | 28.02% | live non-export steps around 92-96 TFLOP/s/GPU | GEMM 35.3%, copy/misc 15.4%, elementwise 14.5%, attention 10.3%, NCCL 8.6%, norm 1.7% |
+
+The profiled MFU rows include trace/export overhead and are attribution
+evidence only. The clean non-profiler rows remain the source of truth for
+promotion: D/E4 35.43%, B/E16 34.51%, A/E32 30.66%.
