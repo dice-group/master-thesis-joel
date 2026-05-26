@@ -297,7 +297,14 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                     accelerator_label = str(variant.get("accelerator_label", stage_cfg.get("accelerator_label", defaults.get("accelerator_label", "A100 BF16"))))
                     metadata = as_metadata_row(family, scale_label)
                     num_heads = int(metadata.get("num_attention_heads", 1) or 1)
-                    num_experts = int(metadata.get("qwen_moe_experts", 0) or metadata.get("generic_moe_experts", 0) or metadata.get("mla_experts", 0) or metadata.get("glm_moe_experts", 0) or 0)
+                    num_experts = int(
+                        metadata.get("qwen_moe_experts", 0)
+                        or metadata.get("generic_moe_experts", 0)
+                        or metadata.get("mla_experts", 0)
+                        or metadata.get("glm_moe_experts", 0)
+                        or metadata.get("nemotron_moe_experts", 0)
+                        or 0
+                    )
                     attn_model_size = max(1, parallel["tp"] * parallel["pp"] * parallel["cp"])
                     expert_model_size = max(1, parallel["etp"] * parallel["ep"] * parallel["pp"])
                     if attn_model_size > num_gpus or num_gpus % attn_model_size != 0:
@@ -362,6 +369,79 @@ def _stage_output_dir(profile: dict[str, Any], key: str, fallback: str) -> str:
     if isinstance(value, dict) and str(value.get("output_dir", "")).strip():
         return str(value["output_dir"])
     return fallback
+
+
+def _external_artifacts(matrix: dict[str, Any]) -> dict[str, str]:
+    raw = matrix.get("external_artifacts", {})
+    if not isinstance(raw, dict):
+        return {}
+    return {str(key): str(value) for key, value in raw.items() if str(value).strip()}
+
+
+def _matrix_output_dir(matrix: dict[str, Any], key: str) -> str:
+    artifacts = _external_artifacts(matrix)
+    value = artifacts.get(key, "")
+    return str(value).strip()
+
+
+def _required_artifacts(matrix: dict[str, Any]) -> dict[str, Path]:
+    required: dict[str, Path] = {}
+    raw_required = matrix.get("required_artifacts", {})
+    if isinstance(raw_required, dict):
+        for label, value in raw_required.items():
+            if str(value).strip():
+                required[str(label)] = Path(str(value))
+    artifacts = _external_artifacts(matrix)
+    inferred = {
+        "sampled_manifest": artifacts.get("sampled_manifest", ""),
+        "tokenized_manifest": artifacts.get("tokenized_manifest", ""),
+        "tokenizer_model": artifacts.get("tokenizer_model", ""),
+    }
+    for label, value in inferred.items():
+        if str(value).strip():
+            required.setdefault(label, Path(str(value)))
+    return required
+
+
+def _validate_matrix_artifacts(matrix: dict[str, Any], stage: str) -> None:
+    if stage == "aggregate":
+        return
+    required = _required_artifacts(matrix)
+    missing = [f"{label}: {path}" for label, path in required.items() if not path.exists()]
+    if missing:
+        detail = "\n  - ".join(missing)
+        raise SystemExit(f"Missing required matrix artifacts; refusing to launch rows:\n  - {detail}")
+
+    checks = matrix.get("artifact_checks", {})
+    if not isinstance(checks, dict):
+        return
+    manifest_path = required.get("tokenized_manifest")
+    if manifest_path is None:
+        return
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"Invalid tokenized manifest JSON: {manifest_path}") from exc
+    expected_tokenizer_type = str(checks.get("tokenizer_type", "")).strip()
+    if expected_tokenizer_type and str(manifest.get("tokenizer_type", "")).strip() != expected_tokenizer_type:
+        raise SystemExit(
+            f"Tokenized manifest {manifest_path} has tokenizer_type={manifest.get('tokenizer_type')!r}; "
+            f"expected {expected_tokenizer_type!r}"
+        )
+    expected_vocab = checks.get("vocab_size")
+    if expected_vocab not in (None, ""):
+        observed_vocab = manifest.get("vocab_size")
+        if observed_vocab not in (None, "") and int(observed_vocab) != int(expected_vocab):
+            raise SystemExit(
+                f"Tokenized manifest {manifest_path} has vocab_size={observed_vocab!r}; "
+                f"expected {int(expected_vocab)}"
+            )
+    expected_model = str(checks.get("tokenizer_model", "")).strip()
+    if expected_model and str(manifest.get("tokenizer_model", "")).strip() != expected_model:
+        raise SystemExit(
+            f"Tokenized manifest {manifest_path} has tokenizer_model={manifest.get('tokenizer_model')!r}; "
+            f"expected {expected_model!r}"
+        )
 
 
 def _base_training_overrides(profile: dict[str, Any]) -> list[str]:
@@ -482,13 +562,16 @@ def _materialize_config(
         "executor": _resource_override(base_profile, row),
         "runtime": {"env": runtime_env},
         "sample": {
-            "output_dir": _stage_output_dir(base_profile, "sample", str(row_root / "sampled")),
+            "output_dir": _matrix_output_dir(matrix, "sample_output_dir")
+            or _stage_output_dir(base_profile, "sample", str(row_root / "sampled")),
         },
         "tokenizer_training": {
-            "output_dir": _stage_output_dir(base_profile, "tokenizer_training", str(row_root / "tokenizers")),
+            "output_dir": _matrix_output_dir(matrix, "tokenizer_training_output_dir")
+            or _stage_output_dir(base_profile, "tokenizer_training", str(row_root / "tokenizers")),
         },
         "tokenization": {
-            "output_dir": _stage_output_dir(base_profile, "tokenization", str(row_root / "tokenized_megatron")),
+            "output_dir": _matrix_output_dir(matrix, "tokenization_output_dir")
+            or _stage_output_dir(base_profile, "tokenization", str(row_root / "tokenized_megatron")),
         },
         "training": {
             "output_dir": str(row_root / "runs"),
@@ -647,6 +730,7 @@ def _write_result(row: ProbeRow, row_root: Path, exit_code: int, metrics: dict[s
         or metadata.get("generic_moe_experts", 0)
         or metadata.get("mla_experts", 0)
         or metadata.get("glm_moe_experts", 0)
+        or metadata.get("nemotron_moe_experts", 0)
     )
     if num_experts > 0 and row.expert_parallel > 1 and num_experts % row.expert_parallel != 0:
         raw_status = "invalid_parallelism"
@@ -1021,6 +1105,7 @@ def main() -> int:
     matrix_path = args.matrix if args.matrix.is_absolute() else REPO_ROOT / args.matrix
     config_path = args.config if args.config.is_absolute() else REPO_ROOT / args.config
     matrix = _load_yaml(matrix_path)
+    _validate_matrix_artifacts(matrix, args.stage)
     rows = _build_rows(matrix, args.stage, max_gpus=max(1, int(args.max_gpus)))
 
     def _csv_filter(raw: str) -> set[str]:

@@ -53,6 +53,11 @@ ARCHITECTURE_FAMILIES = {
         "tokenizer_id": "nemotron_hybrid_bpe_t15",
         "builder": "nemotron_hybrid_te",
     },
+    "nemotron3_nano_moe_te": {
+        "arch_key": "nemotron3_nano_moe",
+        "tokenizer_id": "nemotron3_nano_spm_64k",
+        "builder": "nemotron3_nano_moe_te",
+    },
     "kimi_k25_mla_moe": {
         "arch_key": "mla_moe",
         "tokenizer_id": "kimi_k25_bpe_t15",
@@ -155,6 +160,8 @@ SCALE_SPECS: dict[str, dict[str, int]] = {
         "qwen_moe_topk_large": 4,
         "generic_moe_experts": 8,
         "mla_experts": 12,
+        "nemotron_moe_experts": 8,
+        "nemotron_moe_topk": 2,
         "kimi_topk": 4,
         "deepseek_topk": 2,
     },
@@ -280,8 +287,23 @@ SCALE_ARCH_OVERRIDES: dict[str, dict[str, dict[str, int]]] = {
         "qwen3_moe_large": {"num_layers": 14, "hidden_size": 1024, "ffn_hidden_size": 2048, "num_attention_heads": 16},
         "gemma3": {"num_layers": 42, "hidden_size": 1024, "ffn_hidden_size": 2048, "num_attention_heads": 16},
         "nemotron_hybrid": {"num_layers": 40, "hidden_size": 1024, "ffn_hidden_size": 4096, "num_attention_heads": 16},
+        "nemotron3_nano_moe": {
+            "num_layers": 40,
+            "hidden_size": 1024,
+            "ffn_hidden_size": 2048,
+            "num_attention_heads": 16,
+            "num_query_groups": 1,
+            "mamba_state_dim": 128,
+            "mamba_num_groups": 8,
+            "mamba_head_dim": 64,
+            "nemotron_moe_experts": 8,
+            "nemotron_moe_topk": 2,
+            "nemotron_moe_ffn_hidden_size": 2048,
+            "nemotron_shared_expert_intermediate_size": 6144,
+            "hybrid_layer_pattern": "MEMEM*EMEMEM*EMEMEM*EMEMEM*EMEMEMEMEMEME",
+        },
         "mla_moe": {
-            "num_layers": 28,
+            "num_layers": 40,
             "hidden_size": 1024,
             "ffn_hidden_size": 2048,
             "num_attention_heads": 16,
@@ -414,6 +436,26 @@ def estimate_params(family: str, spec: dict[str, int], vocab_size: int = 128_000
         mamba_extra = hidden * hidden * 3
         total = embedding + layers * (per_layer + mamba_extra // 2)
         return total, total
+    if family == "nemotron3_nano_moe_te":
+        pattern = str(spec.get("hybrid_layer_pattern", ""))
+        mamba_layers = pattern.count("M") or layers // 2
+        attention_layers = pattern.count("*") or max(1, layers // 10)
+        moe_layers = pattern.count("E") or max(1, layers - mamba_layers - attention_layers)
+        heads = max(1, int(spec["num_attention_heads"]))
+        groups = max(1, int(spec.get("num_query_groups", 1)))
+        attention = int(hidden * hidden * (2.0 + 2.0 * groups / heads))
+        mamba = hidden * hidden * 3
+        expert_ffn = int(spec.get("nemotron_moe_ffn_hidden_size", spec["ffn_hidden_size"]))
+        expert = hidden * expert_ffn * 2
+        experts = int(spec.get("nemotron_moe_experts", 1))
+        topk = int(spec.get("nemotron_moe_topk", 1))
+        shared = hidden * int(spec.get("nemotron_shared_expert_intermediate_size", 0)) * 2
+        norms = hidden * 2
+        total = embedding + mamba_layers * (mamba + norms) + attention_layers * (attention + norms)
+        total += moe_layers * (experts * expert + shared + norms)
+        active = embedding + mamba_layers * (mamba + norms) + attention_layers * (attention + norms)
+        active += moe_layers * (topk * expert + shared + norms)
+        return total, active
 
     if family == "generic_moe":
         dense_no_mlp = _dense_layer_params(spec, gated=False, gqa=False) - hidden * int(spec["ffn_hidden_size"]) * 2
@@ -513,11 +555,18 @@ def as_metadata_row(family: str, scale_label: str) -> dict[str, Any]:
         "qwen_moe_experts",
         "generic_moe_experts",
         "mla_experts",
+        "nemotron_moe_experts",
+        "nemotron_moe_topk",
+        "nemotron_moe_ffn_hidden_size",
+        "nemotron_shared_expert_intermediate_size",
         "qwen_moe_topk_small",
         "qwen_moe_topk_large",
         "kimi_topk",
         "deepseek_topk",
         "glm_topk",
+        "mamba_state_dim",
+        "mamba_head_dim",
+        "hybrid_layer_pattern",
     ):
         if key in recipe.spec:
             row[key] = recipe.spec[key]

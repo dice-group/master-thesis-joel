@@ -34,6 +34,12 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 from megatron.core.activations import squared_relu
+from megatron.core.extensions.transformer_engine import (
+    TEDotProductAttention,
+    TELayerNormColumnParallelLinear,
+    TENorm,
+    TERowParallelLinear,
+)
 from megatron.core.extensions.transformer_engine_spec_provider import TESpecProvider
 from megatron.core.fusions.fused_bias_dropout import get_bias_dropout_add
 from megatron.core.models.backends import LocalSpecProvider
@@ -46,7 +52,7 @@ from megatron.core.ssm import mamba_mixer as mamba_mixer_module
 from megatron.core.ssm.mamba_layer import MambaLayer, MambaLayerSubmodules
 from megatron.core.ssm.mamba_mixer import MambaMixer, MambaMixerSubmodules
 from megatron.core.tensor_parallel.layers import ColumnParallelLinear, RowParallelLinear
-from megatron.core.transformer.attention import SelfAttentionSubmodules
+from megatron.core.transformer.attention import SelfAttention, SelfAttentionSubmodules
 from megatron.core.transformer.dot_product_attention import DotProductAttention
 from megatron.core.transformer.enums import AttnMaskType
 from megatron.core.transformer.identity_op import IdentityOp
@@ -59,6 +65,7 @@ from megatron.core.transformer.module import MegatronModule
 from megatron.core.transformer.spec_utils import ModuleSpec, build_module
 from megatron.core.transformer.torch_norm import WrappedTorchNorm
 from megatron.core.transformer.transformer_layer import (
+    MoETransformerLayer,
     TransformerLayer,
     TransformerLayerSubmodules,
 )
@@ -574,6 +581,48 @@ def _mamba_mlp_attention_pattern(num_layers: int) -> str:
     return pattern
 
 
+NEMOTRON3_NANO_MOE_600M_PATTERN = "MEMEM*EMEMEM*EMEMEM*EMEMEM*EMEMEMEMEMEME"
+
+
+def _validate_nemotron3_nano_moe_pattern(pattern: str, expected_layers: int) -> None:
+    counts = {symbol: pattern.count(symbol) for symbol in ("M", "E", "*")}
+    if len(pattern) != expected_layers or counts != {"M": 18, "E": 18, "*": 4}:
+        raise ValueError(
+            "Nemotron 3 Nano MoE 600M pattern must contain 18 Mamba, "
+            f"18 MoE, and 4 attention layers across {expected_layers} layers; got {counts} "
+            f"over {len(pattern)} layers."
+        )
+
+
+def _scaled_nemotron3_nano_moe_pattern(num_layers: int) -> str:
+    if num_layers == 40:
+        return NEMOTRON3_NANO_MOE_600M_PATTERN
+    attention_layers = max(1, round(num_layers * 0.10))
+    if (num_layers - attention_layers) % 2:
+        attention_layers += 1 if attention_layers < num_layers else -1
+    mamba_layers = (num_layers - attention_layers) // 2
+    moe_layers = num_layers - attention_layers - mamba_layers
+    pattern: list[str] = []
+    remaining_attention = attention_layers
+    for idx in range(num_layers):
+        if remaining_attention and (idx + 1) % max(2, num_layers // attention_layers) == 0:
+            pattern.append("*")
+            remaining_attention -= 1
+        else:
+            pattern.append("M" if mamba_layers >= moe_layers else "E")
+            if pattern[-1] == "M":
+                mamba_layers -= 1
+            else:
+                moe_layers -= 1
+    for idx, symbol in enumerate(pattern):
+        if remaining_attention <= 0:
+            break
+        if symbol != "*":
+            pattern[idx] = "*"
+            remaining_attention -= 1
+    return "".join(pattern)
+
+
 def _nemotron_hybrid_fair_config(spec: dict[str, int]) -> ConfigContainer:
     cfg = vanilla_gpt_pretrain_config()
     mamba_num_heads = max(1, spec["hidden_size"] // 64)
@@ -649,6 +698,120 @@ def _nemotron_hybrid_te_config(spec: dict[str, int]) -> ConfigContainer:
         cross_entropy_loss_fusion=False,
         apply_rope_fusion=False,
         mamba_stack_spec=te_hybrid_stack_spec,
+    )
+    return _finish_qwen_tokenized_local_config(cfg)
+
+
+def _te_nemotron3_nano_moe_hybrid_stack_spec(config: MambaModelProvider) -> ModuleSpec:
+    moe = get_moe_module_spec_for_backend(
+        backend=TESpecProvider(),
+        num_experts=config.num_moe_experts,
+        moe_grouped_gemm=config.moe_grouped_gemm,
+    )
+    return ModuleSpec(
+        module=HybridStack,
+        submodules=HybridStackSubmodules(
+            mamba_layer=ModuleSpec(
+                module=MambaLayer,
+                submodules=MambaLayerSubmodules(
+                    mixer=ModuleSpec(
+                        module=MambaMixer,
+                        submodules=MambaMixerSubmodules(
+                            in_proj=TELayerNormColumnParallelLinear,
+                            out_proj=TERowParallelLinear,
+                        ),
+                    ),
+                    mamba_bda=get_bias_dropout_add,
+                ),
+            ),
+            attention_layer=ModuleSpec(
+                module=TransformerLayer,
+                submodules=TransformerLayerSubmodules(
+                    self_attention=ModuleSpec(
+                        module=SelfAttention,
+                        params={"attn_mask_type": AttnMaskType.causal},
+                        submodules=SelfAttentionSubmodules(
+                            linear_qkv=TELayerNormColumnParallelLinear,
+                            core_attention=TEDotProductAttention,
+                            linear_proj=TERowParallelLinear,
+                        ),
+                    ),
+                    self_attn_bda=get_bias_dropout_add,
+                ),
+            ),
+            moe_layer=ModuleSpec(
+                module=MoETransformerLayer,
+                submodules=TransformerLayerSubmodules(
+                    pre_mlp_layernorm=TENorm,
+                    mlp=moe,
+                    mlp_bda=get_bias_dropout_add,
+                ),
+            ),
+        ),
+    )
+
+
+def _nemotron3_nano_moe_te_config(spec: dict[str, int]) -> ConfigContainer:
+    cfg = vanilla_gpt_pretrain_config()
+    pattern = str(spec.get("hybrid_layer_pattern", "")).strip() or _scaled_nemotron3_nano_moe_pattern(
+        int(spec["num_layers"])
+    )
+    if int(spec["num_layers"]) == 40:
+        _validate_nemotron3_nano_moe_pattern(pattern, int(spec["num_layers"]))
+    hidden_size = int(spec["hidden_size"])
+    mamba_head_dim = int(spec.get("mamba_head_dim", 64))
+    cfg.model = MambaModelProvider(
+        hybrid_layer_pattern=pattern,
+        num_layers=spec["num_layers"],
+        hidden_size=hidden_size,
+        mamba_num_heads=max(1, hidden_size // mamba_head_dim),
+        mamba_head_dim=mamba_head_dim,
+        mamba_state_dim=spec.get("mamba_state_dim", 128),
+        mamba_num_groups=spec.get("mamba_num_groups", 8),
+        kv_channels=_kv_channels(spec),
+        ffn_hidden_size=spec["ffn_hidden_size"],
+        num_attention_heads=spec["num_attention_heads"],
+        num_query_groups=spec.get("num_query_groups", 1),
+        vocab_size=151936,
+        seq_length=4096,
+        activation_func=squared_relu,
+        normalization="RMSNorm",
+        layernorm_epsilon=1e-5,
+        add_bias_linear=False,
+        gated_linear_unit=False,
+        hidden_dropout=0.0,
+        attention_dropout=0.0,
+        position_embedding_type="none",
+        share_embeddings_and_output_weights=True,
+        make_vocab_size_divisible_by=128,
+        num_moe_experts=spec.get("nemotron_moe_experts", 8),
+        moe_ffn_hidden_size=spec.get("nemotron_moe_ffn_hidden_size", spec["ffn_hidden_size"]),
+        moe_shared_expert_intermediate_size=spec.get("nemotron_shared_expert_intermediate_size", 0),
+        moe_router_topk=spec.get("nemotron_moe_topk", 2),
+        moe_router_topk_scaling_factor=1.0,
+        moe_router_num_groups=1,
+        moe_router_group_topk=1,
+        moe_router_score_function="sigmoid",
+        moe_router_enable_expert_bias=True,
+        moe_router_load_balancing_type="seq_aux_loss",
+        moe_router_dtype="fp32",
+        moe_aux_loss_coeff=1e-4,
+        moe_grouped_gemm=True,
+        moe_token_dispatcher_type="allgather",
+        moe_permute_fusion=True,
+        moe_router_force_load_balancing=False,
+        tensor_model_parallel_size=1,
+        pipeline_model_parallel_size=1,
+        context_parallel_size=1,
+        expert_model_parallel_size=1,
+        expert_tensor_parallel_size=1,
+        sequence_parallel=False,
+        transformer_impl="transformer_engine",
+        attention_backend="auto",
+        cuda_graph_impl="none",
+        cross_entropy_loss_fusion=False,
+        apply_rope_fusion=False,
+        mamba_stack_spec=_te_nemotron3_nano_moe_hybrid_stack_spec,
     )
     return _finish_qwen_tokenized_local_config(cfg)
 
@@ -1629,6 +1792,7 @@ _SCALING_BUILDERS = {
     "gemma3": _gemma3_fair_config,
     "nemotron_hybrid": _nemotron_hybrid_fair_config,
     "nemotron_hybrid_te": _nemotron_hybrid_te_config,
+    "nemotron3_nano_moe_te": _nemotron3_nano_moe_te_config,
     "kimi_mla_moe": lambda spec: _mla_moe_fair_config(spec, kimi_style=True, include_mtp=False),
     "kimi_mla_moe_te": lambda spec: _mla_moe_fair_config(
         spec, kimi_style=True, include_mtp=False, attention_impl="te"

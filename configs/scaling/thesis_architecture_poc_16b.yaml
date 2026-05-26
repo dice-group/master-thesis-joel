@@ -7,13 +7,25 @@ families:
   - generic_moe
   - qwen3_235b_a22b_moe
   - deepseek_v3_mla_moe_te
-  - nemotron_hybrid_te
+  - nemotron3_nano_moe_te
 
 tokenizer_id_by_family:
-  generic_moe: qwen3_dense_bpe_t15
-  qwen3_235b_a22b_moe: qwen3_dense_bpe_t15
-  deepseek_v3_mla_moe_te: qwen3_dense_bpe_t15
-  nemotron_hybrid_te: qwen3_dense_bpe_t15
+  generic_moe: thesis_fw2_k200_64k
+  qwen3_235b_a22b_moe: thesis_fw2_k200_64k
+  deepseek_v3_mla_moe_te: thesis_fw2_k200_64k
+  nemotron3_nano_moe_te: thesis_fw2_k200_64k
+
+external_artifacts:
+  sample_output_dir: /scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/thesis_fw2_k200_sample_tokenize/sampled
+  sampled_manifest: /scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/thesis_fw2_k200_sample_tokenize/sampled/manifest.json
+  tokenization_output_dir: /scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/thesis_fw2_k200_sample_tokenize/tokenized_megatron
+  tokenized_manifest: /scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/thesis_fw2_k200_sample_tokenize/tokenized_megatron/megatron_data_manifest.json
+  tokenizer_model: /scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/thesis_fw2_k200_tokenizer_64k_manifest/tokenizers/thesis_fw2_k200_64k/tokenizer.model
+
+artifact_checks:
+  tokenizer_type: SentencePieceTokenizer
+  tokenizer_model: /scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/thesis_fw2_k200_tokenizer_64k_manifest/tokenizers/thesis_fw2_k200_64k/tokenizer.model
+  vocab_size: 64000
 
 defaults:
   hardware: a40
@@ -51,6 +63,11 @@ defaults:
     TRITON_HOME: "/scratch/hpc-prf-merlin/shared_cache/tmp/triton_home"
   overrides:
     - mixed_precision=bf16_mixed
+    - tokenizer.tokenizer_type=SentencePieceTokenizer
+    - tokenizer.tokenizer_model=/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/thesis_fw2_k200_tokenizer_64k_manifest/tokenizers/thesis_fw2_k200_64k/tokenizer.model
+    - tokenizer.vocab_size=64000
+    - model.vocab_size=64000
+    - model.should_pad_vocab=false
     - model.transformer_impl=transformer_engine
     - model.attention_backend=auto
     - model.gradient_accumulation_fusion=true
@@ -185,14 +202,255 @@ stages:
         global_batch_size: 144
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 1}
 
-  thesis_arch_poc_600m_throughput_calibration:
-    families: [generic_moe, qwen3_235b_a22b_moe, deepseek_v3_mla_moe_te, nemotron_hybrid_te]
+  thesis_arch_poc_600m_mfu_calibration:
+    families: [generic_moe, qwen3_235b_a22b_moe, deepseek_v3_mla_moe_te, nemotron3_nano_moe_te]
     scales: [600m_active]
     gpus: [3]
     train_iters: 120
     warmup_iters: 16
     log_interval: 8
     time: "03:30:00"
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    variants:
+      - label: switch_top1_sparse_moe_600m_g3_mbs1_gbs144
+        family: generic_moe
+        micro_batch_size: 1
+        multi_gpu_micro_batch_size: 1
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *clean_moe_overrides
+      - label: switch_top1_sparse_moe_600m_g3_mbs2_gbs144
+        family: generic_moe
+        micro_batch_size: 2
+        multi_gpu_micro_batch_size: 2
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *clean_moe_overrides
+      - label: switch_top1_sparse_moe_600m_g3_mbs3_gbs144
+        family: generic_moe
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *clean_moe_overrides
+      - label: switch_top1_sparse_moe_600m_g3_mbs4_gbs144
+        family: generic_moe
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *clean_moe_overrides
+      - label: qwen_finegrained_600m_g3_mbs1_gbs144
+        family: qwen3_235b_a22b_moe
+        micro_batch_size: 1
+        multi_gpu_micro_batch_size: 1
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *qwen_clean_moe_overrides
+      - label: qwen_finegrained_600m_g3_mbs2_gbs144
+        family: qwen3_235b_a22b_moe
+        micro_batch_size: 2
+        multi_gpu_micro_batch_size: 2
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *qwen_clean_moe_overrides
+      - label: qwen_finegrained_600m_g3_mbs3_gbs144
+        family: qwen3_235b_a22b_moe
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *qwen_clean_moe_overrides
+      - label: qwen_finegrained_600m_g3_mbs4_gbs144
+        family: qwen3_235b_a22b_moe
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *qwen_clean_moe_overrides
+      - label: deepseek_mla_te_600m_g3_mbs1_gbs144
+        family: deepseek_v3_mla_moe_te
+        micro_batch_size: 1
+        multi_gpu_micro_batch_size: 1
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *deepseek_clean_moe_overrides
+      - label: deepseek_mla_te_600m_g3_mbs4_gbs144
+        family: deepseek_v3_mla_moe_te
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *deepseek_clean_moe_overrides
+      - label: deepseek_mla_te_600m_g3_mbs3_gbs144
+        family: deepseek_v3_mla_moe_te
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *deepseek_clean_moe_overrides
+      - label: deepseek_mla_te_600m_g3_mbs2_gbs144
+        family: deepseek_v3_mla_moe_te
+        micro_batch_size: 2
+        multi_gpu_micro_batch_size: 2
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *deepseek_clean_moe_overrides
+      - label: nemotron3_nano_moe_te_600m_g3_mbs1_gbs144
+        family: nemotron3_nano_moe_te
+        micro_batch_size: 1
+        multi_gpu_micro_batch_size: 1
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: &nano_clean_moe_overrides
+          - model.moe_grouped_gemm=true
+          - model.moe_permute_fusion=true
+          - model.moe_router_fusion=false
+          - model.moe_token_dispatcher_type=allgather
+          - model.moe_expert_capacity_factor=1.0
+          - model.moe_pad_expert_input_to_capacity=false
+          - model.moe_per_layer_logging=true
+          - model.moe_router_force_load_balancing=false
+          - comm_overlap.overlap_moe_expert_parallel_comm=false
+          - comm_overlap.delay_wgrad_compute=false
+      - label: nemotron3_nano_moe_te_600m_g3_mbs2_gbs144
+        family: nemotron3_nano_moe_te
+        micro_batch_size: 2
+        multi_gpu_micro_batch_size: 2
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *nano_clean_moe_overrides
+      - label: nemotron3_nano_moe_te_600m_g3_mbs3_gbs144
+        family: nemotron3_nano_moe_te
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *nano_clean_moe_overrides
+      - label: switch_top1_sparse_moe_600m_g3_mbs4_gbs144_cf075
+        family: generic_moe
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: &cf075_moe_overrides
+          - model.moe_grouped_gemm=true
+          - model.moe_permute_fusion=true
+          - model.moe_router_fusion=true
+          - model.moe_token_dispatcher_type=allgather
+          - model.moe_expert_capacity_factor=0.75
+          - model.moe_pad_expert_input_to_capacity=false
+          - model.moe_per_layer_logging=true
+          - model.moe_router_force_load_balancing=false
+          - comm_overlap.overlap_moe_expert_parallel_comm=false
+          - comm_overlap.delay_wgrad_compute=false
+      - label: switch_top1_sparse_moe_600m_g3_mbs4_gbs144_cf065
+        family: generic_moe
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: &cf065_moe_overrides
+          - model.moe_grouped_gemm=true
+          - model.moe_permute_fusion=true
+          - model.moe_router_fusion=true
+          - model.moe_token_dispatcher_type=allgather
+          - model.moe_expert_capacity_factor=0.65
+          - model.moe_pad_expert_input_to_capacity=false
+          - model.moe_per_layer_logging=true
+          - model.moe_router_force_load_balancing=false
+          - comm_overlap.overlap_moe_expert_parallel_comm=false
+          - comm_overlap.delay_wgrad_compute=false
+      - label: switch_top1_sparse_moe_600m_g3_mbs4_gbs144_cf055
+        family: generic_moe
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: &cf055_moe_overrides
+          - model.moe_grouped_gemm=true
+          - model.moe_permute_fusion=true
+          - model.moe_router_fusion=true
+          - model.moe_token_dispatcher_type=allgather
+          - model.moe_expert_capacity_factor=0.55
+          - model.moe_pad_expert_input_to_capacity=false
+          - model.moe_per_layer_logging=true
+          - model.moe_router_force_load_balancing=false
+          - comm_overlap.overlap_moe_expert_parallel_comm=false
+          - comm_overlap.delay_wgrad_compute=false
+      - label: qwen_finegrained_600m_g3_mbs4_gbs144_cf075
+        family: qwen3_235b_a22b_moe
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *cf075_moe_overrides
+      - label: qwen_finegrained_600m_g3_mbs4_gbs144_cf065
+        family: qwen3_235b_a22b_moe
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *cf065_moe_overrides
+      - label: qwen_finegrained_600m_g3_mbs4_gbs144_cf055
+        family: qwen3_235b_a22b_moe
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *cf055_moe_overrides
+      - label: deepseek_mla_te_600m_g3_mbs4_gbs144_cf075
+        family: deepseek_v3_mla_moe_te
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *cf075_moe_overrides
+      - label: deepseek_mla_te_600m_g3_mbs4_gbs144_cf065
+        family: deepseek_v3_mla_moe_te
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *cf065_moe_overrides
+      - label: deepseek_mla_te_600m_g3_mbs4_gbs144_cf055
+        family: deepseek_v3_mla_moe_te
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *cf055_moe_overrides
+      - label: nemotron3_nano_moe_te_600m_g3_mbs3_gbs144_cf075
+        family: nemotron3_nano_moe_te
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *cf075_moe_overrides
+      - label: nemotron3_nano_moe_te_600m_g3_mbs3_gbs144_cf065
+        family: nemotron3_nano_moe_te
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *cf065_moe_overrides
+      - label: nemotron3_nano_moe_te_600m_g3_mbs3_gbs144_cf055
+        family: nemotron3_nano_moe_te
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *cf055_moe_overrides
+
+  thesis_arch_poc_8b_600m:
+    families: [generic_moe, qwen3_235b_a22b_moe, deepseek_v3_mla_moe_te, nemotron3_nano_moe_te]
+    scales: [600m_active]
+    gpus: [3]
+    token_budget_tokens: 8000000000
+    warmup_iters: 128
+    log_interval: 50
+    time: "4-00:00:00"
     extra_sbatch_flags:
       - --exclude=fpga1710
     variants:
@@ -210,16 +468,17 @@ stages:
         global_batch_size: 144
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
         overrides: *qwen_clean_moe_overrides
-      - label: deepseek_mla_te_600m_g3_mbs4_gbs144
+      - label: deepseek_mla_te_600m_g3_mbs2_gbs144
         family: deepseek_v3_mla_moe_te
-        micro_batch_size: 4
-        multi_gpu_micro_batch_size: 4
-        global_batch_size: 144
-        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
-        overrides: *deepseek_clean_moe_overrides
-      - label: nemotron_hybrid_te_600m_g3_mbs2_gbs144
-        family: nemotron_hybrid_te
         micro_batch_size: 2
         multi_gpu_micro_batch_size: 2
         global_batch_size: 144
-        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1}
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *deepseek_clean_moe_overrides
+      - label: nemotron3_nano_moe_te_600m_g3_mbs2_gbs144
+        family: nemotron3_nano_moe_te
+        micro_batch_size: 2
+        multi_gpu_micro_batch_size: 2
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *nano_clean_moe_overrides
