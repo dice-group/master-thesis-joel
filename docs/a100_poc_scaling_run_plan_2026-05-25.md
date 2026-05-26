@@ -168,6 +168,17 @@ run concurrently while using at most 10 nodes. If more nodes are available, the
 parallelism can be increased because each row is an independent 4xA100 job.
 Remove `--dry-run` only after the smoke rows pass.
 
+## Follow-Up VRAM Headroom
+
+Some smaller ladder cells, especially A-tier dense or low-expert rows, may show
+low A100 40GB memory usage while still sustaining good GPU utilization and power
+draw. This is expected for the POC because the ladder configs are kept fixed and
+comparable instead of filling memory on every row.
+
+For a later systems pass, revisit rows with large VRAM headroom and test larger
+micro-batch sizes while keeping the effective token budget, global batch/LR
+policy, validation cadence, and checkpoint milestones equivalent.
+
 ## Required Before Submission
 
 - Confirm each K profile points to the intended `megatron_data_manifest.json`.
