@@ -7,6 +7,7 @@ import argparse
 import csv
 import datetime as dt
 import json
+import math
 import os
 import re
 import subprocess
@@ -67,6 +68,7 @@ class ProbeRow:
     global_batch_size: int
     micro_batch_size: int
     train_iters: int
+    token_budget_tokens: int
     warmup_iters: int
     log_interval: int
     save_interval: int
@@ -255,13 +257,23 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                     if isinstance(variant_parallel, dict):
                         parallel.update({str(k): int(v) for k, v in variant_parallel.items()})
                         parallel = _finalize_parallelism(parallel, num_gpus=num_gpus)
-                    train_iters = int(variant.get("train_iters", stage_cfg.get("train_iters", defaults.get("train_iters", 50))))
-                    warmup_iters = int(variant.get("warmup_iters", stage_cfg.get("warmup_iters", defaults.get("warmup_iters", 10))))
-                    log_interval = int(variant.get("log_interval", stage_cfg.get("log_interval", defaults.get("log_interval", 5))))
-                    save_interval = int(variant.get("save_interval", stage_cfg.get("save_interval", defaults.get("save_interval", 0))))
                     seq_length = int(variant.get("seq_length", stage_cfg.get("seq_length", defaults.get("seq_length", 4096))))
                     global_batch_size = int(variant.get("global_batch_size", stage_cfg.get("global_batch_size", defaults.get("global_batch_size", 32))))
                     micro_batch_size = int(variant.get("micro_batch_size", _micro_batch(matrix, family, scale_label, num_gpus, stage_cfg)))
+                    token_budget_tokens = int(
+                        variant.get(
+                            "token_budget_tokens",
+                            stage_cfg.get("token_budget_tokens", defaults.get("token_budget_tokens", 0)),
+                        )
+                        or 0
+                    )
+                    if token_budget_tokens > 0:
+                        train_iters = max(1, math.ceil(token_budget_tokens / max(1, global_batch_size * seq_length)))
+                    else:
+                        train_iters = int(variant.get("train_iters", stage_cfg.get("train_iters", defaults.get("train_iters", 50))))
+                    warmup_iters = int(variant.get("warmup_iters", stage_cfg.get("warmup_iters", defaults.get("warmup_iters", 10))))
+                    log_interval = int(variant.get("log_interval", stage_cfg.get("log_interval", defaults.get("log_interval", 5))))
+                    save_interval = int(variant.get("save_interval", stage_cfg.get("save_interval", defaults.get("save_interval", 0))))
                     row_run_id = scaling_run_id(family, scale_label, num_gpus)
                     if label:
                         row_run_id = f"{row_run_id}_{label}"
@@ -319,6 +331,7 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                             global_batch_size=global_batch_size,
                             micro_batch_size=max(1, micro_batch_size),
                             train_iters=train_iters,
+                            token_budget_tokens=token_budget_tokens,
                             warmup_iters=warmup_iters,
                             log_interval=log_interval,
                             save_interval=save_interval,
@@ -488,7 +501,7 @@ def _materialize_config(
                 "micro_batch_size": row.micro_batch_size,
                 "log_interval": row.log_interval,
                 "save_interval": row.save_interval,
-                "token_budget_tokens": "",
+                "token_budget_tokens": row.token_budget_tokens or "",
             },
             "eval": {
                 "eval_interval": row.train_iters,

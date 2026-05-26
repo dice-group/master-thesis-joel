@@ -1,0 +1,225 @@
+schema_version: 1
+hardware: a40
+peak_tflops_per_gpu: 149.7
+mfu_gate_pct: 30.0
+
+families:
+  - generic_moe
+  - qwen3_235b_a22b_moe
+  - deepseek_v3_mla_moe_te
+  - nemotron_hybrid_te
+
+tokenizer_id_by_family:
+  generic_moe: qwen3_dense_bpe_t15
+  qwen3_235b_a22b_moe: qwen3_dense_bpe_t15
+  deepseek_v3_mla_moe_te: qwen3_dense_bpe_t15
+  nemotron_hybrid_te: qwen3_dense_bpe_t15
+
+defaults:
+  hardware: a40
+  peak_tflops_per_gpu: 149.7
+  mfu_gate_pct: 30.0
+  seq_length: 2048
+  global_batch_size: 144
+  micro_batch_size: 1
+  warmup_iters: 16
+  log_interval: 8
+  time: "02:30:00"
+  max_gpus_per_node: 3
+  launch:
+    preflight_cuda: false
+    srun_args:
+      - --mpi=pmix
+      - --cpu-bind=none
+      - --gpu-bind=none
+    nsys_profile: true
+    nsys_output_dir: "{row_root}/runs/nsys"
+    nsys_trace: [cuda, nvtx, osrt]
+    nsys_capture_range: cudaProfilerApi
+    nsys_capture_range_end: stop
+  env:
+    BRIDGE_LOG_THROUGHPUT: "1"
+    BRIDGE_THROUGHPUT_WINDOW_SIZE: "20"
+    PROOF_GPU_MONITOR_INTERVAL_SECONDS: "10"
+    PROOF_DATASET_BUILDER_THREADS: "1"
+    PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+    NVTE_FLASH_ATTN: "0"
+    NVTE_FUSED_ATTN: "1"
+    NVTE_UNFUSED_ATTN: "0"
+    CUDA_DEVICE_MAX_CONNECTIONS: "1"
+    TRITON_CACHE_DIR: "/scratch/hpc-prf-merlin/shared_cache/tmp/triton_cache"
+    TRITON_HOME: "/scratch/hpc-prf-merlin/shared_cache/tmp/triton_home"
+  overrides:
+    - mixed_precision=bf16_mixed
+    - model.transformer_impl=transformer_engine
+    - model.attention_backend=auto
+    - model.gradient_accumulation_fusion=true
+    - model.cross_entropy_loss_fusion=false
+    - model.cuda_graph_impl=none
+    - model.apply_rope_fusion=false
+    - model.sequence_parallel=false
+    - ddp.use_distributed_optimizer=true
+    - optimizer.use_distributed_optimizer=true
+    - dist.distributed_backend=nccl
+    - logger.log_timers_to_tensorboard=false
+    - profiling.use_nsys_profiler=true
+    - profiling.profile_step_start=32
+    - profiling.profile_step_end=40
+    - profiling.profile_ranks=[0,1,2]
+    - profiling.record_shapes=true
+    - profiling.record_memory_history=false
+    - checkpoint.save=null
+    - checkpoint.save_interval=0
+    - checkpoint.async_save=false
+    - dataset.split='1,0,0'
+
+stages:
+  thesis_arch_poc_300m_smoke:
+    families: [generic_moe, qwen3_235b_a22b_moe, deepseek_v3_mla_moe_te, nemotron_hybrid_te]
+    scales: [300m]
+    gpus: [3]
+    train_iters: 96
+    warmup_iters: 16
+    log_interval: 8
+    time: "02:30:00"
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    variants:
+      - label: switch_top1_sparse_moe_300m_g3_mbs4_gbs144
+        family: generic_moe
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: &clean_moe_overrides
+          - model.moe_grouped_gemm=true
+          - model.moe_permute_fusion=true
+          - model.moe_router_fusion=true
+          - model.moe_token_dispatcher_type=allgather
+          - model.moe_expert_capacity_factor=1.0
+          - model.moe_pad_expert_input_to_capacity=false
+          - model.moe_per_layer_logging=true
+          - model.moe_router_force_load_balancing=false
+          - comm_overlap.overlap_moe_expert_parallel_comm=false
+          - comm_overlap.delay_wgrad_compute=false
+          - model.moe_router_topk=1
+      - label: qwen_finegrained_300m_g3_mbs6_gbs144
+        family: qwen3_235b_a22b_moe
+        micro_batch_size: 6
+        multi_gpu_micro_batch_size: 6
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: &qwen_clean_moe_overrides
+          - model.moe_grouped_gemm=true
+          - model.moe_permute_fusion=true
+          - model.moe_router_fusion=true
+          - model.moe_token_dispatcher_type=allgather
+          - model.moe_expert_capacity_factor=1.0
+          - model.moe_pad_expert_input_to_capacity=false
+          - model.moe_per_layer_logging=true
+          - model.moe_router_force_load_balancing=false
+          - comm_overlap.overlap_moe_expert_parallel_comm=false
+          - comm_overlap.delay_wgrad_compute=false
+          - model.moe_router_topk=4
+      - label: deepseek_mla_te_300m_g3_mbs8_gbs144
+        family: deepseek_v3_mla_moe_te
+        micro_batch_size: 8
+        multi_gpu_micro_batch_size: 8
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: &deepseek_clean_moe_overrides
+          - model.moe_grouped_gemm=true
+          - model.moe_permute_fusion=true
+          - model.moe_router_fusion=true
+          - model.moe_token_dispatcher_type=allgather
+          - model.moe_expert_capacity_factor=1.0
+          - model.moe_pad_expert_input_to_capacity=false
+          - model.moe_per_layer_logging=true
+          - model.moe_router_force_load_balancing=false
+          - comm_overlap.overlap_moe_expert_parallel_comm=false
+          - comm_overlap.delay_wgrad_compute=false
+          - model.moe_router_topk=2
+      - label: nemotron_hybrid_te_300m_g3_mbs8_gbs144
+        family: nemotron_hybrid_te
+        micro_batch_size: 8
+        multi_gpu_micro_batch_size: 8
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1}
+
+  thesis_arch_poc_16b_300m:
+    families: [generic_moe, qwen3_235b_a22b_moe, deepseek_v3_mla_moe_te, nemotron_hybrid_te]
+    scales: [300m]
+    gpus: [3]
+    token_budget_tokens: 16000000000
+    warmup_iters: 128
+    log_interval: 50
+    time: "7-00:00:00"
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    variants:
+      - label: switch_top1_sparse_moe_300m_g3_mbs4_gbs144
+        family: generic_moe
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *clean_moe_overrides
+      - label: qwen_finegrained_300m_g3_mbs6_gbs144
+        family: qwen3_235b_a22b_moe
+        micro_batch_size: 6
+        multi_gpu_micro_batch_size: 6
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *qwen_clean_moe_overrides
+      - label: deepseek_mla_te_300m_g3_mbs8_gbs144
+        family: deepseek_v3_mla_moe_te
+        micro_batch_size: 8
+        multi_gpu_micro_batch_size: 8
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *deepseek_clean_moe_overrides
+      - label: nemotron_hybrid_te_300m_g3_mbs8_gbs144
+        family: nemotron_hybrid_te
+        micro_batch_size: 8
+        multi_gpu_micro_batch_size: 8
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1}
+
+  thesis_arch_poc_600m_throughput_calibration:
+    families: [generic_moe, qwen3_235b_a22b_moe, deepseek_v3_mla_moe_te, nemotron_hybrid_te]
+    scales: [600m_active]
+    gpus: [3]
+    train_iters: 120
+    warmup_iters: 16
+    log_interval: 8
+    time: "03:30:00"
+    extra_sbatch_flags:
+      - --exclude=fpga1710
+    variants:
+      - label: switch_top1_sparse_moe_600m_g3_mbs3_gbs144
+        family: generic_moe
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *clean_moe_overrides
+      - label: qwen_finegrained_600m_g3_mbs3_gbs144
+        family: qwen3_235b_a22b_moe
+        micro_batch_size: 3
+        multi_gpu_micro_batch_size: 3
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *qwen_clean_moe_overrides
+      - label: deepseek_mla_te_600m_g3_mbs4_gbs144
+        family: deepseek_v3_mla_moe_te
+        micro_batch_size: 4
+        multi_gpu_micro_batch_size: 4
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides: *deepseek_clean_moe_overrides
+      - label: nemotron_hybrid_te_600m_g3_mbs2_gbs144
+        family: nemotron_hybrid_te
+        micro_batch_size: 2
+        multi_gpu_micro_batch_size: 2
+        global_batch_size: 144
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1}
