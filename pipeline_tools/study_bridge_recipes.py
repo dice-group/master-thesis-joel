@@ -34,12 +34,14 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 from megatron.core.activations import squared_relu
+from megatron.core.extensions.transformer_engine_spec_provider import TESpecProvider
 from megatron.core.fusions.fused_bias_dropout import get_bias_dropout_add
 from megatron.core.models.backends import LocalSpecProvider
 from megatron.core.models.gpt.gpt_layer_specs import get_gpt_layer_local_spec, get_gpt_layer_with_transformer_engine_spec
 from megatron.core.models.gpt.moe_module_specs import get_moe_module_spec_for_backend
 from megatron.core.models.hybrid import hybrid_block
 from megatron.core.models.hybrid.hybrid_block import HybridStack, HybridStackSubmodules
+from megatron.core.models.hybrid.hybrid_layer_specs import hybrid_stack_spec as te_hybrid_stack_spec
 from megatron.core.ssm import mamba_mixer as mamba_mixer_module
 from megatron.core.ssm.mamba_layer import MambaLayer, MambaLayerSubmodules
 from megatron.core.ssm.mamba_mixer import MambaMixer, MambaMixerSubmodules
@@ -488,6 +490,42 @@ def _qwen3_dense_config(spec: dict[str, int]) -> ConfigContainer:
     return _finish_qwen_tokenized_local_config(cfg)
 
 
+def _glm_dense_config(spec: dict[str, int]) -> ConfigContainer:
+    cfg = vanilla_gpt_pretrain_config()
+    cfg.model = GPTModelProvider(
+        num_layers=spec["num_layers"],
+        hidden_size=spec["hidden_size"],
+        ffn_hidden_size=spec["ffn_hidden_size"],
+        num_attention_heads=spec["num_attention_heads"],
+        num_query_groups=spec["num_query_groups"],
+        kv_channels=_kv_channels(spec),
+        vocab_size=151936,
+        seq_length=4096,
+        position_embedding_type="rope",
+        rotary_base=10000,
+        normalization="RMSNorm",
+        layernorm_epsilon=1e-6,
+        activation_func=F.silu,
+        gated_linear_unit=True,
+        add_bias_linear=False,
+        add_qkv_bias=False,
+        qk_layernorm=True,
+        hidden_dropout=0.0,
+        attention_dropout=0.0,
+        share_embeddings_and_output_weights=True,
+        should_pad_vocab=True,
+        tensor_model_parallel_size=1,
+        pipeline_model_parallel_size=1,
+        context_parallel_size=1,
+        sequence_parallel=False,
+        init_method_std=0.02,
+        transformer_impl="local",
+        cuda_graph_impl="none",
+        cross_entropy_loss_fusion=False,
+    )
+    return _finish_qwen_tokenized_local_config(cfg)
+
+
 def _qwen3_moe_fair_config(spec: dict[str, int], *, topk_key: str) -> ConfigContainer:
     return _qwen3_moe_proxy_config(
         num_layers=spec["num_layers"],
@@ -531,6 +569,11 @@ def _mamba_pattern(num_layers: int) -> str:
     return "M*" * (num_layers // 2) if num_layers % 2 == 0 else ("M*" * (num_layers // 2)) + "M"
 
 
+def _mamba_mlp_attention_pattern(num_layers: int) -> str:
+    pattern = ("M-*-" * ((num_layers + 3) // 4))[:num_layers]
+    return pattern
+
+
 def _nemotron_hybrid_fair_config(spec: dict[str, int]) -> ConfigContainer:
     cfg = vanilla_gpt_pretrain_config()
     mamba_num_heads = max(1, spec["hidden_size"] // 64)
@@ -570,14 +613,99 @@ def _nemotron_hybrid_fair_config(spec: dict[str, int]) -> ConfigContainer:
     return _finish_qwen_tokenized_local_config(cfg)
 
 
+def _nemotron_hybrid_te_config(spec: dict[str, int]) -> ConfigContainer:
+    cfg = vanilla_gpt_pretrain_config()
+    mamba_num_heads = max(1, spec["hidden_size"] // 64)
+    cfg.model = MambaModelProvider(
+        hybrid_layer_pattern=_mamba_mlp_attention_pattern(spec["num_layers"]),
+        num_layers=spec["num_layers"],
+        hidden_size=spec["hidden_size"],
+        mamba_num_heads=mamba_num_heads,
+        mamba_head_dim=64,
+        mamba_state_dim=64,
+        mamba_num_groups=math.gcd(mamba_num_heads, spec["mamba_num_groups"]),
+        kv_channels=_kv_channels(spec),
+        ffn_hidden_size=spec["ffn_hidden_size"],
+        num_attention_heads=spec["num_attention_heads"],
+        num_query_groups=spec["num_query_groups"],
+        vocab_size=151936,
+        seq_length=4096,
+        activation_func=squared_relu,
+        normalization="RMSNorm",
+        add_bias_linear=False,
+        gated_linear_unit=False,
+        position_embedding_type="none",
+        share_embeddings_and_output_weights=True,
+        make_vocab_size_divisible_by=128,
+        tensor_model_parallel_size=1,
+        pipeline_model_parallel_size=1,
+        context_parallel_size=1,
+        expert_model_parallel_size=1,
+        expert_tensor_parallel_size=1,
+        sequence_parallel=False,
+        transformer_impl="transformer_engine",
+        attention_backend="auto",
+        cuda_graph_impl="none",
+        cross_entropy_loss_fusion=False,
+        apply_rope_fusion=False,
+        mamba_stack_spec=te_hybrid_stack_spec,
+    )
+    return _finish_qwen_tokenized_local_config(cfg)
+
+
+def _mla_layer_spec_for_backend(config: ConfigContainer, backend) -> ModuleSpec:
+    layer_norm = backend.layer_norm(
+        rms_norm=config.normalization == "RMSNorm",
+        for_qk=False,
+        has_residual=True,
+    )
+    qk_norm = backend.layer_norm(rms_norm=config.normalization == "RMSNorm", for_qk=True)
+    mlp = get_moe_module_spec_for_backend(
+        backend=backend,
+        num_experts=config.num_moe_experts,
+        moe_grouped_gemm=config.moe_grouped_gemm,
+    )
+    return ModuleSpec(
+        module=TransformerLayer,
+        submodules=TransformerLayerSubmodules(
+            input_layernorm=layer_norm,
+            self_attention=ModuleSpec(
+                module=MLASelfAttention,
+                params={"attn_mask_type": AttnMaskType.causal},
+                submodules=MLASelfAttentionSubmodules(
+                    linear_q_proj=backend.column_parallel_linear(),
+                    linear_q_down_proj=backend.column_parallel_linear(),
+                    linear_q_up_proj=backend.column_parallel_linear(),
+                    linear_kv_down_proj=backend.column_parallel_linear(),
+                    linear_kv_up_proj=backend.column_parallel_linear(),
+                    core_attention=backend.core_attention(),
+                    linear_proj=backend.row_parallel_linear(),
+                    q_layernorm=qk_norm if config.qk_layernorm else IdentityOp,
+                    kv_layernorm=qk_norm if config.qk_layernorm else IdentityOp,
+                ),
+            ),
+            self_attn_bda=get_bias_dropout_add,
+            pre_mlp_layernorm=layer_norm,
+            mlp=mlp,
+            mlp_bda=get_bias_dropout_add,
+        ),
+    )
+
+
+def _te_mla_layer_spec(config: ConfigContainer) -> ModuleSpec:
+    return _mla_layer_spec_for_backend(config, TESpecProvider())
+
+
 def _mla_moe_fair_config(
     spec: dict[str, int],
     *,
     kimi_style: bool,
     include_mtp: bool,
     glm_style: bool = False,
+    attention_impl: str = "local",
 ) -> ConfigContainer:
-    bridge_gpt_provider.mtp_block_spec = _local_mtp_block_spec
+    use_te_mla = attention_impl == "te"
+    bridge_gpt_provider.mtp_block_spec = _te_mtp_block_spec if use_te_mla else _local_mtp_block_spec
     cfg = vanilla_gpt_pretrain_config()
     hidden_size = spec["hidden_size"]
     num_heads = spec["num_attention_heads"]
@@ -650,9 +778,72 @@ def _mla_moe_fair_config(
         expert_tensor_parallel_size=1,
         sequence_parallel=False,
         init_method_std=0.02,
+        transformer_impl="transformer_engine" if use_te_mla else "local",
+        transformer_layer_spec=_te_mla_layer_spec if use_te_mla else _local_mla_layer_spec,
+        attention_backend=None if use_te_mla else "unfused",
+        cuda_graph_impl="none",
+        cross_entropy_loss_fusion=False,
+        apply_rope_fusion=False,
+    )
+    return _finish_qwen_tokenized_local_config(cfg)
+
+
+def _gqa_moe_control_config(spec: dict[str, int], *, kimi_style: bool) -> ConfigContainer:
+    cfg = vanilla_gpt_pretrain_config()
+    hidden_size = spec["hidden_size"]
+    num_heads = spec["num_attention_heads"]
+    expert_ffn = spec.get("mla_moe_ffn_hidden_size", max(256, spec["ffn_hidden_size"] // 4))
+    cfg.model = GPTModelProvider(
+        num_layers=spec["num_layers"],
+        hidden_size=hidden_size,
+        ffn_hidden_size=spec["ffn_hidden_size"],
+        moe_ffn_hidden_size=expert_ffn,
+        num_attention_heads=num_heads,
+        num_query_groups=max(1, spec.get("num_query_groups", num_heads)),
+        kv_channels=_kv_channels(spec),
+        vocab_size=151936,
+        seq_length=4096,
+        position_embedding_type="rope",
+        rotary_base=10000,
+        normalization="RMSNorm",
+        layernorm_epsilon=1e-6,
+        activation_func=F.silu,
+        gated_linear_unit=True,
+        add_bias_linear=False,
+        add_qkv_bias=False,
+        qk_layernorm=kimi_style,
+        hidden_dropout=0.0,
+        attention_dropout=0.0,
+        share_embeddings_and_output_weights=True,
+        should_pad_vocab=True,
+        num_moe_experts=spec["mla_experts"],
+        moe_shared_expert_intermediate_size=spec.get(
+            "mla_shared_expert_intermediate_size",
+            max(512, spec["ffn_hidden_size"] // 2),
+        ),
+        moe_layer_freq=[0] + [1] * (spec["num_layers"] - 1),
+        moe_router_topk=spec["kimi_topk"] if kimi_style else spec["deepseek_topk"],
+        moe_router_num_groups=1,
+        moe_router_group_topk=1,
+        moe_router_pre_softmax=kimi_style,
+        moe_router_score_function="sigmoid",
+        moe_router_enable_expert_bias=True,
+        moe_router_load_balancing_type="seq_aux_loss",
+        moe_router_dtype="fp32",
+        moe_aux_loss_coeff=1e-3,
+        moe_grouped_gemm=False,
+        moe_token_dispatcher_type="allgather",
+        moe_permute_fusion=False,
+        moe_shared_expert_overlap=False,
+        moe_router_force_load_balancing=False,
+        tensor_model_parallel_size=1,
+        pipeline_model_parallel_size=1,
+        context_parallel_size=1,
+        expert_model_parallel_size=1,
+        expert_tensor_parallel_size=1,
+        sequence_parallel=False,
+        init_method_std=0.02,
         transformer_impl="local",
-        transformer_layer_spec=_local_mla_layer_spec,
-        attention_backend="unfused",
         cuda_graph_impl="none",
         cross_entropy_loss_fusion=False,
         apply_rope_fusion=False,
@@ -867,6 +1058,14 @@ def _local_mla_layer_spec(config: ConfigContainer) -> ModuleSpec:
 
 
 def _local_mtp_block_spec(config: ConfigContainer, vp_stage=None):
+    return _mtp_block_spec(config, use_transformer_engine=False, vp_stage=vp_stage)
+
+
+def _te_mtp_block_spec(config: ConfigContainer, vp_stage=None):
+    return _mtp_block_spec(config, use_transformer_engine=True, vp_stage=vp_stage)
+
+
+def _mtp_block_spec(config: ConfigContainer, *, use_transformer_engine: bool, vp_stage=None):
     if not getattr(config, "mtp_num_layers", None):
         return None
     from megatron.core.models.gpt.gpt_layer_specs import get_gpt_mtp_block_spec
@@ -878,7 +1077,12 @@ def _local_mtp_block_spec(config: ConfigContainer, vp_stage=None):
             spec = config.transformer_layer_spec(config)
     else:
         spec = config.transformer_layer_spec
-    return get_gpt_mtp_block_spec(config, spec, use_transformer_engine=False, vp_stage=vp_stage)
+    return get_gpt_mtp_block_spec(
+        config,
+        spec,
+        use_transformer_engine=use_transformer_engine,
+        vp_stage=vp_stage,
+    )
 
 
 def qwen3_600m_pretrain_config() -> ConfigContainer:
@@ -1419,14 +1623,30 @@ _SCALING_BUILDERS = {
     "dense": _generic_dense_gpt_config,
     "generic_moe": _generic_moe_gpt_config,
     "qwen3_dense": _qwen3_dense_config,
+    "glm_dense": _glm_dense_config,
     "qwen3_moe_small": lambda spec: _qwen3_moe_fair_config(spec, topk_key="qwen_moe_topk_small"),
     "qwen3_moe_large": lambda spec: _qwen3_moe_fair_config(spec, topk_key="qwen_moe_topk_large"),
     "gemma3": _gemma3_fair_config,
     "nemotron_hybrid": _nemotron_hybrid_fair_config,
+    "nemotron_hybrid_te": _nemotron_hybrid_te_config,
     "kimi_mla_moe": lambda spec: _mla_moe_fair_config(spec, kimi_style=True, include_mtp=False),
+    "kimi_mla_moe_te": lambda spec: _mla_moe_fair_config(
+        spec, kimi_style=True, include_mtp=False, attention_impl="te"
+    ),
     "deepseek_mla_moe": lambda spec: _mla_moe_fair_config(spec, kimi_style=False, include_mtp=False),
+    "deepseek_mla_moe_te": lambda spec: _mla_moe_fair_config(
+        spec, kimi_style=False, include_mtp=False, attention_impl="te"
+    ),
     "deepseek_mla_moe_mtp": lambda spec: _mla_moe_fair_config(spec, kimi_style=False, include_mtp=True),
+    "deepseek_mla_moe_mtp_te": lambda spec: _mla_moe_fair_config(
+        spec, kimi_style=False, include_mtp=True, attention_impl="te"
+    ),
+    "deepseek_gqa_moe_control": lambda spec: _gqa_moe_control_config(spec, kimi_style=False),
+    "kimi_gqa_moe_control": lambda spec: _gqa_moe_control_config(spec, kimi_style=True),
     "glm45_air_moe": lambda spec: _mla_moe_fair_config(spec, kimi_style=False, include_mtp=True, glm_style=True),
+    "glm45_air_moe_te": lambda spec: _mla_moe_fair_config(
+        spec, kimi_style=False, include_mtp=True, glm_style=True, attention_impl="te"
+    ),
 }
 
 

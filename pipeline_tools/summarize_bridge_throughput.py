@@ -25,17 +25,25 @@ MFU_RE = re.compile(r"GPU utilization:\s*(?P<mfu>[0-9.]+)MODEL_TFLOP/s/GPU")
 def _latest_train_logs(logs_root: Path) -> dict[str, Path]:
     train_root = logs_root / "train_runs"
     logs: dict[str, Path] = {}
-    if not train_root.exists():
-        return logs
-    for pattern in ("*/*.train.log", "*/*.train.slurm.log"):
-        for path in train_root.glob(pattern):
-            run_id = path.parent.name
+    if train_root.exists():
+        for pattern in ("*/*.train.log", "*/*.train.slurm.log"):
+            for path in train_root.glob(pattern):
+                run_id = path.parent.name
+                if run_id not in logs or path.stat().st_mtime > logs[run_id].stat().st_mtime:
+                    logs[run_id] = path
+    chain_root = logs_root / "chain" / "slurm"
+    if chain_root.exists():
+        for path in chain_root.glob("chain_train.*.slurm.log"):
+            match = re.match(r"chain_train\.(?P<run_id>.+?)\.\d{8}_\d{6}\.slurm\.log$", path.name)
+            run_id = match.group("run_id") if match else path.stem
             if run_id not in logs or path.stat().st_mtime > logs[run_id].stat().st_mtime:
                 logs[run_id] = path
     return logs
 
 
 def _gpu_csv_for_log(path: Path) -> Path:
+    if path.name.startswith("chain_train.") and path.name.endswith(".slurm.log"):
+        return path.with_name(path.name.removesuffix(".slurm.log") + ".gpu.csv")
     if path.name.endswith(".train.slurm.log"):
         return path.with_name(path.name.removesuffix(".train.slurm.log") + ".train.gpu.csv")
     return path.with_suffix(".gpu.csv")

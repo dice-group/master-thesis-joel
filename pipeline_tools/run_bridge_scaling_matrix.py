@@ -404,9 +404,7 @@ def _materialize_config(
 ) -> tuple[Path, str, Path]:
     config = _load_pipeline_config(config_path)
     base_profile = _resolve_profile(config, base_profile_name)
-    row_root = output_root / row.stage / row.family / row.scale_label / f"g{row.num_gpus}"
-    if row.variant_label:
-        row_root = row_root / row.variant_label
+    row_root = _row_root(output_root, row)
     profile_name = f"scaling_{row.stage}_{row.family}_{row.scale_label}_g{row.num_gpus}"
     metadata = as_metadata_row(row.family, row.scale_label)
     family_cfg = ARCHITECTURE_FAMILIES[row.family]
@@ -534,6 +532,13 @@ def _materialize_config(
     return config_out, profile_name, row_root
 
 
+def _row_root(output_root: Path, row: ProbeRow) -> Path:
+    row_root = output_root / row.stage / row.family / row.scale_label / f"g{row.num_gpus}"
+    if row.variant_label:
+        row_root = row_root / row.variant_label
+    return row_root
+
+
 def _run_pipeline(
     *,
     config_path: Path,
@@ -542,6 +547,7 @@ def _run_pipeline(
     row_root: Path,
     dry_run: bool,
     force: bool,
+    submit_chain: bool,
 ) -> int:
     cmd = [
         sys.executable,
@@ -562,6 +568,8 @@ def _run_pipeline(
         cmd.append("--dry-run")
     if force:
         cmd.extend(["--force-stage", "train"])
+    if submit_chain:
+        cmd.append("--submit-chain")
     driver_log = row_root / "scaling_driver.log"
     with driver_log.open("a", encoding="utf-8") as handle:
         handle.write(f"[{dt.datetime.now(dt.timezone.utc).isoformat()}] [CMD] {' '.join(cmd)}\n")
@@ -682,6 +690,26 @@ def _collect_results(output_root: Path) -> list[dict[str, Any]]:
         except json.JSONDecodeError:
             continue
     return rows
+
+
+def _collect_existing_rows(output_root: Path, rows: list[ProbeRow], *, parallelism: int = 1) -> list[dict[str, Any]]:
+    """Refresh probe_result.json from already-submitted row logs without resubmitting."""
+
+    def collect_row(row: ProbeRow) -> dict[str, Any]:
+        row_root = _row_root(output_root, row)
+        row_root.mkdir(parents=True, exist_ok=True)
+        metrics = _summarize(row, row_root)
+        return _write_result(row, row_root, exit_code=0, metrics=metrics)
+
+    if parallelism <= 1:
+        return [collect_row(row) for row in rows]
+
+    results: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=max(1, parallelism)) as pool:
+        futures = [pool.submit(collect_row, row) for row in rows]
+        for future in as_completed(futures):
+            results.append(future.result())
+    return results
 
 
 def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
@@ -957,6 +985,16 @@ def main() -> int:
     )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--force", action="store_true")
+    parser.add_argument(
+        "--collect-existing",
+        action="store_true",
+        help="Refresh probe_result.json/CSV summaries from existing row logs without launching pipeline.run.",
+    )
+    parser.add_argument(
+        "--submit-chain",
+        action="store_true",
+        help="Submit row train jobs via pipeline.run --submit-chain and do not wait for completion.",
+    )
     parser.add_argument("--stop-on-failure", action="store_true")
     args = parser.parse_args()
 
@@ -993,6 +1031,18 @@ def main() -> int:
     _write_csv(manifest_path, [as_metadata_row(row.family, row.scale_label) | row.__dict__ for row in rows])
     print(f"[PLAN] rows={len(rows)} manifest={manifest_path}")
 
+    if args.collect_existing:
+        results = _collect_existing_rows(output_root, rows, parallelism=max(1, int(args.parallelism)))
+        for result in sorted(results, key=lambda item: str(item.get("run_id", ""))):
+            print(
+                f"[COLLECT] {result.get('run_id', '')} "
+                f"status={result.get('status', '')} "
+                f"mfu={result.get('mean_mfu_pct_of_peak', '')}"
+            )
+        _aggregate(output_root)
+        print(f"[OK] analysis={output_root / 'analysis'}")
+        return 0
+
     rerun_statuses = {
         status.strip()
         for raw in args.rerun_status
@@ -1021,6 +1071,7 @@ def main() -> int:
             row_root=row_root,
             dry_run=args.dry_run,
             force=args.force,
+            submit_chain=args.submit_chain,
         )
         metrics = _summarize(row, row_root) if not args.dry_run else {}
         result = _write_result(row, row_root, exit_code, metrics)
