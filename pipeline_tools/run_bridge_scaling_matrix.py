@@ -365,8 +365,21 @@ def _has_override_key(overrides: list[str], key: str) -> bool:
     return any(str(item).strip().startswith(prefix) for item in overrides)
 
 
-def _render_row_template(value: str, *, row_root: Path) -> str:
-    return str(value).replace("{row_root}", str(row_root))
+def _render_row_template(value: str, *, row_root: Path, row: ProbeRow | None = None, output_root: Path | None = None) -> str:
+    rendered = str(value).replace("{row_root}", str(row_root))
+    if output_root is not None:
+        rendered = rendered.replace("{output_root_name}", output_root.name)
+    if row is not None:
+        replacements = {
+            "stage": row.stage,
+            "family": row.family,
+            "scale_label": row.scale_label,
+            "variant_label": row.variant_label,
+            "run_id": row.run_id,
+        }
+        for key, replacement in replacements.items():
+            rendered = rendered.replace(f"{{{key}}}", str(replacement))
+    return rendered
 
 
 def _gres_with_count(base_gres: str, gpus_per_node: int) -> str:
@@ -426,21 +439,27 @@ def _materialize_config(
     if isinstance(stage_env, dict):
         runtime_env.update({str(k): str(v) for k, v in stage_env.items()})
     runtime_env.update(
-        {key: _render_row_template(value, row_root=row_root) for key, value in dict(row.extra_env).items()}
+        {
+            key: _render_row_template(value, row_root=row_root, row=row, output_root=output_root)
+            for key, value in dict(row.extra_env).items()
+        }
     )
 
     training_overrides = _base_training_overrides(base_profile)
     training_overrides.extend(
-        _render_row_template(str(item), row_root=row_root)
+        _render_row_template(str(item), row_root=row_root, row=row, output_root=output_root)
         for item in defaults.get("overrides", [])
         if str(item).strip()
     )
     training_overrides.extend(
-        _render_row_template(str(item), row_root=row_root)
+        _render_row_template(str(item), row_root=row_root, row=row, output_root=output_root)
         for item in stage_cfg.get("overrides", [])
         if str(item).strip()
     )
-    training_overrides.extend(_render_row_template(item, row_root=row_root) for item in row.extra_overrides)
+    training_overrides.extend(
+        _render_row_template(item, row_root=row_root, row=row, output_root=output_root)
+        for item in row.extra_overrides
+    )
     if any(item.strip() == "profiling.use_pytorch_profiler=true" for item in training_overrides) and not _has_override_key(
         training_overrides, "logger.tensorboard_dir"
     ):
@@ -510,7 +529,12 @@ def _materialize_config(
                 "preflight_cuda": row.preflight_cuda,
                 "srun_args": list(row.srun_args),
                 "nsys_profile": row.nsys_profile,
-                "nsys_output_dir": _render_row_template(row.nsys_output_dir, row_root=row_root),
+                "nsys_output_dir": _render_row_template(
+                    row.nsys_output_dir,
+                    row_root=row_root,
+                    row=row,
+                    output_root=output_root,
+                ),
                 "nsys_trace": list(row.nsys_trace),
                 "nsys_extra_args": list(row.nsys_extra_args),
             },

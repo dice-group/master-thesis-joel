@@ -77,41 +77,86 @@ The reusable matrix stage is:
 poc_ab_e1_e4_e16_full_budget
 ```
 
+Use the GPU real-data base profiles, not the CPU sample/tokenize profiles:
+
+```text
+thesis_fw2_k001_realdata_train
+thesis_fw2_k016_realdata_train
+thesis_fw2_k050_realdata_train
+thesis_fw2_k200_realdata_train
+```
+
+All POC Slurm jobs exclude unstable nodes:
+
+```text
+--exclude=n2gpu1204,n2gpu1208,n2gpu1228
+```
+
+The full POC stage saves checkpoints and runs validation every roughly 0.5B
+tokens. This produces checkpoints/readouts at:
+
+```text
+A: 0.5B, 1B, 2B, 4B, 8B
+B: 0.5B, 1B, 2B, 4B, 8B, 16B
+```
+
+First run the two smoke stages:
+
+```bash
+python pipeline_tools/run_bridge_scaling_matrix.py \
+  --base-profile thesis_fw2_k001_realdata_train \
+  --matrix configs/scaling/noctua2_a100_thesis_switch_moe_mfu_matrix.yaml \
+  --output-root outputs/pipeline_runs/noctua2_a100_poc_smoke_k001_a_e4_20260526 \
+  --stage poc_realdata_smoke_a_e4_100 \
+  --max-gpus 4 \
+  --parallelism 1 \
+  --dry-run
+
+python pipeline_tools/run_bridge_scaling_matrix.py \
+  --base-profile thesis_fw2_k200_realdata_train \
+  --matrix configs/scaling/noctua2_a100_thesis_switch_moe_mfu_matrix.yaml \
+  --output-root outputs/pipeline_runs/noctua2_a100_poc_smoke_k200_b_e16_20260526 \
+  --stage poc_realdata_smoke_b_e16_100 \
+  --max-gpus 4 \
+  --parallelism 1 \
+  --dry-run
+```
+
 Run the same stage once per language-count data profile, with separate output
 roots:
 
 ```bash
 python pipeline_tools/run_bridge_scaling_matrix.py \
-  --base-profile thesis_fw2_k001_sample_tokenize \
+  --base-profile thesis_fw2_k001_realdata_train \
   --matrix configs/scaling/noctua2_a100_thesis_switch_moe_mfu_matrix.yaml \
-  --output-root outputs/pipeline_runs/noctua2_a100_poc_ab_k001_20260525 \
+  --output-root outputs/pipeline_runs/noctua2_a100_poc_ab_k001_20260526 \
   --stage poc_ab_e1_e4_e16_full_budget \
   --max-gpus 4 \
   --parallelism 3 \
   --dry-run
 
 python pipeline_tools/run_bridge_scaling_matrix.py \
-  --base-profile thesis_fw2_k016_sample_tokenize \
+  --base-profile thesis_fw2_k016_realdata_train \
   --matrix configs/scaling/noctua2_a100_thesis_switch_moe_mfu_matrix.yaml \
-  --output-root outputs/pipeline_runs/noctua2_a100_poc_ab_k016_20260525 \
+  --output-root outputs/pipeline_runs/noctua2_a100_poc_ab_k016_20260526 \
   --stage poc_ab_e1_e4_e16_full_budget \
   --max-gpus 4 \
   --parallelism 3 \
   --dry-run
 
 python pipeline_tools/run_bridge_scaling_matrix.py \
-  --base-profile thesis_fw2_k050_sample_tokenize \
+  --base-profile thesis_fw2_k050_realdata_train \
   --matrix configs/scaling/noctua2_a100_thesis_switch_moe_mfu_matrix.yaml \
-  --output-root outputs/pipeline_runs/noctua2_a100_poc_ab_k050_20260525 \
+  --output-root outputs/pipeline_runs/noctua2_a100_poc_ab_k050_20260526 \
   --stage poc_ab_e1_e4_e16_full_budget \
   --max-gpus 4 \
   --parallelism 2 \
   --dry-run
 
 python pipeline_tools/run_bridge_scaling_matrix.py \
-  --base-profile thesis_fw2_k200_sample_tokenize \
+  --base-profile thesis_fw2_k200_realdata_train \
   --matrix configs/scaling/noctua2_a100_thesis_switch_moe_mfu_matrix.yaml \
-  --output-root outputs/pipeline_runs/noctua2_a100_poc_ab_k200_20260525 \
+  --output-root outputs/pipeline_runs/noctua2_a100_poc_ab_k200_20260526 \
   --stage poc_ab_e1_e4_e16_full_budget \
   --max-gpus 4 \
   --parallelism 2 \
@@ -119,8 +164,9 @@ python pipeline_tools/run_bridge_scaling_matrix.py \
 ```
 
 The suggested parallelism split is 3+3+2+2 so all four language-count waves can
-run concurrently while using at most 10 nodes. Remove `--dry-run` only after
-the real tokenized data manifests and tokenizer paths are confirmed.
+run concurrently while using at most 10 nodes. If more nodes are available, the
+parallelism can be increased because each row is an independent 4xA100 job.
+Remove `--dry-run` only after the smoke rows pass.
 
 ## Required Before Submission
 
