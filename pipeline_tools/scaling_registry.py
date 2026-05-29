@@ -8,6 +8,16 @@ from typing import Any
 
 
 ARCHITECTURE_FAMILIES = {
+    "thesis_dense": {
+        "arch_key": "thesis_switch",
+        "tokenizer_id": "multilingual_sp_unigram_64k_k200_s03",
+        "builder": "thesis_dense",
+    },
+    "thesis_switch_moe": {
+        "arch_key": "thesis_switch",
+        "tokenizer_id": "multilingual_sp_unigram_64k_k200_s03",
+        "builder": "thesis_switch_moe",
+    },
     "dense_gpt": {
         "arch_key": "dense",
         "tokenizer_id": "dense_gpt2_bpe_t15",
@@ -67,6 +77,50 @@ ARCHITECTURE_FAMILIES = {
 
 
 SCALE_SPECS: dict[str, dict[str, int]] = {
+    "thesis_a": {
+        "target_active_params": 92_798_976,
+        "num_layers": 8,
+        "hidden_size": 512,
+        "ffn_hidden_size": 1536,
+        "num_attention_heads": 8,
+        "num_query_groups": 8,
+        "vocab_size": 64_000,
+        "seq_length": 2048,
+        "thesis_default_experts": 4,
+    },
+    "thesis_b": {
+        "target_active_params": 190_316_544,
+        "num_layers": 12,
+        "hidden_size": 768,
+        "ffn_hidden_size": 2304,
+        "num_attention_heads": 12,
+        "num_query_groups": 12,
+        "vocab_size": 64_000,
+        "seq_length": 2048,
+        "thesis_default_experts": 4,
+    },
+    "thesis_c": {
+        "target_active_params": 349_175_808,
+        "num_layers": 16,
+        "hidden_size": 1024,
+        "ffn_hidden_size": 3072,
+        "num_attention_heads": 16,
+        "num_query_groups": 16,
+        "vocab_size": 64_000,
+        "seq_length": 2048,
+        "thesis_default_experts": 4,
+    },
+    "thesis_d": {
+        "target_active_params": 589_824_000,
+        "num_layers": 20,
+        "hidden_size": 1280,
+        "ffn_hidden_size": 3840,
+        "num_attention_heads": 20,
+        "num_query_groups": 20,
+        "vocab_size": 64_000,
+        "seq_length": 2048,
+        "thesis_default_experts": 4,
+    },
     "100m": {
         "target_total_params": 100_000_000,
         "target_active_params": 100_000_000,
@@ -337,7 +391,16 @@ def _dense_layer_params(spec: dict[str, int], *, gated: bool, gqa: bool) -> int:
 def estimate_params(family: str, spec: dict[str, int], vocab_size: int = 128_000) -> tuple[int, int]:
     hidden = int(spec["hidden_size"])
     layers = int(spec["num_layers"])
+    vocab_size = int(spec.get("vocab_size", vocab_size))
     embedding = vocab_size * hidden
+    if family == "thesis_dense":
+        active = 2 * embedding + 13 * layers * hidden * hidden
+        return active, active
+    if family == "thesis_switch_moe":
+        experts = int(spec.get("thesis_num_experts", spec.get("thesis_default_experts", 4)))
+        total = 2 * embedding + (4 + 9 * experts) * layers * hidden * hidden
+        active = 2 * embedding + 13 * layers * hidden * hidden
+        return total, active
     if family == "dense_gpt":
         per_layer = _dense_layer_params(spec, gated=False, gqa=False)
         total = embedding + layers * per_layer
@@ -437,6 +500,10 @@ def as_metadata_row(family: str, scale_label: str) -> dict[str, Any]:
         "ffn_hidden_size",
         "num_attention_heads",
         "num_query_groups",
+        "vocab_size",
+        "seq_length",
+        "thesis_default_experts",
+        "thesis_num_experts",
         "qwen_moe_experts",
         "generic_moe_experts",
         "mla_experts",

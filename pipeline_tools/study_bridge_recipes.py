@@ -1057,6 +1057,82 @@ def pilot_switch_swiglu_pretrain_config() -> ConfigContainer:
     return cfg
 
 
+def _finish_thesis_switch_config(cfg: ConfigContainer) -> ConfigContainer:
+    cfg.tokenizer.tokenizer_type = "HuggingFaceTokenizer"
+    cfg.tokenizer.vocab_size = cfg.model.vocab_size
+    cfg.dataset.seq_length = cfg.model.seq_length
+    cfg.mixed_precision = "bf16_mixed"
+    cfg.model.bf16 = True
+    cfg.optimizer.bf16 = True
+    cfg.optimizer.use_distributed_optimizer = False
+    cfg.ddp.use_distributed_optimizer = False
+    cfg.ddp.overlap_grad_reduce = False
+    cfg.ddp.overlap_param_gather = False
+    return cfg
+
+
+def _thesis_switch_base_config(spec: dict[str, int]) -> ConfigContainer:
+    cfg = vanilla_gpt_pretrain_config()
+    cfg.model = GPTModelProvider(
+        num_layers=spec["num_layers"],
+        hidden_size=spec["hidden_size"],
+        ffn_hidden_size=spec["ffn_hidden_size"],
+        num_attention_heads=spec["num_attention_heads"],
+        num_query_groups=spec.get("num_query_groups", spec["num_attention_heads"]),
+        kv_channels=_kv_channels(spec),
+        attention_backend="auto",
+        vocab_size=spec.get("vocab_size", 64_000),
+        seq_length=spec.get("seq_length", 2048),
+        position_embedding_type="rope",
+        rotary_base=10000,
+        normalization="RMSNorm",
+        layernorm_epsilon=1e-6,
+        activation_func=F.silu,
+        gated_linear_unit=True,
+        add_bias_linear=False,
+        add_qkv_bias=False,
+        qk_layernorm=False,
+        hidden_dropout=0.0,
+        attention_dropout=0.0,
+        share_embeddings_and_output_weights=False,
+        should_pad_vocab=False,
+        tensor_model_parallel_size=1,
+        pipeline_model_parallel_size=1,
+        context_parallel_size=1,
+        expert_model_parallel_size=1,
+        expert_tensor_parallel_size=1,
+        sequence_parallel=False,
+        init_method_std=0.02,
+        transformer_impl="transformer_engine",
+        cuda_graph_impl="none",
+        cross_entropy_loss_fusion=True,
+        transformer_layer_spec=_pilot_local_layer_spec,
+    )
+    return _finish_thesis_switch_config(cfg)
+
+
+def _thesis_dense_config(spec: dict[str, int]) -> ConfigContainer:
+    return _thesis_switch_base_config(spec)
+
+
+def _thesis_switch_moe_config(spec: dict[str, int]) -> ConfigContainer:
+    cfg = _thesis_switch_base_config(spec)
+    cfg.model.num_moe_experts = spec.get("thesis_num_experts", spec.get("thesis_default_experts", 4))
+    cfg.model.moe_ffn_hidden_size = spec["ffn_hidden_size"]
+    cfg.model.moe_layer_freq = 1
+    cfg.model.moe_router_topk = 1
+    cfg.model.moe_router_pre_softmax = True
+    cfg.model.moe_router_load_balancing_type = "aux_loss"
+    cfg.model.moe_aux_loss_coeff = 0.01
+    cfg.model.moe_z_loss_coeff = 0.001
+    cfg.model.moe_token_dispatcher_type = "allgather"
+    cfg.model.moe_router_dtype = "fp32"
+    cfg.model.moe_grouped_gemm = True
+    cfg.model.moe_permute_fusion = True
+    cfg.model.moe_router_force_load_balancing = False
+    return cfg
+
+
 def _qwen3_moe_proxy_config(
     *,
     num_layers: int,
@@ -1491,6 +1567,8 @@ def _make_scaling_recipe(name: str, scale_label: str, arch_key: str, builder):
 
 
 _SCALING_BUILDERS = {
+    "thesis_dense": _thesis_dense_config,
+    "thesis_switch_moe": _thesis_switch_moe_config,
     "dense": _generic_dense_gpt_config,
     "generic_moe": _generic_moe_gpt_config,
     "qwen3_dense": _qwen3_dense_config,

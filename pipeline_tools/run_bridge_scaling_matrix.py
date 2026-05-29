@@ -53,6 +53,7 @@ class ProbeRow:
     family: str
     scale_label: str
     variant_label: str
+    num_experts: int
     num_gpus: int
     num_nodes: int
     gpus_per_node: int
@@ -202,6 +203,50 @@ def _variant_label(variant: dict[str, Any]) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", label).strip("_")
 
 
+def _override_value(overrides: list[Any], key: str) -> str | None:
+    prefix = f"{key}="
+    for item in reversed(overrides):
+        raw = str(item).strip()
+        if raw.startswith(prefix):
+            return raw.removeprefix(prefix).strip().strip("\"'")
+    return None
+
+
+def _metadata_num_experts(metadata: dict[str, Any]) -> int:
+    if "moe" not in str(metadata.get("family", "")):
+        return 0
+    return int(
+        metadata.get("qwen_moe_experts", 0)
+        or metadata.get("generic_moe_experts", 0)
+        or metadata.get("mla_experts", 0)
+        or metadata.get("thesis_num_experts", 0)
+        or metadata.get("thesis_default_experts", 0)
+    )
+
+
+def _effective_num_experts(metadata: dict[str, Any], overrides: list[Any]) -> int:
+    raw = _override_value(overrides, "model.num_moe_experts")
+    if raw:
+        try:
+            return int(raw)
+        except ValueError:
+            raise SystemExit(f"model.num_moe_experts override must be an integer, got {raw!r}") from None
+    return _metadata_num_experts(metadata)
+
+
+def _metadata_with_row_experts(metadata: dict[str, Any], num_experts: int) -> dict[str, Any]:
+    row = dict(metadata)
+    if row.get("family") == "thesis_switch_moe" and num_experts > 0:
+        hidden = int(row["hidden_size"])
+        layers = int(row["num_layers"])
+        vocab_size = int(row.get("vocab_size", 64_000))
+        embedding = vocab_size * hidden
+        row["thesis_num_experts"] = num_experts
+        row["estimated_active_params"] = 2 * embedding + 13 * layers * hidden * hidden
+        row["estimated_total_params"] = 2 * embedding + (4 + 9 * num_experts) * layers * hidden * hidden
+    return row
+
+
 def _row_excluded(matrix: dict[str, Any], *, stage: str, family: str, scale_label: str, num_gpus: int) -> bool:
     exclusions = matrix.get("exclude_rows", [])
     if not isinstance(exclusions, list):
@@ -262,12 +307,19 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                         parallel.update({str(k): int(v) for k, v in variant_parallel.items()})
                         parallel = _finalize_parallelism(parallel, num_gpus=num_gpus)
                     metadata = as_metadata_row(family, scale_label)
-                    num_experts = int(
-                        metadata.get("qwen_moe_experts", 0)
-                        or metadata.get("generic_moe_experts", 0)
-                        or metadata.get("mla_experts", 0)
-                    )
-                    if num_experts > 0 and parallel["ep"] > 1 and num_experts % parallel["ep"] != 0:
+                    expert_overrides: list[Any] = []
+                    for source in (
+                        defaults.get("overrides", []),
+                        stage_cfg.get("overrides", []),
+                        variant.get("overrides", []),
+                    ):
+                        expert_overrides.extend(_as_list(source))
+                    num_experts = _effective_num_experts(metadata, expert_overrides)
+                    if (
+                        num_experts > 0
+                        and parallel["ep"] > 1
+                        and num_experts % parallel["ep"] != 0
+                    ):
                         raise SystemExit(
                             f"Invalid expert parallelism for {family} {scale_label} on {num_gpus} GPUs: "
                             f"num_experts={num_experts} is not divisible by ep={parallel['ep']}"
@@ -304,6 +356,7 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                             family=family,
                             scale_label=scale_label,
                             variant_label=label,
+                            num_experts=num_experts,
                             num_gpus=num_gpus,
                             num_nodes=num_nodes,
                             gpus_per_node=gpus_per_node,
@@ -403,7 +456,7 @@ def _materialize_config(
     if row.variant_label:
         row_root = row_root / row.variant_label
     profile_name = f"scaling_{row.stage}_{row.family}_{row.scale_label}_g{row.num_gpus}"
-    metadata = as_metadata_row(row.family, row.scale_label)
+    metadata = _metadata_with_row_experts(as_metadata_row(row.family, row.scale_label), row.num_experts)
     family_cfg = ARCHITECTURE_FAMILIES[row.family]
     tokenizer_by_family = matrix.get("tokenizer_id_by_family", {})
     tokenizer_id = str(family_cfg["tokenizer_id"])
@@ -648,13 +701,9 @@ def _write_result(
     matrix: dict[str, Any],
 ) -> dict[str, Any]:
     metadata = as_metadata_row(row.family, row.scale_label)
+    metadata = _metadata_with_row_experts(metadata, row.num_experts)
     raw_status = _classify_failure(row_root, exit_code, metrics)
-    num_experts = int(
-        metadata.get("qwen_moe_experts", 0)
-        or metadata.get("generic_moe_experts", 0)
-        or metadata.get("mla_experts", 0)
-    )
-    if num_experts > 0 and row.expert_parallel > 1 and num_experts % row.expert_parallel != 0:
+    if row.num_experts > 0 and row.expert_parallel > 1 and row.num_experts % row.expert_parallel != 0:
         raw_status = "invalid_parallelism"
     result: dict[str, Any] = {
         **metadata,
@@ -663,6 +712,7 @@ def _write_result(
         "peak_tflops_per_gpu": _peak_tflops_per_gpu(matrix),
         "stage": row.stage,
         "variant_label": row.variant_label,
+        "num_experts": row.num_experts,
         "num_gpus": row.num_gpus,
         "num_nodes": row.num_nodes,
         "gpus_per_node": row.gpus_per_node,
@@ -995,7 +1045,13 @@ def main() -> int:
     if args.limit > 0:
         rows = rows[: args.limit]
     manifest_path = output_root / f"{args.stage}_planned_rows.csv"
-    _write_csv(manifest_path, [as_metadata_row(row.family, row.scale_label) | row.__dict__ for row in rows])
+    _write_csv(
+        manifest_path,
+        [
+            _metadata_with_row_experts(as_metadata_row(row.family, row.scale_label), row.num_experts) | row.__dict__
+            for row in rows
+        ],
+    )
     print(f"[PLAN] rows={len(rows)} manifest={manifest_path}")
 
     rerun_statuses = {
