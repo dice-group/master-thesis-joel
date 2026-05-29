@@ -5,6 +5,7 @@ __pycache__/
 .pytest_cache/
 outputs/
 logs/
+nemo_experiments/
 *.log
 _temp_eval_script.py
 configs/generated/

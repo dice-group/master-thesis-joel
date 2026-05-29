@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import faulthandler
 import inspect
 import json
 import os
@@ -26,6 +27,25 @@ import sys
 import typing
 import types
 from collections.abc import Callable
+from pathlib import Path
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+_PATH_BOOTSTRAP = [
+    _REPO_ROOT,
+    _REPO_ROOT / "external" / "Megatron-Bridge" / "src",
+    _REPO_ROOT / "external" / "Megatron-Bridge" / "3rdparty" / "Megatron-LM",
+]
+for _path in reversed(_PATH_BOOTSTRAP):
+    if _path.exists() and str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
+
+from pipeline_tools.megatron_training_import_shim import (
+    install_bridge_mamba_model_import_shim,
+    install_bridge_mimo_model_import_shim,
+    install_bridge_packed_sequence_specs_import_shim,
+    install_megatron_training_config_import_shim,
+    install_mcore_cuda_graphs_import_shim,
+)
 
 if not hasattr(typing, "override"):
     try:
@@ -37,6 +57,22 @@ if not hasattr(typing, "override"):
     typing.override = _typing_override
 
 _ENABLE_OPTIONAL_DEP_SHIMS = str(os.environ.get("PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS", "")).strip() == "1"
+_TRACE_IMPORTS = str(os.environ.get("PROOF_TRACE_BRIDGE_IMPORTS", "")).strip() == "1"
+
+
+def _trace_import(message: str) -> None:
+    if _TRACE_IMPORTS:
+        print(f"[BRIDGE_IMPORT] {message}", flush=True)
+
+
+def _cancel_import_trace_timer() -> None:
+    if _TRACE_IMPORTS:
+        faulthandler.cancel_dump_traceback_later()
+
+
+if _TRACE_IMPORTS:
+    faulthandler.enable()
+    faulthandler.dump_traceback_later(30, repeat=True)
 
 if _ENABLE_OPTIONAL_DEP_SHIMS and "modelopt.torch.distill" not in sys.modules:
     modelopt_module = types.ModuleType("modelopt")
@@ -137,10 +173,27 @@ if str(os.environ.get("PROOF_DISABLE_MEGATRON_JIT_FUSER", "")).strip() == "1":
 
     disable_jit_fuser()
 
+_trace_import("install startup shims begin")
+install_megatron_training_config_import_shim()
+install_bridge_packed_sequence_specs_import_shim()
+install_bridge_mamba_model_import_shim()
+install_bridge_mimo_model_import_shim()
+install_mcore_cuda_graphs_import_shim()
+_trace_import("install startup shims done")
+
+_trace_import("import megatron.bridge.training.config begin")
 from megatron.bridge.training.config import ConfigContainer, GPTDatasetConfig, MockGPTDatasetConfig
+_trace_import("import megatron.bridge.training.config done")
+_trace_import("import megatron.bridge.training.gpt_step begin")
 from megatron.bridge.training.gpt_step import forward_step as gpt_forward_step
+_trace_import("import megatron.bridge.training.gpt_step done")
+_trace_import("import megatron.bridge.training.pretrain begin")
 from megatron.bridge.training.pretrain import pretrain
+_trace_import("import megatron.bridge.training.pretrain done")
+_trace_import("import pipeline_tools.study_bridge_recipes begin")
 from pipeline_tools import study_bridge_recipes
+_trace_import("import pipeline_tools.study_bridge_recipes done")
+_cancel_import_trace_timer()
 
 
 DATASET_TYPES = ["llm-pretrain", "llm-pretrain-mock"]

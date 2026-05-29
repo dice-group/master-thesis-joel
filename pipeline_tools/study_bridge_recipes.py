@@ -31,6 +31,20 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
+from pipeline_tools.megatron_training_import_shim import (
+    install_bridge_mamba_model_import_shim,
+    install_bridge_mimo_model_import_shim,
+    install_bridge_packed_sequence_specs_import_shim,
+    install_megatron_training_config_import_shim,
+    install_mcore_cuda_graphs_import_shim,
+)
+
+install_megatron_training_config_import_shim()
+install_bridge_packed_sequence_specs_import_shim()
+install_bridge_mamba_model_import_shim()
+install_bridge_mimo_model_import_shim()
+install_mcore_cuda_graphs_import_shim()
+
 import torch
 import torch.nn.functional as F
 from megatron.core.activations import squared_relu
@@ -38,11 +52,6 @@ from megatron.core.fusions.fused_bias_dropout import get_bias_dropout_add
 from megatron.core.models.backends import LocalSpecProvider
 from megatron.core.models.gpt.gpt_layer_specs import get_gpt_layer_local_spec, get_gpt_layer_with_transformer_engine_spec
 from megatron.core.models.gpt.moe_module_specs import get_moe_module_spec_for_backend
-from megatron.core.models.hybrid import hybrid_block
-from megatron.core.models.hybrid.hybrid_block import HybridStack, HybridStackSubmodules
-from megatron.core.ssm import mamba_mixer as mamba_mixer_module
-from megatron.core.ssm.mamba_layer import MambaLayer, MambaLayerSubmodules
-from megatron.core.ssm.mamba_mixer import MambaMixer, MambaMixerSubmodules
 from megatron.core.tensor_parallel.layers import ColumnParallelLinear, RowParallelLinear
 from megatron.core.transformer.attention import SelfAttentionSubmodules
 from megatron.core.transformer.dot_product_attention import DotProductAttention
@@ -62,7 +71,6 @@ from megatron.core.transformer.transformer_layer import (
 )
 
 from megatron.bridge.models.gpt_provider import GPTModelProvider
-from megatron.bridge.models.mamba.mamba_provider import MambaModelProvider
 from megatron.bridge.models.mla_provider import MLAModelProvider
 from megatron.bridge.models import gpt_provider as bridge_gpt_provider
 from megatron.bridge.recipes.gpt.vanilla_gpt import vanilla_gpt_pretrain_config
@@ -596,6 +604,8 @@ def _mamba_pattern(num_layers: int) -> str:
 
 
 def _nemotron_hybrid_fair_config(spec: dict[str, int]) -> ConfigContainer:
+    from megatron.bridge.models.mamba.mamba_provider import MambaModelProvider
+
     cfg = vanilla_gpt_pretrain_config()
     mamba_num_heads = max(1, spec["hidden_size"] // 64)
     cfg.model = MambaModelProvider(
@@ -724,6 +734,12 @@ def _mla_moe_fair_config(
 
 
 def _local_mamba_hybrid_stack_spec() -> ModuleSpec:
+    from megatron.core.models.hybrid import hybrid_block
+    from megatron.core.models.hybrid.hybrid_block import HybridStack, HybridStackSubmodules
+    from megatron.core.ssm import mamba_mixer as mamba_mixer_module
+    from megatron.core.ssm.mamba_layer import MambaLayer, MambaLayerSubmodules
+    from megatron.core.ssm.mamba_mixer import MambaMixer, MambaMixerSubmodules
+
     # HybridStack currently imports TENorm directly for the final norm. In this
     # local no-TE smoke environment we patch only the module global used by the
     # study proxy instead of changing Megatron Core.
@@ -1260,6 +1276,8 @@ def nemotron_h_nano_hybrid_proxy_pretrain_config() -> ConfigContainer:
     pattern containing Mamba and attention layers. It is not a faithful
     parameter-scale replica of Nemotron Nano v2 or Nemotron 3 Nano.
     """
+    from megatron.bridge.models.mamba.mamba_provider import MambaModelProvider
+
     cfg = vanilla_gpt_pretrain_config()
     cfg.model = MambaModelProvider(
         hybrid_layer_pattern="M*M*",

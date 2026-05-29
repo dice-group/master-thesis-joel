@@ -42,6 +42,7 @@ defaults:
     BRIDGE_LOG_THROUGHPUT: "1"
     BRIDGE_THROUGHPUT_WINDOW_SIZE: "20"
     BRIDGE_MOE_TOKEN_DROP_METRICS: "1"
+    PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS: "1"
     PROOF_GPU_MONITOR_INTERVAL_SECONDS: "5"
     PROOF_DATASET_BUILDER_THREADS: "1"
     PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
@@ -49,6 +50,9 @@ defaults:
     NVTE_FUSED_ATTN: "1"
     NVTE_UNFUSED_ATTN: "0"
     CUDA_DEVICE_MAX_CONNECTIONS: "1"
+    NCCL_IB_DISABLE: "1"
+    NCCL_NET: "Socket"
+    LD_LIBRARY_PATH: "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib:${LD_LIBRARY_PATH}"
     TRITON_CACHE_DIR: "/scratch/hpc-prf-merlin/shared_cache/tmp/triton_cache_h100"
     TRITON_HOME: "/scratch/hpc-prf-merlin/shared_cache/tmp/triton_home_h100"
   overrides:
@@ -75,6 +79,9 @@ defaults:
     - ddp.use_distributed_optimizer=false
     - optimizer.use_distributed_optimizer=false
     - dataset.split='1,0,0'
+    - dataset.num_workers=0
+    - dataset.persistent_workers=false
+    - dataset.pin_memory=false
 
 micro_batch_by_family:
   thesis_dense:
