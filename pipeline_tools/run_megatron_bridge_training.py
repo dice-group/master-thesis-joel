@@ -172,9 +172,64 @@ def _srun_cmd(nnodes: int, extra_args: list[str], inner_cmd: str) -> list[str]:
         "1",
         *extra_args,
         "bash",
-        "-lc",
+        "-c",
         inner_cmd,
     ]
+
+
+def _export_runtime_env(env: dict[str, str]) -> str:
+    keys = [
+        "PATH",
+        "LD_LIBRARY_PATH",
+        "PYTHONPATH",
+        "PYTHON_EXEC",
+        "CONDA_PREFIX",
+        "CONDA_DEFAULT_ENV",
+        "CUDA_HOME",
+        "CUDA_PATH",
+        "CUDA_VISIBLE_DEVICES",
+        "MASTER_ADDR",
+        "MASTER_PORT",
+        "TRITON_CACHE_DIR",
+        "TRITON_HOME",
+        "PROOF_TRITON_CACHE_PARENT",
+    ]
+    exports = []
+    for key in keys:
+        value = str(env.get(key, "")).strip()
+        if value:
+            exports.append(f"export {key}={shlex.quote(value)}")
+    return "; ".join(exports)
+
+
+def _with_runtime_env(inner_cmd: str, env: dict[str, str]) -> str:
+    exports = _export_runtime_env(env)
+    if not exports:
+        return inner_cmd
+    return f"{exports}; {inner_cmd}"
+
+
+def _with_nsys_profile(cmd: list[str], args: argparse.Namespace, output_dir: Path) -> list[str]:
+    if not bool(args.nsys_profile):
+        return cmd
+    nsys_dir = Path(args.nsys_output_dir).resolve() if args.nsys_output_dir else output_dir / "nsys"
+    nsys_dir.mkdir(parents=True, exist_ok=True)
+    report_base = nsys_dir / "profile"
+    nsys_cmd = [
+        "nsys",
+        "profile",
+        "-s",
+        "none",
+        "-t",
+        str(args.nsys_trace or "cuda,nvtx,osrt"),
+        "--force-overwrite=true",
+        "--capture-range=cudaProfilerApi",
+        "--capture-range-end=stop",
+        "-o",
+        str(report_base),
+    ]
+    nsys_cmd.extend(str(item) for item in args.nsys_extra_arg if str(item).strip())
+    return nsys_cmd + cmd
 
 
 def _launcher_python_cmd(args: argparse.Namespace) -> list[str]:
@@ -241,6 +296,7 @@ def _run_cuda_preflight(
         if nnodes > 1:
             inner = " ".join(shlex.quote(item) for item in preflight_cmd)
             inner = f"cd {shlex.quote(str(bridge_root))} && {inner}"
+            inner = _with_runtime_env(inner, env)
             subprocess.run(
                 _srun_cmd(nnodes, srun_args, inner),
                 check=True,
@@ -283,6 +339,10 @@ def main() -> int:
     parser.add_argument("--preflight-cuda", action="store_true")
     parser.add_argument("--srun-arg", action="append", default=[])
     parser.add_argument("--extra-override", action="append", default=[])
+    parser.add_argument("--nsys-profile", action="store_true")
+    parser.add_argument("--nsys-output-dir", default="")
+    parser.add_argument("--nsys-trace", default="cuda,nvtx,osrt")
+    parser.add_argument("--nsys-extra-arg", action="append", default=[])
     args = parser.parse_args()
 
     bridge_root = Path(args.bridge_root).resolve()
@@ -360,6 +420,7 @@ def main() -> int:
         overrides_path.write_text(json.dumps(json_overrides, indent=2) + "\n", encoding="utf-8")
         cmd.extend(["--overrides-json", str(overrides_path)])
     cmd.extend(str(item) for item in args.extra_override)
+    cmd = _with_nsys_profile(cmd, args, output_dir)
 
     env = dict(os.environ)
     env["NEMO_EXPERIMENTS_DIR"] = str(output_dir / "nemo_experiments")
@@ -400,6 +461,7 @@ def main() -> int:
             for item in cmd
         )
         inner_cmd = f"cd {shlex.quote(str(bridge_root))} && {inner_cmd}"
+        inner_cmd = _with_runtime_env(inner_cmd, env)
         srun_cmd = _srun_cmd(nnodes, srun_args, inner_cmd)
         subprocess.run(srun_cmd, check=True, cwd=str(bridge_root), env=env)
     else:

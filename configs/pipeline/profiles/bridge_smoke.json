@@ -11,9 +11,12 @@
       "env": {
         "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
         "BRIDGE_SKIP_JIT_WARMUP": "1",
-        "TMPDIR": "/local/joeldag/tmp",
-        "TMP": "/local/joeldag/tmp",
-        "TEMP": "/local/joeldag/tmp"
+        "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/datasets",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/hub"
       }
     },
     "sample": {
@@ -165,9 +168,12 @@
       "env": {
         "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
         "BRIDGE_SKIP_JIT_WARMUP": "1",
-        "TMPDIR": "/local/joeldag/tmp",
-        "TMP": "/local/joeldag/tmp",
-        "TEMP": "/local/joeldag/tmp"
+        "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/datasets",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/hub"
       }
     },
     "sample": {
@@ -313,6 +319,38 @@
             "optimizer.bf16=false",
             "model.params_dtype=float32",
             "optimizer.params_dtype=float32",
+            "model.cuda_graph_impl=none",
+            "model.cross_entropy_loss_fusion=false",
+            "dist.distributed_backend=nccl",
+            "profiling.record_memory_history=false",
+            "tokenizer.tokenizer_type=HuggingFaceTokenizer",
+            "tokenizer.tokenizer_model=Qwen/Qwen3-0.6B",
+            "ddp.use_distributed_optimizer=false",
+            "optimizer.use_distributed_optimizer=false"
+          ]
+        },
+        {
+          "id": "glm_dense_proxy",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "glm_dense_scale_100m_pretrain_config",
+          "train": {
+            "train_iters": 5,
+            "global_batch_size": 4,
+            "micro_batch_size": 1,
+            "log_interval": 1
+          },
+          "eval": {
+            "eval_interval": 10,
+            "eval_iters": 1
+          },
+          "overrides": [
+            "mixed_precision=null",
+            "model.bf16=false",
+            "optimizer.bf16=false",
+            "model.params_dtype=float32",
+            "optimizer.params_dtype=float32",
+            "model.seq_length=128",
             "model.cuda_graph_impl=none",
             "model.cross_entropy_loss_fusion=false",
             "dist.distributed_backend=nccl",

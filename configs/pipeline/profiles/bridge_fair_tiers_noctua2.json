@@ -370,6 +370,12 @@
           }
         },
         {
+          "id": "glm_dense_fair_t1",
+          "train": {
+            "micro_batch_size": 4
+          }
+        },
+        {
           "id": "qwen3_30b_a3b_moe_fair_t1",
           "train": {
             "micro_batch_size": 8
@@ -401,6 +407,12 @@
         },
         {
           "id": "deepseek_v3_mla_moe_mtp_fair_t1",
+          "train": {
+            "micro_batch_size": 4
+          }
+        },
+        {
+          "id": "deepseek_v3_mla_moe_fair_t1",
           "train": {
             "micro_batch_size": 4
           }
@@ -640,6 +652,12 @@
           }
         },
         {
+          "id": "glm_dense_fair_t1",
+          "train": {
+            "micro_batch_size": 4
+          }
+        },
+        {
           "id": "qwen3_30b_a3b_moe_fair_t1",
           "train": {
             "micro_batch_size": 4
@@ -665,6 +683,12 @@
         },
         {
           "id": "deepseek_v3_mla_moe_mtp_fair_t1",
+          "train": {
+            "micro_batch_size": 4
+          }
+        },
+        {
+          "id": "deepseek_v3_mla_moe_fair_t1",
           "train": {
             "micro_batch_size": 4
           }
@@ -1077,6 +1101,12 @@
           }
         },
         {
+          "id": "glm_dense_fair_t15",
+          "train": {
+            "micro_batch_size": 1
+          }
+        },
+        {
           "id": "qwen3_30b_a3b_moe_fair_t15",
           "train": {
             "micro_batch_size": 1
@@ -1111,6 +1141,12 @@
           "train": {
             "micro_batch_size": 1
           }
+        },
+        {
+          "id": "deepseek_v3_mla_moe_fair_t15",
+          "train": {
+            "micro_batch_size": 1
+          }
         }
       ]
     },
@@ -1142,6 +1178,8 @@
     },
     "training": {
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t15_noctua2_scaling_probe_fixture/runs",
+      "launcher": "python",
+      "python_executable": "/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/pipeline_tools/python_noctua2_bridge_train.sh",
       "seq_length": 4096,
       "train": {
         "train_iters": 50,
@@ -1162,6 +1200,79 @@
       "baseline_id": "dense_gpt_fair_t1",
       "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t15_noctua2_scaling_probe_fixture/summary.csv",
       "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t15_noctua2_scaling_probe_fixture/gate.json"
+    }
+  },
+  "bridge_arch_fair_t15_a40_scaling_probe_fixture": {
+    "extends": "bridge_arch_fair_t15_noctua2_scaling_probe_fixture",
+    "output_root": "outputs/pipeline_runs/bridge_arch_fair_t15_a40_scaling_probe_fixture",
+    "logs_dir": "outputs/pipeline_runs/bridge_arch_fair_t15_a40_scaling_probe_fixture/logs",
+    "run_naming": {
+      "experiment_tag": "bridge-fair-t15-a40-scaling-probe",
+      "language_count_hint": 4
+    },
+    "executor": {
+      "type": "slurm",
+      "cuda_visible_devices": "",
+      "partition": "gpu_a40",
+      "gres": "gpu:a40:1",
+      "cpus_per_task": 32,
+      "mem": "128G",
+      "time": "04:00:00",
+      "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
+      "conda_env": "bridge-train",
+      "extra_sbatch_flags": [
+        "--qos=nocont",
+        "--signal=USR1@300"
+      ]
+    },
+    "runtime": {
+      "env": {
+        "PROOF_GPU_MONITOR_INTERVAL_SECONDS": "10",
+        "LD_LIBRARY_PATH": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/gcc/x86_64-conda-linux-gnu/13.4.0:${PROOF_PIPELINE_REPO_ROOT}/external/Megatron-Bridge/.venv/lib/python3.12/site-packages/transformer_engine/wheel_lib:${PROOF_PIPELINE_REPO_ROOT}/external/Megatron-Bridge/.venv/lib/python3.12/site-packages/nvidia/cu13/lib:${PROOF_PIPELINE_REPO_ROOT}/external/Megatron-Bridge/.venv/lib/python3.12/site-packages/nvidia/cudnn/lib:${PROOF_PIPELINE_REPO_ROOT}/external/Megatron-Bridge/.venv/lib/python3.12/site-packages/nvidia/nccl/lib:${PROOF_PIPELINE_REPO_ROOT}/external/Megatron-Bridge/.venv/lib/python3.12/site-packages/nvidia/cusparselt/lib:${LD_LIBRARY_PATH}"
+      }
+    },
+    "stage_executors": {
+      "sample": {
+        "extra_sbatch_flags": []
+      },
+      "tokenizer_train": {
+        "extra_sbatch_flags": []
+      },
+      "tokenize": {
+        "extra_sbatch_flags": []
+      },
+      "audit": {
+        "extra_sbatch_flags": []
+      },
+      "benchmark": {
+        "extra_sbatch_flags": []
+      },
+      "summary": {
+        "extra_sbatch_flags": []
+      }
+    },
+    "tokenizer_training": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t15_a40_scaling_probe_fixture/tokenizers",
+      "python_executable": "python",
+      "parallel_slurm_jobs": true
+    },
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t15_a40_scaling_probe_fixture/tokenized_megatron",
+      "python_executable": "python",
+      "parallel_slurm_jobs": true
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t15_a40_scaling_probe_fixture/runs",
+      "launcher": "python",
+      "python_executable": "python"
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t15_a40_scaling_probe_fixture/benchmarks"
+    },
+    "summary": {
+      "baseline_id": "dense_gpt_fair_t1",
+      "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t15_a40_scaling_probe_fixture/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t15_a40_scaling_probe_fixture/gate.json"
     }
   }
 }

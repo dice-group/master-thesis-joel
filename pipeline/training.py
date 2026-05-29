@@ -121,6 +121,21 @@ def _bridge_training_cmd(
     launch_cfg = _deep_merge(common.get("launch", {}), run_cfg.get("launch", {}))
     if bool(launch_cfg.get("preflight_cuda", False)):
         cmd.append("--preflight-cuda")
+    if bool(launch_cfg.get("nsys_profile", False)):
+        cmd.append("--nsys-profile")
+        nsys_output_dir = str(launch_cfg.get("nsys_output_dir", "")).strip()
+        if nsys_output_dir:
+            cmd.extend(["--nsys-output-dir", nsys_output_dir])
+        nsys_trace = launch_cfg.get("nsys_trace", [])
+        if isinstance(nsys_trace, list) and nsys_trace:
+            cmd.extend(["--nsys-trace", ",".join(str(item) for item in nsys_trace if str(item).strip())])
+        elif str(nsys_trace).strip():
+            cmd.extend(["--nsys-trace", str(nsys_trace).strip()])
+        nsys_extra_args = launch_cfg.get("nsys_extra_args", [])
+        if isinstance(nsys_extra_args, list):
+            for item in nsys_extra_args:
+                if str(item).strip():
+                    cmd.append(f"--nsys-extra-arg={item}")
     srun_args = launch_cfg.get("srun_args", [])
     if isinstance(srun_args, list):
         for item in srun_args:

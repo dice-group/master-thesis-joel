@@ -1,0 +1,1425 @@
+# Noctua2 A100 MoE optimization matrix.
+#
+# Current promoted A100 baseline, as of 2026-05-24:
+#   stage: mfu_winner_bottleneck_nextpass
+#   variant: ep2_mbs2_rope_bias_norm_fusions
+#   config: 1b3, TP1/PP1/CP1/EP2/ETP1, DP4/EDP2, MBS2, GBS192,
+#           8 experts, topk1, capacity_factor=1.0, TE fused CE,
+#           CUDA_DEVICE_MAX_CONNECTIONS=8, overlap+delay-wgrad enabled,
+#           RoPE/bias-dropout/persistent-norm/masked-softmax fusions enabled
+#   result: 114.56 TFLOP/s/GPU, 36.72% A100 MFU on 4x A100 40GB
+#   prior baseline: 107.09 TFLOP/s/GPU, 34.32% MFU without the extra fusions
+#   MBS3 reached a parsed 36.75% MFU partial result but OOMed late in the
+#   output projection/logits path, so it is not promoted on 40GB A100.
+#
+# A40 low-capacity winners are not promoted here by default. The fixed A100
+# quality sweep keeps cf=0.75/1.0/1.25 only; cf=0.75 is useful as a speed
+# diagnostic, but rejected for real pretraining unless real-corpus drop/loss
+# metrics later prove it safe.
+schema_version: 1
+hardware: a100
+peak_tflops_per_gpu: 312.0
+mfu_gate_pct: 30.0
+
+families:
+  - qwen3_235b_a22b_moe
+
+tokenizer_id_by_family:
+  qwen3_235b_a22b_moe: qwen3
+
+defaults:
+  hardware: a100
+  peak_tflops_per_gpu: 312.0
+  mfu_gate_pct: 30.0
+  seq_length: 4096
+  global_batch_size: 96
+  micro_batch_size: 2
+  warmup_iters: 20
+  log_interval: 5
+  time: "02:00:00"
+  max_gpus_per_node: 4
+  launch:
+    preflight_cuda: false
+    srun_args:
+      - --mpi=pmix
+      - --cpu-bind=none
+      - --gpu-bind=none
+  env:
+    BRIDGE_LOG_THROUGHPUT: "1"
+    BRIDGE_THROUGHPUT_WINDOW_SIZE: "20"
+    PYTHON_EXEC: "/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/pipeline_tools/python_noctua2_bridge_train.sh"
+    PROOF_GPU_MONITOR_INTERVAL_SECONDS: "5"
+    PROOF_DATASET_BUILDER_THREADS: "1"
+    PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+    NVTE_FLASH_ATTN: "0"
+    NVTE_FUSED_ATTN: "1"
+    NVTE_UNFUSED_ATTN: "0"
+    CUDA_DEVICE_MAX_CONNECTIONS: "8"
+    TRITON_CACHE_DIR: "/scratch/hpc-prf-merlin/shared_cache/tmp/triton_cache_a100"
+    TRITON_HOME: "/scratch/hpc-prf-merlin/shared_cache/tmp/triton_home_a100"
+  overrides:
+    - mixed_precision=bf16_mixed
+    - model.transformer_impl=transformer_engine
+    - model.attention_backend=auto
+    - model.masked_softmax_fusion=false
+    - model.cross_entropy_loss_fusion=true
+    - model.gradient_accumulation_fusion=true
+    - model.cuda_graph_impl=none
+    - model.moe_grouped_gemm=true
+    - model.moe_permute_fusion=true
+    - model.moe_router_fusion=true
+    - model.moe_token_dispatcher_type=alltoall
+    - model.moe_router_topk=1
+    - model.moe_router_pre_softmax=true
+    - model.moe_shared_expert_overlap=false
+    - dist.distributed_backend=nccl
+    - profiling.record_memory_history=false
+    - checkpoint.save=null
+    - checkpoint.save_interval=0
+    - checkpoint.async_save=false
+    - ddp.use_distributed_optimizer=false
+    - optimizer.use_distributed_optimizer=false
+    - dataset.split='1,0,0'
+
+parallelism_overrides:
+  qwen3_235b_a22b_moe: {tp: 1, pp: 1, cp: 1, ep: 1}
+  qwen3_235b_a22b_moe:3: {tp: 1, pp: 1, cp: 1, ep: 3}
+  qwen3_235b_a22b_moe:4: {tp: 1, pp: 1, cp: 1, ep: 4}
+  qwen3_235b_a22b_moe:8: {tp: 1, pp: 1, cp: 1, ep: 4}
+
+stages:
+  ep4_parity_first:
+    families: [qwen3_235b_a22b_moe]
+    scales: [600m_active]
+    gpus: [4]
+    train_iters: 80
+    warmup_iters: 16
+    log_interval: 8
+    time: "02:00:00"
+    variants:
+      - label: ep4_g4_overlap
+        gpus: [4]
+        global_batch_size: 96
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: ep4_g4_no_overlap_control
+        gpus: [4]
+        global_batch_size: 96
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+
+  a40_parity_first:
+    families: [qwen3_235b_a22b_moe]
+    scales: [600m_active]
+    gpus: [3]
+    train_iters: 80
+    warmup_iters: 16
+    log_interval: 8
+    time: "02:00:00"
+    variants:
+      - label: ep3_g3_a40_winner_exact
+        gpus: [3]
+        global_batch_size: 72
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 3}
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: ep3_g3_no_overlap_control
+        gpus: [3]
+        global_batch_size: 72
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 3}
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+
+  single_node_ep_layout:
+    families: [qwen3_235b_a22b_moe]
+    scales: [600m_active]
+    gpus: [1, 4]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 5
+    time: "02:00:00"
+    variants:
+      - label: ep1_g1_local_moe_diag
+        gpus: [1]
+        global_batch_size: 24
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1}
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+      - label: ep1_dp4_g4_comm_free_diag
+        gpus: [4]
+        global_batch_size: 96
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1}
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+      - label: ep2_dp2_g4_overlap
+        gpus: [4]
+        global_batch_size: 96
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: ep4_g4_overlap
+        gpus: [4]
+        global_batch_size: 96
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+
+  microbatch_headroom:
+    families: [qwen3_235b_a22b_moe]
+    scales: [600m_active]
+    gpus: [4]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 5
+    time: "02:00:00"
+    variants:
+      - label: ep4_g4_mbs2_gbs96
+        gpus: [4]
+        global_batch_size: 96
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: ep4_g4_mbs3_gbs144
+        gpus: [4]
+        global_batch_size: 144
+        micro_batch_size: 3
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: ep4_g4_mbs3_gbs144_no_overlap
+        gpus: [4]
+        global_batch_size: 144
+        micro_batch_size: 3
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+      - label: ep4_g4_mbs4_gbs192
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: ep4_g4_mbs4_gbs192_no_overlap
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+      - label: ep2_dp2_g4_mbs4_gbs192
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2}
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+
+  ep1_replication_probe:
+    families: [qwen3_235b_a22b_moe]
+    scales: [600m_active]
+    gpus: [4]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 5
+    time: "02:00:00"
+    overrides:
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.overlap_moe_expert_parallel_comm=false
+      - model.delay_wgrad_compute=false
+      - model.moe_shared_expert_overlap=false
+    variants:
+      - label: ep1_dp4_mbs2_gbs96
+        gpus: [4]
+        global_batch_size: 96
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: ep1_dp4_mbs3_gbs144
+        gpus: [4]
+        global_batch_size: 144
+        micro_batch_size: 3
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: ep1_dp4_mbs3_gbs144_distopt
+        gpus: [4]
+        global_batch_size: 144
+        micro_batch_size: 3
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+      - label: ep1_dp4_mbs2_gbs96_pytorch_allranks
+        gpus: [4]
+        train_iters: 45
+        global_batch_size: 96
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=25
+          - profiling.profile_step_end=28
+          - profiling.profile_ranks=[0,1,2,3]
+          - profiling.pytorch_profiler_collect_shapes=false
+          - profiling.pytorch_profiler_collect_callstack=false
+          - profiling.record_memory_history=false
+
+  ep1_profile_diagnostics:
+    families: [qwen3_235b_a22b_moe]
+    scales: [600m_active]
+    gpus: [4]
+    train_iters: 45
+    warmup_iters: 20
+    log_interval: 5
+    global_batch_size: 96
+    micro_batch_size: 2
+    time: "02:00:00"
+    overrides:
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.overlap_moe_expert_parallel_comm=false
+      - model.delay_wgrad_compute=false
+      - model.moe_shared_expert_overlap=false
+    variants:
+      - label: ep1_mbs2_pytorch_allranks
+        gpus: [4]
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=25
+          - profiling.profile_step_end=28
+          - profiling.profile_ranks=[0,1,2,3]
+          - profiling.pytorch_profiler_collect_shapes=false
+          - profiling.pytorch_profiler_collect_callstack=false
+          - profiling.record_memory_history=false
+
+  cuda_connections_overlap:
+    families: [qwen3_235b_a22b_moe]
+    scales: [600m_active]
+    gpus: [4]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 5
+    global_batch_size: 144
+    micro_batch_size: 3
+    time: "02:00:00"
+    variants:
+      - label: ep4_conn1
+        gpus: [4]
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "1"
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: ep4_conn8
+        gpus: [4]
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "8"
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: ep4_conn32
+        gpus: [4]
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "32"
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+
+  profiling_diagnostics:
+    families: [qwen3_235b_a22b_moe]
+    scales: [600m_active]
+    gpus: [4]
+    train_iters: 45
+    warmup_iters: 20
+    log_interval: 5
+    global_batch_size: 144
+    micro_batch_size: 3
+    time: "02:00:00"
+    variants:
+      - label: ep4_mbs3_overlap_timers_l2
+        gpus: [4]
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+        overrides:
+          - logger.timing_log_level=2
+          - logger.timing_log_option=minmax
+          - logger.log_timers_to_tensorboard=false
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: ep4_mbs3_overlap_pytorch_allranks
+        gpus: [4]
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=25
+          - profiling.profile_step_end=28
+          - profiling.profile_ranks=[0,1,2,3]
+          - profiling.pytorch_profiler_collect_shapes=false
+          - profiling.pytorch_profiler_collect_callstack=false
+          - profiling.record_memory_history=false
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: ep4_mbs3_no_overlap_pytorch_allranks
+        gpus: [4]
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=25
+          - profiling.profile_step_end=28
+          - profiling.profile_ranks=[0,1,2,3]
+          - profiling.pytorch_profiler_collect_shapes=false
+          - profiling.pytorch_profiler_collect_callstack=false
+          - profiling.record_memory_history=false
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+
+  expert_count_balance:
+    families: [qwen3_235b_a22b_moe]
+    scales: [600m_active]
+    gpus: [4]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 5
+    global_batch_size: 144
+    micro_batch_size: 3
+    time: "02:00:00"
+    variants:
+      - label: experts4_ep4_control
+        gpus: [4]
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+        overrides:
+          - model.num_moe_experts=4
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: experts8_ep4
+        gpus: [4]
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+        overrides:
+          - model.num_moe_experts=8
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: experts12_ep4
+        gpus: [4]
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+        overrides:
+          - model.num_moe_experts=12
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+
+  ep1_memory_nextpass:
+    families: [qwen3_235b_a22b_moe]
+    scales: [600m_active]
+    gpus: [4]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 10
+    time: "02:00:00"
+    overrides:
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=native
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_shared_expert_overlap=false
+      - model.overlap_moe_expert_parallel_comm=false
+      - model.delay_wgrad_compute=false
+      - profiling.use_pytorch_profiler=false
+      - profiling.record_memory_history=false
+    variants:
+      - label: ep1_tp1_mbs3_dropless_native_ce
+        gpus: [4]
+        global_batch_size: 144
+        micro_batch_size: 3
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - model.moe_expert_capacity_factor=null
+      - label: ep1_tp1_mbs3_cap100_native_ce
+        gpus: [4]
+        global_batch_size: 144
+        micro_batch_size: 3
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - model.moe_expert_capacity_factor=1.0
+      - label: ep1_tp1_mbs3_cap125_native_ce
+        gpus: [4]
+        global_batch_size: 144
+        micro_batch_size: 3
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - model.moe_expert_capacity_factor=1.25
+      - label: ep1_tp2_sp_mbs3_cap100_native_ce
+        gpus: [4]
+        global_batch_size: 144
+        micro_batch_size: 3
+        parallelism: {tp: 2, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - model.sequence_parallel=true
+          - model.moe_expert_capacity_factor=1.0
+      - label: ep1_tp2_sp_mbs3_cap125_native_ce
+        gpus: [4]
+        global_batch_size: 144
+        micro_batch_size: 3
+        parallelism: {tp: 2, pp: 1, cp: 1, ep: 1, etp: 1}
+        overrides:
+          - model.sequence_parallel=true
+          - model.moe_expert_capacity_factor=1.25
+      - label: ep2_dp2_mbs3_cap100_native_ce
+        gpus: [4]
+        global_batch_size: 144
+        micro_batch_size: 3
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.moe_expert_capacity_factor=1.0
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+
+  ep2_profile_nextpass:
+    families: [qwen3_235b_a22b_moe]
+    scales: [600m_active]
+    gpus: [4]
+    train_iters: 45
+    warmup_iters: 20
+    log_interval: 5
+    time: "02:00:00"
+    overrides:
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=native
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_shared_expert_overlap=false
+      - model.moe_expert_capacity_factor=1.0
+      - model.overlap_moe_expert_parallel_comm=true
+      - model.delay_wgrad_compute=true
+      - profiling.record_memory_history=false
+    variants:
+      - label: ep2_dp2_mbs3_cap100_pytorch_allranks
+        gpus: [4]
+        global_batch_size: 144
+        micro_batch_size: 3
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=25
+          - profiling.profile_step_end=28
+          - profiling.profile_ranks=[0,1,2,3]
+          - profiling.pytorch_profiler_collect_shapes=false
+          - profiling.pytorch_profiler_collect_callstack=false
+
+  ep2_mbs4_expert_nextpass:
+    families: [qwen3_235b_a22b_moe]
+    scales: [600m_active]
+    gpus: [4]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 10
+    time: "02:00:00"
+    overrides:
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=native
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_shared_expert_overlap=false
+      - model.overlap_moe_expert_parallel_comm=true
+      - model.delay_wgrad_compute=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.record_memory_history=false
+    variants:
+      - label: ep2_mbs4_experts12_cap100
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.num_moe_experts=12
+          - model.moe_expert_capacity_factor=1.0
+      - label: ep2_mbs4_experts12_cap125
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.num_moe_experts=12
+          - model.moe_expert_capacity_factor=1.25
+      - label: ep2_mbs4_experts12_cap150
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.num_moe_experts=12
+          - model.moe_expert_capacity_factor=1.5
+      - label: ep2_mbs4_experts8_cap100
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.num_moe_experts=8
+          - model.moe_expert_capacity_factor=1.0
+      - label: ep2_mbs4_experts8_cap125
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.num_moe_experts=8
+          - model.moe_expert_capacity_factor=1.25
+      - label: ep2_mbs4_experts8_cap150
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.num_moe_experts=8
+          - model.moe_expert_capacity_factor=1.5
+      - label: ep2_mbs4_experts6_cap100
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.num_moe_experts=6
+          - model.moe_expert_capacity_factor=1.0
+      - label: ep2_mbs4_experts6_cap125
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.num_moe_experts=6
+          - model.moe_expert_capacity_factor=1.25
+      - label: ep2_mbs4_experts6_cap150
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 4
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.num_moe_experts=6
+          - model.moe_expert_capacity_factor=1.5
+
+  larger_gemm_nextpass:
+    families: [qwen3_235b_a22b_moe]
+    scales: [1b3]
+    gpus: [4]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 10
+    time: "02:00:00"
+    overrides:
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=native
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_expert_capacity_factor=1.0
+      - model.moe_shared_expert_overlap=false
+      - model.overlap_moe_expert_parallel_comm=true
+      - model.delay_wgrad_compute=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.record_memory_history=false
+    variants:
+      - label: ep2_mbs1_experts12_cap100
+        gpus: [4]
+        global_batch_size: 96
+        micro_batch_size: 1
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.num_moe_experts=12
+      - label: ep2_mbs2_experts12_cap100
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.num_moe_experts=12
+      - label: ep2_mbs2_experts8_cap100
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.num_moe_experts=8
+      - label: ep2_mbs3_experts8_cap100
+        gpus: [4]
+        global_batch_size: 288
+        micro_batch_size: 3
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.num_moe_experts=8
+
+  mfu_stability_nextpass:
+    families: [qwen3_235b_a22b_moe]
+    scales: [1b3]
+    gpus: [4]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 10
+    time: "02:00:00"
+    overrides:
+      - model.cross_entropy_loss_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_expert_capacity_factor=1.0
+      - model.moe_shared_expert_overlap=false
+      - model.overlap_moe_expert_parallel_comm=true
+      - model.delay_wgrad_compute=true
+      - model.num_moe_experts=8
+      - profiling.use_pytorch_profiler=false
+      - profiling.record_memory_history=false
+    variants:
+      - label: ep2_mbs2_experts8_cap100_te_ce
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.cross_entropy_fusion_impl=te
+      - label: tp2_sp_ep2_mbs2_experts8_cap100_native_ce
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 2, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.cross_entropy_fusion_impl=native
+      - label: tp2_sp_ep2_mbs2_experts8_cap100_te_ce
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 2, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.cross_entropy_fusion_impl=te
+
+  mfu_winner_mbs3_probe:
+    families: [qwen3_235b_a22b_moe]
+    scales: [1b3]
+    gpus: [4]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 10
+    time: "02:00:00"
+    overrides:
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_token_dispatcher_type=alltoall
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_expert_capacity_factor=1.0
+      - model.moe_shared_expert_overlap=false
+      - model.overlap_moe_expert_parallel_comm=true
+      - model.delay_wgrad_compute=true
+      - model.num_moe_experts=8
+      - profiling.use_pytorch_profiler=false
+      - profiling.record_memory_history=false
+    variants:
+      - label: ep2_mbs3_experts8_cap100_te_ce
+        gpus: [4]
+        global_batch_size: 288
+        micro_batch_size: 3
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+
+  mfu_winner_comm_nextpass:
+    families: [qwen3_235b_a22b_moe]
+    scales: [1b3]
+    gpus: [4]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 10
+    time: "02:00:00"
+    overrides:
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_token_dispatcher_type=alltoall
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_expert_capacity_factor=1.0
+      - model.moe_shared_expert_overlap=false
+      - model.num_moe_experts=8
+      - model.use_te_rng_tracker=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.record_memory_history=false
+    variants:
+      - label: ep2_mbs2_conn1_overlap_delay
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "1"
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: ep2_mbs2_conn8_overlap_delay
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "8"
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: ep2_mbs2_conn32_overlap_delay
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "32"
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: ep2_mbs2_conn1_no_overlap
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "1"
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+      - label: ep2_mbs2_conn8_no_overlap
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "8"
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+
+  mfu_winner_cuda_graph_nextpass:
+    families: [qwen3_235b_a22b_moe]
+    scales: [1b3]
+    gpus: [4]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 10
+    time: "02:00:00"
+    overrides:
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_token_dispatcher_type=alltoall
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_expert_capacity_factor=1.0
+      - model.moe_shared_expert_overlap=false
+      - model.num_moe_experts=8
+      - model.use_te_rng_tracker=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.record_memory_history=false
+    variants:
+      - label: ep2_mbs2_attn_cuda_graph_overlap_delay
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.cuda_graph_impl=transformer_engine
+          - model.cuda_graph_scope=attn
+          - model.cuda_graph_warmup_steps=5
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: ep2_mbs2_attn_cuda_graph_no_overlap
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.cuda_graph_impl=transformer_engine
+          - model.cuda_graph_scope=attn
+          - model.cuda_graph_warmup_steps=5
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+
+  mfu_winner_cuda_graph_extended:
+    families: [qwen3_235b_a22b_moe]
+    scales: [1b3]
+    gpus: [4]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 10
+    time: "02:00:00"
+    overrides:
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_token_dispatcher_type=alltoall
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_expert_capacity_factor=1.0
+      - model.moe_shared_expert_overlap=false
+      - model.num_moe_experts=8
+      - model.use_te_rng_tracker=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.record_memory_history=false
+    variants:
+      - label: ep2_mbs2_attn_router_cuda_graph_overlap_delay
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.cuda_graph_impl=transformer_engine
+          - model.cuda_graph_scope=attn,moe_router
+          - model.cuda_graph_warmup_steps=5
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: ep2_mbs2_full_cuda_graph_no_overlap
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.cuda_graph_impl=transformer_engine
+          - model.cuda_graph_scope=full
+          - model.cuda_graph_warmup_steps=5
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+
+  mfu_winner_bottleneck_nextpass:
+    families: [qwen3_235b_a22b_moe]
+    scales: [1b3]
+    gpus: [4]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 10
+    time: "02:00:00"
+    overrides:
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_token_dispatcher_type=alltoall
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_expert_capacity_factor=1.0
+      - model.moe_shared_expert_overlap=false
+      - model.num_moe_experts=8
+      - model.overlap_moe_expert_parallel_comm=true
+      - model.delay_wgrad_compute=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.record_memory_history=false
+    variants:
+      - label: ep2_mbs2_explicit_fused_attn
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          NVTE_FLASH_ATTN: "0"
+          NVTE_FUSED_ATTN: "1"
+          NVTE_UNFUSED_ATTN: "0"
+        overrides:
+          - model.attention_backend=fused
+      - label: ep2_mbs2_flash_attn_backend
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          NVTE_FLASH_ATTN: "1"
+          NVTE_FUSED_ATTN: "0"
+          NVTE_UNFUSED_ATTN: "0"
+        overrides:
+          - model.attention_backend=flash
+      - label: ep2_mbs2_rope_bias_norm_fusions
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.apply_rope_fusion=true
+          - model.bias_dropout_fusion=true
+          - model.persist_layer_norm=true
+          - model.masked_softmax_fusion=true
+      - label: ep2_mbs2_moe_ffn4096
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.ffn_hidden_size=4096
+          - model.moe_ffn_hidden_size=4096
+
+  mfu_winner_profile:
+    families: [qwen3_235b_a22b_moe]
+    scales: [1b3]
+    gpus: [4]
+    train_iters: 45
+    warmup_iters: 20
+    log_interval: 5
+    time: "02:00:00"
+    overrides:
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_token_dispatcher_type=alltoall
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_expert_capacity_factor=1.0
+      - model.moe_shared_expert_overlap=false
+      - model.overlap_moe_expert_parallel_comm=true
+      - model.delay_wgrad_compute=true
+      - model.num_moe_experts=8
+      - profiling.record_memory_history=false
+    variants:
+      - label: ep2_mbs2_conn8_overlap_delay_pytorch_allranks
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=25
+          - profiling.profile_step_end=28
+          - profiling.profile_ranks=[0,1,2,3]
+          - profiling.pytorch_profiler_collect_shapes=false
+          - profiling.pytorch_profiler_collect_callstack=false
+
+  mfu_winner_fusion_profile:
+    families: [qwen3_235b_a22b_moe]
+    scales: [1b3]
+    gpus: [4]
+    train_iters: 45
+    warmup_iters: 20
+    log_interval: 5
+    time: "02:00:00"
+    overrides:
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_token_dispatcher_type=alltoall
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_expert_capacity_factor=1.0
+      - model.moe_shared_expert_overlap=false
+      - model.overlap_moe_expert_parallel_comm=true
+      - model.delay_wgrad_compute=true
+      - model.num_moe_experts=8
+      - model.apply_rope_fusion=true
+      - model.bias_dropout_fusion=true
+      - model.persist_layer_norm=true
+      - model.masked_softmax_fusion=true
+      - profiling.record_memory_history=false
+    variants:
+      - label: ep2_mbs2_rope_bias_norm_fusions_pytorch_allranks
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - profiling.use_pytorch_profiler=true
+          - profiling.profile_step_start=25
+          - profiling.profile_step_end=28
+          - profiling.profile_ranks=[0,1,2,3]
+          - profiling.pytorch_profiler_collect_shapes=false
+          - profiling.pytorch_profiler_collect_callstack=false
+
+  mfu_winner_fusion_comm_nextpass:
+    families: [qwen3_235b_a22b_moe]
+    scales: [1b3]
+    gpus: [4]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 10
+    time: "02:00:00"
+    overrides:
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_token_dispatcher_type=alltoall
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_expert_capacity_factor=1.0
+      - model.moe_shared_expert_overlap=false
+      - model.num_moe_experts=8
+      - model.apply_rope_fusion=true
+      - model.bias_dropout_fusion=true
+      - model.persist_layer_norm=true
+      - model.masked_softmax_fusion=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.record_memory_history=false
+    variants:
+      - label: ep2_mbs2_fusions_conn1_overlap_delay
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "1"
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: ep2_mbs2_fusions_conn32_overlap_delay
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "32"
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: ep2_mbs2_fusions_conn8_no_overlap
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "8"
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+
+  mfu_winner_capacity_quality_validation:
+    families: [qwen3_235b_a22b_moe]
+    scales: [1b3]
+    gpus: [4]
+    train_iters: 200
+    warmup_iters: 20
+    log_interval: 10
+    eval_interval: 50
+    eval_iters: 5
+    time: "03:00:00"
+    env:
+      BRIDGE_MOE_TOKEN_DROP_METRICS: "1"
+    overrides:
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_token_dispatcher_type=alltoall
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_shared_expert_overlap=false
+      - model.overlap_moe_expert_parallel_comm=true
+      - model.delay_wgrad_compute=true
+      - model.num_moe_experts=8
+      - model.apply_rope_fusion=true
+      - model.bias_dropout_fusion=true
+      - model.persist_layer_norm=true
+      - model.masked_softmax_fusion=true
+      - dataset.split='95,5,0'
+      - dataset.num_workers=0
+      - dataset.persistent_workers=false
+      - logger.log_timers_to_tensorboard=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.record_memory_history=false
+    variants:
+      - label: ep2_mbs2_experts8_top1_cf100_quality
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.moe_expert_capacity_factor=1.0
+      - label: ep2_mbs2_experts8_top1_cf125_quality
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.moe_expert_capacity_factor=1.25
+      - label: ep2_mbs2_experts8_top1_cf075_quality
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        overrides:
+          - model.moe_expert_capacity_factor=0.75
+
+  mfu_winner_rank_placement_nextpass:
+    families: [qwen3_235b_a22b_moe]
+    scales: [1b3]
+    gpus: [4]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 10
+    time: "02:00:00"
+    overrides:
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_token_dispatcher_type=alltoall
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_expert_capacity_factor=1.0
+      - model.moe_shared_expert_overlap=false
+      - model.overlap_moe_expert_parallel_comm=true
+      - model.delay_wgrad_compute=true
+      - model.num_moe_experts=8
+      - model.apply_rope_fusion=true
+      - model.bias_dropout_fusion=true
+      - model.persist_layer_norm=true
+      - model.masked_softmax_fusion=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.record_memory_history=false
+    variants:
+      - label: ep2_mbs2_rank_order_0123_pairs_01_23
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_VISIBLE_DEVICES: "0,1,2,3"
+      - label: ep2_mbs2_rank_order_0213_pairs_02_13
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_VISIBLE_DEVICES: "0,2,1,3"
+      - label: ep2_mbs2_rank_order_0312_pairs_03_12
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_VISIBLE_DEVICES: "0,3,1,2"
+
+  mfu_winner_dropless_quality_validation:
+    families: [qwen3_235b_a22b_moe]
+    scales: [1b3]
+    gpus: [4]
+    train_iters: 200
+    warmup_iters: 20
+    log_interval: 10
+    eval_interval: 50
+    eval_iters: 5
+    time: "03:00:00"
+    env:
+      BRIDGE_MOE_TOKEN_DROP_METRICS: "1"
+    overrides:
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_token_dispatcher_type=alltoall
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_expert_capacity_factor=null
+      - model.moe_shared_expert_overlap=false
+      - model.overlap_moe_expert_parallel_comm=true
+      - model.delay_wgrad_compute=true
+      - model.num_moe_experts=8
+      - model.apply_rope_fusion=true
+      - model.bias_dropout_fusion=true
+      - model.persist_layer_norm=true
+      - model.masked_softmax_fusion=true
+      - dataset.split='95,5,0'
+      - dataset.num_workers=0
+      - dataset.persistent_workers=false
+      - logger.log_timers_to_tensorboard=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.record_memory_history=false
+    variants:
+      - label: ep2_mbs2_experts8_top1_dropless_quality
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+
+  mfu_winner_nccl_proto_nextpass:
+    families: [qwen3_235b_a22b_moe]
+    scales: [1b3]
+    gpus: [4]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 10
+    time: "02:00:00"
+    overrides:
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_token_dispatcher_type=alltoall
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_expert_capacity_factor=1.0
+      - model.moe_shared_expert_overlap=false
+      - model.overlap_moe_expert_parallel_comm=true
+      - model.delay_wgrad_compute=true
+      - model.num_moe_experts=8
+      - model.apply_rope_fusion=true
+      - model.bias_dropout_fusion=true
+      - model.persist_layer_norm=true
+      - model.masked_softmax_fusion=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.record_memory_history=false
+    variants:
+      - label: ep2_mbs2_nccl_ring_simple
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "8"
+          NCCL_ALGO: "Ring"
+          NCCL_PROTO: "Simple"
+      - label: ep2_mbs2_nccl_ring_ll128
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "8"
+          NCCL_ALGO: "Ring"
+          NCCL_PROTO: "LL128"
+      - label: ep2_mbs2_nccl_tree_simple
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+        env:
+          CUDA_DEVICE_MAX_CONNECTIONS: "8"
+          NCCL_ALGO: "Tree"
+          NCCL_PROTO: "Simple"
+
+  capacity_balance:
+    families: [qwen3_235b_a22b_moe]
+    scales: [600m_active]
+    gpus: [4]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 5
+    global_batch_size: 144
+    micro_batch_size: 3
+    time: "02:00:00"
+    variants:
+      - label: dropless_aux001
+        gpus: [4]
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+        overrides:
+          - model.moe_aux_loss_coeff=0.01
+          - model.moe_expert_capacity_factor=null
+          - model.moe_pad_expert_input_to_capacity=false
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: dropless_aux003
+        gpus: [4]
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+        overrides:
+          - model.moe_aux_loss_coeff=0.03
+          - model.moe_expert_capacity_factor=null
+          - model.moe_pad_expert_input_to_capacity=false
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: pad_capacity_125
+        gpus: [4]
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+        overrides:
+          - model.moe_aux_loss_coeff=0.01
+          - model.moe_expert_capacity_factor=1.25
+          - model.moe_pad_expert_input_to_capacity=true
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+
+  dp_scaleout:
+    families: [qwen3_235b_a22b_moe]
+    scales: [600m_active]
+    gpus: [8]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 5
+    time: "02:30:00"
+    variants:
+      - label: ep4_dp2_g8_mbs2_gbs192
+        gpus: [8]
+        global_batch_size: 192
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+      - label: ep4_dp2_g8_mbs3_gbs288
+        gpus: [8]
+        global_batch_size: 288
+        micro_batch_size: 3
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4}
+        overrides:
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
