@@ -439,6 +439,8 @@ def _resource_override(base_profile: dict[str, Any], row: ProbeRow) -> dict[str,
             "extra_sbatch_flags": extra_flags,
         }
     )
+    if str(executor.get("type", "")).strip().lower() == "local" and row.gpus_per_node > 1:
+        executor["cuda_visible_devices"] = ",".join(str(idx) for idx in range(row.gpus_per_node))
     return executor
 
 
