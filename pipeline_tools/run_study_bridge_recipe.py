@@ -137,8 +137,6 @@ if str(os.environ.get("PROOF_DISABLE_MEGATRON_JIT_FUSER", "")).strip() == "1":
 
     disable_jit_fuser()
 
-import megatron.bridge.recipes as bridge_recipes
-
 from megatron.bridge.training.config import ConfigContainer, GPTDatasetConfig, MockGPTDatasetConfig
 from megatron.bridge.training.gpt_step import forward_step as gpt_forward_step
 from megatron.bridge.training.pretrain import pretrain
@@ -227,9 +225,12 @@ def _parse_args() -> tuple[argparse.Namespace, list[str]]:
 
 
 def _recipe_builder(recipe_name: str) -> Callable:
-    for module in (study_bridge_recipes, bridge_recipes):
-        if hasattr(module, recipe_name):
-            return getattr(module, recipe_name)
+    if hasattr(study_bridge_recipes, recipe_name):
+        return getattr(study_bridge_recipes, recipe_name)
+    import megatron.bridge.recipes as bridge_recipes
+
+    if hasattr(bridge_recipes, recipe_name):
+        return getattr(bridge_recipes, recipe_name)
     raise AttributeError(
         f"Recipe '{recipe_name}' not found in study_bridge_recipes or megatron.bridge.recipes."
     )
