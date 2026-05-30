@@ -38,10 +38,13 @@ defaults:
   log_interval: 5
   time: "02:00:00"
   max_gpus_per_node: 2
+  extra_sbatch_flags:
+    - "--exclude=gpu1003,gpu1012"
   env:
     BRIDGE_LOG_THROUGHPUT: "1"
     BRIDGE_THROUGHPUT_WINDOW_SIZE: "20"
     BRIDGE_MOE_TOKEN_DROP_METRICS: "1"
+    BRIDGE_PREFER_VENV_CUDA_LIBS: "0"
     PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS: "1"
     PROOF_GPU_MONITOR_INTERVAL_SECONDS: "5"
     PROOF_DATASET_BUILDER_THREADS: "1"
@@ -52,6 +55,7 @@ defaults:
     CUDA_DEVICE_MAX_CONNECTIONS: "1"
     NCCL_IB_DISABLE: "1"
     NCCL_NET: "Socket"
+    FI_PROVIDER: "tcp"
     LD_LIBRARY_PATH: "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib:${LD_LIBRARY_PATH}"
     TRITON_CACHE_DIR: "/scratch/hpc-prf-merlin/shared_cache/tmp/triton_cache_h100"
     TRITON_HOME: "/scratch/hpc-prf-merlin/shared_cache/tmp/triton_home_h100"
@@ -133,8 +137,8 @@ stages:
         overrides:
           - model.num_moe_experts=16
           - model.moe_token_dispatcher_type=alltoall
-          - model.overlap_moe_expert_parallel_comm=true
-          - model.delay_wgrad_compute=true
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
       - label: e32_ep1_g1_smoke
         family: thesis_switch_moe
@@ -144,13 +148,16 @@ stages:
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
       - label: e32_ep2_g2_smoke
         family: thesis_switch_moe
-        scales: [thesis_b, thesis_c, thesis_d]
+        # thesis_d/e32/EP2 exceeds local 2xH100 memory at this shape
+        # (about 93 GiB reserved per rank after one step). Keep it for a
+        # wider/sharded launch instead of making the local smoke stage fail.
+        scales: [thesis_b, thesis_c]
         gpus: [2]
         overrides:
           - model.num_moe_experts=32
           - model.moe_token_dispatcher_type=alltoall
-          - model.overlap_moe_expert_parallel_comm=true
-          - model.delay_wgrad_compute=true
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
 
   h100_thesis_clean_mfu_sweep:
@@ -247,8 +254,8 @@ stages:
           - model.num_moe_experts=16
           - model.moe_token_dispatcher_type=alltoall
           - model.moe_expert_capacity_factor=1.0
-          - model.overlap_moe_expert_parallel_comm=true
-          - model.delay_wgrad_compute=true
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
       - label: e16_ep2_d_g2_mbs1_gbs128_fusions
         family: thesis_switch_moe
@@ -259,8 +266,8 @@ stages:
           - model.num_moe_experts=16
           - model.moe_token_dispatcher_type=alltoall
           - model.moe_expert_capacity_factor=1.0
-          - model.overlap_moe_expert_parallel_comm=true
-          - model.delay_wgrad_compute=true
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
       - label: e32_ep1_a_mbs4_gbs128_fusions
         family: thesis_switch_moe
@@ -278,8 +285,8 @@ stages:
           - model.num_moe_experts=32
           - model.moe_token_dispatcher_type=alltoall
           - model.moe_expert_capacity_factor=1.0
-          - model.overlap_moe_expert_parallel_comm=true
-          - model.delay_wgrad_compute=true
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
       - label: e32_ep2_c_g2_mbs1_gbs128_fusions
         family: thesis_switch_moe
@@ -290,22 +297,9 @@ stages:
           - model.num_moe_experts=32
           - model.moe_token_dispatcher_type=alltoall
           - model.moe_expert_capacity_factor=1.0
-          - model.overlap_moe_expert_parallel_comm=true
-          - model.delay_wgrad_compute=true
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
-      - label: e32_ep2_d_g2_mbs1_gbs128_fusions
-        family: thesis_switch_moe
-        scale: thesis_d
-        gpus: [2]
-        micro_batch_size: 1
-        overrides:
-          - model.num_moe_experts=32
-          - model.moe_token_dispatcher_type=alltoall
-          - model.moe_expert_capacity_factor=1.0
-          - model.overlap_moe_expert_parallel_comm=true
-          - model.delay_wgrad_compute=true
-        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
-
   h100_thesis_pytorch_profile_winners:
     families: [thesis_dense, thesis_switch_moe]
     scales: [thesis_b, thesis_c, thesis_d]
@@ -333,37 +327,35 @@ stages:
       - profiling.pytorch_profiler_collect_callstack=false
       - profiling.record_memory_history=false
     variants:
-      - label: dense_d_g1_mbs2_pytorch_rank0
+      - label: dense_c_g1_mbs4_pytorch_rank0
         family: thesis_dense
+        scale: thesis_c
+        gpus: [1]
+        micro_batch_size: 4
+        overrides:
+          - profiling.profile_ranks=[0]
+      - label: e4_d_g1_mbs2_pytorch_rank0
+        family: thesis_switch_moe
         scale: thesis_d
         gpus: [1]
         micro_batch_size: 2
         overrides:
+          - model.num_moe_experts=4
+          - model.moe_token_dispatcher_type=allgather
+          - model.moe_expert_capacity_factor=1.0
           - profiling.profile_ranks=[0]
-      - label: e16_c_ep2_g2_mbs2_pytorch_ranks01
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+      - label: e32_c_ep2_g2_mbs1_pytorch_ranks01
         family: thesis_switch_moe
         scale: thesis_c
         gpus: [2]
-        micro_batch_size: 2
-        overrides:
-          - model.num_moe_experts=16
-          - model.moe_token_dispatcher_type=alltoall
-          - model.moe_expert_capacity_factor=1.0
-          - model.overlap_moe_expert_parallel_comm=true
-          - model.delay_wgrad_compute=true
-          - profiling.profile_ranks=[0,1]
-        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
-      - label: e32_b_ep2_g2_mbs2_pytorch_ranks01
-        family: thesis_switch_moe
-        scale: thesis_b
-        gpus: [2]
-        micro_batch_size: 2
+        micro_batch_size: 1
         overrides:
           - model.num_moe_experts=32
           - model.moe_token_dispatcher_type=alltoall
           - model.moe_expert_capacity_factor=1.0
-          - model.overlap_moe_expert_parallel_comm=true
-          - model.delay_wgrad_compute=true
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
           - profiling.profile_ranks=[0,1]
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
 
@@ -410,6 +402,6 @@ stages:
           - model.num_moe_experts=32
           - model.moe_token_dispatcher_type=alltoall
           - model.moe_expert_capacity_factor=1.0
-          - model.overlap_moe_expert_parallel_comm=true
-          - model.delay_wgrad_compute=true
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}

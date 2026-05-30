@@ -430,6 +430,7 @@ class SlurmExecutor:
             "CUDA_",
             "HF_",
             "BRIDGE_",
+            "FI_",
             "STRAGGLER_",
             "NCCL_",
             "NVTE_",

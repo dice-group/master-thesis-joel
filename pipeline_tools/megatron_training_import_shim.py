@@ -280,6 +280,50 @@ def install_bridge_packed_sequence_specs_import_shim() -> None:
     setattr(datasets_package, "packed_sequence", module)
 
 
+def install_bridge_pretraining_dataset_import_shims() -> None:
+    """Avoid unused finetuning/HF dataset imports for GPT pretraining runs."""
+    if str(os.environ.get("PROOF_DISABLE_BRIDGE_PRETRAINING_DATASET_IMPORT_SHIMS", "")).strip() == "1":
+        return
+
+    import megatron.bridge.data.builders as builders_package
+    import megatron.bridge.data.datasets as datasets_package
+
+    _install_placeholder_module(
+        "megatron.bridge.data.builders.finetuning_dataset",
+        builders_package,
+        "finetuning_dataset",
+        {
+            "FinetuningDatasetBuilder": _unavailable_class(
+                "FinetuningDatasetBuilder",
+                "Finetuning dataset support is not imported in this GPT-pretraining startup-shimmed run.",
+            )
+        },
+    )
+    _install_placeholder_module(
+        "megatron.bridge.data.builders.hf_dataset",
+        builders_package,
+        "hf_dataset",
+        {
+            "HFDatasetBuilder": _unavailable_class(
+                "HFDatasetBuilder",
+                "Hugging Face dataset support is not imported in this GPT-pretraining startup-shimmed run.",
+            ),
+            "HFDatasetConfig": type("HFDatasetConfig", (), {"__module__": "megatron.bridge.data.builders.hf_dataset"}),
+        },
+    )
+    _install_placeholder_module(
+        "megatron.bridge.data.datasets.fim_dataset",
+        datasets_package,
+        "fim_dataset",
+        {
+            "GPTFIMDataset": _unavailable_class(
+                "GPTFIMDataset",
+                "FIM dataset support is not imported in this GPT-pretraining startup-shimmed run.",
+            )
+        },
+    )
+
+
 def install_bridge_mamba_model_import_shim() -> None:
     """Avoid importing optional Mamba/Transformers stacks for non-Mamba runs."""
     if str(os.environ.get("PROOF_DISABLE_BRIDGE_MAMBA_IMPORT_SHIM", "")).strip() == "1":
@@ -466,6 +510,38 @@ def install_mcore_cuda_graphs_import_shim() -> None:
     sys.modules[module_name] = module
 
 
+def _install_placeholder_module(
+    module_name: str,
+    parent_package: types.ModuleType,
+    parent_attr: str,
+    exports: dict[str, object],
+) -> None:
+    if module_name in sys.modules:
+        return
+
+    module = types.ModuleType(module_name)
+    module.__package__ = module_name.rpartition(".")[0]
+    module.__loader__ = None
+    spec = importlib.util.spec_from_loader(module_name, loader=None, is_package=False)
+    if spec is not None:
+        module.__spec__ = spec
+    for name, value in exports.items():
+        setattr(module, name, value)
+    module.__all__ = sorted(exports)
+    sys.modules[module_name] = module
+    setattr(parent_package, parent_attr, module)
+
+
+def _unavailable_class(name: str, message: str):
+    class _Unavailable:
+        def __init__(self, *args, **kwargs):
+            raise RuntimeError(message)
+
+    _Unavailable.__name__ = name
+    _Unavailable.__qualname__ = name
+    return _Unavailable
+
+
 def _ensure_bridge_models_package() -> types.ModuleType | None:
     module_name = "megatron.bridge.models"
     if module_name in sys.modules:
@@ -516,10 +592,10 @@ def _find_bridge_mimo_package(models_package: types.ModuleType) -> Path | None:
 
 
 def _find_mcore_cuda_graphs_module() -> Path | None:
-    import megatron.core.transformer as transformer_package
+    import megatron
 
-    for raw_path in getattr(transformer_package, "__path__", []):
-        candidate = Path(raw_path) / "cuda_graphs.py"
+    for raw_path in getattr(megatron, "__path__", []):
+        candidate = Path(raw_path) / "core" / "transformer" / "cuda_graphs.py"
         if candidate.exists():
             return candidate
     return None

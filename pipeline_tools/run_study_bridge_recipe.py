@@ -43,6 +43,7 @@ from pipeline_tools.megatron_training_import_shim import (
     install_bridge_mamba_model_import_shim,
     install_bridge_mimo_model_import_shim,
     install_bridge_packed_sequence_specs_import_shim,
+    install_bridge_pretraining_dataset_import_shims,
     install_megatron_training_config_import_shim,
     install_mcore_cuda_graphs_import_shim,
 )
@@ -176,6 +177,7 @@ if str(os.environ.get("PROOF_DISABLE_MEGATRON_JIT_FUSER", "")).strip() == "1":
 _trace_import("install startup shims begin")
 install_megatron_training_config_import_shim()
 install_bridge_packed_sequence_specs_import_shim()
+install_bridge_pretraining_dataset_import_shims()
 install_bridge_mamba_model_import_shim()
 install_bridge_mimo_model_import_shim()
 install_mcore_cuda_graphs_import_shim()
