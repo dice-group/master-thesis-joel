@@ -114,6 +114,13 @@ def _stage_profile_cfg(profile: dict[str, Any], stage: str) -> dict[str, Any]:
 
 def _resolve_stage_cfg(profile: dict[str, Any], stage: str) -> dict[str, Any]:
     cfg = _stage_profile_cfg(profile, stage)
+    executor_type_override = str(profile.get("_executor_type_override", "")).strip()
+    if executor_type_override:
+        merged = dict(cfg) if isinstance(cfg, dict) else {}
+        stage_executor = dict(merged.get("executor", {})) if isinstance(merged.get("executor"), dict) else {}
+        stage_executor["type"] = executor_type_override
+        merged["executor"] = stage_executor
+        return merged
     stage_executors = profile.get("stage_executors", {})
     if isinstance(stage_executors, dict):
         stage_exec = stage_executors.get(stage)
@@ -239,6 +246,7 @@ def _build_context(args: argparse.Namespace) -> PipelineContext:
     executor_overridden = False
     if args.executor_type:
         executor_cfg["type"] = args.executor_type
+        profile["_executor_type_override"] = args.executor_type
         executor_overridden = True
     if str(args.cuda_visible_devices).strip():
         executor_cfg["cuda_visible_devices"] = str(args.cuda_visible_devices).strip()
@@ -455,6 +463,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
     executor_overridden = False
     if args.executor_type:
         executor_cfg["type"] = args.executor_type
+        profile["_executor_type_override"] = args.executor_type
         executor_overridden = True
     if str(args.cuda_visible_devices).strip():
         executor_cfg["cuda_visible_devices"] = str(args.cuda_visible_devices).strip()

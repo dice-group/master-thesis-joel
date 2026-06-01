@@ -1,8 +1,7 @@
 """Tokenization stage package."""
 
-from pipeline.stages.tokenize import stage_tokenize
-
 from ...types import FunctionStage
+from .stage import stage_tokenize
 
 stage = FunctionStage("tokenize", stage_tokenize, enabled_key="tokenize_cfg")
 

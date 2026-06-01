@@ -1,8 +1,7 @@
 """Audit stage package."""
 
-from pipeline.stages.audit import stage_audit
-
 from ...types import FunctionStage
+from .stage import stage_audit
 
 stage = FunctionStage("audit", stage_audit, enabled_key="audit_cfg")
 

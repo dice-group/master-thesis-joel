@@ -1,7 +1,5 @@
 """Checkpoint-conversion stage package."""
 
-from ...types import NoOpStage
-
-stage = NoOpStage("checkpoint_conversion", reason="checkpoint conversion is not configured in this pipeline yet")
+from .stage import stage
 
 __all__ = ["stage"]

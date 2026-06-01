@@ -1,8 +1,7 @@
 """Training stage package."""
 
-from pipeline.stages.train import stage_train
-
 from ...types import FunctionStage
+from .stage import stage_train
 
 stage = FunctionStage("train", stage_train, enabled_key="train_cfg")
 

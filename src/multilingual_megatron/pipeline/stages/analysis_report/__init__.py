@@ -1,8 +1,7 @@
 """Analysis/report stage package."""
 
-from pipeline.stages.summary import stage_summary
-
 from ...types import FunctionStage
+from .stage import stage_summary
 
 stage = FunctionStage("summary", stage_summary, enabled_key="summary_cfg")
 

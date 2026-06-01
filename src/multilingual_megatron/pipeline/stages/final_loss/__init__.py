@@ -1,7 +1,5 @@
 """Final-loss extraction stage package."""
 
-from ...types import NoOpStage
-
-stage = NoOpStage("final_loss", reason="final loss extraction is not configured in this pipeline yet")
+from .stage import stage
 
 __all__ = ["stage"]

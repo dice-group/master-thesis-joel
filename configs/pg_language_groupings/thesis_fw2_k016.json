@@ -1,0 +1,126 @@
+{
+  "0": {
+    "group": "k016",
+    "languages": [
+      "eng_Latn",
+      "acm_Arab",
+      "ady_Cyrl",
+      "aeb_Arab",
+      "afr_Latn",
+      "als_Latn",
+      "amh_Ethi",
+      "apc_Arab",
+      "arb_Arab",
+      "arg_Latn",
+      "ars_Arab",
+      "ary_Arab",
+      "arz_Arab",
+      "asm_Beng",
+      "ast_Latn",
+      "ava_Cyrl"
+    ],
+    "metadata": {
+      "acm_Arab": {
+        "family": "Afro-Asiatic",
+        "name": "Mesopotamian Arabic",
+        "resource_availability": "LOW",
+        "subset": "acm_Arab"
+      },
+      "ady_Cyrl": {
+        "family": "Abkhaz-Adyghe",
+        "name": "Adyghe",
+        "resource_availability": "LOW",
+        "subset": "ady_Cyrl"
+      },
+      "aeb_Arab": {
+        "family": "Afro-Asiatic",
+        "name": "Tunisian Arabic",
+        "resource_availability": "LOW",
+        "subset": "aeb_Arab"
+      },
+      "afr_Latn": {
+        "family": "Indo-European",
+        "name": "Afrikaans",
+        "resource_availability": "LOW",
+        "subset": "afr_Latn"
+      },
+      "als_Latn": {
+        "family": "Indo-European",
+        "name": "Tosk Albanian",
+        "resource_availability": "LOW",
+        "subset": "als_Latn"
+      },
+      "amh_Ethi": {
+        "family": "Afro-Asiatic",
+        "name": "Amharic",
+        "resource_availability": "LOW",
+        "subset": "amh_Ethi"
+      },
+      "apc_Arab": {
+        "family": "Afro-Asiatic",
+        "name": "Levantine Arabic",
+        "resource_availability": "LOW",
+        "subset": "apc_Arab"
+      },
+      "arb_Arab": {
+        "family": "Afro-Asiatic",
+        "name": "Standard Arabic",
+        "resource_availability": "HIGH",
+        "subset": "arb_Arab"
+      },
+      "arg_Latn": {
+        "family": "Indo-European",
+        "name": "Aragonese",
+        "resource_availability": "LOW",
+        "subset": "arg_Latn"
+      },
+      "ars_Arab": {
+        "family": "Afro-Asiatic",
+        "name": "Najdi Arabic",
+        "resource_availability": "LOW",
+        "subset": "ars_Arab"
+      },
+      "ary_Arab": {
+        "family": "Afro-Asiatic",
+        "name": "Moroccan Arabic",
+        "resource_availability": "LOW",
+        "subset": "ary_Arab"
+      },
+      "arz_Arab": {
+        "family": "Afro-Asiatic",
+        "name": "Egyptian Arabic",
+        "resource_availability": "LOW",
+        "subset": "arz_Arab"
+      },
+      "asm_Beng": {
+        "family": "Indo-European",
+        "name": "Assamese",
+        "resource_availability": "LOW",
+        "subset": "asm_Beng"
+      },
+      "ast_Latn": {
+        "family": "Indo-European",
+        "name": "Asturian",
+        "resource_availability": "LOW",
+        "subset": "ast_Latn"
+      },
+      "ava_Cyrl": {
+        "family": "Nakh-Daghestanian",
+        "name": "Avaric",
+        "resource_availability": "LOW",
+        "subset": "ava_Cyrl"
+      },
+      "eng_Latn": {
+        "family": "Indo-European",
+        "name": "English",
+        "resource_availability": "HIGH",
+        "subset": "eng_Latn"
+      }
+    },
+    "selection_policy": {
+      "anchor_language": "eng_Latn",
+      "ordering": "anchor first, then lexicographic language code",
+      "source_map": "configs/pg_language_groupings/200_languages_grouping.json"
+    }
+  }
+}

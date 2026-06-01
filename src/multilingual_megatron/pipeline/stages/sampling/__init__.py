@@ -1,8 +1,7 @@
 """Sampling stage package."""
 
-from pipeline.stages.sample import stage_sample
-
 from ...types import FunctionStage
+from .stage import stage_sample
 
 stage = FunctionStage("sample", stage_sample, enabled_key="sample_cfg")
 
