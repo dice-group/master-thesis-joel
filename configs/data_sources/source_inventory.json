@@ -141,13 +141,13 @@
       "status": "research_candidate"
     },
     "occiglot_fineweb_v1": {
-      "type": "hf_dataset_gated",
+      "type": "hf_dataset",
       "role": "native_hq_european_web",
       "domain": "web_hq_multilingual",
       "quality_tier": "high",
       "license": "source_specific",
       "url": "https://huggingface.co/datasets/occiglot/occiglot-fineweb-v1.0",
-      "access": "huggingface_gated",
+      "access": "public_huggingface",
       "language_coverage": "de, es, fr, pt, it, nl, el, pl, cs, sk",
       "reported_scale": "about 430M heavily cleaned documents",
       "intended_stage": "stage1_multilingual_foundation",
@@ -169,17 +169,18 @@
       "notes": "Map conservatively to arb_Arab first; dialect/script assignment needs LID audit before using for Arabic dialect IDs."
     },
     "baai_cci3_hq": {
-      "type": "hf_dataset",
+      "type": "hf_dataset_gated",
       "role": "native_hq_chinese_web",
       "domain": "web_hq_chinese",
       "quality_tier": "high",
       "license": "source_specific",
       "url": "https://huggingface.co/datasets/BAAI/CCI3-HQ",
+      "access": "huggingface_gated",
       "language_coverage": "Chinese",
       "reported_scale": "high-quality 500GB subset of CCI3.0",
       "intended_stage": "stage1_multilingual_foundation",
       "status": "planned",
-      "notes": "Not currently mapped to L200 because the active 200-language set does not include a Chinese language-script ID."
+      "notes": "Mapped only to the explicit L201 cmn_Hani extension; gated access must be accepted before materialized sampling."
     },
     "opencsg_fineweb_edu_chinese_v2_2": {
       "type": "hf_dataset",
@@ -273,13 +274,13 @@
       "status": "planned"
     },
     "nemotron_pretraining_specialized_v1": {
-      "type": "hf_dataset_gated",
+      "type": "hf_dataset",
       "role": "specialized_synthetic_capability_anchor",
       "domain": "stem_reasoning_scientific_coding_synthetic",
       "quality_tier": "high_synthetic",
       "license": "mixed_cc_by_cc_by_sa_gfdl_and_model_terms",
       "url": "https://huggingface.co/datasets/nvidia/Nemotron-Pretraining-Specialized-v1",
-      "access": "huggingface_gated",
+      "access": "public_huggingface",
       "reported_tokens": "270.7B across listed specialized subsets",
       "intended_stage": "stage2_reasoning_code_math",
       "status": "planned",

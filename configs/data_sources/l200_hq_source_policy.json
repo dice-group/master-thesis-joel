@@ -87,7 +87,8 @@
         "spa_Latn",
         "swe_Latn",
         "tur_Latn",
-        "vie_Latn"
+        "vie_Latn",
+        "cmn_Hani"
       ]
     },
     {
@@ -216,6 +217,24 @@
       ]
     },
     {
+      "source_id": "baai_cci3_hq",
+      "priority": 18,
+      "category": "native_hq_chinese_web",
+      "notes": "L201 Chinese capability-extension source; keep separate from strict L200 runs.",
+      "languages": [
+        "cmn_Hani"
+      ]
+    },
+    {
+      "source_id": "opencsg_fineweb_edu_chinese_v2_2",
+      "priority": 20,
+      "category": "native_chinese_educational_web",
+      "notes": "L201 Chinese educational/HQ web source. License terms must be checked before materialized training use.",
+      "languages": [
+        "cmn_Hani"
+      ]
+    },
+    {
       "source_id": "wikimedia_reference",
       "priority": 30,
       "category": "curated_reference_floor",
@@ -285,18 +304,10 @@
       "coverage_mode": "discover_per_language"
     }
   ],
-  "known_non_l200_sources": [
-    {
-      "source_id": "baai_cci3_hq",
-      "reason": "Chinese source; the current L200 language map has no Chinese language-script ID."
-    },
-    {
-      "source_id": "opencsg_fineweb_edu_chinese_v2_2",
-      "reason": "Chinese source; the current L200 language map has no Chinese language-script ID."
-    },
+  "known_non_l201_sources": [
     {
       "source_id": "map_matrix",
-      "reason": "English/Chinese source; useful as global capability/reference data, but Chinese is absent from the current L200 set."
+      "reason": "English/Chinese source; useful as global capability/reference data, but it remains a research candidate rather than an accepted L201 source."
     }
   ],
   "required_gates_before_training": [

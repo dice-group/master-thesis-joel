@@ -154,5 +154,58 @@
       "summary_csv": "outputs/pipeline_runs/bridge_corpus_blend_train_fixture_local/summary.csv",
       "gate_json": "outputs/pipeline_runs/bridge_corpus_blend_train_fixture_local/gate.json"
     }
+  },
+  "bridge_corpus_blend_dataprep_fixture_local": {
+    "extends": "bridge_arch_fair_t1_balanced_50step_local",
+    "output_root": "outputs/pipeline_runs/bridge_corpus_blend_dataprep_fixture_local",
+    "logs_dir": "outputs/pipeline_runs/bridge_corpus_blend_dataprep_fixture_local/logs",
+    "runtime": {
+      "env": {
+        "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
+        "BRIDGE_SKIP_JIT_WARMUP": "1",
+        "UV_CACHE_DIR": "/local/joeldag/repos/megatron_brdige/data_preparation/multilingual-megatron-study/outputs/local_cache/uv",
+        "TMPDIR": "/local/joeldag/repos/megatron_brdige/data_preparation/multilingual-megatron-study/outputs/local_cache/tmp",
+        "TMP": "/local/joeldag/repos/megatron_brdige/data_preparation/multilingual-megatron-study/outputs/local_cache/tmp",
+        "TEMP": "/local/joeldag/repos/megatron_brdige/data_preparation/multilingual-megatron-study/outputs/local_cache/tmp",
+        "HF_HOME": "/local/joeldag/repos/megatron_brdige/data_preparation/multilingual-megatron-study/outputs/local_cache/huggingface",
+        "HF_DATASETS_CACHE": "/local/joeldag/repos/megatron_brdige/data_preparation/multilingual-megatron-study/outputs/local_cache/huggingface/datasets",
+        "TRANSFORMERS_CACHE": "/local/joeldag/repos/megatron_brdige/data_preparation/multilingual-megatron-study/outputs/local_cache/huggingface/hub"
+      }
+    },
+    "sample": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_dataprep_fixture_local/sampled",
+      "source_type": "corpus_blend",
+      "source_inventory": "configs/data_sources/source_inventory.json",
+      "corpus_blend": "configs/corpus_blends/fixture_balanced_frontier_train_smoke_4lang.json",
+      "languages": [
+        "arb_Arab",
+        "hun_Latn",
+        "xho_Latn",
+        "zul_Latn"
+      ],
+      "fail_on_missing": true,
+      "fail_on_shortfall": true
+    },
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_dataprep_fixture_local/tokenized_megatron",
+      "launcher": "python",
+      "python_executable": "python3"
+    },
+    "training": {
+      "enabled": false,
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_dataprep_fixture_local/runs",
+      "runs": []
+    },
+    "benchmark": {
+      "enabled": false,
+      "output_dir": "outputs/pipeline_runs/bridge_corpus_blend_dataprep_fixture_local/benchmarks"
+    },
+    "baseline_eval": {
+      "enabled": false
+    },
+    "summary": {
+      "summary_csv": "outputs/pipeline_runs/bridge_corpus_blend_dataprep_fixture_local/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_corpus_blend_dataprep_fixture_local/gate.json"
+    }
   }
 }
