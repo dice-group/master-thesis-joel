@@ -1,0 +1,20 @@
+{
+  "rows": [
+    {
+      "fineweb2_train_documents": "636058984",
+      "fineweb2_train_words": "543543038750",
+      "implementation_policy": "Track as L200 core plus cmn_Hani capability extension; do not silently edit configs/pg_language_groupings/200_languages_grouping.json.",
+      "language_id": "cmn_Hani",
+      "reason": "Chinese has the strongest non-English STEM/math/education source cluster and very large FineWeb2 coverage; keep current L200 intact because weak languages are useful low-resource stress tests.",
+      "recommendation": "add_as_l201",
+      "source_ids": "automathtext_v2,ultradata_math,opencsg_chinese_cosmopedia,opencsg_fineweb_edu_chinese_v2_2,baai_cci3_hq,baai_cci4_m2_base,baai_cci4_m2_cot,smallcorpus,modelscope_chinese_qwen3_thinking_100k,modelscope_openo1_sft"
+    }
+  ],
+  "schema_version": 1,
+  "source_tsv": "reports/data_prep/chinese_l201_recommendation.tsv",
+  "summary": {
+    "language_id": "cmn_Hani",
+    "recommendation": "add_as_l201",
+    "source_count": 10
+  }
+}

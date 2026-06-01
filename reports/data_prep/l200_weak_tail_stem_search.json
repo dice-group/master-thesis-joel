@@ -1,0 +1,298 @@
+{
+  "rows": [
+    {
+      "best_finding_url": "",
+      "data_type": "none",
+      "fineweb2_train_documents": "12",
+      "language": "zsm_Arab",
+      "name": "Standard Malay",
+      "notes": "No clear machine-readable STEM corpus found in this pass.",
+      "recommendation": "Keep FineWeb2 fallback; search Jawi/OER repositories later.",
+      "search_terms_tried": "zsm Arabic script Malay STEM textbook corpus; Malay Jawi science textbook corpus",
+      "stage": "no_training_source_found"
+    },
+    {
+      "best_finding_url": "",
+      "data_type": "none",
+      "fineweb2_train_documents": "328",
+      "language": "tuk_Arab",
+      "name": "Turkmen",
+      "notes": "No clear machine-readable STEM corpus found in this pass.",
+      "recommendation": "Keep FineWeb2 fallback; search government/OER textbook portals later.",
+      "search_terms_tried": "Turkmen STEM textbook corpus; Turkmen math science OER",
+      "stage": "no_training_source_found"
+    },
+    {
+      "best_finding_url": "",
+      "data_type": "none",
+      "fineweb2_train_documents": "436",
+      "language": "rmy_Cyrl",
+      "name": "Vlax Romani",
+      "notes": "No clear STEM corpus found; likely only general/linguistic resources.",
+      "recommendation": "Keep FineWeb2 fallback.",
+      "search_terms_tried": "Vlax Romani STEM textbook corpus; Romani math science dataset",
+      "stage": "no_training_source_found"
+    },
+    {
+      "best_finding_url": "https://data.mendeley.com/datasets/cn5grbx63n",
+      "data_type": "domain_medical_kurdish",
+      "fineweb2_train_documents": "876",
+      "language": "kmr_Cyrl",
+      "name": "Northern Kurdish",
+      "notes": "Search found Kurdish resources, but best STEM-adjacent source is Sorani/Central Kurdish, not Northern Kurdish Cyrillic.",
+      "recommendation": "Do not map to kmr_Cyrl; track Kurdish Medical Corpus for ckb_Arab instead.",
+      "search_terms_tried": "Northern Kurdish STEM textbook corpus; Kurmanji science corpus; Kurdish medical corpus",
+      "stage": "stage2_candidate_for_ckb_Arab"
+    },
+    {
+      "best_finding_url": "https://odianlp.github.io/machine_translation/datasets/",
+      "data_type": "general_parallel",
+      "fineweb2_train_documents": "1319",
+      "language": "ory_Latn",
+      "name": "Odia",
+      "notes": "Found OdiaNLP parallel resources, not STEM pretraining corpus.",
+      "recommendation": "Keep FineWeb2 fallback; search Odia OER/textbook extraction later.",
+      "search_terms_tried": "Odia STEM textbook corpus; Odia math science OER",
+      "stage": "no_training_source_found"
+    },
+    {
+      "best_finding_url": "https://corola.racai.ro/",
+      "data_type": "national_reference_corpus",
+      "fineweb2_train_documents": "1906",
+      "language": "ron_Cyrl",
+      "name": "Romanian",
+      "notes": "CoRoLa reports Science subdomains and 1B+ words.",
+      "recommendation": "Review whether L200 script should be ron_Latn; CoRoLa is not compatible with ron_Cyrl as-is.",
+      "search_terms_tried": "Romanian STEM corpus; Romanian science corpus; CoRoLa science",
+      "stage": "stage1_or_stage2_script_mismatch"
+    },
+    {
+      "best_finding_url": "https://www.sketchengine.eu/corpora-and-languages/crimean-tatar-text-corpora/",
+      "data_type": "general_corpus",
+      "fineweb2_train_documents": "2576",
+      "language": "crh_Cyrl",
+      "name": "Crimean Tatar",
+      "notes": "Found general corpora, not STEM or open training-ready data.",
+      "recommendation": "Keep FineWeb2 fallback.",
+      "search_terms_tried": "Crimean Tatar STEM textbook corpus; Crimean Tatar text corpus science",
+      "stage": "no_training_source_found"
+    },
+    {
+      "best_finding_url": "https://nalandadata.ai/datasets",
+      "data_type": "indic_education",
+      "fineweb2_train_documents": "3434",
+      "language": "mal_Latn",
+      "name": "Malayalam",
+      "notes": "No clear open Malayalam STEM corpus found; NalandaData claims Malayalam coverage.",
+      "recommendation": "Track NalandaData Indic education source; resolve native Malayalam vs mal_Latn script policy.",
+      "search_terms_tried": "Malayalam STEM textbook corpus; Malayalam science OER; Indic education corpus",
+      "stage": "stage2_candidate_script_mismatch"
+    },
+    {
+      "best_finding_url": "https://data.mendeley.com/datasets/ndxz7grf4z",
+      "data_type": "textbook_candidate",
+      "fineweb2_train_documents": "4828",
+      "language": "tam_Latn",
+      "name": "Tamil",
+      "notes": "Direct Tamil card not verified; full corpus family claims Tamil.",
+      "recommendation": "Track InfoBay/NalandaData Tamil candidates; resolve native Tamil vs tam_Latn script policy.",
+      "search_terms_tried": "Tamil STEM textbook corpus; Tamil science OER; InfoBay Tamil STEM",
+      "stage": "stage2_candidate_script_mismatch"
+    },
+    {
+      "best_finding_url": "",
+      "data_type": "none",
+      "fineweb2_train_documents": "6561",
+      "language": "myv_Cyrl",
+      "name": "Erzya",
+      "notes": "No clear machine-readable STEM corpus found.",
+      "recommendation": "Keep FineWeb2 fallback.",
+      "search_terms_tried": "Erzya STEM textbook corpus; Erzya science dataset",
+      "stage": "no_training_source_found"
+    },
+    {
+      "best_finding_url": "https://arxiv.org/abs/2404.01991",
+      "data_type": "agriculture_speech_text",
+      "fineweb2_train_documents": "6621",
+      "language": "wol_Latn",
+      "name": "Wolof",
+      "notes": "Text corpus is small and speech-oriented.",
+      "recommendation": "Track Kallaama only as low-priority agriculture/domain text; not a STEM textbook source.",
+      "search_terms_tried": "Wolof STEM textbook corpus; Wolof science dataset; Wolof agriculture corpus",
+      "stage": "stage2_low_priority_candidate"
+    },
+    {
+      "best_finding_url": "",
+      "data_type": "none",
+      "fineweb2_train_documents": "6635",
+      "language": "inh_Cyrl",
+      "name": "Ingush",
+      "notes": "No clear STEM corpus found.",
+      "recommendation": "Keep FineWeb2 fallback.",
+      "search_terms_tried": "Ingush STEM textbook corpus; Ingush science dataset",
+      "stage": "no_training_source_found"
+    },
+    {
+      "best_finding_url": "",
+      "data_type": "none",
+      "fineweb2_train_documents": "6798",
+      "language": "dsb_Latn",
+      "name": "Lower Sorbian",
+      "notes": "No clear STEM corpus found.",
+      "recommendation": "Keep FineWeb2 fallback.",
+      "search_terms_tried": "Lower Sorbian STEM textbook corpus; Lower Sorbian science corpus",
+      "stage": "no_training_source_found"
+    },
+    {
+      "best_finding_url": "",
+      "data_type": "none",
+      "fineweb2_train_documents": "6863",
+      "language": "ady_Cyrl",
+      "name": "Adyghe",
+      "notes": "No clear STEM corpus found.",
+      "recommendation": "Keep FineWeb2 fallback.",
+      "search_terms_tried": "Adyghe STEM textbook corpus; Adyghe science corpus",
+      "stage": "no_training_source_found"
+    },
+    {
+      "best_finding_url": "",
+      "data_type": "none",
+      "fineweb2_train_documents": "6906",
+      "language": "tso_Latn",
+      "name": "Tsonga",
+      "notes": "No clear STEM corpus found.",
+      "recommendation": "Keep FineWeb2 fallback.",
+      "search_terms_tried": "Tsonga STEM textbook corpus; Tsonga science OER",
+      "stage": "no_training_source_found"
+    },
+    {
+      "best_finding_url": "",
+      "data_type": "none",
+      "fineweb2_train_documents": "6937",
+      "language": "kbd_Cyrl",
+      "name": "Kabardian",
+      "notes": "No clear STEM corpus found.",
+      "recommendation": "Keep FineWeb2 fallback.",
+      "search_terms_tried": "Kabardian STEM textbook corpus; Kabardian science corpus",
+      "stage": "no_training_source_found"
+    },
+    {
+      "best_finding_url": "",
+      "data_type": "none",
+      "fineweb2_train_documents": "6973",
+      "language": "ewe_Latn",
+      "name": "Ewe",
+      "notes": "No clear STEM corpus found.",
+      "recommendation": "Keep FineWeb2 fallback.",
+      "search_terms_tried": "Ewe STEM textbook corpus; Ewe science OER",
+      "stage": "no_training_source_found"
+    },
+    {
+      "best_finding_url": "",
+      "data_type": "none",
+      "fineweb2_train_documents": "7041",
+      "language": "vls_Latn",
+      "name": "Vlaams",
+      "notes": "No separate Vlaams STEM corpus found.",
+      "recommendation": "Use Dutch/Flemish broad corpora only if LID audit allows; otherwise FineWeb2 fallback.",
+      "search_terms_tried": "Flemish science corpus; Dutch STEM corpus; Vlaams textbook corpus",
+      "stage": "no_training_source_found"
+    },
+    {
+      "best_finding_url": "https://arxiv.org/abs/2603.29244",
+      "data_type": "multimodal_general_corpus",
+      "fineweb2_train_documents": "7292",
+      "language": "kik_Latn",
+      "name": "Kikuyu",
+      "notes": "No STEM-specific corpus found.",
+      "recommendation": "Keep FineWeb2 fallback; Thiomi is broad/multimodal, not STEM.",
+      "search_terms_tried": "Kikuyu STEM textbook corpus; Kikuyu science dataset",
+      "stage": "no_training_source_found"
+    },
+    {
+      "best_finding_url": "",
+      "data_type": "none",
+      "fineweb2_train_documents": "7305",
+      "language": "lez_Cyrl",
+      "name": "Lezghian",
+      "notes": "No clear STEM corpus found.",
+      "recommendation": "Keep FineWeb2 fallback.",
+      "search_terms_tried": "Lezghian STEM textbook corpus; Lezgi science corpus",
+      "stage": "no_training_source_found"
+    },
+    {
+      "best_finding_url": "https://huggingface.co/datasets/InfoBayAI/Arabic-STEM-Educational-Text-Corpus",
+      "data_type": "arabic_textbook",
+      "fineweb2_train_documents": "7382",
+      "language": "acm_Arab",
+      "name": "Mesopotamian Arabic",
+      "notes": "Dialect-specific assignment not safe yet.",
+      "recommendation": "Use Arabic STEM only after dialect/LID audit; map conservatively to arb_Arab first.",
+      "search_terms_tried": "Mesopotamian Arabic STEM corpus; Arabic dialect science corpus; Arabic STEM textbook",
+      "stage": "stage2_related_candidate"
+    },
+    {
+      "best_finding_url": "",
+      "data_type": "none",
+      "fineweb2_train_documents": "7447",
+      "language": "ton_Latn",
+      "name": "Tonga",
+      "notes": "No clear STEM corpus found.",
+      "recommendation": "Keep FineWeb2 fallback.",
+      "search_terms_tried": "Tongan STEM textbook corpus; Tonga science OER",
+      "stage": "no_training_source_found"
+    },
+    {
+      "best_finding_url": "",
+      "data_type": "none",
+      "fineweb2_train_documents": "7493",
+      "language": "kac_Latn",
+      "name": "Kachin",
+      "notes": "No clear STEM corpus found.",
+      "recommendation": "Keep FineWeb2 fallback.",
+      "search_terms_tried": "Kachin STEM textbook corpus; Jingpho science corpus",
+      "stage": "no_training_source_found"
+    },
+    {
+      "best_finding_url": "",
+      "data_type": "none",
+      "fineweb2_train_documents": "7744",
+      "language": "diq_Latn",
+      "name": "Dimli",
+      "notes": "No clear STEM corpus found.",
+      "recommendation": "Keep FineWeb2 fallback.",
+      "search_terms_tried": "Zazaki Dimli STEM textbook corpus; Dimli science corpus",
+      "stage": "no_training_source_found"
+    },
+    {
+      "best_finding_url": "",
+      "data_type": "none",
+      "fineweb2_train_documents": "7806",
+      "language": "kpv_Cyrl",
+      "name": "Komi-Zyrian",
+      "notes": "No clear STEM corpus found.",
+      "recommendation": "Keep FineWeb2 fallback.",
+      "search_terms_tried": "Komi-Zyrian STEM textbook corpus; Komi science corpus",
+      "stage": "no_training_source_found"
+    }
+  ],
+  "schema_version": 1,
+  "source_tsv": "reports/data_prep/l200_weak_tail_stem_search.tsv",
+  "summary": {
+    "by_recommendation": {
+      "Do not map to kmr_Cyrl; track Kurdish Medical Corpus for ckb_Arab instead.": 1,
+      "Keep FineWeb2 fallback.": 14,
+      "Keep FineWeb2 fallback; Thiomi is broad/multimodal, not STEM.": 1,
+      "Keep FineWeb2 fallback; search Jawi/OER repositories later.": 1,
+      "Keep FineWeb2 fallback; search Odia OER/textbook extraction later.": 1,
+      "Keep FineWeb2 fallback; search government/OER textbook portals later.": 1,
+      "Review whether L200 script should be ron_Latn; CoRoLa is not compatible with ron_Cyrl as-is.": 1,
+      "Track InfoBay/NalandaData Tamil candidates; resolve native Tamil vs tam_Latn script policy.": 1,
+      "Track Kallaama only as low-priority agriculture/domain text; not a STEM textbook source.": 1,
+      "Track NalandaData Indic education source; resolve native Malayalam vs mal_Latn script policy.": 1,
+      "Use Arabic STEM only after dialect/LID audit; map conservatively to arb_Arab first.": 1,
+      "Use Dutch/Flemish broad corpora only if LID audit allows; otherwise FineWeb2 fallback.": 1
+    },
+    "rows": 25
+  }
+}

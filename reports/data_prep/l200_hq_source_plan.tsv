@@ -1,0 +1,201 @@
+language	name	family	resource_availability	base_hq_source_ids	post_training_source_ids	selected_base_source_ids	fallback_source_id	uses_fallback_as_primary	fineweb2_train_documents	fineweb2_train_tokens_or_words	discovery_source_ids
+acm_Arab	Mesopotamian Arabic	Afro-Asiatic	LOW			fineweb2	fineweb2	true	7382	3239565	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ady_Cyrl	Adyghe	Abkhaz-Adyghe	LOW			fineweb2	fineweb2	true	6863	3135246	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+aeb_Arab	Tunisian Arabic	Afro-Asiatic	LOW			fineweb2	fineweb2	true	19979	9889783	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+afr_Latn	Afrikaans	Indo-European	LOW			fineweb2	fineweb2	true	1992040	1598352868	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+als_Latn	Tosk Albanian	Indo-European	LOW			fineweb2	fineweb2	true	8597826	3454387059	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+amh_Ethi	Amharic	Afro-Asiatic	LOW			fineweb2	fineweb2	true	428373	239936286	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+apc_Arab	Levantine Arabic	Afro-Asiatic	LOW			fineweb2	fineweb2	true	69740	19512279	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+arb_Arab	Standard Arabic	Afro-Asiatic	HIGH	fineweb2_hq,arabicweb24		fineweb2_hq,arabicweb24	fineweb2	false	61977525	32812858120	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+arg_Latn	Aragonese	Indo-European	LOW			fineweb2	fineweb2	true	26250	10175742	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ars_Arab	Najdi Arabic	Afro-Asiatic	LOW			fineweb2	fineweb2	true	298167	269942711	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ary_Arab	Moroccan Arabic	Afro-Asiatic	LOW			fineweb2	fineweb2	true	2365405	843523994	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+arz_Arab	Egyptian Arabic	Afro-Asiatic	LOW			fineweb2	fineweb2	true	853290	345040810	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+asm_Beng	Assamese	Indo-European	LOW			fineweb2	fineweb2	true	267371	98018336	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ast_Latn	Asturian	Indo-European	LOW			fineweb2	fineweb2	true	71329	47574503	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ava_Cyrl	Avaric	Nakh-Daghestanian	LOW			fineweb2	fineweb2	true	8766	4576467	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+azb_Arab	South Azerbaijani	Turkic	LOW			fineweb2	fineweb2	true	79211	35478216	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+bak_Cyrl	Bashkir	Turkic	LOW			fineweb2	fineweb2	true	183068	79795527	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ban_Latn	Balinese	Austronesian	LOW			fineweb2	fineweb2	true	9233	9946735	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+bar_Latn	Bavarian	Indo-European	LOW			fineweb2	fineweb2	true	37025	20917214	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+bcl_Latn	Central Bikol	Austronesian	LOW			fineweb2	fineweb2	true	8822	4420231	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+bel_Cyrl	Belarusian	Indo-European	MEDIUM			fineweb2	fineweb2	true	2100873	1166541148	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ben_Beng	Bengali	Indo-European	MEDIUM			fineweb2	fineweb2	true	15185742	6153579265	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+bew_Latn	Betawi	Creole	LOW			fineweb2	fineweb2	true	442907	327075482	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+bho_Deva	Bhojpuri	Indo-European	LOW			fineweb2	fineweb2	true	18467	8036065	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+bod_Tibt	Tibetan	Sino-Tibetan	LOW			fineweb2	fineweb2	true	161076	143822443	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+bos_Latn	Bosnian	Indo-European	LOW			fineweb2	fineweb2	true	21243255	9086837979	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+bre_Latn	Breton	Indo-European	LOW			fineweb2	fineweb2	true	59875	28082040	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+bul_Cyrl	Bulgarian	Indo-European	HIGH			fineweb2	fineweb2	true	25994731	16074326712	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+bxr_Cyrl	Russia Buriat	Mongolic	LOW			fineweb2	fineweb2	true	11441	6660099	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+cat_Latn	Catalan	Indo-European	MEDIUM			fineweb2	fineweb2	true	17136414	8348091726	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ceb_Latn	Cebuano	Austronesian	LOW			fineweb2	fineweb2	true	204636	132571464	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ces_Latn	Czech	Indo-European	HIGH	fineweb2_hq,occiglot_fineweb_v1		fineweb2_hq,occiglot_fineweb_v1	fineweb2	false	66067904	35479428809	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+che_Cyrl	Chechen	Nakh-Daghestanian	LOW			fineweb2	fineweb2	true	22345	12803288	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+chv_Cyrl	Chuvash	Turkic	LOW			fineweb2	fineweb2	true	81380	39205795	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ckb_Arab	Central Kurdish	Indo-European	LOW			fineweb2	fineweb2	true	554993	236342609	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+cos_Latn	Corsican	Indo-European	LOW			fineweb2	fineweb2	true	111036	79070865	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+crh_Cyrl	Crimean Tatar	Turkic	UNKNOWN			fineweb2	fineweb2	true	2576	2948362	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+cym_Latn	Welsh	Indo-European	LOW			fineweb2	fineweb2	true	831878	523226616	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+dan_Latn	Danish	Indo-European	HIGH	fineweb2_hq		fineweb2_hq	fineweb2	false	45391655	28055948840	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+deu_Latn	German	Indo-European	HIGH	fineweb2_hq,occiglot_fineweb_v1	nemotron_sft_multilingual_v1	fineweb2_hq,occiglot_fineweb_v1	fineweb2	false	495964485	262271052199	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+diq_Latn	Dimli (individual language)	Indo-European	LOW			fineweb2	fineweb2	true	7744	3630321	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+div_Thaa	Dhivehi	Indo-European	LOW			fineweb2	fineweb2	true	348727	91079452	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+dsb_Latn	Lower Sorbian	Indo-European	LOW			fineweb2	fineweb2	true	6798	2214074	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+dzo_Tibt	Dzongkha	Sino-Tibetan	LOW			fineweb2	fineweb2	true	19239	9948273	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ekk_Latn	Standard Estonian	Uralic	LOW			fineweb2	fineweb2	true	10218587	6564292000	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ell_Grek	Modern Greek (1453-)	Indo-European	HIGH	fineweb2_hq,occiglot_fineweb_v1		fineweb2_hq,occiglot_fineweb_v1	fineweb2	false	47421073	22827957288	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+eng_Latn	English	Indo-European	HIGH	fineweb_edu,nemotron_cc_v2,nemotron_cc_v2_1,dolma,dclm,swallow_math_v2,finemath,openwebmath,nemotron_cc_math_v1,nemotron_pretraining_specialized_v1		fineweb_edu,nemotron_cc_v2,nemotron_cc_v2_1,dolma,dclm,swallow_math_v2,finemath,openwebmath,nemotron_cc_math_v1,nemotron_pretraining_specialized_v1	fineweb2	false	25900000000	18500000000000	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+epo_Latn	Esperanto	Constructed language	LOW			fineweb2	fineweb2	true	335993	239172962	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+eus_Latn	Basque	Language isolate	LOW			fineweb2	fineweb2	true	1569434	711939889	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ewe_Latn	Ewe	Niger-Congo	LOW			fineweb2	fineweb2	true	6973	8152713	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+fao_Latn	Faroese	Indo-European	LOW			fineweb2	fineweb2	true	291151	101180563	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+fij_Latn	Fijian	Austronesian	LOW			fineweb2	fineweb2	true	15331	10933833	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+fin_Latn	Finnish	Uralic	HIGH			fineweb2	fineweb2	true	36710816	20343096672	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+fra_Latn	French	Indo-European	HIGH	fineweb2_hq,occiglot_fineweb_v1	nemotron_sft_multilingual_v1	fineweb2_hq,occiglot_fineweb_v1	fineweb2	false	360058973	220662584640	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+fry_Latn	Western Frisian	Indo-European	LOW			fineweb2	fineweb2	true	349743	130312086	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+fur_Latn	Friulian	Indo-European	LOW			fineweb2	fineweb2	true	22921	13349171	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+gaz_Latn	West Central Oromo	Afro-Asiatic	LOW			fineweb2	fineweb2	true	47883	19241747	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+gla_Latn	Scottish Gaelic	Indo-European	LOW			fineweb2	fineweb2	true	222468	166633652	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+gle_Latn	Irish	Indo-European	LOW			fineweb2	fineweb2	true	646842	415191949	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+glg_Latn	Galician	Indo-European	LOW			fineweb2	fineweb2	true	2522814	1236233473	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+glk_Arab	Gilaki	Indo-European	LOW			fineweb2	fineweb2	true	12300	5693363	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+grc_Grek	Ancient Greek (to 1453)	Indo-European	LOW			fineweb2	fineweb2	true	28539	33850484	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+gsw_Latn	Swiss German	Indo-European	LOW			fineweb2	fineweb2	true	58314	31979438	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+guj_Gujr	Gujarati	Indo-European	LOW			fineweb2	fineweb2	true	2127094	934124052	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+hat_Latn	Haitian	Creole	LOW			fineweb2	fineweb2	true	224472	135191283	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+haw_Latn	Hawaiian	Austronesian	LOW			fineweb2	fineweb2	true	95507	75251668	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+hbo_Hebr	Ancient Hebrew	Afro-Asiatic	LOW			fineweb2	fineweb2	true	39619	34616981	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+heb_Hebr	Hebrew	Afro-Asiatic	HIGH			fineweb2	fineweb2	true	14491748	8462976117	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+hif_Latn	Fiji Hindi	Indo-European	LOW			fineweb2	fineweb2	true	132560	211649862	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+hil_Latn	Hiligaynon	Austronesian	LOW			fineweb2	fineweb2	true	43810	24304680	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+hin_Deva	Hindi	Indo-European	MEDIUM			fineweb2	fineweb2	true	22095985	11173681651	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+hne_Deva	Chhattisgarhi	Indo-European	LOW			fineweb2	fineweb2	true	12826	7630943	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+hrv_Latn	Croatian	Indo-European	LOW			fineweb2	fineweb2	true	6195824	6609299440	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+hsb_Latn	Upper Sorbian	Indo-European	LOW			fineweb2	fineweb2	true	44293	15291814	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+hun_Latn	Hungarian	Uralic	HIGH	fineweb2_hq		fineweb2_hq	fineweb2	false	49935986	30919839164	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+hye_Armn	Armenian	Indo-European	MEDIUM			fineweb2	fineweb2	true	1757415	634273060	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+iba_Latn	Iban	Austronesian	LOW			fineweb2	fineweb2	true	17703	8845019	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ibo_Latn	Igbo	Niger-Congo	LOW			fineweb2	fineweb2	true	98785	75573291	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ido_Latn	Ido	Artificial Language	LOW			fineweb2	fineweb2	true	10640	4326238	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ilo_Latn	Iloko	Austronesian	LOW			fineweb2	fineweb2	true	21304	9434558	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ind_Latn	Indonesian	Austronesian	HIGH	fineweb2_hq		fineweb2_hq	fineweb2	false	100238529	60264322142	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+inh_Cyrl	Ingush	Nakh-Daghestanian	LOW			fineweb2	fineweb2	true	6635	4376121	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+isl_Latn	Icelandic	Indo-European	LOW			fineweb2	fineweb2	true	3014429	1696354360	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ita_Latn	Italian	Indo-European	HIGH	fineweb2_hq,occiglot_fineweb_v1	nemotron_sft_multilingual_v1	fineweb2_hq,occiglot_fineweb_v1	fineweb2	false	238984437	139116026491	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+jav_Latn	Javanese	Austronesian	LOW			fineweb2	fineweb2	true	184561	139560458	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+jpn_Jpan	Japanese	Japonic	HIGH	fineweb2_hq	nemotron_sft_multilingual_v1	fineweb2_hq	fineweb2	false	400138563	331144301801	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+kab_Latn	Kabyle	Afro-Asiatic	LOW			fineweb2	fineweb2	true	11541	5946346	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+kac_Latn	Kachin	Sino-Tibetan	LOW			fineweb2	fineweb2	true	7493	5983052	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+kal_Latn	Kalaallisut	Eskimo-Aleut	LOW			fineweb2	fineweb2	true	40164	14916751	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+kan_Knda	Kannada	Dravidian	LOW			fineweb2	fineweb2	true	2390982	748850327	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+kat_Geor	Georgian	Kartvelian	MEDIUM			fineweb2	fineweb2	true	3706659	1439572993	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+kaz_Cyrl	Kazakh	Turkic	MEDIUM			fineweb2	fineweb2	true	3344366	1876843453	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+kbd_Cyrl	Kabardian	Abkhaz-Adyghe	LOW			fineweb2	fineweb2	true	6937	4435271	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+kha_Latn	Khasi	Austro-Asiatic	LOW			fineweb2	fineweb2	true	29993	13071578	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+khk_Cyrl	Halh Mongolian	Mongolic	LOW			fineweb2	fineweb2	true	1622882	824211882	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+khm_Khmr	Khmer	Austro-Asiatic	LOW			fineweb2	fineweb2	true	1586460	667495692	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+kik_Latn	Kikuyu	Niger-Congo	LOW			fineweb2	fineweb2	true	7292	722464	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+kin_Latn	Kinyarwanda	Niger-Congo	LOW			fineweb2	fineweb2	true	326120	127575978	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+kir_Cyrl	Kirghiz	Turkic	LOW			fineweb2	fineweb2	true	1069582	397449282	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+kmr_Cyrl	Northern Kurdish	Indo-European	UNKNOWN			fineweb2	fineweb2	true	876	296643	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+kor_Hang	Korean	Koreanic	HIGH			fineweb2	fineweb2	true	60874355	48613120582	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+kpv_Cyrl	Komi-Zyrian	Uralic	LOW			fineweb2	fineweb2	true	7806	7413705	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+lao_Laoo	Lao	Kra-Dai	LOW			fineweb2	fineweb2	true	359623	189562362	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+lat_Latn	Latin	Indo-European	LOW			fineweb2	fineweb2	true	1473541	714764848	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+lez_Cyrl	Lezghian	Nakh-Daghestanian	LOW			fineweb2	fineweb2	true	7305	4872744	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+lim_Latn	Limburgan	Indo-European	LOW			fineweb2	fineweb2	true	37165	16257384	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+lin_Latn	Lingala	Niger-Congo	LOW			fineweb2	fineweb2	true	21473	11233848	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+lit_Latn	Lithuanian	Indo-European	MEDIUM			fineweb2	fineweb2	true	13471965	9132828961	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+lmo_Latn	Lombard	Indo-European	LOW			fineweb2	fineweb2	true	15040	11839181	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ltg_Latn	Latgalian	Indo-European	LOW			fineweb2	fineweb2	true	10010	5252618	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ltz_Latn	Luxembourgish	Indo-European	LOW			fineweb2	fineweb2	true	354553	179951556	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+lug_Latn	Ganda	Niger-Congo	LOW			fineweb2	fineweb2	true	35503	12318633	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+lus_Latn	Lushai	Sino-Tibetan	LOW			fineweb2	fineweb2	true	90564	48966586	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+mai_Deva	Maithili	Indo-European	LOW			fineweb2	fineweb2	true	22787	14026766	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+mal_Latn	Malayalam	Dravidian	UNKNOWN			fineweb2	fineweb2	true	3434	2556572	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+mar_Deva	Marathi	Indo-European	LOW			fineweb2	fineweb2	true	3912702	1541225070	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+mfe_Latn	Morisyen	Creole	LOW			fineweb2	fineweb2	true	8899	6037499	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+mhr_Cyrl	Eastern Mari	Uralic	LOW			fineweb2	fineweb2	true	27830	14628260	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+mkd_Cyrl	Macedonian	Indo-European	MEDIUM			fineweb2	fineweb2	true	4150902	1611392841	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+mlt_Latn	Maltese	Afro-Asiatic	LOW			fineweb2	fineweb2	true	489190	286548586	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+mri_Latn	Maori	Austronesian	LOW			fineweb2	fineweb2	true	166938	121260744	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+mww_Latn	Hmong Daw	Hmong-Mien	LOW			fineweb2	fineweb2	true	158808	130993837	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+mya_Mymr	Burmese	Sino-Tibetan	LOW			fineweb2	fineweb2	true	1558304	854400671	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+myv_Cyrl	Erzya	Uralic	LOW			fineweb2	fineweb2	true	6561	4513883	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+nap_Latn	Neapolitan	Indo-European	LOW			fineweb2	fineweb2	true	45778	32210650	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+nde_Latn	North Ndebele	Niger-Congo	LOW			fineweb2	fineweb2	true	22657	6503145	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ndo_Latn	Ndonga	Niger-Congo	LOW			fineweb2	fineweb2	true	8837	4351102	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+nds_Latn	Low German	Indo-European	LOW			fineweb2	fineweb2	true	64394	34122691	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+new_Deva	Newari	Sino-Tibetan	LOW			fineweb2	fineweb2	true	17464	9095000	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+nld_Latn	Dutch	Indo-European	HIGH	fineweb2_hq,occiglot_fineweb_v1		fineweb2_hq,occiglot_fineweb_v1	fineweb2	false	147301270	74634633118	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+nno_Latn	Norwegian Nynorsk	Indo-European	LOW			fineweb2	fineweb2	true	1214870	522740774	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+nob_Latn	Norwegian Bokmål	Indo-European	MEDIUM			fineweb2	fineweb2	true	38144343	32008904934	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+npi_Deva	Nepali (individual language)	Indo-European	MEDIUM			fineweb2	fineweb2	true	4888163	1642856349	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+nrm_Latn	Narom	Austronesian	LOW			fineweb2	fineweb2	true	822502	296301638	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+nya_Latn	Nyanja	Niger-Congo	LOW			fineweb2	fineweb2	true	103045	62633421	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+oci_Latn	Occitan (post 1500)	Indo-European	LOW			fineweb2	fineweb2	true	69376	36169698	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ory_Latn	Odia	Indo-European	UNKNOWN			fineweb2	fineweb2	true	1319	1755375	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+oss_Cyrl	Ossetian	Indo-European	LOW			fineweb2	fineweb2	true	63690	27690962	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+pan_Guru	Panjabi	Indo-European	LOW			fineweb2	fineweb2	true	944160	522788467	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+pap_Latn	Papiamento	Creole	LOW			fineweb2	fineweb2	true	181759	107697692	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+pbt_Arab	Southern Pashto	Indo-European	LOW			fineweb2	fineweb2	true	639983	337138269	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+plt_Latn	Plateau Malagasy	Austronesian	LOW			fineweb2	fineweb2	true	272871	164135353	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+pms_Latn	Piemontese	Indo-European	LOW			fineweb2	fineweb2	true	18338	7499528	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+pnb_Arab	Western Panjabi	Indo-European	LOW			fineweb2	fineweb2	true	20767	13082148	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+pol_Latn	Polish	Indo-European	HIGH	fineweb2_hq,occiglot_fineweb_v1		fineweb2_hq,occiglot_fineweb_v1	fineweb2	false	151966724	73119437217	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+por_Latn	Portuguese	Indo-European	HIGH	fineweb2_hq,occiglot_fineweb_v1		fineweb2_hq,occiglot_fineweb_v1	fineweb2	false	199737979	109536087117	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+rmy_Cyrl	Vlax Romani	Indo-European	LOW			fineweb2	fineweb2	true	436	849439	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+roh_Latn	Romansh	Indo-European	LOW			fineweb2	fineweb2	true	77664	23138605	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ron_Cyrl	Romanian	Indo-European	LOW			fineweb2	fineweb2	true	1906	2120644	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+rue_Cyrl	Rusyn	Indo-European	LOW			fineweb2	fineweb2	true	39923	21271349	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+run_Latn	Rundi	Niger-Congo	LOW			fineweb2	fineweb2	true	74530	22367058	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+rus_Cyrl	Russian	Indo-European	HIGH	fineweb2_hq		fineweb2_hq	fineweb2	false	699083579	588579493780	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+sah_Cyrl	Yakut	Turkic	LOW			fineweb2	fineweb2	true	72847	43001210	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+san_Deva	Sanskrit	Indo-European	LOW			fineweb2	fineweb2	true	21453	16945617	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+scn_Latn	Sicilian	Indo-European	LOW			fineweb2	fineweb2	true	13216	5733435	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+sco_Latn	Scots	Indo-European	LOW			fineweb2	fineweb2	true	11372	5811098	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+sdh_Arab	Southern Kurdish	Indo-European	LOW			fineweb2	fineweb2	true	113689	43133077	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+shn_Mymr	Shan	Kra-Dai	LOW			fineweb2	fineweb2	true	19218	3981060	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+sin_Sinh	Sinhala	Indo-European	LOW			fineweb2	fineweb2	true	1185323	512453069	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+slk_Latn	Slovak	Indo-European	MEDIUM	occiglot_fineweb_v1		occiglot_fineweb_v1	fineweb2	false	29991521	14808010769	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+slv_Latn	Slovenian	Indo-European	MEDIUM			fineweb2	fineweb2	true	12059130	7688373264	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+sme_Latn	Northern Sami	Uralic	LOW			fineweb2	fineweb2	true	65661	25341152	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+smo_Latn	Samoan	Austronesian	LOW			fineweb2	fineweb2	true	110674	92230674	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+sna_Latn	Shona	Niger-Congo	LOW			fineweb2	fineweb2	true	84381	51957005	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+snd_Arab	Sindhi	Indo-European	LOW			fineweb2	fineweb2	true	257843	164645639	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+som_Latn	Somali	Afro-Asiatic	LOW			fineweb2	fineweb2	true	1070384	368770065	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+sot_Latn	Southern Sotho	Niger-Congo	LOW			fineweb2	fineweb2	true	92492	79270815	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+spa_Latn	Spanish	Indo-European	HIGH	fineweb2_hq,occiglot_fineweb_v1	nemotron_sft_multilingual_v1	fineweb2_hq,occiglot_fineweb_v1	fineweb2	false	441287261	261523749595	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+srd_Latn	Sardinian	Indo-European	LOW			fineweb2	fineweb2	true	26072	12753682	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+srp_Cyrl	Serbian	Indo-European	MEDIUM			fineweb2	fineweb2	true	4146124	2858500314	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+sun_Latn	Sundanese	Austronesian	LOW			fineweb2	fineweb2	true	106542	73493619	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+swe_Latn	Swedish	Indo-European	HIGH	fineweb2_hq		fineweb2_hq	fineweb2	false	59485306	35745969364	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+swh_Latn	Swahili (individual language)	Niger-Congo	LOW			fineweb2	fineweb2	true	1206300	569542024	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+tam_Latn	Tamil	Dravidian	UNKNOWN			fineweb2	fineweb2	true	4828	4597393	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+tat_Cyrl	Tatar	Turkic	LOW			fineweb2	fineweb2	true	161354	152282780	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+tel_Latn	Telugu	Dravidian	UNKNOWN			fineweb2	fineweb2	true	24103	17857579	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+tgk_Cyrl	Tajik	Indo-European	LOW			fineweb2	fineweb2	true	688384	396209383	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+tha_Thai	Thai	Kra-Dai	HIGH			fineweb2	fineweb2	true	35897202	24662748945	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+tir_Ethi	Tigrinya	Afro-Asiatic	LOW			fineweb2	fineweb2	true	72033	35040995	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ton_Latn	Tonga (Tonga Islands)	Austronesian	LOW			fineweb2	fineweb2	true	7447	5473192	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+tso_Latn	Tsonga	Niger-Congo	LOW			fineweb2	fineweb2	true	6906	6786420	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+tuk_Arab	Turkmen	Turkic	UNKNOWN			fineweb2	fineweb2	true	328	93615	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+tur_Latn	Turkish	Turkic	HIGH	fineweb2_hq		fineweb2_hq	fineweb2	false	95129129	41933799420	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+tyv_Cyrl	Tuvinian	Turkic	LOW			fineweb2	fineweb2	true	16328	10017001	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+udm_Cyrl	Udmurt	Uralic	LOW			fineweb2	fineweb2	true	27979	15980185	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+uig_Arab	Uighur	Turkic	LOW			fineweb2	fineweb2	true	165637	89713984	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ukr_Cyrl	Ukrainian	Indo-European	HIGH			fineweb2	fineweb2	true	53101726	25586457655	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+urd_Arab	Urdu	Indo-European	MEDIUM			fineweb2	fineweb2	true	4809542	2733266493	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+uzn_Cyrl	Northern Uzbek	Turkic	UNKNOWN			fineweb2	fineweb2	true	1357811	544866919	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+vie_Latn	Vietnamese	Austro-Asiatic	HIGH	fineweb2_hq		fineweb2_hq	fineweb2	false	61064248	50886874358	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+vls_Latn	Vlaams	Indo-European	LOW			fineweb2	fineweb2	true	7041	3242819	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+vro_Latn	Võro	Uralic	LOW			fineweb2	fineweb2	true	8200	4716657	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+wln_Latn	Walloon	Indo-European	LOW			fineweb2	fineweb2	true	15586	7541374	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+wol_Latn	Wolof	Niger-Congo	LOW			fineweb2	fineweb2	true	6621	3821770	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+xho_Latn	Xhosa	Niger-Congo	LOW			fineweb2	fineweb2	true	254164	115932287	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+ydd_Hebr	Eastern Yiddish	Indo-European	LOW			fineweb2	fineweb2	true	135116	93968521	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+yor_Latn	Yoruba	Niger-Congo	LOW			fineweb2	fineweb2	true	79999	58861990	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+zea_Latn	Zeeuws	Indo-European	LOW			fineweb2	fineweb2	true	9003	12144517	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+zsm_Arab	Standard Malay	Austronesian	UNKNOWN			fineweb2	fineweb2	true	12	2186	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3
+zul_Latn	Zulu	Niger-Congo	LOW			fineweb2	fineweb2	true	127335	71666844	wikimedia_reference,hplt,culturax,madlad_400,glotcc,dcad_2000,aya_collection,xp3

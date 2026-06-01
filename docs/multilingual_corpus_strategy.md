@@ -14,6 +14,16 @@ For source-level recommendations and candidate datasets, read
 For the concrete implementation sequence, read
 `docs/dataset_construction_plan.md`.
 
+For the Qwen, Nemotron, and DeepSeek data-technique synthesis behind the current
+source priorities, read
+`docs/data_sota_techniques_qwen_nemotron_deepseek_2026-05-29.md`.
+
+For the current fixed 200-language HQ-first collection policy, read
+`docs/l200_hq_data_collection_plan_2026-05-29.md`.
+
+For non-English STEM, math, physics, and reasoning source candidates, read
+`docs/non_english_stem_dataset_search_2026-06-01.md`.
+
 This is not the old LoRA-adapter extension setting. The pipeline now needs to
 answer a harder question: which data mixtures and training stages produce strong
 massively multilingual base models while preserving general intelligence,
