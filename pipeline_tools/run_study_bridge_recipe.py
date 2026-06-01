@@ -375,7 +375,17 @@ def _parse_override_value(key: str, raw: str):
         return _parse_blend_value(raw)
     if key == "dataset.split":
         return raw
-    if key.endswith("params_dtype") or key.endswith("pipeline_dtype"):
+    if (
+        key.endswith("params_dtype")
+        or key.endswith("pipeline_dtype")
+        or key
+        in {
+            "optimizer.main_grads_dtype",
+            "optimizer.main_params_dtype",
+            "optimizer.exp_avg_dtype",
+            "optimizer.exp_avg_sq_dtype",
+        }
+    ):
         return _dtype_from_string(raw)
     try:
         return ast.literal_eval(raw)

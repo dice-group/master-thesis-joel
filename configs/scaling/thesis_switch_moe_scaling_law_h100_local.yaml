@@ -2517,3 +2517,243 @@ stages:
           - dataset.persistent_workers=true
           - dataset.pin_memory=true
         parallelism: *single_gpu_ep1
+
+  h100_single_gpu_ep1_e4_memory_relief_lock_sweep:
+    families: [thesis_switch_moe]
+    scales: [thesis_a, thesis_b, thesis_c, thesis_d]
+    gpus: [1, 2]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 5
+    global_batch_size: 128
+    micro_batch_size: 1
+    time: "04:00:00"
+    variant_ordered: true
+    env:
+      CUDA_DEVICE_MAX_CONNECTIONS: "8"
+      NCCL_IB_DISABLE: "0"
+      NCCL_NET:
+      FI_PROVIDER:
+    overrides:
+      - model.gradient_accumulation_fusion=true
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.apply_rope_fusion=true
+      - model.bias_dropout_fusion=true
+      - model.persist_layer_norm=true
+      - model.masked_softmax_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_router_dtype=fp32
+      - model.moe_expert_capacity_factor=null
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_shared_expert_overlap=false
+      - profiling.use_pytorch_profiler=false
+      - profiling.use_nsys_profiler=false
+      - profiling.record_memory_history=false
+    variants:
+      - label: b_e4_mbs64_recompute_core_attn
+        family: thesis_switch_moe
+        scale: thesis_b
+        gpus: [1]
+        global_batch_size: 128
+        micro_batch_size: 64
+        overrides:
+          - model.num_moe_experts=4
+          - model.moe_token_dispatcher_type=allgather
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+          - dataset.num_workers=2
+          - dataset.persistent_workers=true
+          - dataset.pin_memory=true
+          - model.recompute_granularity=selective
+          - "model.recompute_modules=['core_attn']"
+        parallelism: *single_gpu_ep1
+      - label: b_e4_mbs64_recompute_moe_act
+        family: thesis_switch_moe
+        scale: thesis_b
+        gpus: [1]
+        global_batch_size: 128
+        micro_batch_size: 64
+        overrides:
+          - model.num_moe_experts=4
+          - model.moe_token_dispatcher_type=allgather
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+          - dataset.num_workers=2
+          - dataset.persistent_workers=true
+          - dataset.pin_memory=true
+          - model.recompute_granularity=selective
+          - "model.recompute_modules=['moe_act']"
+        parallelism: *single_gpu_ep1
+      - label: b_e4_mbs64_recompute_core_attn_moe_act
+        family: thesis_switch_moe
+        scale: thesis_b
+        gpus: [1]
+        global_batch_size: 128
+        micro_batch_size: 64
+        overrides:
+          - model.num_moe_experts=4
+          - model.moe_token_dispatcher_type=allgather
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+          - dataset.num_workers=2
+          - dataset.persistent_workers=true
+          - dataset.pin_memory=true
+          - model.recompute_granularity=selective
+          - "model.recompute_modules=['core_attn','moe_act']"
+        parallelism: *single_gpu_ep1
+      - label: b_e4_mbs64_recompute_core_attn_moe_act_layernorm
+        family: thesis_switch_moe
+        scale: thesis_b
+        gpus: [1]
+        global_batch_size: 128
+        micro_batch_size: 64
+        overrides:
+          - model.num_moe_experts=4
+          - model.moe_token_dispatcher_type=allgather
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+          - dataset.num_workers=2
+          - dataset.persistent_workers=true
+          - dataset.pin_memory=true
+          - model.recompute_granularity=selective
+          - "model.recompute_modules=['core_attn','moe_act','layernorm']"
+        parallelism: *single_gpu_ep1
+      - label: b_e4_mbs64_precision_aware_optimizer
+        family: thesis_switch_moe
+        scale: thesis_b
+        gpus: [1]
+        global_batch_size: 128
+        micro_batch_size: 64
+        overrides:
+          - model.num_moe_experts=4
+          - model.moe_token_dispatcher_type=allgather
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+          - dataset.num_workers=2
+          - dataset.persistent_workers=true
+          - dataset.pin_memory=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_precision_aware_optimizer=true
+          - optimizer.exp_avg_dtype=bf16
+          - optimizer.exp_avg_sq_dtype=bf16
+        parallelism: *single_gpu_ep1
+      - label: b_e4_mbs64_recompute_core_attn_moe_act_precision_aware
+        family: thesis_switch_moe
+        scale: thesis_b
+        gpus: [1]
+        global_batch_size: 128
+        micro_batch_size: 64
+        overrides:
+          - model.num_moe_experts=4
+          - model.moe_token_dispatcher_type=allgather
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+          - dataset.num_workers=2
+          - dataset.persistent_workers=true
+          - dataset.pin_memory=true
+          - model.recompute_granularity=selective
+          - "model.recompute_modules=['core_attn','moe_act']"
+          - optimizer.use_distributed_optimizer=true
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_precision_aware_optimizer=true
+          - optimizer.exp_avg_dtype=bf16
+          - optimizer.exp_avg_sq_dtype=bf16
+        parallelism: *single_gpu_ep1
+      - label: b_e4_mbs64_moe_layer_recompute
+        family: thesis_switch_moe
+        scale: thesis_b
+        gpus: [1]
+        global_batch_size: 128
+        micro_batch_size: 64
+        overrides:
+          - model.num_moe_experts=4
+          - model.moe_token_dispatcher_type=allgather
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+          - dataset.num_workers=2
+          - dataset.persistent_workers=true
+          - dataset.pin_memory=true
+          - model.moe_layer_recompute=true
+        parallelism: *single_gpu_ep1
+      - label: b_e4_dp2_mbs64_distributed_optimizer
+        family: thesis_switch_moe
+        scale: thesis_b
+        gpus: [2]
+        global_batch_size: 128
+        micro_batch_size: 64
+        overrides:
+          - model.num_moe_experts=4
+          - model.moe_token_dispatcher_type=allgather
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+          - dataset.num_workers=2
+          - dataset.persistent_workers=true
+          - dataset.pin_memory=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+        parallelism: *single_gpu_ep1
+      - label: a_e4_mbs128_recompute_core_attn_moe_act
+        family: thesis_switch_moe
+        scale: thesis_a
+        gpus: [1]
+        global_batch_size: 128
+        micro_batch_size: 128
+        overrides:
+          - model.num_moe_experts=4
+          - model.moe_token_dispatcher_type=allgather
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+          - dataset.num_workers=2
+          - dataset.persistent_workers=true
+          - dataset.pin_memory=true
+          - model.recompute_granularity=selective
+          - "model.recompute_modules=['core_attn','moe_act']"
+        parallelism: *single_gpu_ep1
+      - label: a_e4_mbs128_precision_aware_optimizer
+        family: thesis_switch_moe
+        scale: thesis_a
+        gpus: [1]
+        global_batch_size: 128
+        micro_batch_size: 128
+        overrides:
+          - model.num_moe_experts=4
+          - model.moe_token_dispatcher_type=allgather
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+          - dataset.num_workers=2
+          - dataset.persistent_workers=true
+          - dataset.pin_memory=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_precision_aware_optimizer=true
+          - optimizer.exp_avg_dtype=bf16
+          - optimizer.exp_avg_sq_dtype=bf16
+        parallelism: *single_gpu_ep1
+      - label: c_e4_mbs32_long1000
+        family: thesis_switch_moe
+        scale: thesis_c
+        gpus: [1]
+        train_iters: 1000
+        warmup_iters: 100
+        global_batch_size: 128
+        micro_batch_size: 32
+        overrides: *e4_ep1_allgather_overrides
+        parallelism: *single_gpu_ep1
+      - label: d_e4_mbs16_long1000
+        family: thesis_switch_moe
+        scale: thesis_d
+        gpus: [1]
+        train_iters: 1000
+        warmup_iters: 100
+        global_batch_size: 128
+        micro_batch_size: 16
+        overrides: *e4_ep1_allgather_overrides
+        parallelism: *single_gpu_ep1
