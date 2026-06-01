@@ -21,6 +21,7 @@ from ...tokenizer_manifest import (
     tokenizer_training_enabled,
     tokenized_manifests_path,
 )
+from .config import MegatronTokenizationConfig, resolve_megatron_tokenization_config
 
 
 def _resolve_languages_for_tokenize(ctx: PipelineContext) -> list[str]:
@@ -72,7 +73,47 @@ def _resolve_languages_for_tokenize(ctx: PipelineContext) -> list[str]:
             return sorted(set(base + extras + [english_key]))
         return sorted(set(base + extras))
 
+    map_languages = _languages_from_language_map(ctx.language_map_path)
+    if map_languages:
+        extras = _resolve_language_extras(token_cfg)
+        if include_english and english_key in map_languages:
+            return sorted(set(map_languages + extras))
+        if include_english and english_key not in {"english", ""}:
+            return sorted(set(map_languages + extras + [english_key]))
+        return sorted(set(map_languages + extras))
+
     return []
+
+
+def _languages_from_language_map(path: Path) -> list[str]:
+    if not path.exists():
+        return []
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    languages: set[str] = set()
+    if isinstance(payload, dict):
+        if all(isinstance(value, str) or value is None for value in payload.values()):
+            languages.update(str(key) for key, value in payload.items() if value is not None)
+        else:
+            for entry in payload.values():
+                if not isinstance(entry, dict):
+                    continue
+                raw_languages = entry.get("languages") or entry.get("language") or []
+                if isinstance(raw_languages, str):
+                    languages.add(raw_languages)
+                elif isinstance(raw_languages, list):
+                    languages.update(str(item) for item in raw_languages if str(item).strip())
+                metadata = entry.get("metadata")
+                if isinstance(metadata, dict):
+                    languages.update(str(key) for key in metadata.keys() if str(key).strip())
+                subgroups = entry.get("subgroups")
+                if isinstance(subgroups, dict):
+                    for members in subgroups.values():
+                        if isinstance(members, list):
+                            languages.update(str(item) for item in members if str(item).strip())
+    return sorted(languages)
 
 
 def _resolve_language_extras(token_cfg: dict) -> list[str]:
@@ -504,6 +545,12 @@ def _megatron_preprocess_cmd(
         "--python-executable",
         python_executable,
     ]
+    if int(ctx.tokenize_cfg.get("workers_per_language", 0) or 0) > 0:
+        cmd.extend(["--workers-per-language", str(int(ctx.tokenize_cfg.get("workers_per_language", 0) or 0))])
+    if int(ctx.tokenize_cfg.get("partitions_per_language", 0) or 0) > 0:
+        cmd.extend(["--partitions-per-language", str(int(ctx.tokenize_cfg.get("partitions_per_language", 0) or 0))])
+    if int(ctx.tokenize_cfg.get("language_jobs", 0) or 0) > 0:
+        cmd.extend(["--language-jobs", str(int(ctx.tokenize_cfg.get("language_jobs", 0) or 0))])
     if bool(ctx.tokenize_cfg.get("append_eod", True)):
         cmd.append("--append-eod")
     if trust_remote_code:
@@ -511,6 +558,255 @@ def _megatron_preprocess_cmd(
     if "tokenize" in ctx.force_stages:
         cmd.append("--force")
     return cmd
+
+
+def _tokenization_languages_csv(ctx: PipelineContext) -> str:
+    languages = _resolve_languages_for_tokenize(ctx)
+    return ",".join(languages)
+
+
+def _megatron_array_common_cmd(ctx: PipelineContext, cfg: MegatronTokenizationConfig) -> list[str]:
+    return [
+        cfg.python_executable,
+        str(ctx.repo_root / "src" / "multilingual_megatron" / "pipeline" / "stages" / "tokenization" / "megatron_distributed.py"),
+    ]
+
+
+def _megatron_plan_cmd(
+    ctx: PipelineContext,
+    *,
+    cfg: MegatronTokenizationConfig,
+    plan_dir: Path,
+) -> list[str]:
+    cmd = _megatron_array_common_cmd(ctx, cfg)
+    cmd.extend(
+        [
+            "plan",
+            "--shard-dir",
+            str(ctx.sample_shard_dir),
+            "--output-dir",
+            str(ctx.tokenized_dir),
+            "--plan-dir",
+            str(plan_dir),
+            "--languages",
+            _tokenization_languages_csv(ctx),
+            "--array-ranks",
+            str(cfg.array_ranks),
+            "--sample-fraction",
+            str(cfg.sample_fraction),
+            "--train-fraction",
+            str(cfg.train_fraction),
+            "--validation-fraction",
+            str(cfg.validation_fraction),
+        ]
+    )
+    return cmd
+
+
+def _megatron_worker_cmd(
+    ctx: PipelineContext,
+    *,
+    cfg: MegatronTokenizationConfig,
+    plan_dir: Path,
+    ranks_dir: Path,
+    include_rank_arg: bool,
+    rank: int = 0,
+) -> list[str]:
+    cmd = _megatron_array_common_cmd(ctx, cfg)
+    cmd.extend(
+        [
+            "worker",
+            "--repo-root",
+            str(ctx.repo_root),
+            "--bridge-root",
+            str(ctx.repo_root / "external" / "Megatron-Bridge"),
+            "--plan-dir",
+            str(plan_dir),
+            "--ranks-dir",
+            str(ranks_dir),
+            "--tokenizer-type",
+            cfg.tokenizer_type,
+            "--tokenizer-model",
+            cfg.tokenizer_model,
+            "--workers",
+            str(cfg.workers),
+            "--workers-per-language",
+            str(cfg.workers_per_prefix),
+            "--partitions-per-language",
+            str(cfg.partitions_per_prefix),
+            "--language-jobs",
+            str(cfg.language_jobs),
+            "--blend-weight-policy",
+            cfg.blend_weight_policy,
+            "--launcher",
+            cfg.launcher,
+            "--python-executable",
+            cfg.python_executable,
+            "--sample-fraction",
+            str(cfg.sample_fraction),
+            "--max-samples",
+            str(cfg.max_samples),
+            "--train-fraction",
+            str(cfg.train_fraction),
+            "--split-seed",
+            str(cfg.split_seed),
+            "--force",
+        ]
+    )
+    if include_rank_arg:
+        cmd.extend(["--rank", str(rank)])
+    if cfg.append_eod:
+        cmd.append("--append-eod")
+    if cfg.trust_remote_code:
+        cmd.append("--trust-remote-code")
+    if cfg.keep_work_dir:
+        cmd.append("--keep-work-dir")
+    return cmd
+
+
+def _megatron_merge_cmd(
+    ctx: PipelineContext,
+    *,
+    cfg: MegatronTokenizationConfig,
+    ranks_dir: Path,
+) -> list[str]:
+    cmd = _megatron_array_common_cmd(ctx, cfg)
+    cmd.extend(
+        [
+            "merge",
+            "--ranks-dir",
+            str(ranks_dir),
+            "--output-dir",
+            str(ctx.tokenized_dir),
+            "--tokenizer-type",
+            cfg.tokenizer_type,
+            "--tokenizer-model",
+            cfg.tokenizer_model,
+            "--blend-weight-policy",
+            cfg.blend_weight_policy,
+        ]
+    )
+    if cfg.trust_remote_code:
+        cmd.append("--trust-remote-code")
+    if cfg.validation_enabled:
+        cmd.append("--check-prefix-files")
+    return cmd
+
+
+def _stage_tokenize_megatron_array(ctx: PipelineContext, cfg: MegatronTokenizationConfig, signature: str) -> None:
+    artifacts = [ctx.tokenized_dir / "megatron_data_manifest.json", ctx.tokenized_dir / "state.json"]
+    if _should_skip_stage(
+        state_path=ctx.state_path,
+        stage="tokenize",
+        signature=signature,
+        expected_artifacts=artifacts,
+        force_stages=ctx.force_stages,
+        dry_run=ctx.args.dry_run,
+    ):
+        ctx.logger.info("[SKIP] tokenize stage (cache hit)")
+        return
+
+    if cfg.skip_existing and all(path.exists() for path in artifacts):
+        ctx.logger.info("[SKIP] tokenize stage (output exists)")
+        return
+
+    plan_dir = ctx.tokenized_dir.parent / f"{ctx.tokenized_dir.name}_megatron_plan"
+    ranks_dir = ctx.tokenized_dir.parent / f"{ctx.tokenized_dir.name}_megatron_ranks"
+    logs_root = ctx.logs_root / "tokenize" / "megatron"
+    plan_logs_root = logs_root / "plan"
+    array_logs_root = logs_root / "array"
+    merge_logs_root = logs_root / "merge"
+    for path in (plan_logs_root, array_logs_root, merge_logs_root):
+        path.mkdir(parents=True, exist_ok=True)
+
+    plan_cmd = _megatron_plan_cmd(ctx, cfg=cfg, plan_dir=plan_dir)
+    worker_cmd = _megatron_worker_cmd(
+        ctx,
+        cfg=cfg,
+        plan_dir=plan_dir,
+        ranks_dir=ranks_dir,
+        include_rank_arg=False,
+    )
+    merge_cmd = _megatron_merge_cmd(ctx, cfg=cfg, ranks_dir=ranks_dir)
+
+    if isinstance(ctx.executor, SlurmExecutor) and cfg.mode == "slurm_array":
+        lang_count = max(1, int(getattr(ctx, "lang_count", 0) or len(_resolve_languages_for_tokenize(ctx)) or 1))
+        plan_log = _stage_log_path(plan_logs_root, ctx.env, "tokenize", "megatron_plan")
+        plan_job_id = ctx.executor.submit(
+            plan_cmd,
+            ctx.env,
+            ctx.args.dry_run,
+            plan_log,
+            job_name=f"tokp{lang_count}l",
+        )
+        array_log = _stage_log_path(array_logs_root, ctx.env, "tokenize", "megatron_array")
+        array_job_id = ctx.executor.submit_array(
+            worker_cmd,
+            ctx.env,
+            ctx.args.dry_run,
+            array_log,
+            array=cfg.array_spec,
+            dependency=f"afterok:{plan_job_id}" if plan_job_id else None,
+            slurm_output=str(array_logs_root / "tokenize_megatron_array_%A_%a.log"),
+            job_name=f"tok{lang_count}lmg",
+        )
+        merge_log = _stage_log_path(merge_logs_root, ctx.env, "tokenize", "megatron_merge")
+        merge_job_id = ctx.executor.submit(
+            merge_cmd,
+            ctx.env,
+            ctx.args.dry_run,
+            merge_log,
+            dependency=f"afterok:{array_job_id}" if array_job_id else None,
+            slurm_output=str(merge_logs_root / "tokenize_megatron_merge_%A.log"),
+            job_name=f"tokm{lang_count}lmg",
+        )
+        if merge_job_id:
+            ctx.executor.wait_for_jobs([(merge_job_id, merge_log)], ctx.args.dry_run)
+    else:
+        _run_stage_cmd(
+            cmd=plan_cmd,
+            env=ctx.env,
+            dry_run=ctx.args.dry_run,
+            logs_root=plan_logs_root,
+            stage="tokenize",
+            suffix="megatron_plan",
+            executor=ctx.executor,
+        )
+        for rank in range(cfg.array_ranks):
+            rank_cmd = _megatron_worker_cmd(
+                ctx,
+                cfg=cfg,
+                plan_dir=plan_dir,
+                ranks_dir=ranks_dir,
+                include_rank_arg=True,
+                rank=rank,
+            )
+            _run_stage_cmd(
+                cmd=rank_cmd,
+                env=ctx.env,
+                dry_run=ctx.args.dry_run,
+                logs_root=array_logs_root,
+                stage="tokenize",
+                suffix=f"megatron_rank_{rank:05d}",
+                executor=ctx.executor,
+            )
+        _run_stage_cmd(
+            cmd=merge_cmd,
+            env=ctx.env,
+            dry_run=ctx.args.dry_run,
+            logs_root=merge_logs_root,
+            stage="tokenize",
+            suffix="megatron_merge",
+            executor=ctx.executor,
+        )
+
+    if not ctx.args.dry_run:
+        report_path = ctx.tokenized_dir / "tokenization_report.json"
+        if cfg.validation_enabled and report_path.exists():
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            if not bool(report.get("pass", False)):
+                raise SystemExit(f"Megatron tokenization validation failed: {report_path}")
+        _save_stage_state(ctx.state_path, "tokenize", signature, [str(ctx.tokenized_dir)])
 
 
 def _stage_tokenize_megatron_multi(ctx: PipelineContext, signature: str) -> None:
@@ -641,7 +937,8 @@ def stage_tokenize(ctx: PipelineContext) -> None:
         missing = _missing_modules(required_modules)
         if missing:
             raise SystemExit(f"Missing Python modules for tokenize stage: {missing}")
-        tokenize_model_name = str(ctx.tokenize_cfg["model_name"])
+        megatron_cfg = resolve_megatron_tokenization_config(ctx.tokenize_cfg, output_dir=ctx.tokenized_dir)
+        tokenize_model_name = megatron_cfg.tokenizer_model if backend == "megatron_gpt" else str(ctx.tokenize_cfg["model_name"])
         signature = _stage_signature(
             {
                 "stage": "tokenize",
@@ -651,6 +948,14 @@ def stage_tokenize(ctx: PipelineContext) -> None:
                 "tokenizer_model_name": tokenize_model_name,
             }
         )
+        if backend == "megatron_gpt" and megatron_cfg.uses_megatron_array:
+            if tokenizer_training_enabled(ctx):
+                ctx.logger.warning(
+                    "[TOKENIZE] Megatron array mode uses tokenization.model_name/tokenizer.model; "
+                    "multi-tokenizer array fanout is not enabled in this pass."
+                )
+            _stage_tokenize_megatron_array(ctx, megatron_cfg, signature)
+            return
         if backend == "megatron_gpt" and tokenizer_training_enabled(ctx):
             _stage_tokenize_megatron_multi(ctx, signature)
             return
@@ -669,8 +974,9 @@ def stage_tokenize(ctx: PipelineContext) -> None:
                 cmd = _megatron_preprocess_cmd(
                     ctx,
                     output_dir=ctx.tokenized_dir,
-                    tokenizer_type=str(ctx.tokenize_cfg.get("tokenizer_type", "HuggingFaceTokenizer")),
+                    tokenizer_type=megatron_cfg.tokenizer_type,
                     tokenizer_model=tokenize_model_name,
+                    trust_remote_code=megatron_cfg.trust_remote_code,
                 )
                 _run_stage_cmd(
                     cmd=cmd,

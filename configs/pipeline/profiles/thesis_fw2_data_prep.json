@@ -133,6 +133,7 @@
       "split_seed": 42,
       "megatron_slurm_array_enabled": true,
       "megatron_slurm_array_ranks": 256,
+      "megatron_slurm_array_concurrency": 32,
       "language_metadata": "configs/pg_language_groupings/thesis_fw2_language_sets.tsv"
     },
     "audit": {

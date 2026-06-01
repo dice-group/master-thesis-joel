@@ -41,3 +41,62 @@ either a local executor or a Slurm executor.
   as the fixed anchor language.
 - The sample/tokenize data-prep profiles intentionally stop before real
   training in this pass.
+
+## Tokenization Config Contract
+
+The primary tokenization backend is `tokenization.backend = "megatron_gpt"`.
+It writes Bridge-ready Megatron GPT `bin/idx` prefixes and a
+`megatron_data_manifest.json` that the training stage consumes directly.
+
+Canonical scalable config shape:
+
+```json
+{
+  "tokenization": {
+    "backend": "megatron_gpt",
+    "tokenizer": {
+      "type": "SentencePieceTokenizer",
+      "model": "path/to/tokenizer.model",
+      "trust_remote_code": false,
+      "append_eod": true
+    },
+    "execution": {
+      "mode": "slurm_array",
+      "array_ranks": 256,
+      "array_concurrency": 32,
+      "launcher": "python",
+      "python_executable": "python3",
+      "total_cpus": 64,
+      "workers_per_prefix": 8,
+      "partitions_per_prefix": 4,
+      "language_jobs": 8
+    },
+    "sampling": {
+      "sample_fraction": 1.0,
+      "max_samples": 0
+    },
+    "split": {
+      "enabled": true,
+      "train_fraction": 0.9,
+      "validation_fraction": 0.1,
+      "seed": 42
+    },
+    "output": {
+      "blend_weight_policy": "proportional_documents",
+      "skip_existing": true,
+      "keep_work_dir": false
+    },
+    "validation": {
+      "enabled": true,
+      "parallel_check_ranks": 32
+    }
+  }
+}
+```
+
+Current flat keys remain accepted as aliases while profiles migrate:
+`model_name`, `tokenizer_type`, `launcher`, `python_executable`, `workers`,
+`workers_per_language`, `partitions_per_language`, `language_jobs`,
+`megatron_slurm_array_enabled`, `megatron_slurm_array_ranks`,
+`physical_split_enabled`, `train_fraction`, `valid_fraction`, and
+`blend_weight_policy`.
