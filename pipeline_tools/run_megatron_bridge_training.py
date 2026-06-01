@@ -334,7 +334,7 @@ def main() -> int:
     parser.add_argument("--log-interval", type=int, default=1)
     parser.add_argument("--save-interval", type=int, default=0)
     parser.add_argument("--hf-path", default="")
-    parser.add_argument("--launcher", choices=["uv", "python"], default="uv")
+    parser.add_argument("--launcher", choices=["uv", "python"], default="python")
     parser.add_argument("--python-executable", default="python")
     parser.add_argument("--preflight-cuda", action="store_true")
     parser.add_argument("--srun-arg", action="append", default=[])

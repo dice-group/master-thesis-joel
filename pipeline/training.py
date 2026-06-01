@@ -103,7 +103,7 @@ def _bridge_training_cmd(
         "--log-interval",
         str(log_interval),
         "--launcher",
-        str(run_cfg.get("launcher", common.get("launcher", "uv"))),
+        str(run_cfg.get("launcher", common.get("launcher", "python"))),
         "--python-executable",
         str(run_cfg.get("python_executable", common.get("python_executable", "python"))),
     ]
