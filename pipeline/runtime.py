@@ -219,6 +219,7 @@ def _compute_pipeline_code_signature(repo_root: Path) -> str:
     digest = hashlib.sha256()
     scan_paths: list[Path] = [
         repo_root / "pipeline",
+        repo_root / "src" / "multilingual_megatron" / "pipeline",
     ]
     for candidate in scan_paths:
         if candidate.is_file():
