@@ -1,0 +1,127 @@
+# Noctua2 A100 diagnostic matrix for 3-GPU-per-node EP layout checks.
+#
+# This is an A100-only companion to noctua2_a100_moe_optimization_matrix.yaml.
+# It is not the promoted baseline. Use it only to test EP=3/DP=3 placement
+# against cross-node EP controls.
+schema_version: 1
+hardware: a100
+peak_tflops_per_gpu: 312.0
+mfu_gate_pct: 30.0
+
+families:
+  - qwen3_235b_a22b_moe
+
+tokenizer_id_by_family:
+  qwen3_235b_a22b_moe: qwen3
+
+defaults:
+  hardware: a100
+  peak_tflops_per_gpu: 312.0
+  mfu_gate_pct: 30.0
+  seq_length: 4096
+  global_batch_size: 72
+  micro_batch_size: 2
+  warmup_iters: 20
+  log_interval: 5
+  time: "02:30:00"
+  max_gpus_per_node: 3
+  launch:
+    preflight_cuda: false
+    srun_args:
+      - --mpi=pmix
+      - --cpu-bind=none
+      - --gpu-bind=none
+  env:
+    BRIDGE_LOG_THROUGHPUT: "1"
+    BRIDGE_THROUGHPUT_WINDOW_SIZE: "20"
+    PYTHON_EXEC: "scripts/runtime/python_noctua2_bridge_train.sh"
+    PROOF_GPU_MONITOR_INTERVAL_SECONDS: "5"
+    PROOF_DATASET_BUILDER_THREADS: "1"
+    PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+    NVTE_FLASH_ATTN: "0"
+    NVTE_FUSED_ATTN: "1"
+    NVTE_UNFUSED_ATTN: "0"
+    CUDA_DEVICE_MAX_CONNECTIONS: "8"
+    TRITON_CACHE_DIR: "/scratch/hpc-prf-merlin/shared_cache/tmp/triton_cache_a100_ep3"
+    TRITON_HOME: "/scratch/hpc-prf-merlin/shared_cache/tmp/triton_home_a100_ep3"
+  overrides:
+    - mixed_precision=bf16_mixed
+    - model.transformer_impl=transformer_engine
+    - model.attention_backend=auto
+    - model.masked_softmax_fusion=false
+    - model.cross_entropy_loss_fusion=true
+    - model.gradient_accumulation_fusion=true
+    - model.cuda_graph_impl=none
+    - model.moe_grouped_gemm=true
+    - model.moe_permute_fusion=true
+    - model.moe_router_fusion=true
+    - model.moe_token_dispatcher_type=alltoall
+    - model.moe_router_topk=1
+    - model.moe_router_pre_softmax=true
+    - model.moe_shared_expert_overlap=false
+    - model.overlap_moe_expert_parallel_comm=true
+    - model.delay_wgrad_compute=true
+    - dist.distributed_backend=nccl
+    - profiling.record_memory_history=false
+    - checkpoint.save=null
+    - checkpoint.save_interval=0
+    - checkpoint.async_save=false
+    - ddp.use_distributed_optimizer=false
+    - optimizer.use_distributed_optimizer=false
+    - dataset.split='1,0,0'
+
+parallelism_overrides:
+  qwen3_235b_a22b_moe: {tp: 1, pp: 1, cp: 1, ep: 3}
+
+stages:
+  ep3_dp3_vs_ep9:
+    families: [qwen3_235b_a22b_moe]
+    scales: [600m_active]
+    gpus: [3, 9]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 5
+    time: "02:30:00"
+    variants:
+      - label: ep3_g3_a40_parity
+        gpus: [3]
+        global_batch_size: 72
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 3}
+      - label: ep3_dp3_g9_node_local_ep
+        gpus: [9]
+        global_batch_size: 216
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 3}
+      - label: ep9_dp1_g9_cross_node_negative_control
+        gpus: [9]
+        global_batch_size: 216
+        micro_batch_size: 2
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 9}
+
+  expert_count_ep3:
+    families: [qwen3_235b_a22b_moe]
+    scales: [600m_active]
+    gpus: [3]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 5
+    global_batch_size: 108
+    micro_batch_size: 3
+    time: "02:00:00"
+    variants:
+      - label: experts3_ep3
+        gpus: [3]
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 3}
+        overrides:
+          - model.num_moe_experts=3
+      - label: experts6_ep3
+        gpus: [3]
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 3}
+        overrides:
+          - model.num_moe_experts=6
+      - label: experts9_ep3
+        gpus: [3]
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 3}
+        overrides:
+          - model.num_moe_experts=9

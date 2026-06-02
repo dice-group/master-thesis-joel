@@ -1,0 +1,54 @@
+{
+  "bridge_arch_fair_t15_h100_scaling_probe_fixture": {
+    "extends": "bridge_arch_fair_t15_a40_scaling_probe_fixture",
+    "output_root": "outputs/pipeline_runs/bridge_arch_fair_t15_h100_scaling_probe_fixture",
+    "logs_dir": "outputs/pipeline_runs/bridge_arch_fair_t15_h100_scaling_probe_fixture/logs",
+    "run_naming": {
+      "experiment_tag": "bridge-fair-t15-h100-scaling-probe",
+      "language_count_hint": 4
+    },
+    "executor": {
+      "type": "slurm",
+      "cuda_visible_devices": "",
+      "partition": "gpu_h100",
+      "gres": "gpu:h100:1",
+      "cpus_per_task": 32,
+      "mem": "128G",
+      "time": "04:00:00",
+      "modules": [
+        "toolchain/foss/2024a",
+        "system/CUDA/12.6.0",
+        "lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0"
+      ],
+      "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
+      "conda_env": "bridge-train",
+      "poll_interval_seconds": 30,
+      "extra_sbatch_flags": [
+        "--signal=USR1@300"
+      ]
+    },
+    "tokenizer_training": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t15_a40_scaling_probe_fixture/tokenizers",
+      "python_executable": "python",
+      "parallel_slurm_jobs": true
+    },
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t15_a40_scaling_probe_fixture/tokenized_megatron",
+      "python_executable": "python",
+      "parallel_slurm_jobs": true
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t15_h100_scaling_probe_fixture/runs",
+      "launcher": "python",
+      "python_executable": "python"
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t15_h100_scaling_probe_fixture/benchmarks"
+    },
+    "summary": {
+      "baseline_id": "dense_gpt_fair_t1",
+      "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t15_h100_scaling_probe_fixture/summary.csv",
+      "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t15_h100_scaling_probe_fixture/gate.json"
+    }
+  }
+}

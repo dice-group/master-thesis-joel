@@ -1,9 +1,10 @@
 [submodule "external/Megatron-Bridge"]
 	path = external/Megatron-Bridge
 	url = git@github.com:JoelDag/Merlin-Megatron-Bridge.git
-[submodule "data_prep/merlin_data_prep"]
-	path = data_prep/merlin_data_prep
-	url = git@github.com:dice-group/merlin_data_prep.git
-[submodule "scripts/eval/latest_checkpoint/lm-evaluation-harness"]
-	path = scripts/eval/latest_checkpoint/lm-evaluation-harness
+[submodule "external/lm-evaluation-harness"]
+	path = external/lm-evaluation-harness
 	url = git@github.com:dice-group/lm-evaluation-harness.git
+[submodule "external/research/research-vault"]
+	path = external/research/research-vault
+	url = git@github.com:JoelDag/multilingual-llm-research-vault.git
+	ignore = dirty

@@ -38,9 +38,9 @@ The current throughput scaling path already has useful infrastructure:
 
 - `configs/scaling/otus_scaling_matrix.yaml` defines sparse probes over
   architecture family, size label, GPU count, parallelism, and short run length.
-- `pipeline_tools/scaling_registry.py` tracks architecture families and scale
+- `src/multilingual_megatron/pipeline/backends/megatron_bridge/scaling_registry.py` tracks architecture families and scale
   labels such as `100m`, `300m`, `600m_active`, `1b3`, and `2b7`.
-- `pipeline_tools/run_bridge_scaling_matrix.py` materializes train-stage probe
+- `multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix` materializes train-stage probe
   rows, runs or submits them, classifies failures, and aggregates throughput.
 
 What is still missing for true quality scaling laws is a fit-ready metric table

@@ -75,7 +75,7 @@ The A40 study uses these repo entrypoints:
 - active branch: `scaling/multilingual-moe-scaling-study`
 - base profile: `bridge_arch_fair_t15_a40_scaling_probe_fixture`
 - matrix: `configs/scaling/a40_multinode_scaling_matrix.yaml`
-- driver: `pipeline_tools/run_bridge_scaling_matrix.py`
+- driver: `multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix`
 - aggregate outputs: `outputs/pipeline_runs/a40_multinode_throughput_<date>/analysis/`
   and the focused result run
   `outputs/pipeline_runs/a40_mfu_push_20260522/analysis/`
@@ -586,7 +586,7 @@ Dry-run the active Stage 1/2 rows before submitting Slurm jobs:
 
 ```bash
 for STAGE in launch_diag portable_dense_small_screen dense_1b3_margin_sweep portable_sparse_small_screen mfu40_moe_followup; do
-  python pipeline_tools/run_bridge_scaling_matrix.py \
+  PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
     --config configs/pipeline \
     --base-profile bridge_arch_fair_t15_a40_scaling_probe_fixture \
     --matrix configs/scaling/a40_multinode_scaling_matrix.yaml \
@@ -602,7 +602,7 @@ Run Stage 1 first, aggregating after each stage:
 
 ```bash
 for STAGE in launch_diag portable_dense_small_screen dense_1b3_margin_sweep portable_sparse_small_screen; do
-  python pipeline_tools/run_bridge_scaling_matrix.py \
+  PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
     --config configs/pipeline \
     --base-profile bridge_arch_fair_t15_a40_scaling_probe_fixture \
     --matrix configs/scaling/a40_multinode_scaling_matrix.yaml \
@@ -613,7 +613,7 @@ for STAGE in launch_diag portable_dense_small_screen dense_1b3_margin_sweep port
     --force \
     --stop-on-failure
 
-  python pipeline_tools/run_bridge_scaling_matrix.py \
+  PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
     --config configs/pipeline \
     --base-profile bridge_arch_fair_t15_a40_scaling_probe_fixture \
     --matrix configs/scaling/a40_multinode_scaling_matrix.yaml \
@@ -625,7 +625,7 @@ done
 Run Stage 2 only after the Generic Switch MoE screen has clean metrics:
 
 ```bash
-python pipeline_tools/run_bridge_scaling_matrix.py \
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
   --config configs/pipeline \
   --base-profile bridge_arch_fair_t15_a40_scaling_probe_fixture \
   --matrix configs/scaling/a40_multinode_scaling_matrix.yaml \
@@ -635,7 +635,7 @@ python pipeline_tools/run_bridge_scaling_matrix.py \
   --parallelism 1 \
   --force
 
-python pipeline_tools/run_bridge_scaling_matrix.py \
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
   --config configs/pipeline \
   --base-profile bridge_arch_fair_t15_a40_scaling_probe_fixture \
   --matrix configs/scaling/a40_multinode_scaling_matrix.yaml \
