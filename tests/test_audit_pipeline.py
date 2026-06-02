@@ -60,7 +60,7 @@ class AuditPipelineTest(unittest.TestCase):
         self.assertTrue(cfg.require_prefix_files)
 
     def test_single_megatron_manifest_passes_when_prefix_files_exist(self) -> None:
-        from multilingual_megatron.pipeline.stages.audit.stage import stage_audit
+        from multilingual_megatron.pipeline.stages.audit.audit_stage import stage_audit
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -79,7 +79,7 @@ class AuditPipelineTest(unittest.TestCase):
             self.assertEqual(report["missing_files"], [])
 
     def test_single_megatron_manifest_fails_when_prefix_file_missing(self) -> None:
-        from multilingual_megatron.pipeline.stages.audit.stage import stage_audit
+        from multilingual_megatron.pipeline.stages.audit.audit_stage import stage_audit
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -91,7 +91,7 @@ class AuditPipelineTest(unittest.TestCase):
                 stage_audit(ctx)
 
     def test_multi_tokenizer_manifest_writes_aggregate_report(self) -> None:
-        from multilingual_megatron.pipeline.stages.audit.stage import stage_audit
+        from multilingual_megatron.pipeline.stages.audit.audit_stage import stage_audit
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

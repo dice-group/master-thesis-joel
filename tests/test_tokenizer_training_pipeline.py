@@ -72,7 +72,7 @@ class TokenizerTrainingPipelineTest(unittest.TestCase):
         from multilingual_megatron.pipeline.stages.tokenization.config import (
             resolve_megatron_tokenization_config,
         )
-        from multilingual_megatron.pipeline.stages.tokenization.stage import _stage_tokenize_megatron_multi
+        from multilingual_megatron.pipeline.stages.tokenization.tokenize_stage import _stage_tokenize_megatron_multi
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -139,7 +139,7 @@ class TokenizerTrainingPipelineTest(unittest.TestCase):
                 )
 
             with patch(
-                "multilingual_megatron.pipeline.stages.tokenization.stage._stage_tokenize_megatron_array",
+                "multilingual_megatron.pipeline.stages.tokenization.tokenize_stage._stage_tokenize_megatron_array",
                 side_effect=fake_array,
             ):
                 _stage_tokenize_megatron_multi(ctx, cfg, "sig")

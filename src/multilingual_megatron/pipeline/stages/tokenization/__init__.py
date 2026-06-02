@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ...types import ArtifactSpec, StagePlan, StageResult
-from .stage import stage_tokenize
+from .tokenize_stage import stage_tokenize
 
 
 class TokenizationStage:
@@ -38,4 +38,4 @@ class TokenizationStage:
 
 stage = TokenizationStage()
 
-__all__ = ["TokenizationStage", "stage"]
+__all__ = ["TokenizationStage", "stage", "stage_tokenize"]

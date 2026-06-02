@@ -6,7 +6,7 @@ from typing import Any
 
 from ...tokenizer_manifest import tokenizer_manifest_path
 from ...types import ArtifactSpec, StagePlan, StageResult
-from .stage import stage_tokenizer_train
+from .tokenizer_train_stage import stage_tokenizer_train
 
 
 class TokenizerTrainingStage:
@@ -38,4 +38,4 @@ class TokenizerTrainingStage:
 
 stage = TokenizerTrainingStage()
 
-__all__ = ["TokenizerTrainingStage", "stage"]
+__all__ = ["TokenizerTrainingStage", "stage", "stage_tokenizer_train"]

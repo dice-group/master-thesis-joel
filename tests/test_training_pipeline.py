@@ -236,7 +236,7 @@ class TrainingPipelineTest(unittest.TestCase):
             self.assertEqual(subset["bounded_max_prefixes"], 1)
 
     def test_stage_dry_run_batches_multiple_runs_and_writes_command_plans(self) -> None:
-        from multilingual_megatron.pipeline.stages.training.stage import stage_train
+        from multilingual_megatron.pipeline.stages.training.train_stage import stage_train
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -258,7 +258,7 @@ class TrainingPipelineTest(unittest.TestCase):
             self.assertTrue((root / "runs" / "run_b" / "training_command_plan.json").exists())
 
     def test_stage_writes_run_and_aggregate_manifests_after_success(self) -> None:
-        from multilingual_megatron.pipeline.stages.training.stage import stage_train
+        from multilingual_megatron.pipeline.stages.training.train_stage import stage_train
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

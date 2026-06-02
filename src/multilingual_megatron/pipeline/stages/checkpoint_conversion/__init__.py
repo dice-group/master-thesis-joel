@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ...types import ArtifactSpec, StagePlan, StageResult
-from .stage import CHECKPOINT_EXPORT_INDEX, resolve_checkpoint_conversion_config, stage_checkpoint_conversion
+from .checkpoint_conversion_stage import CHECKPOINT_EXPORT_INDEX, resolve_checkpoint_conversion_config, stage_checkpoint_conversion
 
 
 class CheckpointConversionStage:
@@ -33,4 +33,4 @@ class CheckpointConversionStage:
 
 stage = CheckpointConversionStage()
 
-__all__ = ["CheckpointConversionStage", "stage"]
+__all__ = ["CHECKPOINT_EXPORT_INDEX", "CheckpointConversionStage", "resolve_checkpoint_conversion_config", "stage", "stage_checkpoint_conversion"]

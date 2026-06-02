@@ -35,7 +35,7 @@ class RecordingExecutor:
 
 class BaselineEvalPipelineTest(unittest.TestCase):
     def test_baseline_eval_builds_cache_command_and_records_stage_state(self) -> None:
-        from multilingual_megatron.pipeline.stages.benchmarking.baseline_eval import stage_baseline_eval
+        from multilingual_megatron.pipeline.stages.benchmarking.baseline_eval_stage import stage_baseline_eval
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

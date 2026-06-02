@@ -4,8 +4,12 @@ The pipeline is organized around stage packages under
 `src/multilingual_megatron/pipeline/stages/`.
 
 Each stage package owns its implementation, helpers, CLI, artifact contract, and
-tests. The top-level pipeline only resolves config/context, selects stages, and
-executes them through the registry.
+tests. Implementation modules use stage-specific filenames such as
+`train_stage.py`, `tokenize_stage.py`, and `summary_stage.py` so editor tabs,
+stack traces, and agent handoffs stay self-describing. Generic `stage.py` files
+are compatibility shims only and should not receive new logic. The top-level
+pipeline only resolves config/context, selects stages, and executes them through
+the registry.
 
 ## Stage Order
 

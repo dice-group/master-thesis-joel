@@ -82,7 +82,7 @@ class StageDataPrepIntegrationTest(unittest.TestCase):
                 self.assertTrue(_abs(REPO_ROOT, metadata).exists(), profile_name)
 
     def test_hq_source_plan_uses_configured_executor(self) -> None:
-        from multilingual_megatron.pipeline.stages.sampling.stage import _maybe_run_hq_source_plan
+        from multilingual_megatron.pipeline.stages.sampling.sample_stage import _maybe_run_hq_source_plan
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)

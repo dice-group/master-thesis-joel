@@ -1,5 +1,5 @@
 """Final-loss extraction stage package."""
 
-from .stage import stage
+from .final_loss_stage import FinalLossStage, stage, stage_final_loss
 
-__all__ = ["stage"]
+__all__ = ["FinalLossStage", "stage", "stage_final_loss"]

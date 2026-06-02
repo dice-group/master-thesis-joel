@@ -120,7 +120,7 @@ class RecordingExecutor:
 
 class CheckpointBenchmarkPipelineTest(unittest.TestCase):
     def test_checkpoint_conversion_manifest_mode_writes_export_index(self) -> None:
-        from multilingual_megatron.pipeline.stages.checkpoint_conversion.stage import stage_checkpoint_conversion
+        from multilingual_megatron.pipeline.stages.checkpoint_conversion.checkpoint_conversion_stage import stage_checkpoint_conversion
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -137,7 +137,7 @@ class CheckpointBenchmarkPipelineTest(unittest.TestCase):
             self.assertEqual(index["runs"]["run_a"]["status"], "checkpoint_exported")
 
     def test_checkpoint_conversion_manifest_mode_handles_missing_checkpoint_dir(self) -> None:
-        from multilingual_megatron.pipeline.stages.checkpoint_conversion.stage import stage_checkpoint_conversion
+        from multilingual_megatron.pipeline.stages.checkpoint_conversion.checkpoint_conversion_stage import stage_checkpoint_conversion
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -157,7 +157,7 @@ class CheckpointBenchmarkPipelineTest(unittest.TestCase):
             self.assertFalse(index["runs"]["run_a"]["latest_checkpoint_exists"])
 
     def test_checkpoint_conversion_bridge_hf_export_runs_conversion_and_records_hf_dir(self) -> None:
-        from multilingual_megatron.pipeline.stages.checkpoint_conversion.stage import stage_checkpoint_conversion
+        from multilingual_megatron.pipeline.stages.checkpoint_conversion.checkpoint_conversion_stage import stage_checkpoint_conversion
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -186,7 +186,7 @@ class CheckpointBenchmarkPipelineTest(unittest.TestCase):
             self.assertEqual(index["runs"]["run_a"]["status"], "hf_exported")
 
     def test_benchmark_bridge_artifact_backend_writes_metrics_and_summary(self) -> None:
-        from multilingual_megatron.pipeline.stages.benchmarking.stage import stage_benchmark
+        from multilingual_megatron.pipeline.stages.benchmarking.benchmark_stage import stage_benchmark
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -204,7 +204,7 @@ class CheckpointBenchmarkPipelineTest(unittest.TestCase):
             self.assertEqual(summary["runs"][0]["num_tasks_seen"], 1)
 
     def test_benchmark_bridge_hf_lm_eval_backend_consumes_export_manifest(self) -> None:
-        from multilingual_megatron.pipeline.stages.benchmarking.stage import stage_benchmark
+        from multilingual_megatron.pipeline.stages.benchmarking.benchmark_stage import stage_benchmark
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

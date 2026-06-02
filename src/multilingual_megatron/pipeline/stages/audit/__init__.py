@@ -6,7 +6,7 @@ from typing import Any
 
 from ...types import ArtifactSpec, StagePlan, StageResult
 from .config import resolve_audit_config
-from .stage import stage_audit
+from .audit_stage import stage_audit
 
 
 class AuditStage:
@@ -34,4 +34,4 @@ class AuditStage:
 
 stage = AuditStage()
 
-__all__ = ["AuditStage", "stage"]
+__all__ = ["AuditStage", "stage", "stage_audit"]

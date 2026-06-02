@@ -83,7 +83,7 @@ def _ctx(root: Path) -> SimpleNamespace:
 
 class FinalLossSummaryPipelineTest(unittest.TestCase):
     def test_final_loss_extracts_latest_megatron_log_metric_and_injects_train_results(self) -> None:
-        from multilingual_megatron.pipeline.stages.final_loss.stage import stage_final_loss
+        from multilingual_megatron.pipeline.stages.final_loss.final_loss_stage import stage_final_loss
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -111,8 +111,8 @@ class FinalLossSummaryPipelineTest(unittest.TestCase):
             self.assertAlmostEqual(train_results["train_loss"], 10.42089)
 
     def test_summary_uses_final_loss_artifact_and_writes_gate(self) -> None:
-        from multilingual_megatron.pipeline.stages.final_loss.stage import stage_final_loss
-        from multilingual_megatron.pipeline.stages.analysis_report.stage import stage_summary
+        from multilingual_megatron.pipeline.stages.final_loss.final_loss_stage import stage_final_loss
+        from multilingual_megatron.pipeline.stages.analysis_report.summary_stage import stage_summary
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from ...types import ArtifactSpec, StagePlan, StageResult
-from .baseline_eval import stage_baseline_eval
-from .stage import stage_benchmark
+from .baseline_eval_stage import stage_baseline_eval
+from .benchmark_stage import stage_benchmark
 
 
 class BenchmarkStage:
@@ -68,4 +68,11 @@ class BaselineEvalStage:
 benchmark_stage = BenchmarkStage()
 baseline_eval_stage = BaselineEvalStage()
 
-__all__ = ["BaselineEvalStage", "BenchmarkStage", "baseline_eval_stage", "benchmark_stage"]
+__all__ = [
+    "BaselineEvalStage",
+    "BenchmarkStage",
+    "baseline_eval_stage",
+    "benchmark_stage",
+    "stage_baseline_eval",
+    "stage_benchmark",
+]

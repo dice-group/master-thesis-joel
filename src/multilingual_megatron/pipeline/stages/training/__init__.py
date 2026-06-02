@@ -6,7 +6,7 @@ from typing import Any
 
 from ...types import ArtifactSpec, StagePlan, StageResult
 from .planner import TRAINING_MANIFEST_NAME
-from .stage import stage_train
+from .train_stage import stage_train
 
 
 class TrainingStage:
@@ -37,4 +37,4 @@ class TrainingStage:
 
 stage = TrainingStage()
 
-__all__ = ["TrainingStage", "stage"]
+__all__ = ["TrainingStage", "stage", "stage_train"]
