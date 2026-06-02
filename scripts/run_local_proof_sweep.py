@@ -82,6 +82,14 @@ def _ensure_generated(manifest: Path, config_dir: Path) -> None:
     subprocess.run(cmd, cwd=REPO_ROOT, check=True)
 
 
+def _pipeline_env(*, gpu: str | None = None) -> dict[str, str]:
+    env = os.environ.copy()
+    env["PYTHONPATH"] = f"{REPO_ROOT / 'src'}:{REPO_ROOT}:{env.get('PYTHONPATH', '')}"
+    if gpu is not None:
+        env["CUDA_VISIBLE_DEVICES"] = gpu
+    return env
+
+
 def _latest_train_log(output_root: Path, run_id: str) -> Path | None:
     train_logs = sorted((output_root / "logs" / "train_runs" / run_id).glob("*.train.log"))
     return train_logs[-1] if train_logs else None
@@ -199,7 +207,7 @@ def _run_one(row: dict[str, str], *, gpu: str, force_train: bool, dry_run: bool)
     cmd = [
         sys.executable,
         "-m",
-        "pipeline.run",
+        "multilingual_megatron.pipeline",
         "--config",
         row["config_path"],
         "--profile",
@@ -215,8 +223,7 @@ def _run_one(row: dict[str, str], *, gpu: str, force_train: bool, dry_run: bool)
         cmd.extend(["--force-stage", "train"])
     if dry_run:
         cmd.append("--dry-run")
-    env = os.environ.copy()
-    env["CUDA_VISIBLE_DEVICES"] = gpu
+    env = _pipeline_env(gpu=gpu)
     started = time.time()
     proc = subprocess.run(cmd, cwd=REPO_ROOT, env=env, check=False)
     return int(proc.returncode), time.time() - started

@@ -21,10 +21,18 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+SRC_ROOT = REPO_ROOT / "src"
+for _path in (str(SRC_ROOT), str(REPO_ROOT)):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
 
-from pipeline.runtime import _deep_merge, _load_pipeline_config, _resolve_profile
+from multilingual_megatron.pipeline.runtime import _deep_merge, _load_pipeline_config, _resolve_profile
+
+
+def _pipeline_env(repo_root: Path) -> dict[str, str]:
+    env = os.environ.copy()
+    env["PYTHONPATH"] = f"{repo_root / 'src'}:{repo_root}:{env.get('PYTHONPATH', '')}"
+    return env
 
 
 T1_RUN_IDS = [
@@ -693,7 +701,7 @@ def _run_one(
     cmd = [
         sys.executable,
         "-m",
-        "pipeline.run",
+        "multilingual_megatron.pipeline",
         "--config",
         str(config_path),
         "--profile",
@@ -714,7 +722,7 @@ def _run_one(
         proc = subprocess.run(
             cmd,
             cwd=repo_root,
-            env=os.environ.copy(),
+            env=_pipeline_env(repo_root),
             stdout=handle,
             stderr=subprocess.STDOUT,
             check=False,
@@ -734,7 +742,7 @@ def _run_profile(
     cmd = [
         sys.executable,
         "-m",
-        "pipeline.run",
+        "multilingual_megatron.pipeline",
         "--config",
         str(config_path),
         "--profile",
@@ -753,7 +761,7 @@ def _run_profile(
         proc = subprocess.run(
             cmd,
             cwd=repo_root,
-            env=os.environ.copy(),
+            env=_pipeline_env(repo_root),
             stdout=handle,
             stderr=subprocess.STDOUT,
             check=False,

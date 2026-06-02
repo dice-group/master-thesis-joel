@@ -35,8 +35,8 @@ class StageDataPrepIntegrationTest(unittest.TestCase):
         self.assertEqual(stage.name, "sample")
         self.assertTrue(stage._handler.__module__.startswith("multilingual_megatron.pipeline.stages.sampling"))
 
-    def test_legacy_stage_import_is_compatibility_wrapper(self) -> None:
-        from pipeline.stages.sample import stage_sample
+    def test_packaged_stage_import_exposes_handler(self) -> None:
+        from multilingual_megatron.pipeline.stages.sampling import stage_sample
 
         self.assertTrue(stage_sample.__module__.startswith("multilingual_megatron.pipeline.stages.sampling"))
 
@@ -59,7 +59,7 @@ class StageDataPrepIntegrationTest(unittest.TestCase):
         self.assertTrue((REPO_ROOT / "configs" / "language_groupings" / "thesis_fw2_language_sets.tsv").exists())
 
     def test_thesis_data_prep_profiles_resolve_required_inputs(self) -> None:
-        from pipeline.runtime import _abs, _load_pipeline_config, _resolve_profile
+        from multilingual_megatron.pipeline.runtime import _abs, _load_pipeline_config, _resolve_profile
 
         config = _load_pipeline_config(REPO_ROOT / "configs" / "pipeline")
         for profile_name in (

@@ -112,7 +112,7 @@ def main() -> int:
                 "status": "measured_from_artifact" if tok_s else "pending_run",
                 "measurement_artifact": artifact or log_metrics.get("log_artifact", ""),
                 "config_path": row["config_path"],
-                "benchmark_command": f"python -m pipeline.run --config {row['config_path']} --profile {row['profile']} --start-at train --stop-after train",
+                "benchmark_command": f"PYTHONPATH=src:. python -m multilingual_megatron.pipeline --config {row['config_path']} --profile {row['profile']} --start-at train --stop-after train",
             }
         )
     write_csv(args.output, rows)

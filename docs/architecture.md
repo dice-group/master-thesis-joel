@@ -51,10 +51,10 @@ PYTHONPATH=src:. python -m multilingual_megatron.pipeline.stages.tokenization.cl
   --dry-run
 ```
 
-The compatibility command remains supported:
+The package command is:
 
 ```bash
-python -m pipeline.run --config configs/pipeline --profile bridge_smoke_local
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline --config configs/pipeline --profile bridge_smoke_local
 ```
 
 ## Boundaries

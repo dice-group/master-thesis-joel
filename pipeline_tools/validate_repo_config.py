@@ -34,11 +34,13 @@ def _validate_proof_pipeline_config(repo_root: Path, errors: list[str]) -> None:
     if not config_path.exists():
         return
 
-    if str(repo_root) not in sys.path:
-        sys.path.insert(0, str(repo_root))
+    src_root = repo_root / "src"
+    for path in (str(src_root), str(repo_root)):
+        if path not in sys.path:
+            sys.path.insert(0, path)
 
     try:
-        from pipeline.config_validator import (  # pylint: disable=import-outside-toplevel
+        from multilingual_megatron.pipeline.config_validator import (  # pylint: disable=import-outside-toplevel
             validate_proof_pipeline_config_file,
         )
     except Exception as exc:  # pragma: no cover - defensive fallback

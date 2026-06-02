@@ -10,7 +10,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from pipeline.runtime import (
+from .runtime import (
     _abs,
     _compute_pipeline_code_signature,
     _load_pipeline_config,
@@ -20,12 +20,12 @@ from pipeline.runtime import (
     _sanitize_slug,
     build_executor,
 )
-from pipeline.context import PipelineContext
-from pipeline.executor import SlurmExecutor
-from pipeline.training import build_training_cmd, describe_training_run, resolve_training_stage_config
-from pipeline.tokenizer_manifest import resolve_run_tokenizer_id
+from .context import PipelineContext
+from .executor import SlurmExecutor
+from .training import build_training_cmd, describe_training_run, resolve_training_stage_config
+from .tokenizer_manifest import resolve_run_tokenizer_id
 
-from multilingual_megatron.pipeline.registry import STAGE_ORDER, get_stage, run_stage
+from .registry import STAGE_ORDER, get_stage, run_stage
 
 STAGES = STAGE_ORDER
 
@@ -594,7 +594,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
                 cmd = [
                     "python",
                     "-m",
-                    "pipeline.run",
+                    "multilingual_megatron.pipeline",
                     "--config",
                     args.config,
                     "--profile",
@@ -643,7 +643,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
             cmd = [
                 "python",
                 "-m",
-                "pipeline.run",
+                "multilingual_megatron.pipeline",
                 "--config",
                 args.config,
                 "--profile",

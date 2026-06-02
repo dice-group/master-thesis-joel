@@ -9,7 +9,7 @@ This repo now has three local fair-comparison smoke profiles:
 Each profile runs the same pipeline shape:
 
 ```bash
-python -m pipeline.run \
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
   --config configs/pipeline \
   --profile bridge_arch_fair_t1_local \
   --start-at sample \
@@ -217,7 +217,7 @@ successful run used the same local GPU outside the sandbox with
 Smoke command shape:
 
 ```bash
-MASTER_PORT=29521 python3 -m pipeline.run \
+MASTER_PORT=29521 PYTHONPATH=src:. python3 -m multilingual_megatron.pipeline \
   --config configs/pipeline \
   --profile bridge_arch_fair_t1_local \
   --start-at train \
@@ -309,7 +309,7 @@ Cluster smoke profiles are available for the same tier matrix:
 Submit one tier from the repo root:
 
 ```bash
-python -m pipeline.run \
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
   --config configs/pipeline \
   --profile bridge_arch_fair_t1_otus_smoke \
   --start-at sample \
@@ -458,21 +458,21 @@ justify a separate model-parallel or multi-GPU profile.
 Recommended bring-up order:
 
 ```bash
-python -m pipeline.run \
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
   --config configs/pipeline \
   --profile bridge_arch_fair_t15_tokenizer_param_confirm_fineweb200_otus \
   --start-at sample \
   --stop-after summary \
   --submit-chain
 
-python -m pipeline.run \
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
   --config configs/pipeline \
   --profile bridge_arch_fair_t15_tokenizer_10step_fineweb200_otus \
   --start-at train \
   --stop-after summary \
   --submit-chain
 
-python -m pipeline.run \
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
   --config configs/pipeline \
   --profile bridge_arch_fair_t15_otus_100step_util_probe \
   --start-at train \

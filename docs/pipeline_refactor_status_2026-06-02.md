@@ -129,7 +129,8 @@ Target stage layout:
 
 ### Slurm / Runtime Fix
 
-- `pipeline/executor.py` now prepends `$CONDA_PREFIX/lib` to
+- `src/multilingual_megatron/pipeline/executor.py` now prepends
+  `$CONDA_PREFIX/lib` to
   `LD_LIBRARY_PATH` after profile env exports.
 - This fixed Megatron helper import failures caused by the system `libstdc++`
   shadowing the conda environment.
@@ -210,10 +211,10 @@ gate.json
 Current verification commands:
 
 ```bash
-python -m unittest discover -s tests
-python -m pipeline.config_validator --config configs/pipeline
-python -m compileall pipeline src tests pipeline_tools
-python -m pipeline.run --help
+PYTHONPATH=src:. python -m unittest discover -s tests
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline.config_validator --config configs/pipeline
+PYTHONPATH=src:. python -m compileall src tests pipeline_tools
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline --help
 git diff --check
 ```
 

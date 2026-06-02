@@ -21,7 +21,8 @@ Megatron Bridge fork:
 
 - `external/Megatron-Bridge/` is the training engine submodule.
 - `data_prep/merlin_data_prep/` is the scalable tokenization helper submodule.
-- `pipeline/` and `pipeline_tools/` are copied/adapted from `moe-study`.
+- `src/multilingual_megatron/pipeline/` and `pipeline_tools/` are
+  copied/adapted from `moe-study`.
 
 ## Research Intent
 
@@ -84,7 +85,8 @@ bin/idx prefixes -> Megatron Bridge pretraining recipe -> training artifacts
 - Patch Bridge only when a change genuinely belongs in the reusable training
   framework.
 - Keep cluster/account/local paths in profiles, not hard-coded in Python.
-- Run `python -m pipeline.run`, not `python pipeline/run.py`.
+- Run `PYTHONPATH=src:. python -m multilingual_megatron.pipeline`, or
+  `mms-pipeline` after editable installation.
 - Keep study-specific recipes, profile wiring, and comparison logic in this
   orchestration repo when possible.
 - Do not add LLaMA-Factory or PEFT/LoRA assumptions back into the default path.
@@ -94,7 +96,7 @@ bin/idx prefixes -> Megatron Bridge pretraining recipe -> training artifacts
 The first local smoke profile is:
 
 ```bash
-python -m pipeline.run \
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
   --config configs/pipeline \
   --profile bridge_smoke_local \
   --start-at tokenize \

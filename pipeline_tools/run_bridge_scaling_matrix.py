@@ -19,10 +19,12 @@ from typing import Any
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+SRC_ROOT = REPO_ROOT / "src"
+for _path in (str(SRC_ROOT), str(REPO_ROOT)):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
 
-from pipeline.runtime import _deep_merge, _load_pipeline_config, _resolve_profile
+from multilingual_megatron.pipeline.runtime import _deep_merge, _load_pipeline_config, _resolve_profile
 from pipeline_tools.scaling_registry import (
     ARCHITECTURE_FAMILIES,
     SCALE_SPECS,
@@ -30,6 +32,12 @@ from pipeline_tools.scaling_registry import (
     recipe_name,
     run_id as scaling_run_id,
 )
+
+
+def _pipeline_env() -> dict[str, str]:
+    env = os.environ.copy()
+    env["PYTHONPATH"] = f"{SRC_ROOT}:{REPO_ROOT}:{env.get('PYTHONPATH', '')}"
+    return env
 
 
 FAILURE_PATTERNS = [
@@ -718,7 +726,7 @@ def _run_pipeline(
     cmd = [
         sys.executable,
         "-m",
-        "pipeline.run",
+        "multilingual_megatron.pipeline",
         "--config",
         str(config_path),
         "--profile",
@@ -738,7 +746,14 @@ def _run_pipeline(
     with driver_log.open("a", encoding="utf-8") as handle:
         handle.write(f"[{dt.datetime.now(dt.timezone.utc).isoformat()}] [CMD] {' '.join(cmd)}\n")
         handle.flush()
-        proc = subprocess.run(cmd, cwd=REPO_ROOT, stdout=handle, stderr=subprocess.STDOUT, check=False)
+        proc = subprocess.run(
+            cmd,
+            cwd=REPO_ROOT,
+            env=_pipeline_env(),
+            stdout=handle,
+            stderr=subprocess.STDOUT,
+            check=False,
+        )
         handle.write(f"[EXIT] {proc.returncode}\n")
     return int(proc.returncode)
 

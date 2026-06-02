@@ -9,16 +9,16 @@ smoke.
 Run these before review or merge:
 
 ```bash
-python -m unittest discover -s tests
-python -m pipeline.config_validator --config configs/pipeline
+PYTHONPATH=src:. python -m unittest discover -s tests
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline.config_validator --config configs/pipeline
 git diff --check
 ```
 
 Optional import/CLI sanity checks:
 
 ```bash
-python -m compileall pipeline src tests pipeline_tools
-python -m pipeline.run --help
+PYTHONPATH=src:. python -m compileall src tests pipeline_tools
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline --help
 ```
 
 These checks do not prove GPU training, checkpoint export, or lm-eval. They
@@ -31,7 +31,7 @@ Use this profile when the refactor needs a real train-checkpoint-export-eval
 proof:
 
 ```bash
-python -m pipeline.run \
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
   --config configs/pipeline \
   --profile bridge_h100_2step_checkpoint_eval_smoke \
   --start-at tokenize \

@@ -25,7 +25,6 @@ data_prep/merlin_data_prep/        # submodule: scalable tokenization helpers
 scripts/eval/latest_checkpoint/lm-evaluation-harness/
 configs/pipeline/                  # pipeline defaults and profiles
 src/multilingual_megatron/pipeline/ # stage implementations and registry
-pipeline/                          # compatibility CLI, run with python -m pipeline.run
 pipeline_tools/                    # Bridge/data/eval helper wrappers
 sample_data/fixtures/              # tiny multilingual smoke data
 envs/                              # environment specs
@@ -42,7 +41,7 @@ git submodule update --init --recursive
 Run a dry-run:
 
 ```bash
-python -m pipeline.run \
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
   --config configs/pipeline \
   --profile bridge_smoke_local \
   --start-at tokenize \
@@ -53,7 +52,7 @@ python -m pipeline.run \
 Run the local fixture smoke:
 
 ```bash
-python -m pipeline.run \
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
   --config configs/pipeline \
   --profile bridge_smoke_local \
   --start-at tokenize \
@@ -64,7 +63,7 @@ Run the maintained H100 train-checkpoint-export-eval smoke when a real
 end-to-end proof is needed:
 
 ```bash
-python -m pipeline.run \
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
   --config configs/pipeline \
   --profile bridge_h100_2step_checkpoint_eval_smoke \
   --start-at tokenize \
@@ -73,6 +72,12 @@ python -m pipeline.run \
 
 See `docs/pipeline_smoke_runbook.md` for the merge-readiness checklist and
 expected artifacts.
+
+After editable installation, the same CLI is available as:
+
+```bash
+mms-pipeline --config configs/pipeline --profile bridge_smoke_local --dry-run
+```
 
 ## Current Status
 

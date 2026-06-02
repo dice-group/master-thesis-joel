@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "multilingual-megatron-study"
+version = "0.1.0"
+description = "Orchestration pipeline for multilingual Megatron Bridge pretraining studies."
+requires-python = ">=3.10"
+
+[project.scripts]
+mms-pipeline = "multilingual_megatron.pipeline.cli:main"
+mms-config-validator = "multilingual_megatron.pipeline.config_validator:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

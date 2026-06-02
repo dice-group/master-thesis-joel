@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from pipeline.runtime import _abs, _build_run_label, _deep_merge, _dump_json
-from pipeline.tokenizer_manifest import resolve_tokenized_entry
+from ...runtime import _abs, _build_run_label, _deep_merge, _dump_json
+from ...tokenizer_manifest import resolve_tokenized_entry
 
 from .config import as_positive_int, is_bridge_backend, resolve_train_iters, resolve_training_stage_config
 

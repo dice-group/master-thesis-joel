@@ -263,7 +263,7 @@ for a trainer smoke.
 Run a sample-only fixture check:
 
 ```bash
-python3 -m pipeline.run \
+PYTHONPATH=src:. python3 -m multilingual_megatron.pipeline \
   --config configs/pipeline \
   --profile bridge_corpus_blend_fixture_local \
   --start-at sample \
@@ -274,7 +274,7 @@ python3 -m pipeline.run \
 Run sample through tokenization/audit:
 
 ```bash
-python3 -m pipeline.run \
+PYTHONPATH=src:. python3 -m multilingual_megatron.pipeline \
   --config configs/pipeline \
   --profile bridge_corpus_blend_fixture_local \
   --start-at sample \

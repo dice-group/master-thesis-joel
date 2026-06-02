@@ -4,10 +4,14 @@
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 from pilot_common import read_csv
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _bool(raw: str) -> bool:
@@ -27,6 +31,12 @@ def _gate(phase: str) -> list[str]:
     if phase == "full" and any(row.get("status") != "measured_from_artifact" for row in throughput_rows):
         errors.append("full launch is blocked until representative throughput rows are measured")
     return errors
+
+
+def _pipeline_env() -> dict[str, str]:
+    env = os.environ.copy()
+    env["PYTHONPATH"] = f"{REPO_ROOT / 'src'}:{REPO_ROOT}:{env.get('PYTHONPATH', '')}"
+    return env
 
 
 def main() -> int:
@@ -50,9 +60,9 @@ def main() -> int:
         rows = [row for row in rows if _bool(row.get(flag, ""))]
     commands = [
         [
-            "python",
+            sys.executable,
             "-m",
-            "pipeline.run",
+            "multilingual_megatron.pipeline",
             "--config",
             row["config_path"],
             "--profile",
@@ -69,7 +79,7 @@ def main() -> int:
         print(" ".join(cmd))
     if args.execute:
         for cmd in commands:
-            subprocess.run(cmd, check=True)
+            subprocess.run(cmd, cwd=REPO_ROOT, env=_pipeline_env(), check=True)
     return 0
 
 
