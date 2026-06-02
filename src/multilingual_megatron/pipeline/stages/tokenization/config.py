@@ -115,7 +115,7 @@ def resolve_megatron_tokenization_config(
     """Normalize tokenization config while preserving current flat-key profiles."""
 
     normalized: dict[str, Any] = {}
-    backend = str(raw_cfg.get("backend", "hf_dataset")).strip().lower()
+    backend = str(raw_cfg.get("backend", "megatron_gpt")).strip().lower()
 
     tokenizer_model = _set_with_alias(
         out=normalized,

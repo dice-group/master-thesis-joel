@@ -21,12 +21,11 @@ This repo combines:
 
 ```text
 external/Megatron-Bridge/          # submodule: training framework
-data_prep/merlin_data_prep/        # submodule: scalable tokenization helpers
 external/lm-evaluation-harness/
 external/research/master_thesis/   # submodule: thesis materials
 external/research/research-vault/  # submodule: durable research notes
 configs/pipeline/                  # pipeline defaults and profiles
-src/multilingual_megatron/pipeline/ # stage implementations and registry
+src/multilingual_megatron/pipeline/ # stage implementations, tokenization, and registry
 outputs/sample_data/fixtures/      # tiny multilingual smoke data
 envs/                              # environment specs
 ```

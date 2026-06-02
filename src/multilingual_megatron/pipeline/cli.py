@@ -324,7 +324,6 @@ def _build_context(args: argparse.Namespace) -> PipelineContext:
         f"{repo_root / 'src'}:"
         f"{repo_root}:"
         f"{repo_root / 'external' / 'Megatron-Bridge' / 'src'}:"
-        f"{repo_root / 'data_prep' / 'merlin_data_prep'}:"
         f"{env.get('PYTHONPATH', '')}"
     )
     env["PROOF_PIPELINE_REPO_ROOT"] = str(repo_root)
@@ -453,7 +452,6 @@ def _submit_chain(args: argparse.Namespace) -> int:
         f"{repo_root / 'src'}:"
         f"{repo_root}:"
         f"{repo_root / 'external' / 'Megatron-Bridge' / 'src'}:"
-        f"{repo_root / 'data_prep' / 'merlin_data_prep'}:"
         f"{chain_env.get('PYTHONPATH', '')}"
     )
     chain_env["PROOF_PIPELINE_REPO_ROOT"] = str(repo_root)

@@ -20,9 +20,9 @@ It intentionally keeps experiment code separate from the upstream-oriented
 Megatron Bridge fork:
 
 - `external/Megatron-Bridge/` is the training engine submodule.
-- `data_prep/merlin_data_prep/` is the scalable tokenization helper submodule.
 - `src/multilingual_megatron/pipeline/` contains the packaged pipeline and
-  stage-owned helpers copied/adapted from `moe-study`.
+  stage-owned sampling, tokenization, training, evaluation, and summary
+  helpers copied/adapted from `moe-study`.
 
 ## Research Intent
 

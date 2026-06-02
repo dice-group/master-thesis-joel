@@ -31,11 +31,9 @@ The existing pipeline already has the stage shape we need:
 6. `baseline_eval`
 7. `summary`
 
-The new sampling layer should feed the existing tokenization and Bridge
-training path. The root repo owns source selection, blend policy, sampling
-manifests, and corpus audits. The `merlin_data_prep` submodule should remain
-focused on scalable tokenization and shard planning unless a reusable
-tokenization feature is genuinely missing.
+The new sampling layer should feed the in-repo tokenization and Bridge
+training path. The root repo owns source selection, blend policy, sampling,
+Megatron GPT tokenization, manifests, and corpus audits.
 
 ## Sampling Architecture
 
