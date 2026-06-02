@@ -476,6 +476,14 @@ class SlurmExecutor:
             script_lines.append('echo "[SLURM_INFO] conda disabled for this job script."')
         if env_exports:
             script_lines.extend(env_exports)
+        if conda_base and conda_env and conda_base.lower() != "none" and conda_env.lower() != "none":
+            script_lines.extend(
+                [
+                    'if [[ -n "${CONDA_PREFIX:-}" ]]; then',
+                    '  export LD_LIBRARY_PATH="${CONDA_PREFIX}/lib:${LD_LIBRARY_PATH:-}"',
+                    "fi",
+                ]
+            )
         if repo_root:
             script_lines.extend(
                 [

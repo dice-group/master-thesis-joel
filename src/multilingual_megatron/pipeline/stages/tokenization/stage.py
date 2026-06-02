@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import json
 import statistics
+from dataclasses import replace
 from pathlib import Path
 
 from ..runtime import (
@@ -577,6 +578,7 @@ def _megatron_plan_cmd(
     *,
     cfg: MegatronTokenizationConfig,
     plan_dir: Path,
+    output_dir: Path,
 ) -> list[str]:
     cmd = _megatron_array_common_cmd(ctx, cfg)
     cmd.extend(
@@ -585,7 +587,7 @@ def _megatron_plan_cmd(
             "--shard-dir",
             str(ctx.sample_shard_dir),
             "--output-dir",
-            str(ctx.tokenized_dir),
+            str(output_dir),
             "--plan-dir",
             str(plan_dir),
             "--languages",
@@ -669,6 +671,7 @@ def _megatron_merge_cmd(
     *,
     cfg: MegatronTokenizationConfig,
     ranks_dir: Path,
+    output_dir: Path,
 ) -> list[str]:
     cmd = _megatron_array_common_cmd(ctx, cfg)
     cmd.extend(
@@ -677,7 +680,7 @@ def _megatron_merge_cmd(
             "--ranks-dir",
             str(ranks_dir),
             "--output-dir",
-            str(ctx.tokenized_dir),
+            str(output_dir),
             "--tokenizer-type",
             cfg.tokenizer_type,
             "--tokenizer-model",
@@ -693,33 +696,46 @@ def _megatron_merge_cmd(
     return cmd
 
 
-def _stage_tokenize_megatron_array(ctx: PipelineContext, cfg: MegatronTokenizationConfig, signature: str) -> None:
-    artifacts = [ctx.tokenized_dir / "megatron_data_manifest.json", ctx.tokenized_dir / "state.json"]
-    if _should_skip_stage(
-        state_path=ctx.state_path,
-        stage="tokenize",
-        signature=signature,
-        expected_artifacts=artifacts,
-        force_stages=ctx.force_stages,
-        dry_run=ctx.args.dry_run,
-    ):
-        ctx.logger.info("[SKIP] tokenize stage (cache hit)")
-        return
+def _stage_tokenize_megatron_array(
+    ctx: PipelineContext,
+    cfg: MegatronTokenizationConfig,
+    signature: str,
+    *,
+    output_dir: Path | None = None,
+    tokenizer_id: str = "",
+    use_stage_cache: bool = True,
+    save_stage_state: bool = True,
+) -> None:
+    output_dir = output_dir or ctx.tokenized_dir
+    artifacts = [output_dir / "megatron_data_manifest.json", output_dir / "state.json"]
+    if use_stage_cache:
+        if _should_skip_stage(
+            state_path=ctx.state_path,
+            stage="tokenize",
+            signature=signature,
+            expected_artifacts=artifacts,
+            force_stages=ctx.force_stages,
+            dry_run=ctx.args.dry_run,
+        ):
+            ctx.logger.info("[SKIP] tokenize stage (cache hit)")
+            return
 
     if cfg.skip_existing and all(path.exists() for path in artifacts):
         ctx.logger.info("[SKIP] tokenize stage (output exists)")
         return
 
-    plan_dir = ctx.tokenized_dir.parent / f"{ctx.tokenized_dir.name}_megatron_plan"
-    ranks_dir = ctx.tokenized_dir.parent / f"{ctx.tokenized_dir.name}_megatron_ranks"
+    plan_dir = output_dir.parent / f"{output_dir.name}_megatron_plan"
+    ranks_dir = output_dir.parent / f"{output_dir.name}_megatron_ranks"
     logs_root = ctx.logs_root / "tokenize" / "megatron"
+    if tokenizer_id:
+        logs_root = logs_root / tokenizer_id
     plan_logs_root = logs_root / "plan"
     array_logs_root = logs_root / "array"
     merge_logs_root = logs_root / "merge"
     for path in (plan_logs_root, array_logs_root, merge_logs_root):
         path.mkdir(parents=True, exist_ok=True)
 
-    plan_cmd = _megatron_plan_cmd(ctx, cfg=cfg, plan_dir=plan_dir)
+    plan_cmd = _megatron_plan_cmd(ctx, cfg=cfg, plan_dir=plan_dir, output_dir=output_dir)
     worker_cmd = _megatron_worker_cmd(
         ctx,
         cfg=cfg,
@@ -727,7 +743,7 @@ def _stage_tokenize_megatron_array(ctx: PipelineContext, cfg: MegatronTokenizati
         ranks_dir=ranks_dir,
         include_rank_arg=False,
     )
-    merge_cmd = _megatron_merge_cmd(ctx, cfg=cfg, ranks_dir=ranks_dir)
+    merge_cmd = _megatron_merge_cmd(ctx, cfg=cfg, ranks_dir=ranks_dir, output_dir=output_dir)
 
     if isinstance(ctx.executor, SlurmExecutor) and cfg.mode == "slurm_array":
         lang_count = max(1, int(getattr(ctx, "lang_count", 0) or len(_resolve_languages_for_tokenize(ctx)) or 1))
@@ -806,10 +822,11 @@ def _stage_tokenize_megatron_array(ctx: PipelineContext, cfg: MegatronTokenizati
             report = json.loads(report_path.read_text(encoding="utf-8"))
             if not bool(report.get("pass", False)):
                 raise SystemExit(f"Megatron tokenization validation failed: {report_path}")
-        _save_stage_state(ctx.state_path, "tokenize", signature, [str(ctx.tokenized_dir)])
+        if save_stage_state:
+            _save_stage_state(ctx.state_path, "tokenize", signature, [str(output_dir)])
 
 
-def _stage_tokenize_megatron_multi(ctx: PipelineContext, signature: str) -> None:
+def _stage_tokenize_megatron_multi(ctx: PipelineContext, cfg: MegatronTokenizationConfig, signature: str) -> None:
     try:
         tokenizer_manifest = load_tokenizer_manifest(ctx)
         tokenizers = tokenizer_manifest.get("tokenizers", {})
@@ -868,6 +885,36 @@ def _stage_tokenize_megatron_multi(ctx: PipelineContext, signature: str) -> None
         tokenizer_type = str(raw_entry.get("tokenizer_type", ctx.tokenize_cfg.get("tokenizer_type", "HuggingFaceTokenizer")))
         trust_remote_code = bool(raw_entry.get("trust_remote_code", False))
         output_dir = ctx.tokenized_dir / str(tokenizer_id)
+        if cfg.uses_megatron_array:
+            tokenizer_cfg = replace(
+                cfg,
+                output_dir=output_dir,
+                tokenizer_type=tokenizer_type,
+                tokenizer_model=tokenizer_model,
+                trust_remote_code=trust_remote_code,
+            )
+            tokenizer_signature = _stage_signature(
+                {
+                    "stage": "tokenize",
+                    "parent_signature": signature,
+                    "tokenizer_id": str(tokenizer_id),
+                    "tokenizer_entry": raw_entry,
+                }
+            )
+            _stage_tokenize_megatron_array(
+                ctx,
+                tokenizer_cfg,
+                tokenizer_signature,
+                output_dir=output_dir,
+                tokenizer_id=str(tokenizer_id),
+                use_stage_cache=False,
+                save_stage_state=False,
+            )
+            pending_entries.append(
+                (str(tokenizer_id), tokenizer_type, tokenizer_model, trust_remote_code, output_dir, raw_entry)
+            )
+            continue
+
         cmd = _megatron_preprocess_cmd(
             ctx,
             output_dir=output_dir,
@@ -937,27 +984,30 @@ def stage_tokenize(ctx: PipelineContext) -> None:
         missing = _missing_modules(required_modules)
         if missing:
             raise SystemExit(f"Missing Python modules for tokenize stage: {missing}")
-        megatron_cfg = resolve_megatron_tokenization_config(ctx.tokenize_cfg, output_dir=ctx.tokenized_dir)
+        training_enabled = tokenizer_training_enabled(ctx)
+        megatron_cfg = resolve_megatron_tokenization_config(
+            ctx.tokenize_cfg,
+            output_dir=ctx.tokenized_dir,
+            require_tokenizer_model=not training_enabled,
+        )
         tokenize_model_name = megatron_cfg.tokenizer_model if backend == "megatron_gpt" else str(ctx.tokenize_cfg["model_name"])
         signature = _stage_signature(
             {
                 "stage": "tokenize",
                 "cfg": ctx.tokenize_cfg,
-                "tokenizer_training_cfg": ctx.tokenizer_cfg if tokenizer_training_enabled(ctx) else {},
+                "tokenizer_training_cfg": ctx.tokenizer_cfg if training_enabled else {},
                 "sample_manifest": str(ctx.sampled_manifest),
                 "tokenizer_model_name": tokenize_model_name,
             }
         )
         if backend == "megatron_gpt" and megatron_cfg.uses_megatron_array:
-            if tokenizer_training_enabled(ctx):
-                ctx.logger.warning(
-                    "[TOKENIZE] Megatron array mode uses tokenization.model_name/tokenizer.model; "
-                    "multi-tokenizer array fanout is not enabled in this pass."
-                )
+            if training_enabled:
+                _stage_tokenize_megatron_multi(ctx, megatron_cfg, signature)
+                return
             _stage_tokenize_megatron_array(ctx, megatron_cfg, signature)
             return
-        if backend == "megatron_gpt" and tokenizer_training_enabled(ctx):
-            _stage_tokenize_megatron_multi(ctx, signature)
+        if backend == "megatron_gpt" and training_enabled:
+            _stage_tokenize_megatron_multi(ctx, megatron_cfg, signature)
             return
         artifacts = [ctx.tokenized_dir / "dataset_info.json", ctx.tokenized_dir / "state.json"]
         if _should_skip_stage(

@@ -1,0 +1,480 @@
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from pipeline.runtime import _abs, _build_run_label, _deep_merge, _dump_json
+from pipeline.tokenizer_manifest import resolve_tokenized_entry
+
+from .config import as_positive_int, is_bridge_backend, resolve_train_iters, resolve_training_stage_config
+
+
+TRAINING_MANIFEST_NAME = "training_manifest.json"
+TRAINING_RUN_MANIFEST_NAME = "training_run_manifest.json"
+
+
+def _write_bounded_megatron_manifest(data_manifest: Path, output_dir: Path, max_prefixes: int | None) -> Path:
+    if max_prefixes is None or max_prefixes <= 0 or not data_manifest.exists():
+        return data_manifest
+
+    payload = json.loads(data_manifest.read_text(encoding="utf-8"))
+    prefixes = [str(item) for item in payload.get("prefixes", []) if str(item).strip()]
+    if len(prefixes) <= max_prefixes:
+        return data_manifest
+
+    keep = prefixes[:max_prefixes]
+    keep_set = set(keep)
+    bounded = dict(payload)
+    bounded["prefixes"] = keep
+    weights = payload.get("weights")
+    if isinstance(weights, list):
+        bounded["weights"] = [float(item) for item in weights[:max_prefixes]]
+    prefixes_by_language = payload.get("prefixes_by_language")
+    if isinstance(prefixes_by_language, dict):
+        filtered: dict[str, list[str]] = {}
+        for language, values in prefixes_by_language.items():
+            kept_values = [str(item) for item in values if str(item) in keep_set]
+            if kept_values:
+                filtered[str(language)] = kept_values
+        bounded["prefixes_by_language"] = filtered
+        bounded["languages"] = list(filtered)
+        docs = payload.get("documents_per_language")
+        if isinstance(docs, dict):
+            bounded["documents_per_language"] = {language: docs.get(language, 0) for language in filtered}
+    bounded["source_data_manifest"] = str(data_manifest.resolve())
+    bounded["bounded_max_prefixes"] = int(max_prefixes)
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    bounded_path = output_dir / "megatron_data_manifest.training_subset.json"
+    _dump_json(bounded_path, bounded)
+    return bounded_path
+
+
+@dataclass(frozen=True, slots=True)
+class TrainingRunPlan:
+    run_cfg: dict[str, Any]
+    run_id: str
+    run_name: str
+    output_dir: Path
+    log_path: Path
+    cmd: list[str]
+    env: dict[str, str]
+    tokenization: dict[str, Any] | None
+    metadata: dict[str, Any]
+
+    @property
+    def expected_artifacts(self) -> tuple[Path, ...]:
+        return (
+            self.output_dir / "train_results.json",
+            self.output_dir / "trainer_state.json",
+            self.output_dir / ".training_complete",
+            self.output_dir / TRAINING_RUN_MANIFEST_NAME,
+        )
+
+
+def _bridge_training_cmd(
+    *,
+    repo_root: Path,
+    env: dict[str, str],
+    output_dir: Path,
+    run_cfg: dict[str, Any],
+    common: dict[str, Any],
+    tokenized_path: Path,
+) -> tuple[list[str], dict[str, str], dict[str, Any]]:
+    env = dict(env)
+    bridge_root = _abs(repo_root, str(common.get("bridge_root", "external/Megatron-Bridge")))
+    train = _deep_merge(common.get("train", {}), run_cfg.get("train", {}))
+    eval_cfg = _deep_merge(common.get("eval", {}), run_cfg.get("eval", {}))
+
+    recipe = str(run_cfg.get("recipe", common.get("recipe", "vanilla_gpt_pretrain_config")))
+    dataset = str(run_cfg.get("dataset", common.get("dataset", "llm-pretrain")))
+    nproc_per_node = int(run_cfg.get("nproc_per_node", common.get("nproc_per_node", 1)))
+    nnodes = int(run_cfg.get("nnodes", common.get("nnodes", 1)))
+    seq_length = int(run_cfg.get("seq_length", common.get("seq_length", train.get("seq_length", 512))))
+    global_batch_size = int(train.get("global_batch_size", train.get("global_batch", 4)))
+    micro_batch_size = int(train.get("micro_batch_size", train.get("micro_batch", 1)))
+    train_iters = resolve_train_iters(
+        train=train,
+        common=common,
+        global_batch_size=global_batch_size,
+        seq_length=seq_length,
+    )
+    eval_interval = int(eval_cfg.get("eval_interval", eval_cfg.get("eval_steps", max(1, train_iters))))
+    eval_iters = int(eval_cfg.get("eval_iters", 1))
+    log_interval = int(train.get("log_interval", train.get("logging_steps", 1)))
+    expected_tokens = int(train_iters) * int(global_batch_size) * int(seq_length)
+
+    cmd = [
+        "python",
+        str(repo_root / "pipeline_tools" / "run_megatron_bridge_training.py"),
+        "--bridge-root",
+        str(bridge_root),
+        "--output-dir",
+        str(output_dir),
+        "--recipe",
+        recipe,
+        "--dataset",
+        dataset,
+        "--nproc-per-node",
+        str(nproc_per_node),
+        "--nnodes",
+        str(nnodes),
+        "--seq-length",
+        str(seq_length),
+        "--train-iters",
+        str(train_iters),
+        "--eval-interval",
+        str(eval_interval),
+        "--eval-iters",
+        str(eval_iters),
+        "--global-batch-size",
+        str(global_batch_size),
+        "--micro-batch-size",
+        str(micro_batch_size),
+        "--log-interval",
+        str(log_interval),
+        "--launcher",
+        str(run_cfg.get("launcher", common.get("launcher", "python"))),
+        "--python-executable",
+        str(run_cfg.get("python_executable", common.get("python_executable", "python"))),
+    ]
+    save_interval = as_positive_int(
+        train.get(
+            "save_interval",
+            train.get(
+                "save_interval_iters",
+                common.get("save_interval", common.get("save_interval_iters")),
+            ),
+        )
+    )
+    if save_interval is not None:
+        cmd.extend(["--save-interval", str(save_interval)])
+
+    launch_cfg = _deep_merge(common.get("launch", {}), run_cfg.get("launch", {}))
+    if bool(launch_cfg.get("preflight_cuda", False)):
+        cmd.append("--preflight-cuda")
+    if bool(launch_cfg.get("nsys_profile", False)):
+        cmd.append("--nsys-profile")
+        nsys_output_dir = str(launch_cfg.get("nsys_output_dir", "")).strip()
+        if nsys_output_dir:
+            cmd.extend(["--nsys-output-dir", nsys_output_dir])
+        nsys_trace = launch_cfg.get("nsys_trace", [])
+        if isinstance(nsys_trace, list) and nsys_trace:
+            cmd.extend(["--nsys-trace", ",".join(str(item) for item in nsys_trace if str(item).strip())])
+        elif str(nsys_trace).strip():
+            cmd.extend(["--nsys-trace", str(nsys_trace).strip()])
+        nsys_extra_args = launch_cfg.get("nsys_extra_args", [])
+        if isinstance(nsys_extra_args, list):
+            for item in nsys_extra_args:
+                if str(item).strip():
+                    cmd.append(f"--nsys-extra-arg={item}")
+    srun_args = launch_cfg.get("srun_args", [])
+    if isinstance(srun_args, list):
+        for item in srun_args:
+            if str(item).strip():
+                cmd.append(f"--srun-arg={item}")
+
+    hf_path = str(run_cfg.get("hf_path", common.get("hf_path", ""))).strip()
+    if hf_path:
+        cmd.extend(["--hf-path", hf_path])
+
+    tokenized_entry = resolve_tokenized_entry(tokenized_path, common, run_cfg)
+    data_manifest = None
+    max_manifest_prefixes = None
+    if dataset == "llm-pretrain":
+        manifest_override = str(
+            run_cfg.get(
+                "data_manifest",
+                run_cfg.get(
+                    "megatron_data_manifest",
+                    common.get("data_manifest", common.get("megatron_data_manifest", "")),
+                ),
+            )
+        ).strip()
+        data_manifest = tokenized_path / "megatron_data_manifest.json"
+        if tokenized_entry is not None:
+            data_manifest = Path(str(tokenized_entry["data_manifest"]))
+        if manifest_override:
+            data_manifest = _abs(repo_root, manifest_override)
+        max_manifest_prefixes = as_positive_int(
+            run_cfg.get(
+                "data_manifest_max_prefixes",
+                common.get("data_manifest_max_prefixes", common.get("max_data_manifest_prefixes")),
+            )
+        )
+        data_manifest = _write_bounded_megatron_manifest(data_manifest, output_dir, max_manifest_prefixes)
+        cmd.extend(["--data-manifest", str(data_manifest)])
+
+    for source in (common.get("overrides", []), run_cfg.get("overrides", [])):
+        if isinstance(source, list):
+            for override in source:
+                cmd.extend(["--extra-override", str(override)])
+
+    tokenizer_metadata: dict[str, Any] = {}
+    if tokenized_entry is not None:
+        tokenizer_type = str(tokenized_entry.get("tokenizer_type", "HuggingFaceTokenizer"))
+        tokenizer_model = str(tokenized_entry.get("tokenizer_model", ""))
+        trust_remote_code = bool(tokenized_entry.get("trust_remote_code", False))
+        vocab_size = int(tokenized_entry.get("vocab_size", 0) or 0)
+        if not tokenizer_model:
+            raise SystemExit(f"Tokenized manifest entry for run {run_cfg.get('id', '')} is missing tokenizer_model")
+        cmd.extend(["--extra-override", f"tokenizer.tokenizer_type={tokenizer_type}"])
+        cmd.extend(["--extra-override", f"tokenizer.tokenizer_model={tokenizer_model}"])
+        if trust_remote_code:
+            cmd.extend(["--extra-override", "+tokenizer.hf_tokenizer_kwargs.trust_remote_code=true"])
+        if vocab_size > 0:
+            cmd.extend(["--extra-override", f"tokenizer.vocab_size={vocab_size}"])
+            cmd.extend(["--extra-override", f"model.vocab_size={vocab_size}"])
+        tokenizer_metadata = {
+            "tokenizer_id": tokenized_entry.get("tokenizer_id"),
+            "tokenizer_type": tokenizer_type,
+            "tokenizer_model": tokenizer_model,
+            "trust_remote_code": trust_remote_code,
+            "vocab_size": vocab_size,
+        }
+
+    extra_env = _deep_merge(common.get("env", {}), run_cfg.get("env", {}))
+    if isinstance(extra_env, dict):
+        for key, value in extra_env.items():
+            env[str(key)] = str(value)
+
+    metadata = {
+        "backend": str(run_cfg.get("backend", common.get("backend", "megatron_bridge"))),
+        "recipe": recipe,
+        "dataset": dataset,
+        "bridge_root": str(bridge_root),
+        "nproc_per_node": nproc_per_node,
+        "nnodes": nnodes,
+        "seq_length": seq_length,
+        "train_iters": train_iters,
+        "eval_interval": eval_interval,
+        "eval_iters": eval_iters,
+        "global_batch_size": global_batch_size,
+        "micro_batch_size": micro_batch_size,
+        "expected_tokens": expected_tokens,
+        "data_manifest": str(data_manifest) if data_manifest is not None else "",
+        "data_manifest_max_prefixes": max_manifest_prefixes if data_manifest is not None else None,
+        "tokenizer": tokenizer_metadata,
+    }
+    return cmd, env, metadata
+
+
+def describe_run_tokenization(
+    *,
+    tokenized_path: Path,
+    run_cfg: dict[str, Any],
+    common: dict[str, Any],
+) -> dict[str, Any] | None:
+    return resolve_tokenized_entry(tokenized_path, common, run_cfg)
+
+
+def build_training_cmd(
+    *,
+    repo_root: Path,
+    env: dict[str, str],
+    output_dir: Path,
+    run_cfg: dict[str, Any],
+    common: dict[str, Any],
+    language_map_path: Path,
+    tokenized_path: Path,
+    run_name: str,
+) -> tuple[list[str], dict[str, str]]:
+    del language_map_path, run_name
+    if not is_bridge_backend(common, run_cfg):
+        kind = str(run_cfg.get("kind", ""))
+        raise SystemExit(f"Unsupported training backend/kind in this repo: {kind!r}")
+    cmd, run_env, _metadata = _bridge_training_cmd(
+        repo_root=repo_root,
+        env=env,
+        output_dir=output_dir,
+        run_cfg=run_cfg,
+        common=common,
+        tokenized_path=tokenized_path,
+    )
+    return cmd, run_env
+
+
+def describe_training_run(
+    ctx: Any,
+    *,
+    run: dict[str, Any],
+    train_cfg_for_stage: dict[str, Any],
+) -> tuple[str, str, Path, Path]:
+    del train_cfg_for_stage
+    run_id = str(run["id"])
+    run_name_label = _build_run_label(ctx.base_run_label, run, default_num_experts=1)
+    output_dir = ctx.train_root / run_id
+    log_dir = ctx.logs_root / "train_runs" / run_id
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = log_dir / f"{run_name_label}.train.log"
+    return run_id, run_name_label, output_dir, log_path
+
+
+def build_training_run_plan(
+    ctx: Any,
+    *,
+    run: dict[str, Any],
+    common: dict[str, Any],
+) -> TrainingRunPlan:
+    run_id, run_name, output_dir, log_path = describe_training_run(ctx, run=run, train_cfg_for_stage=common)
+    cmd, run_env, metadata = _bridge_training_cmd(
+        repo_root=ctx.repo_root,
+        env=ctx.env,
+        output_dir=output_dir,
+        run_cfg=run,
+        common=common,
+        tokenized_path=ctx.tokenized_dir,
+    )
+    tokenization = describe_run_tokenization(tokenized_path=ctx.tokenized_dir, run_cfg=run, common=common)
+    return TrainingRunPlan(
+        run_cfg=dict(run),
+        run_id=run_id,
+        run_name=run_name,
+        output_dir=output_dir,
+        log_path=log_path,
+        cmd=cmd,
+        env=run_env,
+        tokenization=tokenization,
+        metadata=metadata,
+    )
+
+
+def run_is_complete(plan: TrainingRunPlan) -> bool:
+    return all(path.exists() for path in plan.expected_artifacts)
+
+
+def core_run_artifacts_exist(plan: TrainingRunPlan) -> bool:
+    return all(
+        (plan.output_dir / name).exists()
+        for name in ("train_results.json", "trainer_state.json", ".training_complete")
+    )
+
+
+def write_training_command_plan(plan: TrainingRunPlan) -> Path:
+    path = plan.output_dir / "training_command_plan.json"
+    payload = {
+        "schema_version": 1,
+        "run_id": plan.run_id,
+        "run_name": plan.run_name,
+        "cmd": plan.cmd,
+        "log_path": str(plan.log_path),
+        "metadata": plan.metadata,
+    }
+    _dump_json(path, payload)
+    return path
+
+
+def write_model_tokenizer_lineage(
+    *,
+    plan: TrainingRunPlan,
+    model_name_or_path: str,
+    tokenized_path: Path,
+) -> Path:
+    path = plan.output_dir / "model_tokenizer_lineage.json"
+    _dump_json(
+        path,
+        {
+            "run_id": plan.run_id,
+            "model_name_or_path": model_name_or_path,
+            "tokenized_path": str(tokenized_path.resolve()),
+            "tokenization": plan.tokenization,
+        },
+    )
+    return path
+
+
+def write_training_run_manifest(
+    *,
+    plan: TrainingRunPlan,
+    status: str,
+    model_name_or_path: str,
+    tokenized_path: Path,
+) -> Path:
+    path = plan.output_dir / TRAINING_RUN_MANIFEST_NAME
+    artifacts = {
+        "train_results": str((plan.output_dir / "train_results.json").resolve()),
+        "trainer_state": str((plan.output_dir / "trainer_state.json").resolve()),
+        "training_complete": str((plan.output_dir / ".training_complete").resolve()),
+        "model_tokenizer_lineage": str((plan.output_dir / "model_tokenizer_lineage.json").resolve()),
+        "command_plan": str((plan.output_dir / "training_command_plan.json").resolve()),
+    }
+    payload = {
+        "schema_version": 1,
+        "stage": "train",
+        "run_id": plan.run_id,
+        "run_name": plan.run_name,
+        "status": status,
+        "backend": plan.metadata.get("backend"),
+        "recipe": plan.metadata.get("recipe"),
+        "dataset": plan.metadata.get("dataset"),
+        "output_dir": str(plan.output_dir.resolve()),
+        "log_path": str(plan.log_path.resolve()),
+        "model_name_or_path": model_name_or_path,
+        "tokenized_path": str(tokenized_path.resolve()),
+        "tokenization": plan.tokenization,
+        "metadata": plan.metadata,
+        "artifacts": artifacts,
+    }
+    _dump_json(path, payload)
+    return path
+
+
+def write_training_manifest(*, train_root: Path, plans: list[TrainingRunPlan]) -> Path:
+    path = train_root / TRAINING_MANIFEST_NAME
+    runs: dict[str, Any] = {}
+    for plan in plans:
+        run_manifest = plan.output_dir / TRAINING_RUN_MANIFEST_NAME
+        status = "complete" if run_is_complete(plan) else "missing"
+        if run_manifest.exists():
+            try:
+                payload = json.loads(run_manifest.read_text(encoding="utf-8"))
+                status = str(payload.get("status", status))
+            except Exception:
+                status = "invalid_manifest"
+        runs[plan.run_id] = {
+            "status": status,
+            "run_manifest": str(run_manifest.resolve()),
+            "output_dir": str(plan.output_dir.resolve()),
+            "train_results": str((plan.output_dir / "train_results.json").resolve()),
+            "trainer_state": str((plan.output_dir / "trainer_state.json").resolve()),
+            "training_complete": str((plan.output_dir / ".training_complete").resolve()),
+        }
+    _dump_json(
+        path,
+        {
+            "schema_version": 1,
+            "stage": "train",
+            "train_root": str(train_root.resolve()),
+            "runs": runs,
+        },
+    )
+    return path
+
+
+def run_training_variant(
+    *,
+    repo_root: Path,
+    env: dict[str, str],
+    output_dir: Path,
+    run_cfg: dict[str, Any],
+    common: dict[str, Any],
+    language_map_path: Path,
+    tokenized_path: Path,
+    run_name: str,
+    log_path: Path,
+    dry_run: bool,
+    executor: Any,
+) -> None:
+    cmd, run_env = build_training_cmd(
+        repo_root=repo_root,
+        env=env,
+        output_dir=output_dir,
+        run_cfg=run_cfg,
+        common=common,
+        language_map_path=language_map_path,
+        tokenized_path=tokenized_path,
+        run_name=run_name,
+    )
+    executor.run(cmd, run_env, dry_run, log_path)

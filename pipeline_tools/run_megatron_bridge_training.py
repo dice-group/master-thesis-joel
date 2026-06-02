@@ -232,6 +232,43 @@ def _with_nsys_profile(cmd: list[str], args: argparse.Namespace, output_dir: Pat
     return nsys_cmd + cmd
 
 
+def _write_wrapper_artifacts(
+    *,
+    output_dir: Path,
+    args: argparse.Namespace,
+    status: str,
+    runtime: float,
+    error: str = "",
+    return_code: int | None = None,
+) -> None:
+    expected_tokens = int(args.train_iters) * int(args.global_batch_size) * int(args.seq_length)
+    train_results = {
+        "backend": "megatron_bridge",
+        "recipe": args.recipe,
+        "dataset": args.dataset,
+        "status": status,
+        "train_runtime": runtime,
+        "train_loss": None,
+        "num_input_tokens_seen": expected_tokens,
+    }
+    if error:
+        train_results["error"] = error
+    if return_code is not None:
+        train_results["return_code"] = int(return_code)
+    (output_dir / "train_results.json").write_text(json.dumps(train_results, indent=2) + "\n", encoding="utf-8")
+    trainer_state = {
+        "backend": "megatron_bridge",
+        "status": status,
+        "log_history": [],
+        "global_step": int(args.train_iters) if status == "complete" else 0,
+    }
+    if error:
+        trainer_state["error"] = error
+    (output_dir / "trainer_state.json").write_text(json.dumps(trainer_state, indent=2) + "\n", encoding="utf-8")
+    if status == "complete":
+        (output_dir / ".training_complete").write_text("ok\n", encoding="utf-8")
+
+
 def _launcher_python_cmd(args: argparse.Namespace) -> list[str]:
     if args.launcher == "uv":
         return ["uv", "run", "--no-sync", "python"]
@@ -440,50 +477,79 @@ def main() -> int:
     srun_args = [str(item) for item in args.srun_arg if str(item).strip()]
 
     started = time.time()
+    expected_tokens = int(args.train_iters) * int(args.global_batch_size) * int(args.seq_length)
     (output_dir / "bridge_command.json").write_text(
         json.dumps({"cmd": cmd, "cwd": str(bridge_root)}, indent=2) + "\n",
         encoding="utf-8",
     )
-    if args.preflight_cuda:
-        _run_cuda_preflight(
-            args=args,
-            bridge_root=bridge_root,
+    (output_dir / "bridge_invocation.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "cmd": cmd,
+                "cwd": str(bridge_root),
+                "dataset": args.dataset,
+                "recipe": args.recipe,
+                "seq_length": int(args.seq_length),
+                "train_iters": int(args.train_iters),
+                "global_batch_size": int(args.global_batch_size),
+                "micro_batch_size": int(args.micro_batch_size),
+                "expected_tokens": expected_tokens,
+                "nnodes": nnodes,
+                "nproc_per_node": int(args.nproc_per_node),
+                "nsys_profile": bool(args.nsys_profile),
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    try:
+        if args.preflight_cuda:
+            _run_cuda_preflight(
+                args=args,
+                bridge_root=bridge_root,
+                output_dir=output_dir,
+                env=env,
+                nnodes=nnodes,
+                srun_args=srun_args,
+            )
+        if nnodes > 1:
+            env["MASTER_ADDR"] = master_addr
+            env["MASTER_PORT"] = master_port
+            inner_cmd = " ".join(
+                item if item.startswith("--node_rank=${") else shlex.quote(item)
+                for item in cmd
+            )
+            inner_cmd = f"cd {shlex.quote(str(bridge_root))} && {inner_cmd}"
+            inner_cmd = _with_runtime_env(inner_cmd, env)
+            srun_cmd = _srun_cmd(nnodes, srun_args, inner_cmd)
+            subprocess.run(srun_cmd, check=True, cwd=str(bridge_root), env=env)
+        else:
+            subprocess.run(cmd, check=True, cwd=str(bridge_root), env=env)
+    except subprocess.CalledProcessError as exc:
+        runtime = time.time() - started
+        _write_wrapper_artifacts(
             output_dir=output_dir,
-            env=env,
-            nnodes=nnodes,
-            srun_args=srun_args,
+            args=args,
+            status="failed",
+            runtime=runtime,
+            error=str(exc),
+            return_code=exc.returncode,
         )
-    if nnodes > 1:
-        env["MASTER_ADDR"] = master_addr
-        env["MASTER_PORT"] = master_port
-        inner_cmd = " ".join(
-            item if item.startswith("--node_rank=${") else shlex.quote(item)
-            for item in cmd
+        raise
+    except Exception as exc:
+        runtime = time.time() - started
+        _write_wrapper_artifacts(
+            output_dir=output_dir,
+            args=args,
+            status="failed",
+            runtime=runtime,
+            error=repr(exc),
         )
-        inner_cmd = f"cd {shlex.quote(str(bridge_root))} && {inner_cmd}"
-        inner_cmd = _with_runtime_env(inner_cmd, env)
-        srun_cmd = _srun_cmd(nnodes, srun_args, inner_cmd)
-        subprocess.run(srun_cmd, check=True, cwd=str(bridge_root), env=env)
-    else:
-        subprocess.run(cmd, check=True, cwd=str(bridge_root), env=env)
+        raise
     runtime = time.time() - started
-
-    train_results = {
-        "backend": "megatron_bridge",
-        "recipe": args.recipe,
-        "dataset": args.dataset,
-        "train_runtime": runtime,
-        "train_loss": None,
-        "num_input_tokens_seen": int(args.train_iters) * int(args.global_batch_size) * int(args.seq_length),
-    }
-    (output_dir / "train_results.json").write_text(json.dumps(train_results, indent=2) + "\n", encoding="utf-8")
-    trainer_state = {
-        "backend": "megatron_bridge",
-        "log_history": [],
-        "global_step": int(args.train_iters),
-    }
-    (output_dir / "trainer_state.json").write_text(json.dumps(trainer_state, indent=2) + "\n", encoding="utf-8")
-    (output_dir / ".training_complete").write_text("ok\n", encoding="utf-8")
+    _write_wrapper_artifacts(output_dir=output_dir, args=args, status="complete", runtime=runtime)
     return 0
 
 

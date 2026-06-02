@@ -475,17 +475,30 @@ def check_train(train_root: Path, runs: list[dict[str, Any]], *, dry_run: bool):
         entry: dict[str, Any] = {}
 
         results_path = run_dir / "train_results.json"
+        done_path = run_dir / ".training_complete"
+        manifest_path = run_dir / "training_run_manifest.json"
         entry["results_exist"] = results_path.exists()
+        entry["training_complete_exists"] = done_path.exists()
+        entry["run_manifest_exists"] = manifest_path.exists()
         if results_path.exists():
             results = json.loads(results_path.read_text(encoding="utf-8"))
             backend = str(results.get("backend") or run.get("backend") or "").strip().lower()
+            status = str(results.get("status") or ("complete" if done_path.exists() else "")).strip().lower()
             entry["backend"] = backend
+            entry["status"] = status
             entry["train_loss"] = results.get("train_loss")
             entry["train_runtime"] = results.get("train_runtime")
             entry["tokens_seen"] = results.get("num_input_tokens_seen")
             entry["backend_ok"] = backend in {"megatron_bridge", "bridge"}
+            entry["status_ok"] = status in {"complete", "ok"}
             entry["tokens_ok"] = isinstance(entry["tokens_seen"], int) and int(entry["tokens_seen"]) > 0
-            if not entry["backend_ok"] or not entry["tokens_ok"]:
+            if (
+                not entry["backend_ok"]
+                or not entry["tokens_ok"]
+                or not entry["status_ok"]
+                or not entry["training_complete_exists"]
+                or not entry["run_manifest_exists"]
+            ):
                 out["pass"] = False
         else:
             out["pass"] = False
@@ -493,7 +506,15 @@ def check_train(train_root: Path, runs: list[dict[str, Any]], *, dry_run: bool):
 
     _write_check(train_root / "_check.json", out)
     if not out["pass"]:
-        failed = [rid for rid, v in out["runs"].items() if not v.get("results_exist") or not v.get("backend_ok", False)]
+        failed = [
+            rid
+            for rid, v in out["runs"].items()
+            if not v.get("results_exist")
+            or not v.get("backend_ok", False)
+            or not v.get("status_ok", False)
+            or not v.get("training_complete_exists", False)
+            or not v.get("run_manifest_exists", False)
+        ]
         raise SystemExit(f"[CHECK FAIL] train: failed runs: {failed}")
 
 

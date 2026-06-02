@@ -106,7 +106,12 @@ class MegatronTokenizationConfig:
         return self.backend == "megatron_gpt" and self.mode in {"slurm_array", "local_array"}
 
 
-def resolve_megatron_tokenization_config(raw_cfg: dict[str, Any], *, output_dir: Path) -> MegatronTokenizationConfig:
+def resolve_megatron_tokenization_config(
+    raw_cfg: dict[str, Any],
+    *,
+    output_dir: Path,
+    require_tokenizer_model: bool = True,
+) -> MegatronTokenizationConfig:
     """Normalize tokenization config while preserving current flat-key profiles."""
 
     normalized: dict[str, Any] = {}
@@ -289,7 +294,7 @@ def resolve_megatron_tokenization_config(raw_cfg: dict[str, Any], *, output_dir:
         default=0,
     )
 
-    if backend == "megatron_gpt" and not str(tokenizer_model).strip():
+    if backend == "megatron_gpt" and require_tokenizer_model and not str(tokenizer_model).strip():
         raise SystemExit("tokenization.tokenizer.model or tokenization.model_name must be set")
 
     resolved_validation_fraction = _as_float(validation_fraction, 0.02)

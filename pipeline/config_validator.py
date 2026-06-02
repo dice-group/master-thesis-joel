@@ -116,6 +116,15 @@ def _check_list(value: Any, path: str, errors: list[str]) -> list[Any]:
     return value
 
 
+def _nested_get(payload: dict[str, Any], path: tuple[str, ...]) -> Any:
+    current: Any = payload
+    for key in path:
+        if not isinstance(current, dict) or key not in current:
+            return None
+        current = current[key]
+    return current
+
+
 def _load_proof_pipeline_payload(path: Path) -> dict[str, Any]:
     return _shared_load_pipeline_config(path)
 
@@ -183,15 +192,44 @@ def _validate_profile(profile_name: str, merged_profile: dict[str, Any], errors:
         )
     _check_non_empty_string(sample.get("output_dir"), f"{prefix}.sample.output_dir", errors)
 
+    tokenizer_training_enabled = isinstance(tokenizer_training, dict) and bool(tokenizer_training.get("enabled", False))
     _check_non_empty_string(tokenization.get("output_dir"), f"{prefix}.tokenization.output_dir", errors)
-    _check_non_empty_string(tokenization.get("model_name"), f"{prefix}.tokenization.model_name", errors)
-    if isinstance(tokenizer_training, dict) and bool(tokenizer_training.get("enabled", False)):
+    tokenization_model = tokenization.get("model_name", _nested_get(tokenization, ("tokenizer", "model")))
+    if not tokenizer_training_enabled:
+        _check_non_empty_string(tokenization_model, f"{prefix}.tokenization.model_name", errors)
+    if tokenizer_training_enabled:
         _check_non_empty_string(tokenizer_training.get("output_dir"), f"{prefix}.tokenizer_training.output_dir", errors)
-        max_sample_fraction = tokenizer_training.get("max_sample_fraction", 0.0)
+        execution = tokenizer_training.get("execution", {})
+        if execution is not None:
+            execution = _check_dict(execution, f"{prefix}.tokenizer_training.execution", errors)
+            num_threads = execution.get("num_threads", tokenizer_training.get("num_threads"))
+        else:
+            num_threads = tokenizer_training.get("num_threads")
+        if num_threads is not None and (not _is_int(num_threads) or int(num_threads) <= 0):
+            errors.append(f"{prefix}.tokenizer_training.num_threads must be a positive integer when set")
+        corpus = tokenizer_training.get("corpus", {})
+        if corpus is not None:
+            corpus = _check_dict(corpus, f"{prefix}.tokenizer_training.corpus", errors)
+        max_samples = tokenizer_training.get("max_samples", corpus.get("max_samples", 0) if isinstance(corpus, dict) else 0)
+        max_sample_fraction = tokenizer_training.get(
+            "max_sample_fraction",
+            corpus.get("max_sample_fraction", 0.0) if isinstance(corpus, dict) else 0.0,
+        )
+        if max_samples is not None and max_samples != 0 and (not _is_int(max_samples) or int(max_samples) < 0):
+            errors.append(f"{prefix}.tokenizer_training.max_samples must be a non-negative integer")
         if max_sample_fraction is not None and (
             not _is_number(max_sample_fraction) or float(max_sample_fraction) < 0.0 or float(max_sample_fraction) > 1.0
         ):
             errors.append(f"{prefix}.tokenizer_training.max_sample_fraction must be a number in [0.0, 1.0]")
+        if (
+            max_samples is not None
+            and _is_int(max_samples)
+            and int(max_samples) > 0
+            and max_sample_fraction is not None
+            and _is_number(max_sample_fraction)
+            and float(max_sample_fraction) > 0.0
+        ):
+            errors.append(f"{prefix}.tokenizer_training cannot set both max_samples and max_sample_fraction")
         specs = _check_list(tokenizer_training.get("tokenizers", []), f"{prefix}.tokenizer_training.tokenizers", errors)
         if not specs:
             errors.append(f"{prefix}.tokenizer_training.tokenizers must not be empty when enabled")
@@ -205,13 +243,29 @@ def _validate_profile(profile_name: str, merged_profile: dict[str, Any], errors:
             mode = str(spec.get("mode", tokenizer_training.get("mode", "train_bpe"))).strip()
             if mode not in {"train_bpe", "train_unigram", "train_new", "copy_base"}:
                 errors.append(f"{spec_path}.mode must be one of ['copy_base', 'train_bpe', 'train_new', 'train_unigram']")
-            if mode in {"train_new", "copy_base"}:
-                _check_non_empty_string(spec.get("base_model"), f"{spec_path}.base_model", errors)
+            if mode in {"train_new", "copy_base"} and not str(
+                spec.get("base_model", tokenizer_training.get("base_model", tokenization_model or ""))
+            ).strip():
+                errors.append(f"{spec_path}.base_model or {prefix}.tokenizer_training.base_model must be set for mode={mode}")
+            spec_max_samples = spec.get("max_samples", max_samples)
+            if spec_max_samples is not None and spec_max_samples != 0 and (
+                not _is_int(spec_max_samples) or int(spec_max_samples) < 0
+            ):
+                errors.append(f"{spec_path}.max_samples must be a non-negative integer")
             spec_fraction = spec.get("max_sample_fraction")
             if spec_fraction is not None and (
                 not _is_number(spec_fraction) or float(spec_fraction) < 0.0 or float(spec_fraction) > 1.0
             ):
                 errors.append(f"{spec_path}.max_sample_fraction must be a number in [0.0, 1.0]")
+            if (
+                spec_max_samples is not None
+                and _is_int(spec_max_samples)
+                and int(spec_max_samples) > 0
+                and spec_fraction is not None
+                and _is_number(spec_fraction)
+                and float(spec_fraction) > 0.0
+            ):
+                errors.append(f"{spec_path} cannot set both max_samples and max_sample_fraction")
             vocab_size = spec.get("vocab_size", tokenizer_training.get("vocab_size"))
             if not _is_int(vocab_size) or int(vocab_size) <= 0:
                 errors.append(f"{spec_path}.vocab_size must be a positive integer")

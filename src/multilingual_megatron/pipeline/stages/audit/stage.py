@@ -11,6 +11,7 @@ from ..runtime import (
 )
 from ...context import PipelineContext
 from ...tokenizer_manifest import load_tokenized_manifest_index
+from .config import AuditConfig, resolve_audit_config
 
 
 def _prefix_path(prefix: str, suffix: str) -> Path:
@@ -18,7 +19,7 @@ def _prefix_path(prefix: str, suffix: str) -> Path:
     return path
 
 
-def _audit_megatron_manifest(manifest_path: Path) -> dict[str, object]:
+def _audit_megatron_manifest(manifest_path: Path, *, require_prefix_files: bool = True) -> dict[str, object]:
     if not manifest_path.exists():
         raise SystemExit(f"audit: missing Megatron data manifest: {manifest_path}")
     manifest = _load_json(manifest_path)
@@ -27,19 +28,22 @@ def _audit_megatron_manifest(manifest_path: Path) -> dict[str, object]:
 
     prefixes = [str(item) for item in manifest.get("prefixes", []) if str(item).strip()]
     missing: list[str] = []
-    for prefix in prefixes:
-        for suffix in (".bin", ".idx"):
-            candidate = _prefix_path(prefix, suffix)
-            if not candidate.exists():
-                missing.append(str(candidate))
+    if require_prefix_files:
+        for prefix in prefixes:
+            for suffix in (".bin", ".idx"):
+                candidate = _prefix_path(prefix, suffix)
+                if not candidate.exists():
+                    missing.append(str(candidate))
 
     payload = {
+        "schema_version": 1,
         "stage": "audit",
         "backend": "megatron_gpt",
         "pass": not missing,
         "manifest": str(manifest_path),
         "languages": manifest.get("languages", []),
         "num_prefixes": len(prefixes),
+        "require_prefix_files": require_prefix_files,
         "documents_per_language": manifest.get("documents_per_language", {}),
         "missing_files": missing,
     }
@@ -48,7 +52,7 @@ def _audit_megatron_manifest(manifest_path: Path) -> dict[str, object]:
     return payload
 
 
-def _audit_megatron_gpt(ctx: PipelineContext) -> dict[str, object]:
+def _audit_megatron_gpt(ctx: PipelineContext, cfg: AuditConfig) -> dict[str, object]:
     index = load_tokenized_manifest_index(ctx.tokenized_dir)
     if index is None:
         if ctx.args.dry_run and not (ctx.tokenized_dir / "megatron_data_manifest.json").exists():
@@ -58,8 +62,12 @@ def _audit_megatron_gpt(ctx: PipelineContext) -> dict[str, object]:
                 "pass": True,
                 "dry_run": True,
                 "manifest": str(ctx.tokenized_dir / "megatron_data_manifest.json"),
+                "require_prefix_files": cfg.require_prefix_files,
             }
-        return _audit_megatron_manifest(ctx.tokenized_dir / "megatron_data_manifest.json")
+        return _audit_megatron_manifest(
+            ctx.tokenized_dir / "megatron_data_manifest.json",
+            require_prefix_files=cfg.require_prefix_files,
+        )
 
     tokenizers = index.get("tokenizers", {})
     if not isinstance(tokenizers, dict) or not tokenizers:
@@ -71,52 +79,57 @@ def _audit_megatron_gpt(ctx: PipelineContext) -> dict[str, object]:
             raise SystemExit(f"audit: invalid tokenized manifest entry for {tokenizer_id}")
         data_manifest = Path(str(entry.get("data_manifest", "")))
         tokenizer_payloads[str(tokenizer_id)] = {
-            **_audit_megatron_manifest(data_manifest),
+            **_audit_megatron_manifest(data_manifest, require_prefix_files=cfg.require_prefix_files),
             "tokenizer_model": entry.get("tokenizer_model", ""),
             "vocab_size": entry.get("vocab_size", 0),
         }
 
     return {
+        "schema_version": 1,
         "stage": "audit",
         "backend": "megatron_gpt",
         "pass": True,
         "manifest_index": str(ctx.tokenized_dir / "tokenized_manifests.json"),
         "tokenizer_count": len(tokenizer_payloads),
+        "require_prefix_files": cfg.require_prefix_files,
         "tokenizers": tokenizer_payloads,
     }
 
 
 def stage_audit(ctx: PipelineContext) -> None:
-    if "audit" not in ctx.active_stages or not bool(ctx.audit_cfg.get("enabled", True)):
+    if "audit" not in ctx.active_stages:
         return
 
-    backend = str(ctx.tokenize_cfg.get("backend", "megatron_gpt")).strip().lower()
-    if backend != "megatron_gpt":
-        raise SystemExit(f"audit: unsupported tokenization backend in this repo: {backend!r}")
+    cfg = resolve_audit_config(ctx)
+    if not cfg.enabled:
+        return
+    if cfg.backend != "megatron_gpt":
+        raise SystemExit(f"audit: unsupported tokenization backend in this repo: {cfg.backend!r}")
 
-    audit_path = ctx.output_root / "audit" / "tokenization_audit.json"
     signature = _stage_signature(
         {
             "stage": "audit",
             "cfg": ctx.audit_cfg,
             "tokenizer_training_cfg": ctx.tokenizer_cfg,
             "tokenized_dir": str(ctx.tokenized_dir),
-            "backend": backend,
+            "backend": cfg.backend,
+            "output_path": str(cfg.output_path),
+            "require_prefix_files": cfg.require_prefix_files,
         }
     )
     if _should_skip_stage(
         state_path=ctx.state_path,
         stage="audit",
         signature=signature,
-        expected_artifacts=[audit_path],
+        expected_artifacts=[cfg.output_path],
         force_stages=ctx.force_stages,
         dry_run=ctx.args.dry_run,
     ):
         ctx.logger.info("[SKIP] audit stage (cache hit)")
         return
 
-    payload = _audit_megatron_gpt(ctx)
+    payload = _audit_megatron_gpt(ctx, cfg)
     if not ctx.args.dry_run:
-        _dump_json(audit_path, payload)
-        _save_stage_state(ctx.state_path, "audit", signature, [str(audit_path)])
-    ctx.logger.info("[OK] tokenization_audit=%s", audit_path)
+        _dump_json(cfg.output_path, payload)
+        _save_stage_state(ctx.state_path, "audit", signature, [str(cfg.output_path)])
+    ctx.logger.info("[OK] tokenization_audit=%s", cfg.output_path)

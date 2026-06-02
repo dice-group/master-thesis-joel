@@ -232,7 +232,7 @@ def _train_sentencepiece_unigram(args: argparse.Namespace, input_dir: Path, outp
         hard_vocab_limit=False,
         train_extremely_large_corpus=True,
         max_sentence_length=262144,
-        num_threads=max(1, min(32, os.cpu_count() or 1)),
+        num_threads=max(1, int(args.num_threads)),
         normalization_rule_name=_sentencepiece_normalizer(str(args.normalizer)),
         unk_piece=str(args.unk_token),
         bos_piece=str(args.bos_token),
@@ -319,7 +319,11 @@ def main() -> int:
     parser.add_argument("--special-token", action="append", default=[])
     parser.add_argument("--trust-remote-code", action="store_true")
     parser.add_argument("--local-files-only", action="store_true")
+    parser.add_argument("--num-threads", type=int, default=1)
     args = parser.parse_args()
+    args.num_threads = max(1, int(args.num_threads))
+    os.environ.setdefault("TOKENIZERS_PARALLELISM", "true")
+    os.environ["RAYON_NUM_THREADS"] = str(args.num_threads)
 
     input_dir = Path(args.input_dir).resolve()
     output_dir = Path(args.output_dir).resolve()
@@ -366,7 +370,7 @@ def main() -> int:
                     "train_new_from_iterator. Use a scratch mode or mode=copy_base only for "
                     "explicit compatibility tests."
                 )
-            texts = _iter_texts(input_dir, str(args.text_key), max_samples_value)
+            texts = _iter_texts(input_dir, str(args.text_key), max_samples_value, max_sample_fraction_value)
             new_tokenizer = base_tokenizer.train_new_from_iterator(
                 tqdm(texts, desc="tokenizer_train", unit="docs"),
                 vocab_size=int(args.vocab_size),
@@ -399,6 +403,7 @@ def main() -> int:
         "max_samples": max_samples_value,
         "max_sample_fraction": max_sample_fraction_value,
         "source_files": [str(path) for path in jsonl_paths],
+        "num_threads": int(args.num_threads),
     }
     (output_dir / "tokenizer_training_result.json").write_text(
         json.dumps(result, indent=2, sort_keys=True) + "\n",

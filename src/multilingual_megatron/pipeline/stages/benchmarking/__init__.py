@@ -1,10 +1,59 @@
 """Benchmarking and baseline-evaluation stage package."""
 
-from ...types import FunctionStage
+from __future__ import annotations
+
+from typing import Any
+
+from ...types import ArtifactSpec, StagePlan, StageResult
 from .baseline_eval import stage_baseline_eval
 from .stage import stage_benchmark
 
-benchmark_stage = FunctionStage("benchmark", stage_benchmark, enabled_key="benchmark_cfg")
-baseline_eval_stage = FunctionStage("baseline_eval", stage_baseline_eval, enabled_key="baseline_eval_cfg")
 
-__all__ = ["baseline_eval_stage", "benchmark_stage"]
+class BenchmarkStage:
+    name = "benchmark"
+
+    def plan(self, ctx: Any) -> StagePlan:
+        cfg = getattr(ctx, "benchmark_cfg", {})
+        enabled = bool(cfg.get("enabled", False)) if isinstance(cfg, dict) else False
+        benchmark_root = getattr(ctx, "benchmark_root", None)
+        artifacts = ()
+        if enabled and benchmark_root is not None:
+            artifacts = (
+                ArtifactSpec(benchmark_root / "benchmark_summary.json", required=True, description="Benchmark summary"),
+            )
+        return StagePlan(stage=self.name, enabled=enabled, expected_artifacts=artifacts)
+
+    def run(self, ctx: Any, plan: StagePlan) -> StageResult:
+        if not plan.enabled:
+            return StageResult(stage=self.name, status="skipped", metadata={"reason": "disabled"})
+        stage_benchmark(ctx)
+        benchmark_root = getattr(ctx, "benchmark_root", None)
+        artifacts = (benchmark_root / "benchmark_summary.json",) if benchmark_root is not None else ()
+        return StageResult(stage=self.name, artifacts=artifacts)
+
+    def validate(self, ctx: Any, result: StageResult) -> None:
+        del ctx, result
+
+
+class BaselineEvalStage:
+    name = "baseline_eval"
+
+    def plan(self, ctx: Any) -> StagePlan:
+        cfg = getattr(ctx, "baseline_eval_cfg", {})
+        enabled = bool(cfg.get("enabled", False)) if isinstance(cfg, dict) else False
+        return StagePlan(stage=self.name, enabled=enabled)
+
+    def run(self, ctx: Any, plan: StagePlan) -> StageResult:
+        if not plan.enabled:
+            return StageResult(stage=self.name, status="skipped", metadata={"reason": "disabled"})
+        stage_baseline_eval(ctx)
+        return StageResult(stage=self.name)
+
+    def validate(self, ctx: Any, result: StageResult) -> None:
+        del ctx, result
+
+
+benchmark_stage = BenchmarkStage()
+baseline_eval_stage = BaselineEvalStage()
+
+__all__ = ["BaselineEvalStage", "BenchmarkStage", "baseline_eval_stage", "benchmark_stage"]

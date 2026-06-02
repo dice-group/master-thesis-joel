@@ -241,6 +241,7 @@ def _stage_bridge_artifact_benchmark(
 
     ctx.benchmark_root.mkdir(parents=True, exist_ok=True)
     benchmark_rows: list[dict[str, object]] = []
+    eval_limit = str(ctx.benchmark_cfg.get("eval_limit", ctx.benchmark_cfg.get("limit", ctx.env.get("LM_EVAL_LIMIT", "")))).strip()
     for run in runs:
         run_id = str(run["id"])
         train_dir = ctx.train_root / run_id
@@ -256,6 +257,7 @@ def _stage_bridge_artifact_benchmark(
                     "num_tasks_seen": 1,
                     "missing_tasks": [],
                     "metrics": {"run_id": run_id, "dry_run": True},
+                    "eval_limit": eval_limit,
                 }
             )
             continue
@@ -278,6 +280,7 @@ def _stage_bridge_artifact_benchmark(
             "num_input_tokens_seen": train_results.get("num_input_tokens_seen"),
             "training_complete": done_path.exists(),
             "checkpoint_dir_exists": checkpoint_dir.exists(),
+            "eval_limit": eval_limit,
         }
         _dump_json(out_dir / "metrics.json", metrics)
         benchmark_rows.append(
@@ -298,6 +301,7 @@ def _stage_bridge_artifact_benchmark(
             {
                 "backend": "bridge_artifacts",
                 "num_selected_tasks": 1,
+                "eval_limit": eval_limit,
                 "tasks_file": "",
                 "selected_tasks_file": "",
                 "selected_tasks_summary": "",
