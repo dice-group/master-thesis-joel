@@ -78,7 +78,7 @@ def _read_log_metrics(run_id: str) -> dict[str, float | str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--manifest", type=Path, default=Path("runs/manifest_pilot.csv"))
+    parser.add_argument("--manifest", type=Path, default=Path("configs/run_manifests/manifest_pilot.csv"))
     parser.add_argument("--representative-only", default="true")
     parser.add_argument("--output", type=Path, default=Path("reports/throughput_benchmarks.csv"))
     args = parser.parse_args()

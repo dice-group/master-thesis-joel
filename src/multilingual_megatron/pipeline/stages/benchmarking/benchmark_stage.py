@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from ..common import ensure_lm_eval_layout
+from ..common import ensure_lm_eval_layout, lm_eval_harness_root
 from ..runtime import (
     _abs,
     _build_run_label,
@@ -197,23 +197,20 @@ def _validate_task_yaml_presence(include_path: Path, selected_tasks: list[str], 
 
 
 def _ensure_external_task_configs(repo_root: Path) -> None:
-    generator = (
-        repo_root
-        / "scripts"
-        / "eval"
-        / "latest_checkpoint"
-        / "lm-evaluation-harness"
-        / "lm_eval"
-        / "tasks"
-        / "generate_local_task_configs.py"
-    )
+    harness_root = lm_eval_harness_root(repo_root)
+    if harness_root is None:
+        raise SystemExit("Missing external lm-evaluation-harness submodule under external/lm-evaluation-harness")
+    generator = harness_root / "lm_eval" / "tasks" / "generate_local_task_configs.py"
     if not generator.exists():
         raise SystemExit(f"Missing external task generator: {generator}")
     subprocess.run([sys.executable, str(generator)], check=True, cwd=repo_root)
 
 
 def _default_lm_eval_include_dirs(repo_root: Path, selected_tasks: list[str]) -> list[Path]:
-    task_root = repo_root / "scripts" / "eval" / "latest_checkpoint" / "lm-evaluation-harness" / "lm_eval" / "tasks"
+    harness_root = lm_eval_harness_root(repo_root)
+    if harness_root is None:
+        return []
+    task_root = harness_root / "lm_eval" / "tasks"
     include_dirs: list[Path] = []
     if any(task.startswith("flores_en_perplexity_") for task in selected_tasks):
         include_dirs.append(task_root / "flores_en_perplexity" / "configs")

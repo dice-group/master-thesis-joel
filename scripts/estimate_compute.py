@@ -29,7 +29,7 @@ def _throughput_lookup(path: Path | None) -> dict[tuple[int, int, int], float]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--manifest", type=Path, default=Path("runs/manifest_pilot.csv"))
+    parser.add_argument("--manifest", type=Path, default=Path("configs/run_manifests/manifest_pilot.csv"))
     parser.add_argument("--throughput", type=Path, default=Path("reports/throughput_benchmarks.csv"))
     parser.add_argument("--output", type=Path, default=Path("reports/compute_estimates.csv"))
     parser.add_argument("--num-gpus", type=int, default=1)

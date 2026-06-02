@@ -340,7 +340,7 @@ def _write_phase_bundle(config_dir: Path, phase: str, rows: list[dict[str, str]]
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--pilot-manifest", type=Path, default=Path("runs/manifest_pilot.csv"))
+    parser.add_argument("--pilot-manifest", type=Path, default=Path("configs/run_manifests/manifest_pilot.csv"))
     parser.add_argument("--output-manifest", type=Path, default=Path("runs/local_proof_manifest.csv"))
     parser.add_argument("--config-dir", type=Path, default=Path("configs/generated/local_proof"))
     args = parser.parse_args()

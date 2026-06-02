@@ -28,7 +28,7 @@ def _save_bar(path: Path, *, title: str, labels: list[str], values: list[float],
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--manifest", type=Path, default=Path("runs/manifest_pilot.csv"))
+    parser.add_argument("--manifest", type=Path, default=Path("configs/run_manifests/manifest_pilot.csv"))
     parser.add_argument("--language-summary", type=Path, default=Path("reports/language_mixture_summary.csv"))
     parser.add_argument("--compute", type=Path, default=Path("reports/compute_estimates.csv"))
     parser.add_argument("--output-dir", type=Path, default=Path("reports/plots"))

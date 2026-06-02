@@ -103,7 +103,7 @@ PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
   --stop-after summary
 ```
 
-It uses the four-language fixture under `sample_data/fixtures/`, converts it to
+It uses the four-language fixture under `outputs/sample_data/fixtures/`, converts it to
 Megatron GPT `bin/idx` prefixes, and launches a tiny
 `vanilla_gpt_pretrain_config` Bridge run.
 

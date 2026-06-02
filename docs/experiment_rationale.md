@@ -297,7 +297,7 @@ The full first-stage factorial over all top-k values for MoE is:
 2 * 3 * (1 + 3 * 3) = 60 runs
 ```
 
-Generate all 60 rows in `runs/manifest_pilot.csv`, but mark the non-selected
+Generate all 60 rows in `configs/run_manifests/manifest_pilot.csv`, but mark the non-selected
 rows as:
 
 ```text
@@ -515,7 +515,7 @@ Before full training launch, the agent must write:
 
 ```text
 docs/experiment_rationale.md
-runs/manifest_pilot.csv
+configs/run_manifests/manifest_pilot.csv
 configs/generated/
 reports/parameter_matching.csv
 reports/throughput_benchmarks.csv
@@ -572,15 +572,15 @@ python scripts/generate_run_manifest.py \
   --ablate-expansion-rates 16 32 \
   --dmax 16000000000 \
   --checkpoints 500000000 1000000000 2000000000 4000000000 8000000000 16000000000 \
-  --output runs/manifest_pilot.csv
+  --output configs/run_manifests/manifest_pilot.csv
 
 python scripts/benchmark_throughput.py \
-  --manifest runs/manifest_pilot.csv \
+  --manifest configs/run_manifests/manifest_pilot.csv \
   --representative-only true \
   --output reports/throughput_benchmarks.csv
 
 python scripts/estimate_compute.py \
-  --manifest runs/manifest_pilot.csv \
+  --manifest configs/run_manifests/manifest_pilot.csv \
   --throughput reports/throughput_benchmarks.csv \
   --output reports/compute_estimates.csv
 ```
@@ -589,7 +589,7 @@ Only after reports exist and launch gates pass:
 
 ```bash
 python scripts/launch_trainings.py \
-  --manifest runs/manifest_pilot.csv \
+  --manifest configs/run_manifests/manifest_pilot.csv \
   --only-launch-selected true
 ```
 

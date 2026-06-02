@@ -129,7 +129,7 @@ def main() -> int:
     parser.add_argument("--dmax", type=int, default=FULL_TOKENS)
     parser.add_argument("--checkpoints", type=int, nargs="+", default=FULL_CHECKPOINTS)
     parser.add_argument("--parameter-matching", type=Path, default=Path("reports/parameter_matching.csv"))
-    parser.add_argument("--output", type=Path, default=Path("runs/manifest_pilot.csv"))
+    parser.add_argument("--output", type=Path, default=Path("configs/run_manifests/manifest_pilot.csv"))
     args = parser.parse_args()
 
     rows = build_manifest(args.parameter_matching)

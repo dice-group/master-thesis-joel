@@ -297,7 +297,7 @@ def _profile(row: dict[str, str]) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--manifest", type=Path, default=Path("runs/manifest_pilot.csv"))
+    parser.add_argument("--manifest", type=Path, default=Path("configs/run_manifests/manifest_pilot.csv"))
     parser.add_argument("--output-dir", type=Path, default=Path("configs/generated"))
     args = parser.parse_args()
 

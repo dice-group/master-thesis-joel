@@ -388,7 +388,7 @@ The next implementation pass should produce these files:
 data/language_mixtures/K12_s03.json
 data/language_mixtures/K72_s03.json
 data/language_mixtures/K200_s03.json
-runs/manifest_pilot.csv
+configs/run_manifests/manifest_pilot.csv
 reports/parameter_matching.csv
 reports/throughput_benchmarks.csv
 reports/compute_estimates.csv

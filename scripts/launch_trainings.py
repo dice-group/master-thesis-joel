@@ -21,7 +21,7 @@ def _bool(raw: str) -> bool:
 def _gate(phase: str) -> list[str]:
     required = [
         Path("docs/experiment_rationale.md"),
-        Path("runs/manifest_pilot.csv"),
+        Path("configs/run_manifests/manifest_pilot.csv"),
         Path("reports/parameter_matching.csv"),
         Path("reports/compute_estimates.csv"),
         Path("reports/throughput_benchmarks.csv"),
@@ -41,7 +41,7 @@ def _pipeline_env() -> dict[str, str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--manifest", type=Path, default=Path("runs/manifest_pilot.csv"))
+    parser.add_argument("--manifest", type=Path, default=Path("configs/run_manifests/manifest_pilot.csv"))
     parser.add_argument("--only-launch-selected", default="true")
     parser.add_argument("--phase", choices=["smoke", "initial", "full"], default="smoke")
     parser.add_argument("--execute", action="store_true", help="Run commands instead of printing them.")

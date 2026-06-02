@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from multilingual_megatron.pipeline.stages.common import lm_eval_harness_root
 from multilingual_megatron.repo import find_repo_root
 
 
@@ -74,13 +75,7 @@ def _load_lm_eval_results(path: Path) -> tuple[dict[str, Any], Path]:
 
 
 def _local_harness_parent(repo_root: Path) -> Path | None:
-    for candidate in (
-        repo_root / "scripts" / "eval" / "latest_checkpoint" / "lm-evaluation-harness",
-        repo_root / "scripts" / "eval" / "lm-evaluation-harness",
-    ):
-        if (candidate / "lm_eval").exists():
-            return candidate
-    return None
+    return lm_eval_harness_root(repo_root)
 
 
 def _ensure_lm_eval_metadata_shim(output_dir: Path) -> Path:
