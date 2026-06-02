@@ -4,7 +4,7 @@
     "batch_size": "1",
     "backend": "bridge_artifacts",
     "enabled": false,
-    "eval_script": "scripts/eval/run_megatron_checkpoint_eval.sh",
+    "eval_script": "",
     "extra_args": "",
     "fail_if_no_tasks": false,
     "flores_mode": "both",

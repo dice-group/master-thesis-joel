@@ -140,11 +140,15 @@ def _resolve_export_manifest_for_run(ctx: PipelineContext, index_payload: dict[s
     return Path(manifest)
 
 
-def _resolve_eval_script(ctx: PipelineContext) -> str:
+def _resolve_eval_script(ctx: PipelineContext) -> Path:
     raw = str(ctx.benchmark_cfg.get("eval_script", "")).strip()
     if raw:
         return _abs(ctx.repo_root, raw)
-    return _abs(ctx.repo_root, "scripts/eval/run_megatron_checkpoint_eval.sh")
+    raise SystemExit(
+        "Legacy benchmark backend requires benchmark.eval_script. "
+        "Use benchmark.backend=bridge_artifacts for smoke summaries or "
+        "benchmark.backend=bridge_hf_lm_eval for HF-export lm-eval runs."
+    )
 
 
 def _extract_test_data_file(config_path: Path) -> str | None:
