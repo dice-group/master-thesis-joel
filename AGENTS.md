@@ -90,6 +90,8 @@ bin/idx prefixes -> Megatron Bridge pretraining recipe -> training artifacts
 - Keep study-specific recipes, profile wiring, and comparison logic in this
   orchestration repo when possible.
 - Do not add LLaMA-Factory or PEFT/LoRA assumptions back into the default path.
+- Follow `docs/engineering_contract.md` when deciding whether a change belongs
+  in core pipeline code, a stage package, or the experiment layer.
 
 ## Review guidelines
 
