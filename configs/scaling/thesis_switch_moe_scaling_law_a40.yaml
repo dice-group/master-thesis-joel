@@ -4,7 +4,7 @@ peak_tflops_per_gpu: 149.7
 mfu_gate_pct: 30.0
 
 thesis_grid:
-  source: master_thesis/docs/THESIS_EXPERIMENT_DECISION_RECORD_2026-05-24.md
+  source: docs/throughput_scaling_study_plan.md
   objective: fit L_t(N_act,D,E,K) for multilingual Switch-MoE scaling laws
   tokenizer: multilingual_sp_unigram_64k
   vocab_size: 64000

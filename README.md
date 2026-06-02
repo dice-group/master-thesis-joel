@@ -22,7 +22,6 @@ This repo combines:
 ```text
 external/Megatron-Bridge/          # submodule: training framework
 external/lm-evaluation-harness/
-external/research/master_thesis/   # submodule: thesis materials
 external/research/research-vault/  # submodule: durable research notes
 configs/pipeline/                  # pipeline defaults and profiles
 src/multilingual_megatron/pipeline/ # stage implementations, tokenization, and registry

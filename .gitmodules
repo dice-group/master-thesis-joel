@@ -4,9 +4,6 @@
 [submodule "external/lm-evaluation-harness"]
 	path = external/lm-evaluation-harness
 	url = git@github.com:dice-group/lm-evaluation-harness.git
-[submodule "external/research/master_thesis"]
-	path = external/research/master_thesis
-	url = git@github.com:JoelDag/master_thesis.git
 [submodule "external/research/research-vault"]
 	path = external/research/research-vault
 	url = git@github.com:JoelDag/multilingual-llm-research-vault.git

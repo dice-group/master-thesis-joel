@@ -530,6 +530,8 @@ def _submit_chain(args: argparse.Namespace) -> int:
         "audit": "audit",
         "summary": "sum",
         "train": "train",
+        "checkpoint_conversion": "ckpt",
+        "final_loss": "floss",
         "benchmark": "bench",
         "baseline_eval": "beval",
     }
@@ -549,19 +551,11 @@ def _submit_chain(args: argparse.Namespace) -> int:
         if not isinstance(executor, SlurmExecutor):
             raise SystemExit(f"submit-chain requires Slurm executor for stage '{stage}'")
         stage_tag = stage_short.get(stage, stage)
-        dependency_source_ids = dependency_ids
-        if stage == "benchmark":
-            dependency_source_ids = stage_job_ids_by_stage.get("train", dependency_ids)
-        elif stage == "summary":
-            combined: list[str] = []
-            for dep_stage in ("benchmark",):
-                combined.extend(stage_job_ids_by_stage.get(dep_stage, []))
-            if combined:
-                dependency_source_ids = combined
-        dependency_mode = "afterok"
-        if stage == "benchmark":
-            dependency_mode = "afterany"
-        dependency = f"{dependency_mode}:{':'.join(dependency_source_ids)}" if dependency_source_ids else None
+        dependency, benchmark_depends_directly_on_train = _chain_dependency_for_stage(
+            stage=stage,
+            dependency_ids=dependency_ids,
+            stage_job_ids_by_stage=stage_job_ids_by_stage,
+        )
         stage_job_ids: list[str] = []
 
         if stage == "train":
@@ -640,7 +634,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
                 job_dependency = dependency
                 if stage == "benchmark":
                     prior_job = last_stage_job_ids_by_run.get(run_id)
-                    if prior_job:
+                    if benchmark_depends_directly_on_train and prior_job:
                         job_dependency = f"afterany:{prior_job}" # use afterany dependency to allow benchmark to run even after training is aborted due to time limit
                 job_id = executor.submit(
                     cmd,
@@ -721,6 +715,24 @@ def _submit_chain(args: argparse.Namespace) -> int:
     else:
         print("No stages submitted (all disabled or dry-run).")
     return 0
+
+
+def _chain_dependency_for_stage(
+    *,
+    stage: str,
+    dependency_ids: list[str],
+    stage_job_ids_by_stage: dict[str, list[str]],
+) -> tuple[str | None, bool]:
+    dependency_source_ids = list(dependency_ids)
+    train_job_ids = stage_job_ids_by_stage.get("train", [])
+    benchmark_depends_directly_on_train = (
+        stage == "benchmark"
+        and bool(train_job_ids)
+        and dependency_source_ids == train_job_ids
+    )
+    dependency_mode = "afterany" if benchmark_depends_directly_on_train else "afterok"
+    dependency = f"{dependency_mode}:{':'.join(dependency_source_ids)}" if dependency_source_ids else None
+    return dependency, benchmark_depends_directly_on_train
 
 
 def _json_load_if_exists(path: Path) -> dict[str, Any]:

@@ -25,15 +25,10 @@ def _require_json_object(path: Path, errors: list[str]) -> None:
         errors.append(f"expected non-empty JSON object: {path}")
 
 
-def _require_contains(path: Path, token: str, errors: list[str]) -> None:
-    content = path.read_text(encoding="utf-8")
-    if token not in content:
-        errors.append(f"missing token '{token}' in {path}")
-
-
-def _validate_proof_pipeline_config(repo_root: Path, errors: list[str]) -> None:
-    config_path = repo_root / "configs" / "proof_pipeline"
+def _validate_pipeline_config(repo_root: Path, errors: list[str]) -> None:
+    config_path = repo_root / "configs" / "pipeline"
     if not config_path.exists():
+        errors.append(f"missing path: {config_path}")
         return
 
     src_root = repo_root / "src"
@@ -46,11 +41,11 @@ def _validate_proof_pipeline_config(repo_root: Path, errors: list[str]) -> None:
             validate_proof_pipeline_config_file,
         )
     except Exception as exc:  # pragma: no cover - defensive fallback
-        errors.append(f"failed loading proof pipeline validator: {exc}")
+        errors.append(f"failed loading pipeline config validator: {exc}")
         return
 
     for err in validate_proof_pipeline_config_file(config_path):
-        errors.append(f"proof pipeline config: {err}")
+        errors.append(f"pipeline config: {err}")
 
 
 def main() -> int:
@@ -58,33 +53,37 @@ def main() -> int:
     errors: list[str] = []
 
     must_exist = [
-        repo_root / "configs" / "run_manifest.yaml",
-        repo_root / "scripts" / "comparison" / "run_multilingual_ablation.sh",
-        repo_root / "docs" / "AGENT_RULES.md",
-        repo_root / "docs" / "PR_CHECKLIST.md",
-        repo_root / "data_prep" / "clustering" / "two_stage_clustering" / "12_tier_language_groupings.json",
-        repo_root / "data_prep" / "clustering" / "two_stage_clustering" / "72_tier_language_groupings.json",
-        repo_root / "data_prep" / "clustering" / "two_stage_clustering" / "200_tier_language_groupings.json",
+        repo_root / "AGENTS.md",
+        repo_root / "README.md",
+        repo_root / "docs" / "engineering_contract.md",
+        repo_root / "docs" / "multilingual_corpus_strategy.md",
+        repo_root / "docs" / "pipeline_smoke_runbook.md",
+        repo_root / "configs" / "pipeline",
+        repo_root / "configs" / "pipeline" / "schema.json",
+        repo_root / "configs" / "language_groupings" / "bridge_smoke_4lang.json",
+        repo_root / "configs" / "data_sources" / "fineweb2-language-distribution.csv",
+        repo_root / "configs" / "lm_eval" / "lm_eval_tasks_10_langs_smoke.txt",
+        repo_root / "outputs" / "sample_data" / "fixtures" / "multilingual_4lang",
+        repo_root / "src" / "multilingual_megatron" / "pipeline",
+        repo_root / "src" / "multilingual_megatron" / "pipeline" / "stages",
+        repo_root / "src" / "multilingual_megatron" / "pipeline" / "backends" / "megatron_bridge",
+        repo_root / "external" / "Megatron-Bridge",
+        repo_root / "external" / "lm-evaluation-harness",
+        repo_root / "external" / "research" / "research-vault",
     ]
 
     for path in must_exist:
         _require_path(path, errors)
 
     for tier_file in [
-        repo_root / "data_prep" / "clustering" / "two_stage_clustering" / "12_tier_language_groupings.json",
-        repo_root / "data_prep" / "clustering" / "two_stage_clustering" / "72_tier_language_groupings.json",
-        repo_root / "data_prep" / "clustering" / "two_stage_clustering" / "200_tier_language_groupings.json",
+        repo_root / "configs" / "language_groupings" / "12_languages_grouping.json",
+        repo_root / "configs" / "language_groupings" / "72_languages_grouping.json",
+        repo_root / "configs" / "language_groupings" / "200_languages_grouping.json",
     ]:
         if tier_file.exists():
             _require_json_object(tier_file, errors)
 
-    ablation_script = repo_root / "scripts" / "comparison" / "run_multilingual_ablation.sh"
-    if ablation_script.exists():
-        _require_contains(ablation_script, "HYDRA_VARIANTS=(", errors)
-        _require_contains(ablation_script, "COLA_VARIANTS=(", errors)
-        _require_contains(ablation_script, "LORA_VARIANTS=(", errors)
-
-    _validate_proof_pipeline_config(repo_root, errors)
+    _validate_pipeline_config(repo_root, errors)
 
     if errors:
         print("[FAIL] Repo config validation failed:")

@@ -4,7 +4,7 @@ peak_tflops_per_gpu: 756.0
 mfu_gate_pct: 35.0
 
 thesis_grid:
-  source: master_thesis/docs/THESIS_EXPERIMENT_DECISION_RECORD_2026-05-24.md
+  source: docs/throughput_scaling_study_plan.md
   objective: local H100 optimization pass for L_t(N_act,D,E,K) thesis Switch-MoE grid
   tokenizer: multilingual_sp_unigram_64k
   vocab_size: 64000

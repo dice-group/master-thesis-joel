@@ -277,7 +277,7 @@ def _summary(
     assumed_mfu: float,
 ) -> dict[str, Any]:
     return {
-        "source": "master_thesis/docs/THESIS_EXPERIMENT_DECISION_RECORD_2026-05-24.md",
+        "source": "docs/throughput_scaling_study_plan.md",
         "ladders": len(LADDERS),
         "expert_counts": list(EXPERT_COUNTS),
         "language_counts": list(LANGUAGE_COUNTS),
