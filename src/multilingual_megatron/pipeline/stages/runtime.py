@@ -9,6 +9,7 @@ from ..runtime import (
     _latest_metric,
     _latest_metric_any_suffix,
     _load_json,
+    _log_path_component,
     _missing_modules,
     _resolve_profile_languages,
     _run_stage_cmd,
@@ -19,6 +20,7 @@ from ..runtime import (
     _should_skip_stage,
     _stage_log_path,
     _stage_signature,
+    _structured_logs_enabled,
     build_executor,
 )
 
@@ -30,6 +32,7 @@ __all__ = [
     "_latest_metric",
     "_latest_metric_any_suffix",
     "_load_json",
+    "_log_path_component",
     "_missing_modules",
     "_resolve_profile_languages",
     "_run_stage_cmd",
@@ -40,5 +43,6 @@ __all__ = [
     "_should_skip_stage",
     "_stage_log_path",
     "_stage_signature",
+    "_structured_logs_enabled",
     "build_executor",
 ]

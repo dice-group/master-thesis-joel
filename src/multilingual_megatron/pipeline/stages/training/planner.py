@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ...runtime import _abs, _build_run_label, _deep_merge, _dump_json
+from ...runtime import _abs, _build_run_label, _deep_merge, _dump_json, _log_path_component, _structured_logs_enabled
 from ...tokenizer_manifest import resolve_tokenized_entry
 
 from .config import as_positive_int, is_bridge_backend, resolve_train_iters, resolve_training_stage_config
@@ -311,9 +311,14 @@ def describe_training_run(
     run_id = str(run["id"])
     run_name_label = _build_run_label(ctx.base_run_label, run, default_num_experts=1)
     output_dir = ctx.train_root / run_id
-    log_dir = ctx.logs_root / "train_runs" / run_id
+    env = getattr(ctx, "env", {})
+    if isinstance(env, dict) and _structured_logs_enabled(env):
+        log_dir = ctx.logs_root / "stages" / "train" / _log_path_component(run_id)
+        log_path = log_dir / "train.log"
+    else:
+        log_dir = ctx.logs_root / "train_runs" / run_id
+        log_path = log_dir / f"{run_name_label}.train.log"
     log_dir.mkdir(parents=True, exist_ok=True)
-    log_path = log_dir / f"{run_name_label}.train.log"
     return run_id, run_name_label, output_dir, log_path
 
 

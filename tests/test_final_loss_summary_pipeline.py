@@ -136,6 +136,33 @@ class FinalLossSummaryPipelineTest(unittest.TestCase):
             self.assertEqual(gate["primary_metric"], "final_loss")
             self.assertEqual(gate["baseline_value"], 9.5)
 
+    def test_final_loss_finds_training_logs_from_previous_attempt(self) -> None:
+        from multilingual_megatron.pipeline.stages.final_loss.final_loss_stage import stage_final_loss
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_training_artifacts(root, "run_a")
+            logs_base = root / "logs"
+            previous_log_dir = logs_base / "attempts" / "attempt-train" / "stages" / "train" / "run_a"
+            previous_log_dir.mkdir(parents=True, exist_ok=True)
+            (previous_log_dir / "train.log").write_text(
+                "iteration        2/       2 | consumed samples:            8 | lm loss: 8.750000E+00 | number of skipped iterations:   0 | number of nan iterations:   0 |\n",
+                encoding="utf-8",
+            )
+            ctx = _ctx(root)
+            ctx.logs_root = logs_base / "attempts" / "attempt-final-loss"
+            ctx.env = {
+                "PROOF_PIPELINE_STRUCTURED_LOGS": "1",
+                "PROOF_PIPELINE_LOGS_BASE_ROOT": str(logs_base),
+                "PROOF_PIPELINE_ATTEMPT_LOGS_ROOT": str(ctx.logs_root),
+            }
+
+            stage_final_loss(ctx)
+
+            manifest = json.loads((root / "final_loss" / "run_a" / "final_loss.json").read_text())
+            self.assertAlmostEqual(manifest["final_loss"], 8.75)
+            self.assertEqual(manifest["source"], "log")
+
 
 if __name__ == "__main__":
     unittest.main()

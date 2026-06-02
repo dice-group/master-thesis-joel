@@ -343,7 +343,7 @@ def _stage_tokenize_megatron_array(
 
     plan_dir = output_dir.parent / f"{output_dir.name}_megatron_plan"
     ranks_dir = output_dir.parent / f"{output_dir.name}_megatron_ranks"
-    logs_root = ctx.logs_root / "tokenize" / "megatron"
+    logs_root = ctx.logs_root / "stages" / "tokenize" / "megatron"
     if tokenizer_id:
         logs_root = logs_root / tokenizer_id
     plan_logs_root = logs_root / "plan"

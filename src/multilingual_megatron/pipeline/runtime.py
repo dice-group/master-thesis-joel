@@ -152,6 +152,15 @@ def _run_stage_cmd(
     _run_with_tee(cmd, env, dry_run, log_path, executor=executor)
 
 
+def _structured_logs_enabled(env: dict[str, str]) -> bool:
+    return str(env.get("PROOF_PIPELINE_STRUCTURED_LOGS", "")).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _log_path_component(value: str) -> str:
+    cleaned = re.sub(r"[^a-zA-Z0-9_.-]+", "-", str(value).strip())
+    return cleaned.strip(".-") or "default"
+
+
 def _stage_log_path(
     logs_root: Path,
     env: dict[str, str],
@@ -159,6 +168,16 @@ def _stage_log_path(
     suffix: str = "",
 ) -> Path:
     """Build a deterministic log path for a stage invocation."""
+    if _structured_logs_enabled(env):
+        attempt_root = str(env.get("PROOF_PIPELINE_ATTEMPT_LOGS_ROOT", "")).strip()
+        if attempt_root and Path(logs_root).resolve() == Path(attempt_root).resolve():
+            stage_dir = logs_root / "stages" / _log_path_component(stage)
+            if suffix:
+                stage_dir = stage_dir / _log_path_component(suffix)
+            return stage_dir / f"{_log_path_component(stage)}.log"
+        suffix_part = f".{_log_path_component(suffix)}" if suffix else ""
+        return logs_root / f"{_log_path_component(stage)}{suffix_part}.log"
+
     suffix_part = f".{suffix}" if suffix else ""
     run_timestamp = str(env.get("PROOF_PIPELINE_RUN_TIMESTAMP", "")).strip()
     log_name = f"{stage}{suffix_part}.{run_timestamp}.log" if run_timestamp else f"{stage}{suffix_part}.log"

@@ -1,12 +1,21 @@
 from __future__ import annotations
 
+import glob
 import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ..runtime import _dump_json, _load_json, _save_stage_state, _should_skip_stage, _stage_signature
+from ..runtime import (
+    _dump_json,
+    _load_json,
+    _log_path_component,
+    _save_stage_state,
+    _should_skip_stage,
+    _stage_signature,
+    _structured_logs_enabled,
+)
 from ...context import PipelineContext
 from ...types import ArtifactSpec, StagePlan, StageResult
 
@@ -99,7 +108,28 @@ def _metric_from_line(line: str) -> dict[str, Any] | None:
 
 def _candidate_log_paths(ctx: PipelineContext, cfg: FinalLossConfig, run_id: str) -> list[Path]:
     paths: list[Path] = []
+    run_component = _log_path_component(run_id)
+    env = getattr(ctx, "env", {})
+    logs_base_raw = str(env.get("PROOF_PIPELINE_LOGS_BASE_ROOT", "")).strip() if isinstance(env, dict) else ""
+    logs_base_root = Path(logs_base_raw) if logs_base_raw else None
+    structured_patterns: list[str] = []
+    if isinstance(env, dict) and _structured_logs_enabled(env):
+        structured_patterns.extend(
+            [
+                str(ctx.logs_root / "stages" / "train" / run_component / "*.log"),
+                str(ctx.logs_root / "stages" / "train" / run_component / "*.slurm.log"),
+                str(ctx.logs_root / "pipeline.log"),
+            ]
+        )
+        if logs_base_root is not None:
+            structured_patterns.extend(
+                [
+                    str(logs_base_root / "attempts" / "*" / "stages" / "train" / run_component / "*.log"),
+                    str(logs_base_root / "attempts" / "*" / "stages" / "train" / run_component / "*.slurm.log"),
+                ]
+            )
     default_patterns = [
+        *structured_patterns,
         str(ctx.logs_root / "train_runs" / run_id / "*.train.log"),
         str(ctx.logs_root / "train_runs" / run_id / "*.train.slurm.log"),
         str(ctx.logs_root / f"train*.{run_id}*.log"),
@@ -109,7 +139,7 @@ def _candidate_log_paths(ctx: PipelineContext, cfg: FinalLossConfig, run_id: str
         pattern_path = Path(pattern)
         if not pattern_path.is_absolute():
             pattern_path = ctx.repo_root / pattern_path
-        paths.extend(sorted(pattern_path.parent.glob(pattern_path.name)))
+        paths.extend(Path(path) for path in sorted(glob.glob(str(pattern_path))))
     unique = {path.resolve(): path for path in paths if path.exists() and path.is_file()}
     return sorted(unique.values(), key=lambda path: (path.stat().st_mtime, str(path)))
 
@@ -246,13 +276,19 @@ def stage_final_loss(ctx: PipelineContext) -> None:
     runs = _selected_runs(ctx)
     expected = [cfg.output_dir / str(run["id"]) / FINAL_LOSS_MANIFEST for run in runs]
     expected.append(cfg.output_dir / FINAL_LOSS_INDEX)
+    env_for_signature = getattr(ctx, "env", {})
+    logs_signature_root = (
+        env_for_signature.get("PROOF_PIPELINE_LOGS_BASE_ROOT", ctx.logs_root)
+        if isinstance(env_for_signature, dict)
+        else ctx.logs_root
+    )
     signature = _stage_signature(
         {
             "stage": "final_loss",
             "cfg": getattr(ctx, "profile", {}).get("final_loss", {}),
             "runs": [run.get("id") for run in runs],
             "train_root": str(ctx.train_root),
-            "logs_root": str(ctx.logs_root),
+            "logs_root": str(logs_signature_root),
         }
     )
     if _should_skip_stage(

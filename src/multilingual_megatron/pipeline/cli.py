@@ -193,7 +193,18 @@ def _build_language_map_from_csv(
     return output_path
 
 
-def _configure_pipeline_logger(logs_root: Path, run_timestamp: str) -> logging.Logger:
+def _make_attempt_id(raw_attempt_id: str, run_timestamp: str) -> str:
+    raw = str(raw_attempt_id or "").strip()
+    if raw:
+        attempt_id = _sanitize_slug(raw)
+    else:
+        attempt_id = f"{run_timestamp}-{os.getpid()}"
+    if not attempt_id:
+        raise SystemExit("--attempt-id resolved to an empty value")
+    return attempt_id
+
+
+def _configure_pipeline_logger(logs_root: Path) -> logging.Logger:
     logger = logging.getLogger("proof_pipeline")
     logger.setLevel(logging.INFO)
     logger.handlers.clear()
@@ -204,7 +215,7 @@ def _configure_pipeline_logger(logs_root: Path, run_timestamp: str) -> logging.L
     stream_handler.setFormatter(fmt)
     logger.addHandler(stream_handler)
 
-    run_log_path = logs_root / f"pipeline_run_{run_timestamp}.log"
+    run_log_path = logs_root / "pipeline.log"
     file_handler = logging.FileHandler(run_log_path, encoding="utf-8")
     file_handler.setFormatter(fmt)
     logger.addHandler(file_handler)
@@ -222,6 +233,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--stop-after", choices=STAGES, default="summary")
     parser.add_argument("--run-id", action="append", default=[], help="Run only selected training run ids")
     parser.add_argument("--submit-chain", action="store_true", help="Submit stage-wise Slurm jobs with dependencies.")
+    parser.add_argument("--attempt-id", default="", help="Optional human-readable log attempt id. Defaults to timestamp plus process id.")
     parser.add_argument(
         "--group-by-tokenizer",
         action="store_true",
@@ -313,6 +325,7 @@ def _build_context(args: argparse.Namespace) -> PipelineContext:
     wandb_cfg = profile.get("wandb", {})
     run_naming_cfg = profile.get("run_naming", {})
     run_timestamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
+    attempt_id = _make_attempt_id(getattr(args, "attempt_id", ""), run_timestamp)
 
     env = os.environ.copy()
     # Preserve virtualenv interpreter paths; resolving symlinks here can strip
@@ -328,6 +341,7 @@ def _build_context(args: argparse.Namespace) -> PipelineContext:
     )
     env["PROOF_PIPELINE_REPO_ROOT"] = str(repo_root)
     env["PROOF_PIPELINE_RUN_TIMESTAMP"] = run_timestamp
+    env["PROOF_PIPELINE_ATTEMPT_ID"] = attempt_id
     env["PROOF_PIPELINE_CODE_SIG"] = _compute_pipeline_code_signature(repo_root)
     _apply_profile_env(env, profile)
     temp_cfg: dict[str, Any] = {}
@@ -377,8 +391,13 @@ def _build_context(args: argparse.Namespace) -> PipelineContext:
     baseline_cache_root = _abs(repo_root, baseline_eval_cfg.get("output_root", "outputs/baselines"))
     lineage_manifest_path = output_root / "lineage" / "run_lineage.json"
 
-    logs_root = _abs(repo_root, profile.get("logs_dir", str(output_root / "logs")))
+    logs_base_root = _abs(repo_root, profile.get("logs_dir", str(output_root / "logs")))
+    logs_root = logs_base_root / "attempts" / attempt_id
+    logs_base_root.mkdir(parents=True, exist_ok=True)
     logs_root.mkdir(parents=True, exist_ok=True)
+    env["PROOF_PIPELINE_LOGS_BASE_ROOT"] = str(logs_base_root)
+    env["PROOF_PIPELINE_ATTEMPT_LOGS_ROOT"] = str(logs_root)
+    env["PROOF_PIPELINE_STRUCTURED_LOGS"] = "1"
 
     naming_languages = _resolve_profile_languages(
         sample_cfg=sample_cfg,
@@ -393,7 +412,7 @@ def _build_context(args: argparse.Namespace) -> PipelineContext:
     model_slug = _model_slug(str(train_cfg.get("model_name_or_path", "model")))
     exp_tag = _sanitize_slug(str(run_naming_cfg.get("experiment_tag", "proof")))
     base_run_label = f"{model_slug}-{lang_count}langs-{exp_tag}-{run_timestamp}"
-    logger = _configure_pipeline_logger(logs_root, run_timestamp)
+    logger = _configure_pipeline_logger(logs_root)
 
     return PipelineContext(
         args=args,
@@ -476,9 +495,11 @@ def _submit_chain(args: argparse.Namespace) -> int:
     active_stages = STAGES[stage_start_idx: stage_stop_idx + 1]
 
     output_root = _abs(repo_root, profile.get("output_root", f"outputs/proof_runs/{args.profile}"))
-    logs_root = _abs(repo_root, profile.get("logs_dir", str(output_root / "logs")))
-    logs_root.mkdir(parents=True, exist_ok=True)
-    chain_root = logs_root / "chain"
+    chain_timestamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
+    chain_attempt_id = _make_attempt_id(getattr(args, "attempt_id", ""), chain_timestamp)
+    logs_base_root = _abs(repo_root, profile.get("logs_dir", str(output_root / "logs")))
+    logs_base_root.mkdir(parents=True, exist_ok=True)
+    chain_root = logs_base_root / "attempts" / chain_attempt_id / "chain"
     chain_logs_root = chain_root / "logs"
     chain_sbatch_root = chain_root / "sbatch"
     chain_slurm_root = chain_root / "slurm"
@@ -513,7 +534,6 @@ def _submit_chain(args: argparse.Namespace) -> int:
         "baseline_eval": "beval",
     }
 
-    chain_timestamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
     dependency_ids: list[str] = []
     submitted: list[str] = []
     last_stage_job_ids_by_run: dict[str, str] = {}
@@ -547,6 +567,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
         if stage == "train":
             train_args = argparse.Namespace(**vars(args))
             train_args.submit_chain = False
+            train_args.attempt_id = _sanitize_slug(f"{chain_attempt_id}-train")
             train_ctx = _build_context(train_args)
             train_cfg_for_stage, _resolved_model_path, runs = resolve_training_stage_config(train_ctx)
 
@@ -589,6 +610,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
 
         if stage in {"train", "benchmark"} and len(run_ids) > 1:
             for run_id in run_ids:
+                child_attempt_id = _sanitize_slug(f"{chain_attempt_id}-{stage}-{run_id}")
                 cmd = [
                     "python",
                     "-m",
@@ -607,6 +629,8 @@ def _submit_chain(args: argparse.Namespace) -> int:
                     "local",
                     "--run-id",
                     run_id,
+                    "--attempt-id",
+                    child_attempt_id,
                 ]
                 if args.dry_run:
                     cmd.append("--dry-run")
@@ -633,6 +657,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
                     submitted.append(job_id)
                     last_stage_job_ids_by_run[run_id] = job_id
         else:
+            child_attempt_id = _sanitize_slug(f"{chain_attempt_id}-{stage}")
             nested_stage_executor = (
                 stage in {"tokenizer_train", "tokenize"}
                 and isinstance(stage_cfg, dict)
@@ -652,6 +677,8 @@ def _submit_chain(args: argparse.Namespace) -> int:
                 stage,
                 "--force-stage",
                 stage,
+                "--attempt-id",
+                child_attempt_id,
             ]
             if not nested_stage_executor:
                 cmd.extend(["--executor-type", "local"])
@@ -808,14 +835,15 @@ def main() -> int:
     ctx = _build_context(args)
     run_started_perf = time.perf_counter()
     run_started_utc = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-    run_events_path = ctx.logs_root / f"pipeline_run_{ctx.run_timestamp}.jsonl"
-    run_summary_path = ctx.logs_root / f"pipeline_run_{ctx.run_timestamp}_summary.json"
+    run_events_path = ctx.logs_root / "pipeline.jsonl"
+    run_summary_path = ctx.logs_root / "summary.json"
     stage_results: list[dict[str, Any]] = []
 
     def _emit(event: str, *, stage: str | None = None, **fields: Any) -> None:
         payload: dict[str, Any] = {
             "timestamp_utc": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
             "profile": ctx.args.profile,
+            "attempt_id": ctx.env.get("PROOF_PIPELINE_ATTEMPT_ID", ""),
             "event": event,
         }
         if stage is not None:
@@ -832,6 +860,7 @@ def main() -> int:
         stop_after=ctx.args.stop_after,
         active_stages=ctx.active_stages,
         run_ids=ctx.args.run_id,
+        logs_root=str(ctx.logs_root.resolve()),
         group_by_tokenizer=_local_grouped_enabled(ctx),
     )
 
@@ -959,6 +988,7 @@ def main() -> int:
     total_duration_s = time.perf_counter() - run_started_perf
     run_summary: dict[str, Any] = {
         "profile": ctx.args.profile,
+        "attempt_id": ctx.env.get("PROOF_PIPELINE_ATTEMPT_ID", ""),
         "run_started_utc": run_started_utc,
         "run_finished_utc": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         "dry_run": bool(ctx.args.dry_run),
@@ -966,6 +996,7 @@ def main() -> int:
         "stop_after": ctx.args.stop_after,
         "total_duration_seconds": round(total_duration_s, 3),
         "stages": stage_results,
+        "logs_root": str(ctx.logs_root.resolve()),
         "events_jsonl": str(run_events_path.resolve()),
     }
     run_summary_path.write_text(json.dumps(run_summary, indent=2, sort_keys=True), encoding="utf-8")

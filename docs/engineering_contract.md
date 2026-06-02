@@ -34,6 +34,15 @@ to evolve.
   summaries produce inspectable manifests or checks.
 - **Agent-friendly:** docs and layout make the correct edit location obvious.
 
+## Output and Log Contract
+
+Stage artifacts should remain stable under the profile `output_root`; logs
+should remain grouped by pipeline invocation under
+`<output_root>/logs/attempts/<attempt_id>/`. Do not make stage artifacts depend
+on an attempt id unless the profile is explicitly modeling a separate
+experiment. Parallel experiments should use distinct `output_root` values or
+distinct `training.runs[*].id` values.
+
 ## Review and CI/CD Split
 
 Codex PR review should enforce modularity, maintainability, cleanliness, and

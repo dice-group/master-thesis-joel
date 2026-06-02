@@ -53,6 +53,44 @@ than infer state from loose files.
 | `baseline_eval` | Optionally records or plans baseline model evaluations for comparison. | baseline cache and baseline result manifests |
 | `summary` | Aggregates training, loss, benchmark, baseline, and lineage information into the final run report. | `summary.csv`, `gate.json`, lineage artifacts |
 
+## Outputs and Logs
+
+Each profile owns one `output_root`, usually
+`outputs/pipeline_runs/<profile>/`. Stage artifacts stay directly under that
+root so later stages can consume stable manifests:
+
+```text
+<output_root>/
+  sampled/
+  tokenizers/
+  tokenized_megatron/
+  audit/
+  runs/<run_id>/
+  checkpoint_exports/<run_id>/
+  final_loss/<run_id>/
+  benchmarks/<run_id>/
+  summary.csv
+  gate.json
+  lineage/
+  state/
+```
+
+Logs are invocation-scoped. Every CLI run writes to a unique attempt directory:
+
+```text
+<output_root>/logs/attempts/<attempt_id>/
+  pipeline.log
+  pipeline.jsonl
+  summary.json
+  stages/<stage>/
+  stages/train/<run_id>/
+```
+
+Use unique `output_root` values for independent experiments, and unique
+`training.runs[*].id` values for model variants launched in parallel. The
+optional `--attempt-id` flag can label logs for a known run attempt, but it does
+not isolate artifacts.
+
 ## First Smoke
 
 Initialize submodules:
