@@ -20,8 +20,13 @@ Current compatibility names are preserved:
 - `tokenize` maps to tokenization.
 - `summary` maps to analysis/report.
 
-`checkpoint_conversion` and `final_loss` are architectural slots and are
-disabled no-op stages until their configs and implementations are added.
+The maintained refactor path implements every stage in this order. In
+particular, `checkpoint_conversion` can write metadata manifests, run an
+external conversion command, or export a Bridge checkpoint to Hugging Face
+format; `final_loss` normalizes loss metrics from training logs and result
+artifacts; `benchmark` supports both cheap artifact smoke checks and real
+`lm_eval` runs against Bridge HF exports; and `summary` writes normalized
+`summary.csv`, `gate.json`, and lineage artifacts.
 
 ## Stage Contract
 

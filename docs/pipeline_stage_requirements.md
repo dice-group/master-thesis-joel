@@ -23,12 +23,12 @@ either a local executor or a Slurm executor.
 | `tokenizer_train` | sampled shards and tokenizer specs | tokenizer artifacts and `tokenizer_manifest.json` | unit tests for spec resolution, duplicate IDs, fallback handling, and result validation |
 | `tokenize` | sampled shards, tokenizer config or tokenizer manifest | Megatron GPT `bin/idx` prefixes and `megatron_data_manifest.json` or `tokenized_manifests.json` | unit tests for language resolution, shard planning, and fake-executor Slurm-array planning |
 | `audit` | tokenized manifests and tokenized prefixes | `audit/tokenization_audit.json` | unit tests for missing manifests, missing bin/idx files, and multi-tokenizer audit |
-| `train` | tokenized manifest and Bridge run specs | per-run training artifacts, lineage JSON, completion markers | unit tests for command construction, run filtering, skip logic, and fake-executor batch submission |
-| `checkpoint_conversion` | configured checkpoint conversion command and source checkpoint | converted checkpoint artifact | disabled by default; unit test configured and disabled states |
-| `final_loss` | training logs/results | final-loss table or JSON | disabled by default; unit test synthetic metric extraction |
-| `benchmark` | training artifacts and task config | benchmark outputs and benchmark summary | unit tests for task selection, missing task configs, and artifact-only summaries |
-| `baseline_eval` | baseline model list or precomputed manifests | baseline cache manifest | unit tests for disabled state, cache hits, and command planning |
-| `summary` | training/benchmark/baseline artifacts | `summary.csv`, `gate.json`, lineage report | unit tests for baseline comparisons, empty runs, and missing metrics |
+| `train` | tokenized manifest and Bridge run specs | per-run training artifacts, `train_results.json`, `trainer_state.json`, lineage JSON, `.training_complete` markers | unit tests for command construction, run filtering, skip logic, bounded manifest generation, and fake-executor batch submission |
+| `checkpoint_conversion` | training results, completion markers, source checkpoint dirs, export config | per-run `checkpoint_export_manifest.json`, aggregate `checkpoint_exports.json`, optional Bridge HF export | unit tests for manifest, command, Bridge HF export, checkpoint-required, and metadata-only states |
+| `final_loss` | training logs, trainer/result JSON, training results | per-run `final_loss.json`, aggregate `final_losses.json`, normalized fields injected into `train_results.json` | unit tests for Bridge log parsing, fallback extraction, missing metrics, and train-result update |
+| `benchmark` | training artifacts, checkpoint export manifests, task config | per-run benchmark metrics and `benchmarks/benchmark_summary.json` | unit tests for task selection, missing task configs, artifact-only summaries, and Bridge HF lm-eval command planning |
+| `baseline_eval` | baseline model list, task config, optional precomputed manifests | baseline cache manifest and planned/validated baseline outputs | unit tests for disabled state, cache hits, command planning, and validation |
+| `summary` | training, final-loss, benchmark, baseline artifacts | `summary.csv`, `gate.json`, lineage report | unit tests for final-loss aggregation, benchmark metrics, baseline comparisons, empty runs, and missing metrics |
 
 ## Data-Prep Requirements
 

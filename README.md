@@ -12,9 +12,10 @@ comparisons.
 
 This repo combines:
 
-- multilingual sampling/tokenization/evaluation scaffolding from `moe-study`
+- a modular multilingual sampling, tokenization, training, export, evaluation,
+  and summary pipeline
 - Megatron Bridge as the training engine
-- first-class profiles for local H100 smoke runs and later cluster runs
+- maintained smoke profiles for local and Slurm/H100 validation
 
 ## Layout
 
@@ -23,8 +24,9 @@ external/Megatron-Bridge/          # submodule: training framework
 data_prep/merlin_data_prep/        # submodule: scalable tokenization helpers
 scripts/eval/latest_checkpoint/lm-evaluation-harness/
 configs/pipeline/                  # pipeline defaults and profiles
-pipeline/                          # orchestration
-pipeline_tools/                    # stage helpers and wrappers
+src/multilingual_megatron/pipeline/ # stage implementations and registry
+pipeline/                          # compatibility CLI, run with python -m pipeline.run
+pipeline_tools/                    # Bridge/data/eval helper wrappers
 sample_data/fixtures/              # tiny multilingual smoke data
 envs/                              # environment specs
 ```
@@ -48,7 +50,7 @@ python -m pipeline.run \
   --dry-run
 ```
 
-Run the local H100 smoke:
+Run the local fixture smoke:
 
 ```bash
 python -m pipeline.run \
@@ -58,21 +60,30 @@ python -m pipeline.run \
   --stop-after summary
 ```
 
-On this workstation, `uv run` inside `external/Megatron-Bridge` currently fails
-while building `nvidia-resiliency-ext` if CUPTI headers/libraries are not on the
-system path. The tokenization stage has already been validated with the active
-Python environment; the training stage should be run from a CUDA/NeMo/cluster
-environment where Bridge dependencies can build or are preinstalled.
+Run the maintained H100 train-checkpoint-export-eval smoke when a real
+end-to-end proof is needed:
+
+```bash
+python -m pipeline.run \
+  --config configs/pipeline \
+  --profile bridge_h100_2step_checkpoint_eval_smoke \
+  --start-at tokenize \
+  --stop-after summary
+```
+
+See `docs/pipeline_smoke_runbook.md` for the merge-readiness checklist and
+expected artifacts.
 
 ## Current Status
 
-This is a first integration pass. The copied pipeline is intentionally broader
-than the currently validated Megatron Bridge path. The active new path is:
+The maintained refactor path is stage-complete for the smoke pipeline:
 
 ```text
-fixture JSONL -> Megatron GPT bin/idx -> Bridge recipe training -> summary
+sample -> tokenizer_train -> tokenize -> audit -> train -> checkpoint_conversion
+-> final_loss -> benchmark -> baseline_eval -> summary
 ```
 
-Next refinements should focus on real FineWeb2 sampling, tokenization audits for
-Megatron prefixes, cluster Slurm profiles, and multilingual benchmark execution
-against exported checkpoints.
+The H100 smoke has verified Bridge training, checkpoint export to Hugging Face,
+lm-eval benchmarking, final-loss extraction, and summary/gate generation. Next
+cleanup work should remove or archive older experiment scaffolding and keep the
+active repo surface centered on this modular pipeline.

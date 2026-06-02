@@ -6,6 +6,12 @@ This branch shifted from H100 throughput tuning into a modular pipeline refactor
 It should now be treated as the working branch for pipeline architecture,
 stage isolation, and end-to-end verifiability.
 
+Merge-readiness smoke checklist:
+
+```text
+docs/pipeline_smoke_runbook.md
+```
+
 ## Goal
 
 Keep each pipeline stage as a small, testable module with explicit config
@@ -205,8 +211,10 @@ Current verification commands:
 
 ```bash
 python -m unittest discover -s tests
+python -m pipeline.config_validator --config configs/pipeline
 python -m compileall pipeline src tests pipeline_tools
 python -m pipeline.run --help
+git diff --check
 ```
 
 Latest result:
@@ -245,9 +253,10 @@ a dedicated sampling module that supports:
 
 ## Recommended Next Steps
 
-1. Commit this branch as the pipeline refactor branch.
-2. Keep `bridge_h100_2step_checkpoint_eval_smoke` as the maintained
+1. Keep `bridge_h100_2step_checkpoint_eval_smoke` as the maintained
    train-checkpoint-export-eval-summary smoke profile.
+2. Use `docs/pipeline_smoke_runbook.md` as the review/merge acceptance
+   checklist.
 3. Add more robust Bridge HF export coverage for the non-Llama architecture
    recipes once their bridge mappings are confirmed.
 4. Keep `bridge_artifacts` as the cheap smoke/CI backend and use

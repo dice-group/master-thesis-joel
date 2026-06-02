@@ -9,3 +9,5 @@ nemo_experiments/
 *.log
 _temp_eval_script.py
 configs/generated/
+.idea/
+lm_eval
