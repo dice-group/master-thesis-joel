@@ -2,7 +2,7 @@
   "executor": {
     "type": "local"
   },
-  "language_map_path": "configs/pg_language_groupings/bridge_smoke_4lang.json",
+  "language_map_path": "configs/language_groupings/bridge_smoke_4lang.json",
   "output_root": "outputs/pipeline_runs/default",
   "wandb": {
     "enabled": false,

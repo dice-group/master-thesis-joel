@@ -1,7 +1,7 @@
 {
   "bridge_arch_fair_t1_local": {
     "output_root": "outputs/pipeline_runs/bridge_arch_fair_t1_local",
-    "language_map_path": "configs/pg_language_groupings/bridge_smoke_4lang.json",
+    "language_map_path": "configs/language_groupings/bridge_smoke_4lang.json",
     "executor": {
       "type": "local",
       "cuda_visible_devices": "0",
@@ -11,16 +11,19 @@
       "env": {
         "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
         "BRIDGE_SKIP_JIT_WARMUP": "1",
-        "TMPDIR": "/local/joeldag/tmp",
-        "TMP": "/local/joeldag/tmp",
-        "TEMP": "/local/joeldag/tmp"
+        "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/datasets",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/hub"
       }
     },
     "sample": {
       "enabled": true,
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_local/sampled",
       "source_type": "json",
-      "data_files": "sample_data/fixtures/multilingual_4lang/arb_Arab.jsonl,sample_data/fixtures/multilingual_4lang/hun_Latn.jsonl,sample_data/fixtures/multilingual_4lang/xho_Latn.jsonl,sample_data/fixtures/multilingual_4lang/zul_Latn.jsonl",
+      "data_files": "outputs/sample_data/fixtures/multilingual_4lang/arb_Arab.jsonl,outputs/sample_data/fixtures/multilingual_4lang/hun_Latn.jsonl,outputs/sample_data/fixtures/multilingual_4lang/xho_Latn.jsonl,outputs/sample_data/fixtures/multilingual_4lang/zul_Latn.jsonl",
       "languages": [
         "arb_Arab",
         "hun_Latn",
@@ -103,6 +106,12 @@
           "recipe": "qwen3_dense_fair_t1_pretrain_config"
         },
         {
+          "id": "glm_dense_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "glm_dense_fair_t1_pretrain_config"
+        },
+        {
           "id": "qwen3_30b_a3b_moe_fair_t1",
           "kind": "megatron_bridge",
           "backend": "megatron_bridge",
@@ -137,6 +146,12 @@
           "kind": "megatron_bridge",
           "backend": "megatron_bridge",
           "recipe": "deepseek_v3_mla_moe_mtp_fair_t1_pretrain_config"
+        },
+        {
+          "id": "deepseek_v3_mla_moe_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "deepseek_v3_mla_moe_fair_t1_pretrain_config"
         }
       ]
     },
@@ -387,6 +402,15 @@
           "special_tokens": ["<|endoftext|>", "<|im_start|>", "<|im_end|>"]
         },
         {
+          "id": "glm_dense",
+          "family": "glm_like_byte_bpe",
+          "mode": "train_bpe",
+          "pre_tokenizer": "byte_level",
+          "vocab_size": 64000,
+          "model_vocab_size": 64000,
+          "special_tokens": ["<|endoftext|>", "<|system|>", "<|user|>", "<|assistant|>"]
+        },
+        {
           "id": "gemma3",
           "family": "gemma_like_sentencepiece_unigram",
           "mode": "train_unigram",
@@ -454,6 +478,13 @@
           "tokenizer_id": "qwen3"
         },
         {
+          "id": "glm_dense_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "glm_dense_fair_t1_pretrain_config",
+          "tokenizer_id": "glm_dense"
+        },
+        {
           "id": "qwen3_30b_a3b_moe_fair_t1",
           "tokenizer_id": "qwen3"
         },
@@ -475,6 +506,13 @@
         },
         {
           "id": "deepseek_v3_mla_moe_mtp_fair_t1",
+          "tokenizer_id": "deepseek_mla_moe"
+        },
+        {
+          "id": "deepseek_v3_mla_moe_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "deepseek_v3_mla_moe_fair_t1_pretrain_config",
           "tokenizer_id": "deepseek_mla_moe"
         }
       ]
@@ -526,10 +564,13 @@
         "NVTE_FLASH_ATTN": "0",
         "NVTE_FUSED_ATTN": "0",
         "NVTE_UNFUSED_ATTN": "1",
-        "UV_CACHE_DIR": "/local/joeldag/uv-cache",
-        "TMPDIR": "/local/joeldag/tmp",
-        "TMP": "/local/joeldag/tmp",
-        "TEMP": "/local/joeldag/tmp"
+        "UV_CACHE_DIR": "/scratch/hpc-prf-merlin/shared_cache/tmp/uv-cache",
+        "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/datasets",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/hub"
       }
     },
     "sample": {
@@ -649,7 +690,7 @@
     "extends": "bridge_arch_fair_t1_tokenizer_2b_h100_local",
     "output_root": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local",
     "logs_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local/logs",
-    "language_map_path": "configs/pg_language_groupings/200_languages_grouping.json",
+    "language_map_path": "configs/language_groupings/200_languages_grouping.json",
     "execution": {
       "local_group_by_tokenizer": true
     },
@@ -657,7 +698,7 @@
       "enabled": true,
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local/sampled",
       "source_type": "fineweb_datatrove",
-      "availability_csv": "data_prep/base_data/fineweb2-language-distribution.csv",
+      "availability_csv": "configs/data_sources/fineweb2-language-distribution.csv",
       "languages": [],
       "max_languages": 0,
       "target_docs_per_language": 25000,
@@ -788,7 +829,7 @@
   },
   "bridge_arch_fair_t2_local": {
     "output_root": "outputs/pipeline_runs/bridge_arch_fair_t2_local",
-    "language_map_path": "configs/pg_language_groupings/bridge_smoke_4lang.json",
+    "language_map_path": "configs/language_groupings/bridge_smoke_4lang.json",
     "executor": {
       "type": "local",
       "cuda_visible_devices": "0",
@@ -798,16 +839,19 @@
       "env": {
         "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
         "BRIDGE_SKIP_JIT_WARMUP": "1",
-        "TMPDIR": "/local/joeldag/tmp",
-        "TMP": "/local/joeldag/tmp",
-        "TEMP": "/local/joeldag/tmp"
+        "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/datasets",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/hub"
       }
     },
     "sample": {
       "enabled": true,
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t2_local/sampled",
       "source_type": "json",
-      "data_files": "sample_data/fixtures/multilingual_4lang/arb_Arab.jsonl,sample_data/fixtures/multilingual_4lang/hun_Latn.jsonl,sample_data/fixtures/multilingual_4lang/xho_Latn.jsonl,sample_data/fixtures/multilingual_4lang/zul_Latn.jsonl",
+      "data_files": "outputs/sample_data/fixtures/multilingual_4lang/arb_Arab.jsonl,outputs/sample_data/fixtures/multilingual_4lang/hun_Latn.jsonl,outputs/sample_data/fixtures/multilingual_4lang/xho_Latn.jsonl,outputs/sample_data/fixtures/multilingual_4lang/zul_Latn.jsonl",
       "languages": [
         "arb_Arab",
         "hun_Latn",
@@ -944,7 +988,7 @@
   },
   "bridge_arch_fair_t3_local": {
     "output_root": "outputs/pipeline_runs/bridge_arch_fair_t3_local",
-    "language_map_path": "configs/pg_language_groupings/bridge_smoke_4lang.json",
+    "language_map_path": "configs/language_groupings/bridge_smoke_4lang.json",
     "executor": {
       "type": "local",
       "cuda_visible_devices": "0",
@@ -954,16 +998,19 @@
       "env": {
         "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
         "BRIDGE_SKIP_JIT_WARMUP": "1",
-        "TMPDIR": "/local/joeldag/tmp",
-        "TMP": "/local/joeldag/tmp",
-        "TEMP": "/local/joeldag/tmp"
+        "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/datasets",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/hub"
       }
     },
     "sample": {
       "enabled": true,
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t3_local/sampled",
       "source_type": "json",
-      "data_files": "sample_data/fixtures/multilingual_4lang/arb_Arab.jsonl,sample_data/fixtures/multilingual_4lang/hun_Latn.jsonl,sample_data/fixtures/multilingual_4lang/xho_Latn.jsonl,sample_data/fixtures/multilingual_4lang/zul_Latn.jsonl",
+      "data_files": "outputs/sample_data/fixtures/multilingual_4lang/arb_Arab.jsonl,outputs/sample_data/fixtures/multilingual_4lang/hun_Latn.jsonl,outputs/sample_data/fixtures/multilingual_4lang/xho_Latn.jsonl,outputs/sample_data/fixtures/multilingual_4lang/zul_Latn.jsonl",
       "languages": [
         "arb_Arab",
         "hun_Latn",

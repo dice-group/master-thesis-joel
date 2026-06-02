@@ -1,0 +1,1438 @@
+#!/usr/bin/env python3
+"""Run sparse Bridge architecture scaling probes from a matrix config."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from multilingual_megatron.repo import find_repo_root
+
+REPO_ROOT = find_repo_root(Path(__file__))
+SRC_ROOT = REPO_ROOT / "src"
+for _path in (str(SRC_ROOT), str(REPO_ROOT)):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
+
+from multilingual_megatron.pipeline.runtime import _deep_merge, _load_pipeline_config, _resolve_profile
+from multilingual_megatron.pipeline.backends.megatron_bridge.scaling_registry import (
+    ARCHITECTURE_FAMILIES,
+    SCALE_SPECS,
+    as_metadata_row,
+    recipe_name,
+    run_id as scaling_run_id,
+)
+
+
+def _pipeline_env() -> dict[str, str]:
+    env = os.environ.copy()
+    env["PYTHONPATH"] = f"{SRC_ROOT}:{REPO_ROOT}:{env.get('PYTHONPATH', '')}"
+    return env
+
+
+FAILURE_PATTERNS = [
+    ("cuda_launch", re.compile(r"Megatron requires CUDA|cuda_available[\"']?\s*:\s*false|cuda_device_count[\"']?\s*:\s*0", re.IGNORECASE)),
+    ("invalid_parallelism", re.compile(r"num_moe_experts.*must be divisible|expert.*parallel.*size.*not.*divide|experts.*not divisible by.*ranks|expert_model_parallel_size.*invalid|virtual_pipeline_model_parallel_size must be specified", re.IGNORECASE)),
+    ("triton_cache", re.compile(r"FileNotFoundError.*(?:\.triton/cache|triton_cache)|_permute_kernel\.json|TRITON_CACHE_DIR", re.IGNORECASE)),
+    ("nccl", re.compile(r"NCCL error|NCCL WARN|DistBackendError|NCCL_ERROR|ncclInternalError|ncclInvalidArgument", re.IGNORECASE)),
+    ("oom", re.compile(r"out of memory|OUT_OF_MEMORY|torch\.OutOfMemoryError", re.IGNORECASE)),
+    ("deepep_nvshmem_disabled", re.compile(r"NVSHMEM is disable during compilation|NVSHMEM is disabled during compilation", re.IGNORECASE)),
+    ("deepep_unsupported_ep_ranks", re.compile(r"Unsupported number of EP ranks", re.IGNORECASE)),
+    ("missing_kernel", re.compile(r"No module named 'scaled_masked_softmax_cuda'|missing.*kernel|DeepEP is not installed", re.IGNORECASE)),
+    ("attention_backend", re.compile(r"No dot product attention backend is available", re.IGNORECASE)),
+    ("config_error", re.compile(r"ConfigAttributeError|ValidationError|ValueError|KeyError", re.IGNORECASE)),
+    ("timeout", re.compile(r"TIMEOUT|DUE TO TIME LIMIT", re.IGNORECASE)),
+]
+
+
+@dataclass(frozen=True)
+class ProbeRow:
+    stage: str
+    family: str
+    scale_label: str
+    variant_label: str
+    num_experts: int
+    num_gpus: int
+    num_nodes: int
+    gpus_per_node: int
+    nproc_per_node: int
+    tensor_parallel: int
+    pipeline_parallel: int
+    context_parallel: int
+    expert_parallel: int
+    data_parallel: int
+    expert_tensor_parallel: int
+    expert_data_parallel: int
+    global_batch_size: int
+    micro_batch_size: int
+    train_iters: int
+    warmup_iters: int
+    log_interval: int
+    eval_interval: int
+    eval_iters: int
+    seq_length: int
+    time_limit: str
+    run_id: str
+    extra_overrides: tuple[str, ...]
+    extra_env: tuple[tuple[str, str | None], ...]
+    extra_sbatch_flags: tuple[str, ...]
+    preflight_cuda: bool
+    srun_args: tuple[str, ...]
+    nsys_profile: bool
+    nsys_output_dir: str
+    nsys_trace: tuple[str, ...]
+    nsys_extra_args: tuple[str, ...]
+    batch_autotune_group: str = ""
+    batch_autotune_kind: str = ""
+    batch_autotune_target_mfu_pct: float = 0.0
+    batch_autotune_promotion_mfu_pct: float = 0.0
+    batch_autotune_max_reserved_gb: float = 0.0
+    batch_autotune_throughput_tolerance_pct: float = 0.0
+
+
+def _load_yaml(path: Path) -> dict[str, Any]:
+    with path.open(encoding="utf-8") as handle:
+        payload = yaml.safe_load(handle) or {}
+    if not isinstance(payload, dict):
+        raise SystemExit(f"Matrix config must be a mapping: {path}")
+    return payload
+
+
+def _as_list(value: Any) -> list[Any]:
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return value
+    return [value]
+
+
+def _stage_config(matrix: dict[str, Any], stage: str) -> dict[str, Any]:
+    stages = matrix.get("stages", {})
+    if not isinstance(stages, dict) or stage not in stages:
+        raise SystemExit(f"Matrix has no stage {stage!r}")
+    cfg = stages[stage]
+    if not isinstance(cfg, dict):
+        raise SystemExit(f"Matrix stage {stage!r} must be a mapping")
+    return cfg
+
+
+def _gpu_layout(num_gpus: int, max_gpus_per_node: int) -> tuple[int, int, int]:
+    if num_gpus < 1:
+        raise ValueError("num_gpus must be positive")
+    gpus_per_node = min(max_gpus_per_node, num_gpus)
+    if num_gpus % gpus_per_node != 0:
+        raise ValueError(f"num_gpus={num_gpus} is not divisible by gpus_per_node={gpus_per_node}")
+    num_nodes = max(1, num_gpus // gpus_per_node)
+    return num_nodes, gpus_per_node, gpus_per_node
+
+
+def _micro_batch(matrix: dict[str, Any], family: str, scale_label: str, num_gpus: int, stage_cfg: dict[str, Any]) -> int:
+    default = int(stage_cfg.get("micro_batch_size", matrix.get("defaults", {}).get("micro_batch_size", 1)))
+    by_scale = matrix.get("micro_batch_by_scale", {})
+    if isinstance(by_scale, dict) and scale_label in by_scale:
+        default = int(by_scale[scale_label])
+    by_family = matrix.get("micro_batch_by_family", {})
+    if isinstance(by_family, dict) and family in by_family:
+        value = by_family[family]
+        if isinstance(value, dict):
+            default = int(value.get(scale_label, value.get("default", default)))
+        else:
+            default = int(value)
+    if num_gpus > 1:
+        default = int(stage_cfg.get("multi_gpu_micro_batch_size", default))
+    return max(1, default)
+
+
+def _parallelism(matrix: dict[str, Any], family: str, scale_label: str, num_gpus: int) -> dict[str, int]:
+    defaults = {
+        "tp": min(num_gpus, 8) if num_gpus > 1 else 1,
+        "pp": 1,
+        "cp": 1,
+        "ep": 1,
+        "etp": 1,
+    }
+    if "moe" in family and num_gpus > 1:
+        defaults["tp"] = max(1, min(2, num_gpus))
+        defaults["ep"] = max(1, num_gpus // defaults["tp"])
+    overrides = matrix.get("parallelism_overrides", {})
+    if isinstance(overrides, dict):
+        for key in (
+            family,
+            f"{family}:{num_gpus}",
+            f"{family}:{scale_label}",
+            f"{family}:{scale_label}:{num_gpus}",
+        ):
+            value = overrides.get(key)
+            if isinstance(value, dict):
+                defaults.update({str(k): int(v) for k, v in value.items()})
+    return _finalize_parallelism(defaults, num_gpus=num_gpus)
+
+
+def _finalize_parallelism(parallel: dict[str, int], *, num_gpus: int) -> dict[str, int]:
+    for key in ("tp", "pp", "cp", "ep", "etp"):
+        parallel[key] = max(1, int(parallel.get(key, 1)))
+    attn_model_size = max(1, parallel["tp"] * parallel["pp"] * parallel["cp"])
+    if num_gpus % attn_model_size != 0:
+        raise SystemExit(
+            f"Invalid parallelism for {num_gpus} GPUs: "
+            f"tp*pp*cp={attn_model_size} does not divide world size"
+        )
+    expert_model_size = max(1, parallel["etp"] * parallel["ep"] * parallel["pp"])
+    if num_gpus % expert_model_size != 0:
+        raise SystemExit(
+            f"Invalid expert parallelism for {num_gpus} GPUs: "
+            f"etp*ep*pp={expert_model_size} does not divide world size"
+        )
+    parallel["dp"] = max(1, num_gpus // attn_model_size)
+    parallel["edp"] = max(1, num_gpus // expert_model_size)
+    return parallel
+
+
+def _matches_filter(raw: dict[str, Any], key: str, value: str | int) -> bool:
+    values = {str(item) for item in _as_list(raw.get(key, raw.get(f"{key}s", [])))}
+    return not values or str(value) in values
+
+
+def _variant_configs(stage_cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    variants = stage_cfg.get("variants", [{}])
+    if not isinstance(variants, list) or not variants:
+        return [{}]
+    return [variant for variant in variants if isinstance(variant, dict)]
+
+
+def _variant_label(variant: dict[str, Any]) -> str:
+    label = str(variant.get("label", "")).strip()
+    if not label:
+        return ""
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", label).strip("_")
+
+
+def _scale_cfg_value(cfg: dict[str, Any], key: str, scale_label: str, default: Any = None) -> Any:
+    by_scale = cfg.get(f"{key}_by_scale", {})
+    if isinstance(by_scale, dict) and scale_label in by_scale:
+        return by_scale[scale_label]
+    return cfg.get(key, default)
+
+
+def _doubling_candidates(start: int, maximum: int) -> list[int]:
+    values: list[int] = []
+    current = max(1, int(start))
+    maximum = max(current, int(maximum))
+    while current <= maximum:
+        values.append(current)
+        current *= 2
+    return values
+
+
+def _batch_autotune_variants(
+    *,
+    defaults: dict[str, Any],
+    stage_cfg: dict[str, Any],
+    variant: dict[str, Any],
+    family: str,
+    scale_label: str,
+) -> list[dict[str, Any]]:
+    cfg = stage_cfg.get("batch_autotune", {})
+    if not isinstance(cfg, dict) or not bool(cfg.get("enabled", False)):
+        return [variant]
+
+    base_label = _variant_label(variant) or f"{family}_{scale_label}"
+    base_gbs = int(variant.get("global_batch_size", stage_cfg.get("global_batch_size", defaults.get("global_batch_size", 32))))
+    base_mbs = int(variant.get("micro_batch_size", stage_cfg.get("micro_batch_size", defaults.get("micro_batch_size", 1))))
+    target_mfu = float(cfg.get("target_mfu_pct", stage_cfg.get("mfu_gate_pct", defaults.get("mfu_gate_pct", 30.0))))
+    promotion_mfu = float(cfg.get("promotion_mfu_pct", max(35.0, target_mfu)))
+    max_reserved = float(cfg.get("max_reserved_gb", 0.0) or 0.0)
+    throughput_tolerance = float(cfg.get("throughput_tolerance_pct", 2.0))
+    group = str(variant.get("batch_autotune_group", base_label)).strip() or base_label
+
+    raw_candidates = _scale_cfg_value(cfg, "candidate_micro_batch_sizes", scale_label)
+    if raw_candidates is None:
+        maximum = int(_scale_cfg_value(cfg, "max_micro_batch_size", scale_label, base_gbs))
+        raw_candidates = _doubling_candidates(base_mbs, maximum)
+    candidates = sorted({int(item) for item in _as_list(raw_candidates) if int(item) > 0})
+    if bool(cfg.get("require_divides_global_batch", True)):
+        candidates = [mbs for mbs in candidates if mbs <= base_gbs and base_gbs % mbs == 0]
+    if not bool(cfg.get("include_smaller_than_base", False)):
+        candidates = [mbs for mbs in candidates if mbs >= base_mbs]
+
+    expanded: list[dict[str, Any]] = []
+    for mbs in candidates:
+        row = dict(variant)
+        row["global_batch_size"] = base_gbs
+        row["micro_batch_size"] = mbs
+        row["label"] = f"{base_label}_gbs{base_gbs}_mbs{mbs}_batch"
+        row["_batch_autotune_group"] = group
+        row["_batch_autotune_kind"] = "fixed_gbs"
+        row["_batch_autotune_target_mfu_pct"] = target_mfu
+        row["_batch_autotune_promotion_mfu_pct"] = promotion_mfu
+        row["_batch_autotune_max_reserved_gb"] = max_reserved
+        row["_batch_autotune_throughput_tolerance_pct"] = throughput_tolerance
+        expanded.append(row)
+
+    ceiling_cfg = cfg.get("hardware_ceiling", {})
+    if isinstance(ceiling_cfg, dict) and bool(ceiling_cfg.get("enabled", False)):
+        raw_gbs_values = _scale_cfg_value(ceiling_cfg, "global_batch_sizes", scale_label, [])
+        max_ceiling_mbs = int(_scale_cfg_value(ceiling_cfg, "max_micro_batch_size", scale_label, base_gbs))
+        for gbs in sorted({int(item) for item in _as_list(raw_gbs_values) if int(item) > 0}):
+            mbs = gbs if bool(ceiling_cfg.get("micro_batch_equals_global_batch", True)) else min(gbs, max_ceiling_mbs)
+            if mbs > max_ceiling_mbs:
+                continue
+            row = dict(variant)
+            row["global_batch_size"] = gbs
+            row["micro_batch_size"] = mbs
+            row["label"] = f"{base_label}_gbs{gbs}_mbs{mbs}_ceiling"
+            row["_batch_autotune_group"] = group
+            row["_batch_autotune_kind"] = "hardware_ceiling"
+            row["_batch_autotune_target_mfu_pct"] = target_mfu
+            row["_batch_autotune_promotion_mfu_pct"] = promotion_mfu
+            row["_batch_autotune_max_reserved_gb"] = max_reserved
+            row["_batch_autotune_throughput_tolerance_pct"] = throughput_tolerance
+            expanded.append(row)
+
+    return expanded or [variant]
+
+
+def _override_value(overrides: list[Any], key: str) -> str | None:
+    prefix = f"{key}="
+    for item in reversed(overrides):
+        raw = str(item).strip()
+        if raw.startswith(prefix):
+            return raw.removeprefix(prefix).strip().strip("\"'")
+    return None
+
+
+def _metadata_num_experts(metadata: dict[str, Any]) -> int:
+    if "moe" not in str(metadata.get("family", "")):
+        return 0
+    return int(
+        metadata.get("qwen_moe_experts", 0)
+        or metadata.get("generic_moe_experts", 0)
+        or metadata.get("mla_experts", 0)
+        or metadata.get("thesis_num_experts", 0)
+        or metadata.get("thesis_default_experts", 0)
+    )
+
+
+def _effective_num_experts(metadata: dict[str, Any], overrides: list[Any]) -> int:
+    raw = _override_value(overrides, "model.num_moe_experts")
+    if raw:
+        try:
+            return int(raw)
+        except ValueError:
+            raise SystemExit(f"model.num_moe_experts override must be an integer, got {raw!r}") from None
+    return _metadata_num_experts(metadata)
+
+
+def _metadata_with_row_experts(metadata: dict[str, Any], num_experts: int) -> dict[str, Any]:
+    row = dict(metadata)
+    if row.get("family") == "thesis_switch_moe" and num_experts > 0:
+        hidden = int(row["hidden_size"])
+        layers = int(row["num_layers"])
+        vocab_size = int(row.get("vocab_size", 64_000))
+        embedding = vocab_size * hidden
+        row["thesis_num_experts"] = num_experts
+        row["estimated_active_params"] = 2 * embedding + 13 * layers * hidden * hidden
+        row["estimated_total_params"] = 2 * embedding + (4 + 9 * num_experts) * layers * hidden * hidden
+    return row
+
+
+def _row_excluded(matrix: dict[str, Any], *, stage: str, family: str, scale_label: str, num_gpus: int) -> bool:
+    exclusions = matrix.get("exclude_rows", [])
+    if not isinstance(exclusions, list):
+        return False
+    for raw in exclusions:
+        if not isinstance(raw, dict):
+            continue
+        stages = {str(item) for item in _as_list(raw.get("stage", raw.get("stages", [])))}
+        families = {str(item) for item in _as_list(raw.get("family", raw.get("families", [])))}
+        scales = {str(item) for item in _as_list(raw.get("scale", raw.get("scales", [])))}
+        gpus = {int(item) for item in _as_list(raw.get("gpus", raw.get("num_gpus", [])))}
+        if stages and stage not in stages:
+            continue
+        if families and family not in families:
+            continue
+        if scales and scale_label not in scales:
+            continue
+        if gpus and num_gpus not in gpus:
+            continue
+        return True
+    return False
+
+
+def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[ProbeRow]:
+    defaults = matrix.get("defaults", {}) if isinstance(matrix.get("defaults", {}), dict) else {}
+    stage_cfg = _stage_config(matrix, stage)
+    families = [str(item) for item in _as_list(stage_cfg.get("families", matrix.get("families", list(ARCHITECTURE_FAMILIES))))]
+    scales = [str(item) for item in _as_list(stage_cfg.get("scales", []))]
+    gpu_counts = [int(item) for item in _as_list(stage_cfg.get("gpus", [1]))]
+    gated_scales = {str(item) for item in _as_list(matrix.get("gated_scales", []))}
+    max_gpus_per_node = int(defaults.get("max_gpus_per_node", 8))
+    rows: list[ProbeRow] = []
+    for family in families:
+        if family not in ARCHITECTURE_FAMILIES:
+            raise SystemExit(f"Unknown architecture family in matrix: {family}")
+        for scale_label in scales:
+            if scale_label not in SCALE_SPECS:
+                raise SystemExit(f"Unknown scale label in matrix: {scale_label}")
+            if scale_label in gated_scales and not bool(stage_cfg.get("allow_gated_scales", False)):
+                continue
+            for num_gpus in gpu_counts:
+                if num_gpus > max_gpus:
+                    continue
+                if _row_excluded(matrix, stage=stage, family=family, scale_label=scale_label, num_gpus=num_gpus):
+                    continue
+                for base_variant in _variant_configs(stage_cfg):
+                    if not _matches_filter(base_variant, "family", family):
+                        continue
+                    if not _matches_filter(base_variant, "scale", scale_label):
+                        continue
+                    if not _matches_filter(base_variant, "gpus", num_gpus):
+                        continue
+                    for variant in _batch_autotune_variants(
+                        defaults=defaults,
+                        stage_cfg=stage_cfg,
+                        variant=base_variant,
+                        family=family,
+                        scale_label=scale_label,
+                    ):
+                        label = _variant_label(variant)
+                        num_nodes, gpus_per_node, nproc_per_node = _gpu_layout(num_gpus, max_gpus_per_node)
+                        parallel = _parallelism(matrix, family, scale_label, num_gpus)
+                        variant_parallel = variant.get("parallelism")
+                        if isinstance(variant_parallel, dict):
+                            parallel.update({str(k): int(v) for k, v in variant_parallel.items()})
+                            parallel = _finalize_parallelism(parallel, num_gpus=num_gpus)
+                        metadata = as_metadata_row(family, scale_label)
+                        expert_overrides: list[Any] = []
+                        for source in (
+                            defaults.get("overrides", []),
+                            stage_cfg.get("overrides", []),
+                            variant.get("overrides", []),
+                        ):
+                            expert_overrides.extend(_as_list(source))
+                        num_experts = _effective_num_experts(metadata, expert_overrides)
+                        if (
+                            num_experts > 0
+                            and parallel["ep"] > 1
+                            and num_experts % parallel["ep"] != 0
+                        ):
+                            raise SystemExit(
+                                f"Invalid expert parallelism for {family} {scale_label} on {num_gpus} GPUs: "
+                                f"num_experts={num_experts} is not divisible by ep={parallel['ep']}"
+                            )
+                        train_iters = int(variant.get("train_iters", stage_cfg.get("train_iters", defaults.get("train_iters", 50))))
+                        warmup_iters = int(variant.get("warmup_iters", stage_cfg.get("warmup_iters", defaults.get("warmup_iters", 10))))
+                        log_interval = int(variant.get("log_interval", stage_cfg.get("log_interval", defaults.get("log_interval", 5))))
+                        eval_interval = int(variant.get("eval_interval", stage_cfg.get("eval_interval", train_iters)))
+                        eval_iters = int(variant.get("eval_iters", stage_cfg.get("eval_iters", 0)))
+                        seq_length = int(variant.get("seq_length", stage_cfg.get("seq_length", defaults.get("seq_length", 4096))))
+                        global_batch_size = int(variant.get("global_batch_size", stage_cfg.get("global_batch_size", defaults.get("global_batch_size", 32))))
+                        micro_batch_size = int(variant.get("micro_batch_size", _micro_batch(matrix, family, scale_label, num_gpus, stage_cfg)))
+                        row_run_id = scaling_run_id(family, scale_label, num_gpus)
+                        if label:
+                            row_run_id = f"{row_run_id}_{label}"
+                        launch_cfg = {}
+                        for source in (defaults.get("launch", {}), stage_cfg.get("launch", {}), variant.get("launch", {})):
+                            if isinstance(source, dict):
+                                launch_cfg.update(source)
+                        env_items: dict[str, str | None] = {}
+                        for source in (variant.get("env", {}),):
+                            if isinstance(source, dict):
+                                env_items.update({str(k): None if v is None else str(v) for k, v in source.items()})
+                        extra_sbatch_flags: list[str] = []
+                        for source in (
+                            defaults.get("extra_sbatch_flags", []),
+                            stage_cfg.get("extra_sbatch_flags", []),
+                            variant.get("extra_sbatch_flags", []),
+                        ):
+                            extra_sbatch_flags.extend(str(item) for item in _as_list(source) if str(item).strip())
+                        rows.append(
+                            ProbeRow(
+                                stage=stage,
+                                family=family,
+                                scale_label=scale_label,
+                                variant_label=label,
+                                num_experts=num_experts,
+                                num_gpus=num_gpus,
+                                num_nodes=num_nodes,
+                                gpus_per_node=gpus_per_node,
+                                nproc_per_node=nproc_per_node,
+                                tensor_parallel=parallel["tp"],
+                                pipeline_parallel=parallel["pp"],
+                                context_parallel=parallel["cp"],
+                                expert_parallel=parallel["ep"],
+                                data_parallel=parallel["dp"],
+                                expert_tensor_parallel=parallel["etp"],
+                                expert_data_parallel=parallel["edp"],
+                                global_batch_size=global_batch_size,
+                                micro_batch_size=max(1, micro_batch_size),
+                                train_iters=train_iters,
+                                warmup_iters=warmup_iters,
+                                log_interval=log_interval,
+                                eval_interval=eval_interval,
+                                eval_iters=eval_iters,
+                                seq_length=seq_length,
+                                time_limit=str(variant.get("time", stage_cfg.get("time", defaults.get("time", "01:00:00")))),
+                                run_id=row_run_id,
+                                extra_overrides=tuple(str(item) for item in variant.get("overrides", []) if str(item).strip()),
+                                extra_env=tuple(env_items.items()),
+                                extra_sbatch_flags=tuple(extra_sbatch_flags),
+                                preflight_cuda=bool(launch_cfg.get("preflight_cuda", False)),
+                                srun_args=tuple(str(item) for item in launch_cfg.get("srun_args", []) if str(item).strip()),
+                                nsys_profile=bool(launch_cfg.get("nsys_profile", False)),
+                                nsys_output_dir=str(launch_cfg.get("nsys_output_dir", "")).strip(),
+                                nsys_trace=tuple(str(item) for item in _as_list(launch_cfg.get("nsys_trace", [])) if str(item).strip()),
+                                nsys_extra_args=tuple(str(item) for item in _as_list(launch_cfg.get("nsys_extra_args", [])) if str(item).strip()),
+                                batch_autotune_group=str(variant.get("_batch_autotune_group", "")).strip(),
+                                batch_autotune_kind=str(variant.get("_batch_autotune_kind", "")).strip(),
+                                batch_autotune_target_mfu_pct=float(variant.get("_batch_autotune_target_mfu_pct", 0.0) or 0.0),
+                                batch_autotune_promotion_mfu_pct=float(variant.get("_batch_autotune_promotion_mfu_pct", 0.0) or 0.0),
+                                batch_autotune_max_reserved_gb=float(variant.get("_batch_autotune_max_reserved_gb", 0.0) or 0.0),
+                                batch_autotune_throughput_tolerance_pct=float(variant.get("_batch_autotune_throughput_tolerance_pct", 0.0) or 0.0),
+                            )
+                        )
+    if bool(stage_cfg.get("variant_ordered", False)) and not bool(stage_cfg.get("batch_autotune", {}).get("enabled", False)):
+        variant_order = {
+            _variant_label(variant): index
+            for index, variant in enumerate(_variant_configs(stage_cfg))
+        }
+        rows.sort(key=lambda row: variant_order.get(row.variant_label, len(variant_order)))
+    return rows
+
+
+def _stage_output_dir(profile: dict[str, Any], key: str, fallback: str) -> str:
+    value = profile.get(key, {})
+    if isinstance(value, dict) and str(value.get("output_dir", "")).strip():
+        return str(value["output_dir"])
+    return fallback
+
+
+def _base_training_overrides(profile: dict[str, Any]) -> list[str]:
+    training = profile.get("training", {})
+    overrides = training.get("overrides", []) if isinstance(training, dict) else []
+    return [str(item) for item in overrides] if isinstance(overrides, list) else []
+
+
+def _has_override_key(overrides: list[str], key: str) -> bool:
+    prefix = f"{key}="
+    return any(str(item).strip().startswith(prefix) for item in overrides)
+
+
+def _render_row_template(value: str, *, row_root: Path) -> str:
+    return str(value).replace("{row_root}", str(row_root))
+
+
+def _apply_env_overrides(env: dict[str, str], source: Any, *, row_root: Path | None = None) -> None:
+    if not isinstance(source, dict):
+        return
+    for raw_key, raw_value in source.items():
+        key = str(raw_key)
+        if raw_value is None:
+            env.pop(key, None)
+            continue
+        value = str(raw_value)
+        if row_root is not None:
+            value = _render_row_template(value, row_root=row_root)
+        if key in {"PYTHON_EXEC", "BRIDGE_TRAIN_PYTHON"}:
+            path_value = Path(value)
+            if not path_value.is_absolute() and (REPO_ROOT / path_value).exists():
+                value = str(REPO_ROOT / path_value)
+        env[key] = value
+
+
+def _gres_with_count(base_gres: str, gpus_per_node: int) -> str:
+    parts = base_gres.split(":")
+    if len(parts) >= 3 and parts[0] == "gpu":
+        return ":".join([*parts[:-1], str(gpus_per_node)])
+    if len(parts) == 2 and parts[0] == "gpu":
+        return f"{base_gres}:{gpus_per_node}"
+    return base_gres or f"gpu:{gpus_per_node}"
+
+
+def _resource_override(base_profile: dict[str, Any], row: ProbeRow) -> dict[str, Any]:
+    executor = dict(base_profile.get("executor", {})) if isinstance(base_profile.get("executor", {}), dict) else {}
+    extra_flags = [str(item) for item in executor.get("extra_sbatch_flags", []) if str(item).strip()]
+    extra_flags = [flag for flag in extra_flags if not flag.startswith("--nodes") and not flag.startswith("--ntasks")]
+    extra_flags.extend(row.extra_sbatch_flags)
+    extra_flags.append(f"--nodes={row.num_nodes}")
+    if row.num_nodes > 1:
+        extra_flags.append("--ntasks-per-node=1")
+    base_gres = str(executor.get("gres", "")).strip()
+    executor.update(
+        {
+            "gres": _gres_with_count(base_gres, row.gpus_per_node),
+            "time": row.time_limit,
+            "extra_sbatch_flags": extra_flags,
+        }
+    )
+    executor_type = str(executor.get("type", "")).strip().lower()
+    visible_devices = str(executor.get("cuda_visible_devices", "")).strip()
+    if row.gpus_per_node > 0 and (not visible_devices or executor_type == "local"):
+        executor["cuda_visible_devices"] = ",".join(str(idx) for idx in range(row.gpus_per_node))
+    return executor
+
+
+def _materialize_config(
+    *,
+    config_path: Path,
+    base_profile_name: str,
+    output_root: Path,
+    matrix: dict[str, Any],
+    row: ProbeRow,
+) -> tuple[Path, str, Path]:
+    config = _load_pipeline_config(config_path)
+    base_profile = _resolve_profile(config, base_profile_name)
+    row_root = output_root / row.stage / row.family / row.scale_label / f"g{row.num_gpus}"
+    if row.variant_label:
+        row_root = row_root / row.variant_label
+    profile_name = f"scaling_{row.stage}_{row.family}_{row.scale_label}_g{row.num_gpus}"
+    metadata = _metadata_with_row_experts(as_metadata_row(row.family, row.scale_label), row.num_experts)
+    family_cfg = ARCHITECTURE_FAMILIES[row.family]
+    tokenizer_by_family = matrix.get("tokenizer_id_by_family", {})
+    tokenizer_id = str(family_cfg["tokenizer_id"])
+    if isinstance(tokenizer_by_family, dict):
+        tokenizer_id = str(tokenizer_by_family.get(row.family, tokenizer_id))
+    runtime_env = {}
+    defaults = matrix.get("defaults", {}) if isinstance(matrix.get("defaults", {}), dict) else {}
+    _apply_env_overrides(runtime_env, defaults.get("env", {}))
+    stage_cfg = _stage_config(matrix, row.stage)
+    _apply_env_overrides(runtime_env, stage_cfg.get("env", {}))
+    _apply_env_overrides(runtime_env, dict(row.extra_env), row_root=row_root)
+
+    training_overrides = _base_training_overrides(base_profile)
+    training_overrides.extend(
+        _render_row_template(str(item), row_root=row_root)
+        for item in defaults.get("overrides", [])
+        if str(item).strip()
+    )
+    training_overrides.extend(
+        _render_row_template(str(item), row_root=row_root)
+        for item in stage_cfg.get("overrides", [])
+        if str(item).strip()
+    )
+    training_overrides.extend(_render_row_template(item, row_root=row_root) for item in row.extra_overrides)
+    if any(item.strip() == "profiling.use_pytorch_profiler=true" for item in training_overrides) and not _has_override_key(
+        training_overrides, "logger.tensorboard_dir"
+    ):
+        training_overrides.append(f"logger.tensorboard_dir={row_root / 'tensorboard'}")
+
+    parallel_overrides = [
+        f"model.tensor_model_parallel_size={row.tensor_parallel}",
+        f"model.pipeline_model_parallel_size={row.pipeline_parallel}",
+        f"model.context_parallel_size={row.context_parallel}",
+    ]
+    if "moe" in row.family or row.expert_parallel > 1:
+        parallel_overrides.append(f"model.expert_model_parallel_size={row.expert_parallel}")
+        parallel_overrides.append(f"model.expert_tensor_parallel_size={row.expert_tensor_parallel}")
+    if row.expert_parallel > 1 and not _has_override_key(training_overrides, "model.moe_token_dispatcher_type"):
+        parallel_overrides.append("model.moe_token_dispatcher_type=alltoall")
+    if (
+        row.tensor_parallel > 1 or row.expert_parallel > 1
+    ) and not _has_override_key(training_overrides, "model.sequence_parallel"):
+        parallel_overrides.append("model.sequence_parallel=true")
+    training_overrides.extend(parallel_overrides)
+
+    run_cfg = {
+        "id": row.run_id,
+        "kind": "megatron_bridge",
+        "backend": "megatron_bridge",
+        "recipe": recipe_name(row.family, row.scale_label),
+        "tokenizer_id": tokenizer_id,
+        "train": {
+            "micro_batch_size": row.micro_batch_size,
+        },
+    }
+    profile_override = {
+        "output_root": str(row_root),
+        "logs_dir": str(row_root / "logs"),
+        "executor": _resource_override(base_profile, row),
+        "runtime": {"env": runtime_env},
+        "sample": {
+            "output_dir": _stage_output_dir(base_profile, "sample", str(row_root / "sampled")),
+        },
+        "tokenizer_training": {
+            "output_dir": _stage_output_dir(base_profile, "tokenizer_training", str(row_root / "tokenizers")),
+        },
+        "tokenization": {
+            "output_dir": _stage_output_dir(base_profile, "tokenization", str(row_root / "tokenized_megatron")),
+        },
+        "training": {
+            "output_dir": str(row_root / "runs"),
+            "seq_length": row.seq_length,
+            "nproc_per_node": row.nproc_per_node,
+            "nnodes": row.num_nodes,
+            "train": {
+                "train_iters": row.train_iters,
+                "global_batch_size": row.global_batch_size,
+                "micro_batch_size": row.micro_batch_size,
+                "log_interval": row.log_interval,
+                "token_budget_tokens": "",
+            },
+            "eval": {
+                "eval_interval": row.eval_interval,
+                "eval_iters": row.eval_iters,
+            },
+            "overrides": training_overrides,
+            "launch": {
+                "preflight_cuda": row.preflight_cuda,
+                "srun_args": list(row.srun_args),
+                "nsys_profile": row.nsys_profile,
+                "nsys_output_dir": _render_row_template(row.nsys_output_dir, row_root=row_root),
+                "nsys_trace": list(row.nsys_trace),
+                "nsys_extra_args": list(row.nsys_extra_args),
+            },
+            "runs": [run_cfg],
+        },
+        "benchmark": {
+            "output_dir": str(row_root / "benchmarks"),
+        },
+        "summary": {
+            "summary_csv": str(row_root / "summary.csv"),
+            "gate_json": str(row_root / "gate.json"),
+        },
+    }
+    resolved_profile = _deep_merge(base_profile, profile_override)
+    resolved_profile["training"]["runs"] = [run_cfg]
+    sweep_config = {
+        "schema_version": config.get("schema_version", 1),
+        "defaults": {},
+        "profiles": {profile_name: resolved_profile},
+    }
+    row_root.mkdir(parents=True, exist_ok=True)
+    (row_root / "probe_metadata.json").write_text(
+        json.dumps({"row": row.__dict__, "model": metadata}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    config_out = row_root / "scaling_config.json"
+    config_out.write_text(json.dumps(sweep_config, indent=2) + "\n", encoding="utf-8")
+    return config_out, profile_name, row_root
+
+
+def _run_pipeline(
+    *,
+    config_path: Path,
+    profile_name: str,
+    row: ProbeRow,
+    row_root: Path,
+    dry_run: bool,
+    force: bool,
+) -> int:
+    cmd = [
+        sys.executable,
+        "-m",
+        "multilingual_megatron.pipeline",
+        "--config",
+        str(config_path),
+        "--profile",
+        profile_name,
+        "--start-at",
+        "train",
+        "--stop-after",
+        "train",
+        "--run-id",
+        row.run_id,
+    ]
+    if dry_run:
+        cmd.append("--dry-run")
+    if force:
+        cmd.extend(["--force-stage", "train"])
+    driver_log = row_root / "scaling_driver.log"
+    with driver_log.open("a", encoding="utf-8") as handle:
+        handle.write(f"[{dt.datetime.now(dt.timezone.utc).isoformat()}] [CMD] {' '.join(cmd)}\n")
+        handle.flush()
+        proc = subprocess.run(
+            cmd,
+            cwd=REPO_ROOT,
+            env=_pipeline_env(),
+            stdout=handle,
+            stderr=subprocess.STDOUT,
+            check=False,
+        )
+        handle.write(f"[EXIT] {proc.returncode}\n")
+    return int(proc.returncode)
+
+
+def _hardware_label(matrix: dict[str, Any]) -> str:
+    value = str(matrix.get("hardware", "")).strip()
+    if value:
+        return value
+    defaults = matrix.get("defaults", {}) if isinstance(matrix.get("defaults", {}), dict) else {}
+    return str(defaults.get("hardware", "")).strip()
+
+
+def _peak_tflops_per_gpu(matrix: dict[str, Any]) -> float:
+    defaults = matrix.get("defaults", {}) if isinstance(matrix.get("defaults", {}), dict) else {}
+    raw = matrix.get("peak_tflops_per_gpu", defaults.get("peak_tflops_per_gpu", 312.0))
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return 312.0
+
+
+def _mfu_gate_pct(matrix: dict[str, Any]) -> float:
+    defaults = matrix.get("defaults", {}) if isinstance(matrix.get("defaults", {}), dict) else {}
+    raw = matrix.get("mfu_gate_pct", defaults.get("mfu_gate_pct", 30.0))
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return 30.0
+
+
+def _summarize(row: ProbeRow, row_root: Path, matrix: dict[str, Any]) -> dict[str, str]:
+    out_csv = row_root / "throughput.csv"
+    cmd = [
+        sys.executable,
+        "-m",
+        "multilingual_megatron.experiments.throughput.summarize_bridge_throughput",
+        "--logs-root",
+        str(row_root / "logs"),
+        "--seq-length",
+        str(row.seq_length),
+        "--warmup-iters",
+        str(row.warmup_iters),
+        "--peak-tflops-per-gpu",
+        str(_peak_tflops_per_gpu(matrix)),
+        "--output-csv",
+        str(out_csv),
+    ]
+    subprocess.run(cmd, check=False, cwd=REPO_ROOT)
+    if not out_csv.exists():
+        return {}
+    with out_csv.open(newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    return rows[0] if rows else {}
+
+
+def _classify_failure(row_root: Path, exit_code: int, metrics: dict[str, str]) -> str:
+    if exit_code == 0 and metrics:
+        return "ok"
+    text_parts: list[str] = []
+    for path in row_root.glob("**/*.log"):
+        try:
+            text_parts.append(path.read_text(encoding="utf-8", errors="replace")[-20000:])
+        except OSError:
+            pass
+    for path in row_root.glob("**/*.jsonl"):
+        try:
+            text_parts.append(path.read_text(encoding="utf-8", errors="replace")[-20000:])
+        except OSError:
+            pass
+    text = "\n".join(text_parts)
+    for label, pattern in FAILURE_PATTERNS:
+        if pattern.search(text):
+            return label
+    if exit_code == 0:
+        return "no_metrics"
+    return "failed"
+
+
+def _write_result(
+    row: ProbeRow,
+    row_root: Path,
+    exit_code: int,
+    metrics: dict[str, str],
+    matrix: dict[str, Any],
+) -> dict[str, Any]:
+    metadata = as_metadata_row(row.family, row.scale_label)
+    metadata = _metadata_with_row_experts(metadata, row.num_experts)
+    raw_status = _classify_failure(row_root, exit_code, metrics)
+    if row.num_experts > 0 and row.expert_parallel > 1 and row.num_experts % row.expert_parallel != 0:
+        raw_status = "invalid_parallelism"
+    result: dict[str, Any] = {
+        **metadata,
+        "run_id": row.run_id,
+        "hardware": _hardware_label(matrix),
+        "peak_tflops_per_gpu": _peak_tflops_per_gpu(matrix),
+        "stage": row.stage,
+        "variant_label": row.variant_label,
+        "num_experts": row.num_experts,
+        "num_gpus": row.num_gpus,
+        "num_nodes": row.num_nodes,
+        "gpus_per_node": row.gpus_per_node,
+        "nproc_per_node": row.nproc_per_node,
+        "tp": row.tensor_parallel,
+        "pp": row.pipeline_parallel,
+        "cp": row.context_parallel,
+        "ep": row.expert_parallel,
+        "etp": row.expert_tensor_parallel,
+        "dp": row.data_parallel,
+        "edp": row.expert_data_parallel,
+        "global_batch_size": row.global_batch_size,
+        "micro_batch_size": row.micro_batch_size,
+        "train_iters": row.train_iters,
+        "warmup_iters": row.warmup_iters,
+        "seq_length": row.seq_length,
+        "batch_autotune_group": row.batch_autotune_group,
+        "batch_autotune_kind": row.batch_autotune_kind,
+        "batch_autotune_target_mfu_pct": row.batch_autotune_target_mfu_pct,
+        "batch_autotune_promotion_mfu_pct": row.batch_autotune_promotion_mfu_pct,
+        "batch_autotune_max_reserved_gb": row.batch_autotune_max_reserved_gb,
+        "batch_autotune_throughput_tolerance_pct": row.batch_autotune_throughput_tolerance_pct,
+        "exit_code": exit_code,
+        "status": raw_status,
+        "row_root": str(row_root),
+    }
+    result.update(metrics)
+    result["mfu_gate_pct"] = _mfu_gate_pct(matrix)
+    try:
+        mfu_pct = float(result.get("mean_mfu_pct_of_peak", "") or 0.0)
+    except ValueError:
+        mfu_pct = 0.0
+    result["promotion_status"] = "promote" if result["status"] == "ok" and mfu_pct >= result["mfu_gate_pct"] else "hold"
+    for budget in (12_000_000_000, 100_000_000_000):
+        key = f"estimated_{budget // 1_000_000_000}b_gpu_hours"
+        try:
+            tok_s = float(result.get("median_tokens_per_second", "") or 0)
+        except ValueError:
+            tok_s = 0.0
+        result[key] = round((budget / tok_s) * row.num_gpus / 3600.0, 3) if tok_s > 0 else ""
+    (row_root / "probe_result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    return result
+
+
+def _collect_results(output_root: Path) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for path in sorted(output_root.glob("**/probe_result.json")):
+        try:
+            rows.append(json.loads(path.read_text(encoding="utf-8")))
+        except json.JSONDecodeError:
+            continue
+    return rows
+
+
+def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames: list[str] = []
+    for row in rows:
+        for key in row:
+            if key not in fieldnames:
+                fieldnames.append(key)
+    if not fieldnames:
+        fieldnames = ["run_id"]
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def _row_float(row: dict[str, Any], key: str) -> float:
+    try:
+        return float(row.get(key, "") or 0.0)
+    except ValueError:
+        return 0.0
+
+
+def _write_batch_autotune_selection(output_dir: Path, rows: list[dict[str, Any]]) -> None:
+    def select_with_tolerance(candidates: list[dict[str, Any]], tolerance_pct: float) -> dict[str, Any]:
+        best = max(candidates, key=lambda row: _row_float(row, "median_tokens_per_second"))
+        best_tok_s = _row_float(best, "median_tokens_per_second")
+        floor = best_tok_s * max(0.0, 1.0 - tolerance_pct / 100.0)
+        near_best = [
+            row for row in candidates
+            if _row_float(row, "median_tokens_per_second") >= floor
+        ]
+        return min(
+            near_best,
+            key=lambda row: (
+                _row_float(row, "max_reserved_gb"),
+                int(row.get("micro_batch_size", 0) or 0),
+                -_row_float(row, "mean_mfu_pct_of_peak"),
+            ),
+        )
+
+    autotune_rows: list[dict[str, Any]] = []
+    for row in rows:
+        group = str(row.get("batch_autotune_group", "")).strip()
+        kind = str(row.get("batch_autotune_kind", "")).strip()
+        variant = str(row.get("variant_label", "")).strip()
+        if not group and "batch_autotune" in str(row.get("stage", "")) and "_gbs" in variant:
+            group = variant.split("_gbs", 1)[0]
+            kind = "hardware_ceiling" if variant.endswith("_ceiling") else "fixed_gbs"
+        if group:
+            copy = dict(row)
+            copy["batch_autotune_group"] = group
+            copy["batch_autotune_kind"] = kind or "fixed_gbs"
+            autotune_rows.append(copy)
+    if not autotune_rows:
+        return
+
+    groups: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
+    for row in autotune_rows:
+        key = (
+            row.get("stage", ""),
+            row.get("family", ""),
+            row.get("scale_label", ""),
+            row.get("batch_autotune_group", ""),
+            row.get("batch_autotune_kind", ""),
+            row.get("num_experts", ""),
+            row.get("num_gpus", ""),
+            row.get("tp", ""),
+            row.get("pp", ""),
+            row.get("cp", ""),
+            row.get("ep", ""),
+            row.get("etp", ""),
+        )
+        groups.setdefault(key, []).append(row)
+
+    selected: list[dict[str, Any]] = []
+    for key, group_rows in sorted(groups.items()):
+        ok_rows = [row for row in group_rows if row.get("status") == "ok"]
+        target = max((_row_float(row, "batch_autotune_target_mfu_pct") for row in group_rows), default=0.0)
+        if target <= 0:
+            target = 30.0
+        promotion = max((_row_float(row, "batch_autotune_promotion_mfu_pct") for row in group_rows), default=0.0)
+        if promotion <= 0:
+            promotion = 35.0
+        max_reserved = max((_row_float(row, "batch_autotune_max_reserved_gb") for row in group_rows), default=0.0)
+        if max_reserved <= 0:
+            max_reserved = 72.0
+        throughput_tolerance = max((_row_float(row, "batch_autotune_throughput_tolerance_pct") for row in group_rows), default=0.0)
+        if throughput_tolerance <= 0:
+            throughput_tolerance = 2.0
+        stable_rows = [
+            row for row in ok_rows
+            if max_reserved <= 0 or _row_float(row, "max_reserved_gb") <= max_reserved
+        ]
+        passing_rows = [
+            row for row in stable_rows
+            if _row_float(row, "mean_mfu_pct_of_peak") >= target
+        ]
+        if passing_rows:
+            winner = select_with_tolerance(passing_rows, throughput_tolerance)
+            decision = "selected_target_pass"
+        elif stable_rows:
+            winner = select_with_tolerance(stable_rows, throughput_tolerance)
+            decision = "selected_best_stable_below_target"
+        elif ok_rows:
+            winner = select_with_tolerance(ok_rows, throughput_tolerance)
+            decision = "selected_best_ok_memory_risky"
+        else:
+            winner = max(
+                group_rows,
+                key=lambda row: int(row.get("micro_batch_size", 0) or 0),
+            )
+            decision = "blocked_no_successful_batch"
+
+        selected_mfu = _row_float(winner, "mean_mfu_pct_of_peak")
+        meets_target = selected_mfu >= target
+        meets_promotion = selected_mfu >= promotion
+        memory_risky = _row_float(winner, "max_reserved_gb") > max_reserved
+        if winner.get("status") != "ok":
+            next_action = "fix_failed_batch_candidates"
+        elif memory_risky:
+            next_action = "memory_tune_or_reduce_mbs"
+        elif not meets_target:
+            next_action = "retune_batch_or_profile_kernels"
+        elif not meets_promotion:
+            next_action = "nsight_then_kernel_or_batch_retune"
+        else:
+            next_action = "promote_for_validation"
+
+        selected.append({
+            "decision": decision,
+            "stage": key[0],
+            "family": key[1],
+            "scale_label": key[2],
+            "batch_autotune_group": key[3],
+            "batch_autotune_kind": key[4],
+            "num_experts": key[5],
+            "num_gpus": key[6],
+            "target_mfu_pct": target,
+            "promotion_mfu_pct": promotion,
+            "max_reserved_gb_gate": max_reserved or "",
+            "throughput_tolerance_pct": throughput_tolerance,
+            "selected_variant_label": winner.get("variant_label", ""),
+            "selected_global_batch_size": winner.get("global_batch_size", ""),
+            "selected_micro_batch_size": winner.get("micro_batch_size", ""),
+            "selected_gradient_accumulation": (
+                int(winner.get("global_batch_size", 0) or 0) // max(1, int(winner.get("micro_batch_size", 1) or 1))
+            ),
+            "selected_mfu_pct": winner.get("mean_mfu_pct_of_peak", ""),
+            "selected_median_tokens_per_second": winner.get("median_tokens_per_second", ""),
+            "selected_median_step_ms": winner.get("median_step_ms", ""),
+            "selected_max_reserved_gb": winner.get("max_reserved_gb", ""),
+            "selected_status": winner.get("status", ""),
+            "selected_meets_target": str(meets_target).lower(),
+            "selected_meets_promotion": str(meets_promotion).lower(),
+            "selected_memory_risky": str(memory_risky).lower(),
+            "next_action": next_action,
+            "oom_count": sum(1 for row in group_rows if row.get("status") == "oom"),
+            "failed_count": sum(1 for row in group_rows if row.get("status") not in {"ok", "oom"}),
+        })
+
+    _write_csv(output_dir / "batch_autotune_selection.csv", selected)
+    lines = [
+        "# Batch Autotune Selection",
+        "",
+        "| family | scale | group | kind | selected GBS | selected MBS | GA | MFU % | tok/s | decision | next action |",
+        "| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |",
+    ]
+    for row in selected:
+        lines.append(
+            "| {family} | {scale} | {group} | {kind} | {gbs} | {mbs} | {ga} | {mfu} | {tok_s} | {decision} | {next_action} |".format(
+                family=row["family"],
+                scale=row["scale_label"],
+                group=row["batch_autotune_group"],
+                kind=row["batch_autotune_kind"],
+                gbs=row["selected_global_batch_size"],
+                mbs=row["selected_micro_batch_size"],
+                ga=row["selected_gradient_accumulation"],
+                mfu=row["selected_mfu_pct"],
+                tok_s=row["selected_median_tokens_per_second"],
+                decision=row["decision"],
+                next_action=row["next_action"],
+            )
+        )
+    (output_dir / "batch_autotune_selection.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _aggregate(output_root: Path) -> None:
+    rows = _collect_results(output_root)
+    aggregate_root = output_root / "analysis"
+    _write_csv(aggregate_root / "all_probe_results.csv", rows)
+    one_gpu = [row for row in rows if int(row.get("num_gpus", 0) or 0) == 1]
+    _write_csv(aggregate_root / "model_size_throughput_matrix.csv", one_gpu)
+    _write_csv(aggregate_root / "gpu_scaling_matrix.csv", rows)
+    estimates = [
+        {
+            "run_id": row.get("run_id", ""),
+            "family": row.get("family", ""),
+            "variant_label": row.get("variant_label", ""),
+            "scale_label": row.get("scale_label", ""),
+            "num_gpus": row.get("num_gpus", ""),
+            "median_tokens_per_second": row.get("median_tokens_per_second", ""),
+            "estimated_12b_gpu_hours": row.get("estimated_12b_gpu_hours", ""),
+            "estimated_100b_gpu_hours": row.get("estimated_100b_gpu_hours", ""),
+            "status": row.get("status", ""),
+        }
+        for row in rows
+    ]
+    _write_csv(aggregate_root / "training_time_estimates.csv", estimates)
+    _write_batch_autotune_selection(aggregate_root, rows)
+    _write_promotion_report(aggregate_root / "promotion_report.md", rows)
+    _write_charts(aggregate_root, rows)
+
+
+def _write_promotion_report(path: Path, rows: list[dict[str, Any]]) -> None:
+    non_diag_rows = [row for row in rows if str(row.get("stage", "")) != "launch_diag"]
+    ok_rows = [row for row in non_diag_rows if row.get("status") == "ok"]
+    ok_rows.sort(key=lambda row: float(row.get("estimated_12b_gpu_hours", "") or 1e30))
+    promoted = [
+        row
+        for row in ok_rows
+        if str(row.get("promotion_status", "")) == "promote"
+        or float(row.get("mean_mfu_pct_of_peak", "") or 0.0) >= float(row.get("mfu_gate_pct", "") or 30.0)
+    ]
+    promoted.sort(key=lambda row: float(row.get("mean_mfu_pct_of_peak", "") or 0.0), reverse=True)
+    hardware_labels = sorted({str(row.get("hardware", "")).strip() for row in rows if str(row.get("hardware", "")).strip()})
+    hardware_text = ", ".join(hardware_labels) if hardware_labels else "unspecified"
+    peak_values = sorted({str(row.get("peak_tflops_per_gpu", "")).strip() for row in rows if str(row.get("peak_tflops_per_gpu", "")).strip()})
+    peak_text = ", ".join(peak_values) if peak_values else "312.0"
+    gate_values = sorted({str(row.get("mfu_gate_pct", "")).strip() for row in rows if str(row.get("mfu_gate_pct", "")).strip()})
+    gate_text = ", ".join(gate_values) if gate_values else "30.0"
+    lines = [
+        "# Throughput Scaling Promotion Report",
+        "",
+        f"Generated rows: {len(rows)} (excluding {len(rows) - len(non_diag_rows)} launch_diag)",
+        f"Passing rows: {len(ok_rows)}",
+        f"Hardware: {hardware_text}",
+        f"MFU denominator TFLOP/s/GPU: {peak_text}",
+        f"MFU promotion gate: {gate_text}% of configured hardware peak",
+        f"Promoted rows: {len(promoted)}",
+        "",
+        "## MFU Gate Passes",
+        "",
+        "| family | scale | GPUs | MFU % | TFLOP/s/GPU | tok/s | est 12B GPU-h |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    if promoted:
+        for row in promoted[:20]:
+            lines.append(
+                "| {family} | {scale}{variant} | {gpus} | {mfu} | {tflops} | {tok_s} | {hours} |".format(
+                    family=row.get("family", ""),
+                    scale=row.get("scale_label", ""),
+                    variant=f" ({row.get('variant_label')})" if row.get("variant_label") else "",
+                    gpus=row.get("num_gpus", ""),
+                    mfu=row.get("mean_mfu_pct_of_peak", ""),
+                    tflops=row.get("mean_model_tflops_per_gpu", ""),
+                    tok_s=row.get("median_tokens_per_second", ""),
+                    hours=row.get("estimated_12b_gpu_hours", ""),
+                )
+            )
+    else:
+        lines.append("| none |  |  |  |  |  |  |")
+    lines.extend([
+        "",
+        "## Fastest 12B Estimates",
+        "",
+        "| family | scale | variant | GPUs | tok/s | est 12B GPU-h | status |",
+        "| --- | --- | --- | ---: | ---: | ---: | --- |",
+    ])
+    for row in ok_rows[:20]:
+        lines.append(
+            "| {family} | {scale} | {variant} | {gpus} | {tok_s} | {hours} | {status} |".format(
+                family=row.get("family", ""),
+                scale=row.get("scale_label", ""),
+                variant=row.get("variant_label", ""),
+                gpus=row.get("num_gpus", ""),
+                tok_s=row.get("median_tokens_per_second", ""),
+                hours=row.get("estimated_12b_gpu_hours", ""),
+                status=row.get("status", ""),
+            )
+        )
+    lines.extend(["", "## Family Status", ""])
+    lines.extend([
+        "| family | status | best scale | variant | GPUs | MFU % | blocker | next action |",
+        "| --- | --- | --- | --- | ---: | ---: | --- | --- |",
+    ])
+    for family in sorted({str(row.get("family", "")) for row in rows if str(row.get("family", "")).strip()}):
+        fam_rows = [row for row in rows if row.get("family") == family]
+        fam_ok = [row for row in fam_rows if row.get("status") == "ok"]
+        best = max(fam_ok, key=lambda row: float(row.get("mean_mfu_pct_of_peak", "") or 0.0), default={})
+        best_mfu = float(best.get("mean_mfu_pct_of_peak", "") or 0.0) if best else 0.0
+        blockers: dict[str, int] = {}
+        for row in fam_rows:
+            status = str(row.get("status", ""))
+            if status != "ok":
+                blockers[status] = blockers.get(status, 0) + 1
+        blocker = max(blockers, key=blockers.get) if blockers else ""
+        gate = float(best.get("mfu_gate_pct", "") or 30.0) if best else 30.0
+        tune_gate = max(0.0, gate - 5.0)
+        if best_mfu >= gate:
+            status = "promote"
+            action = "real-data confirmation"
+        elif best_mfu >= tune_gate:
+            status = "tune"
+            action = "focused MFU sweep"
+        elif fam_ok:
+            status = "diagnostic"
+            action = "keep small-scale only"
+        else:
+            status = "blocked"
+            action = "fix blocker before tuning"
+        lines.append(
+            "| {family} | {status} | {scale} | {variant} | {gpus} | {mfu} | {blocker} | {action} |".format(
+                family=family,
+                status=status,
+                scale=best.get("scale_label", ""),
+                variant=best.get("variant_label", ""),
+                gpus=best.get("num_gpus", ""),
+                mfu=best.get("mean_mfu_pct_of_peak", ""),
+                blocker=blocker,
+                action=action,
+            )
+        )
+    failures: dict[str, int] = {}
+    for row in rows:
+        status = str(row.get("status", ""))
+        if status != "ok":
+            failures[status] = failures.get(status, 0) + 1
+    lines.extend(["", "## Failure Counts", ""])
+    if failures:
+        for status, count in sorted(failures.items()):
+            lines.append(f"- `{status}`: {count}")
+    else:
+        lines.append("- none")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _write_charts(output_dir: Path, rows: list[dict[str, Any]]) -> None:
+    try:
+        import matplotlib.pyplot as plt
+    except Exception:
+        (output_dir / "chart_warning.txt").write_text(
+            "matplotlib is not available; CSV and Markdown outputs were still generated.\n",
+            encoding="utf-8",
+        )
+        return
+    ok_rows = [row for row in rows if row.get("status") == "ok"]
+    if not ok_rows:
+        return
+
+    def _float(row: dict[str, Any], key: str) -> float:
+        try:
+            return float(row.get(key, "") or 0.0)
+        except ValueError:
+            return 0.0
+
+    one_gpu = [row for row in ok_rows if int(row.get("num_gpus", 0) or 0) == 1]
+    if one_gpu:
+        plt.figure(figsize=(10, 6))
+        for family in sorted({str(row.get("family", "")) for row in one_gpu}):
+            fam_rows = [row for row in one_gpu if row.get("family") == family]
+            fam_rows.sort(key=lambda row: _float(row, "estimated_active_params"))
+            plt.plot(
+                [_float(row, "estimated_active_params") / 1e9 for row in fam_rows],
+                [_float(row, "median_tokens_per_second") for row in fam_rows],
+                marker="o",
+                label=family,
+            )
+        plt.xlabel("Estimated active parameters (B)")
+        plt.ylabel("Median tokens/s")
+        plt.legend(fontsize="small")
+        plt.tight_layout()
+        plt.savefig(output_dir / "throughput_by_model_size.png", dpi=160)
+        plt.close()
+
+        plt.figure(figsize=(10, 6))
+        for family in sorted({str(row.get("family", "")) for row in one_gpu}):
+            fam_rows = [row for row in one_gpu if row.get("family") == family]
+            fam_rows.sort(key=lambda row: _float(row, "estimated_total_params"))
+            plt.plot(
+                [_float(row, "estimated_total_params") / 1e9 for row in fam_rows],
+                [_float(row, "max_allocated_gb") for row in fam_rows],
+                marker="o",
+                label=family,
+            )
+        plt.xlabel("Estimated total parameters (B)")
+        plt.ylabel("Max allocated GB")
+        plt.legend(fontsize="small")
+        plt.tight_layout()
+        plt.savefig(output_dir / "memory_by_model_size.png", dpi=160)
+        plt.close()
+
+    baselines = {
+        (row.get("family"), row.get("scale_label")): _float(row, "median_tokens_per_second")
+        for row in ok_rows
+        if int(row.get("num_gpus", 0) or 0) == 1 and _float(row, "median_tokens_per_second") > 0
+    }
+    scaling_rows = [
+        row
+        for row in ok_rows
+        if (row.get("family"), row.get("scale_label")) in baselines
+        and int(row.get("num_gpus", 0) or 0) > 0
+    ]
+    if scaling_rows:
+        plt.figure(figsize=(10, 6))
+        for family in sorted({str(row.get("family", "")) for row in scaling_rows}):
+            fam_rows = [row for row in scaling_rows if row.get("family") == family]
+            fam_rows.sort(key=lambda row: int(row.get("num_gpus", 0) or 0))
+            xs = [int(row.get("num_gpus", 0) or 0) for row in fam_rows]
+            ys = []
+            for row in fam_rows:
+                base = baselines[(row.get("family"), row.get("scale_label"))]
+                ys.append((_float(row, "median_tokens_per_second") / base) / max(1, int(row.get("num_gpus", 1))))
+            plt.plot(xs, ys, marker="o", label=family)
+        plt.xlabel("GPUs")
+        plt.ylabel("Strong-scaling efficiency")
+        plt.legend(fontsize="small")
+        plt.tight_layout()
+        plt.savefig(output_dir / "gpu_scaling_efficiency.png", dpi=160)
+        plt.close()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", type=Path, default=Path("configs/pipeline"))
+    parser.add_argument("--base-profile", required=True)
+    parser.add_argument("--matrix", type=Path, required=True)
+    parser.add_argument("--output-root", type=Path, required=True)
+    parser.add_argument("--stage", required=True)
+    parser.add_argument("--max-gpus", type=int, default=1)
+    parser.add_argument("--limit", type=int, default=0)
+    parser.add_argument("--parallelism", type=int, default=1)
+    parser.add_argument(
+        "--rerun-status",
+        action="append",
+        default=[],
+        help="Rerun existing rows whose probe_result.json status matches this value. May be comma-separated or repeated.",
+    )
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--force", action="store_true")
+    parser.add_argument("--stop-on-failure", action="store_true")
+    args = parser.parse_args()
+
+    output_root = args.output_root if args.output_root.is_absolute() else REPO_ROOT / args.output_root
+    output_root.mkdir(parents=True, exist_ok=True)
+    if args.stage == "aggregate":
+        _aggregate(output_root)
+        print(f"[OK] analysis={output_root / 'analysis'}")
+        return 0
+
+    matrix_path = args.matrix if args.matrix.is_absolute() else REPO_ROOT / args.matrix
+    config_path = args.config if args.config.is_absolute() else REPO_ROOT / args.config
+    matrix = _load_yaml(matrix_path)
+    rows = _build_rows(matrix, args.stage, max_gpus=max(1, int(args.max_gpus)))
+    if args.limit > 0:
+        rows = rows[: args.limit]
+    manifest_path = output_root / f"{args.stage}_planned_rows.csv"
+    _write_csv(
+        manifest_path,
+        [
+            _metadata_with_row_experts(as_metadata_row(row.family, row.scale_label), row.num_experts) | row.__dict__
+            for row in rows
+        ],
+    )
+    print(f"[PLAN] rows={len(rows)} manifest={manifest_path}")
+
+    rerun_statuses = {
+        status.strip()
+        for raw in args.rerun_status
+        for status in str(raw).split(",")
+        if status.strip()
+    }
+
+    def run_row(row: ProbeRow) -> tuple[ProbeRow, dict[str, Any]]:
+        config_out, profile_name, row_root = _materialize_config(
+            config_path=config_path,
+            base_profile_name=args.base_profile,
+            output_root=output_root,
+            matrix=matrix,
+            row=row,
+        )
+        existing = row_root / "probe_result.json"
+        if existing.exists() and not args.force:
+            existing_result = json.loads(existing.read_text(encoding="utf-8"))
+            if str(existing_result.get("status", "")) not in rerun_statuses:
+                return row, existing_result
+        print(f"[RUN] stage={row.stage} run={row.run_id} gpus={row.num_gpus} config={config_out}")
+        exit_code = _run_pipeline(
+            config_path=config_out,
+            profile_name=profile_name,
+            row=row,
+            row_root=row_root,
+            dry_run=args.dry_run,
+            force=args.force,
+        )
+        if args.dry_run:
+            return row, {"status": "dry_run", "exit_code": exit_code}
+        metrics = _summarize(row, row_root, matrix)
+        result = _write_result(row, row_root, exit_code, metrics, matrix)
+        return row, result
+
+    parallelism = max(1, int(args.parallelism))
+    if parallelism == 1:
+        for row in rows:
+            row, result = run_row(row)
+            print(f"[RESULT] {row.run_id} status={result['status']} exit={result.get('exit_code', '')}")
+            _aggregate(output_root)
+            if int(result.get("exit_code", 0) or 0) != 0 and args.stop_on_failure:
+                return int(result.get("exit_code", 1) or 1)
+    else:
+        with ThreadPoolExecutor(max_workers=parallelism) as pool:
+            futures = [pool.submit(run_row, row) for row in rows]
+            for future in as_completed(futures):
+                row, result = future.result()
+                print(f"[RESULT] {row.run_id} status={result['status']} exit={result.get('exit_code', '')}")
+                _aggregate(output_root)
+                if int(result.get("exit_code", 0) or 0) != 0 and args.stop_on_failure:
+                    return int(result.get("exit_code", 1) or 1)
+    _aggregate(output_root)
+    print(f"[OK] analysis={output_root / 'analysis'}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

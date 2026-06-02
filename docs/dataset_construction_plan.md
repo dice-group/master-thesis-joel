@@ -236,17 +236,17 @@ Promotion gates:
 2. `configs/corpus_blends/*.json`
    - one JSON per candidate mixture family.
 
-3. `pipeline_tools/build_source_availability.py`
+3. `multilingual_megatron.pipeline.stages.sampling.tools.build_source_availability`
    - produces per-source/per-language availability reports.
 
-4. `pipeline_tools/build_corpus_manifest.py`
+4. `multilingual_megatron.pipeline.stages.sampling.tools.build_corpus_manifest`
    - turns a blend JSON plus availability reports into a frozen release
      manifest.
 
-5. `pipeline_tools/sample_corpus_release.py`
+5. `multilingual_megatron.pipeline.stages.sampling.tools.sample_corpus_release`
    - samples documents into release shards from the manifest.
 
-6. `pipeline_tools/audit_corpus_release.py`
+6. `multilingual_megatron.pipeline.stages.sampling.tools.audit_corpus_release`
    - checks source/domain/language/token counts, upsampling, dedup signals, and
      contamination report presence.
 

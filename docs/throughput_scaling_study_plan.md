@@ -194,7 +194,7 @@ Generate these artifacts after every sweep:
 
 ### 1. Add A Scale Registry
 
-Extend `pipeline_tools/study_bridge_recipes.py` so each architecture has a
+Extend `src/multilingual_megatron/pipeline/backends/megatron_bridge/study_bridge_recipes.py` so each architecture has a
 family-specific scale registry rather than only fixed T1/T1.5 recipe functions.
 
 The registry should expose:
@@ -216,7 +216,7 @@ not separate one-off logic.
 Add a new driver, for example:
 
 ```bash
-python pipeline_tools/run_bridge_scaling_matrix.py \
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
   --config configs/pipeline \
   --base-profile bridge_arch_fair_t15_tokenizer_12b_fineweb200_otus \
   --matrix configs/scaling/otus_scaling_matrix.yaml \
@@ -253,7 +253,7 @@ The matrix config should be the source of truth for what gets measured.
 
 ### 4. Add Result Aggregation
 
-Extend or reuse `pipeline_tools/summarize_bridge_throughput.py` to aggregate
+Extend or reuse `multilingual_megatron.experiments.throughput.summarize_bridge_throughput` to aggregate
 multiple probe roots into the required matrices and charts.
 
 The aggregation should compute:
@@ -342,18 +342,18 @@ iterations or mark the point as impractical for the current study phase.
 
 The first implementation uses:
 
-- `pipeline_tools/scaling_registry.py` for Megatron-free scale metadata,
+- `src/multilingual_megatron/pipeline/backends/megatron_bridge/scaling_registry.py` for Megatron-free scale metadata,
   recipe names, tokenizer mappings, and parameter estimates.
-- `pipeline_tools/study_bridge_recipes.py` for generated
+- `src/multilingual_megatron/pipeline/backends/megatron_bridge/study_bridge_recipes.py` for generated
   `*_scale_<label>_pretrain_config` Bridge recipes.
 - `configs/scaling/otus_scaling_matrix.yaml` for the sparse Otus matrix.
-- `pipeline_tools/run_bridge_scaling_matrix.py` for materialization,
+- `multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix` for materialization,
   train-stage execution, failure classification, and aggregation.
 
 Dry-run one row:
 
 ```bash
-python pipeline_tools/run_bridge_scaling_matrix.py \
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
   --config configs/pipeline \
   --base-profile bridge_arch_fair_t15_tokenizer_12b_fineweb200_otus \
   --matrix configs/scaling/otus_scaling_matrix.yaml \
@@ -368,7 +368,7 @@ python pipeline_tools/run_bridge_scaling_matrix.py \
 Run the first real one-GPU probe pass:
 
 ```bash
-python pipeline_tools/run_bridge_scaling_matrix.py \
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
   --config configs/pipeline \
   --base-profile bridge_arch_fair_t15_tokenizer_12b_fineweb200_otus \
   --matrix configs/scaling/otus_scaling_matrix.yaml \
@@ -380,7 +380,7 @@ python pipeline_tools/run_bridge_scaling_matrix.py \
 Regenerate analysis after any partial run:
 
 ```bash
-python pipeline_tools/run_bridge_scaling_matrix.py \
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
   --base-profile bridge_arch_fair_t15_tokenizer_12b_fineweb200_otus \
   --matrix configs/scaling/otus_scaling_matrix.yaml \
   --output-root outputs/pipeline_runs/throughput_scaling_$(date +%Y%m%d) \

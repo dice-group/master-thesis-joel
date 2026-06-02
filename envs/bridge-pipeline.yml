@@ -17,6 +17,7 @@ dependencies:
       - orjson
       - omegaconf
       - pyyaml
+      - sentencepiece
       - tiktoken
       - tqdm
       - openpyxl

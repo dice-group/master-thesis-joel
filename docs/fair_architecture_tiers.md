@@ -9,7 +9,7 @@ This repo now has three local fair-comparison smoke profiles:
 Each profile runs the same pipeline shape:
 
 ```bash
-python -m pipeline.run \
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
   --config configs/pipeline \
   --profile bridge_arch_fair_t1_local \
   --start-at sample \
@@ -32,7 +32,7 @@ Each tier currently runs these nine recipe families:
 - `kimi_k25_mla_moe_fair_t*`
 - `deepseek_v3_mla_moe_mtp_fair_t*`
 
-The recipe functions are registered in `pipeline_tools/study_bridge_recipes.py`.
+The recipe functions are registered in `src/multilingual_megatron/pipeline/backends/megatron_bridge/study_bridge_recipes.py`.
 The profile definitions live in
 `configs/pipeline/profiles/bridge_fair_tiers.json`.
 
@@ -134,7 +134,7 @@ global batches were unstable in the local H100 sweep.
 real sample source is selected. For the first real-data local run, use
 `bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local`. That profile switches
 to the 200-language map, plans a FineWeb2 alpha-smoothed sample from
-`data_prep/base_data/fineweb2-language-distribution.csv`, targets about
+`configs/data_sources/fineweb2-language-distribution.csv`, targets about
 2.84M documents as a rough 2B-token-scale sample, trains all scratch 64k
 tokenizer families on the sampled data (`max_samples=0`), tokenizes each
 tokenizer family separately, and then runs the same optimized 9-architecture
@@ -217,7 +217,7 @@ successful run used the same local GPU outside the sandbox with
 Smoke command shape:
 
 ```bash
-MASTER_PORT=29521 python3 -m pipeline.run \
+MASTER_PORT=29521 PYTHONPATH=src:. python3 -m multilingual_megatron.pipeline \
   --config configs/pipeline \
   --profile bridge_arch_fair_t1_local \
   --start-at train \
@@ -309,7 +309,7 @@ Cluster smoke profiles are available for the same tier matrix:
 Submit one tier from the repo root:
 
 ```bash
-python -m pipeline.run \
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
   --config configs/pipeline \
   --profile bridge_arch_fair_t1_otus_smoke \
   --start-at sample \
@@ -458,21 +458,21 @@ justify a separate model-parallel or multi-GPU profile.
 Recommended bring-up order:
 
 ```bash
-python -m pipeline.run \
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
   --config configs/pipeline \
   --profile bridge_arch_fair_t15_tokenizer_param_confirm_fineweb200_otus \
   --start-at sample \
   --stop-after summary \
   --submit-chain
 
-python -m pipeline.run \
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
   --config configs/pipeline \
   --profile bridge_arch_fair_t15_tokenizer_10step_fineweb200_otus \
   --start-at train \
   --stop-after summary \
   --submit-chain
 
-python -m pipeline.run \
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
   --config configs/pipeline \
   --profile bridge_arch_fair_t15_otus_100step_util_probe \
   --start-at train \
