@@ -91,6 +91,25 @@ bin/idx prefixes -> Megatron Bridge pretraining recipe -> training artifacts
   orchestration repo when possible.
 - Do not add LLaMA-Factory or PEFT/LoRA assumptions back into the default path.
 
+## Review guidelines
+
+Codex PR reviews should focus on modularity, maintainability, cleanliness, and
+agent-friendly engineering. CI/CD owns deterministic correctness checks; reviews
+should catch design and hygiene issues that make the pipeline harder to evolve.
+
+- Flag unclear stage ownership, duplicated orchestration logic, or behavior
+  hidden in generic helpers when it belongs in a stage-owned module.
+- Flag obsolete pipeline artifacts, root-level clutter, generated outputs,
+  stale adapter/LoRA assumptions, or unnecessary tool/script sprawl.
+- Flag hard-coded cluster paths, accounts, local directories, or runtime
+  assumptions that should live in profiles or documented environment settings.
+- Flag changes that weaken manifest-based handoff, artifact lineage,
+  multilingual sampling/tokenization auditability, or repo minimality.
+- Flag unexpected changes under `external/`, submodules, `outputs/`, caches, or
+  generated assets unless the PR clearly explains why they are versioned.
+- For pipeline behavior, config, stage-contract, or smoke-run changes, flag
+  missing relevant test, dry-run, or CI evidence.
+
 ## Current Smoke Profile
 
 The first local smoke profile is:
