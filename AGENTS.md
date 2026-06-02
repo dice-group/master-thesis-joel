@@ -21,8 +21,8 @@ Megatron Bridge fork:
 
 - `external/Megatron-Bridge/` is the training engine submodule.
 - `data_prep/merlin_data_prep/` is the scalable tokenization helper submodule.
-- `src/multilingual_megatron/pipeline/` and `pipeline_tools/` are
-  copied/adapted from `moe-study`.
+- `src/multilingual_megatron/pipeline/` contains the packaged pipeline and
+  stage-owned helpers copied/adapted from `moe-study`.
 
 ## Research Intent
 
@@ -112,9 +112,8 @@ Megatron GPT `bin/idx` prefixes, and launches a tiny
 - `tokenization.backend = "megatron_gpt"` writes
   `megatron_data_manifest.json`; the Bridge train wrapper consumes this file as
   `dataset.blend`.
-- `training.backend = "megatron_bridge"` calls
-  `pipeline_tools/run_megatron_bridge_training.py`, which executes
-  `external/Megatron-Bridge/scripts/training/run_recipe.py`.
+- `training.backend = "megatron_bridge"` calls the packaged
+  `multilingual_megatron.pipeline.backends.megatron_bridge` training runner.
 - Legacy LLaMA-Factory adapter-training profiles and checks are intentionally
   removed from the orchestration layer.
 

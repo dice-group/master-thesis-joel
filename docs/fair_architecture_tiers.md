@@ -32,7 +32,7 @@ Each tier currently runs these nine recipe families:
 - `kimi_k25_mla_moe_fair_t*`
 - `deepseek_v3_mla_moe_mtp_fair_t*`
 
-The recipe functions are registered in `pipeline_tools/study_bridge_recipes.py`.
+The recipe functions are registered in `src/multilingual_megatron/pipeline/backends/megatron_bridge/study_bridge_recipes.py`.
 The profile definitions live in
 `configs/pipeline/profiles/bridge_fair_tiers.json`.
 

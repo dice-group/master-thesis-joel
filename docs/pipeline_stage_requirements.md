@@ -7,8 +7,12 @@ either a local executor or a Slurm executor.
 ## Common Requirements
 
 - Every stage owns its implementation under `src/multilingual_megatron/pipeline/stages/`.
-- Generic `stage.py` modules inside stage packages are compatibility wrappers
-  only; new logic belongs in explicit stage implementation modules.
+- Stage implementation files must use explicit names such as `sample_stage.py`,
+  `train_stage.py`, or `summary_stage.py`; generic `stage.py` wrappers are
+  obsolete.
+- Stage-local `tools/` packages should be used only when a stage owns at least
+  three script-style helper modules. One-off helpers should live directly in the
+  stage package.
 - A stage must use the configured executor for subprocess work; it must not call
   `subprocess` directly for pipeline-owned commands.
 - A stage must support dry-run command planning without requiring large data,

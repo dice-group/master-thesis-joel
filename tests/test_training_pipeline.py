@@ -279,7 +279,9 @@ class TrainingPipelineTest(unittest.TestCase):
             self.assertTrue((root / "runs" / "_check.json").exists())
 
     def test_bridge_wrapper_failure_artifacts_do_not_mark_complete(self) -> None:
-        from pipeline_tools.run_megatron_bridge_training import _write_wrapper_artifacts
+        from multilingual_megatron.pipeline.backends.megatron_bridge.run_megatron_bridge_training import (
+            _write_wrapper_artifacts,
+        )
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

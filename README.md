@@ -25,7 +25,6 @@ data_prep/merlin_data_prep/        # submodule: scalable tokenization helpers
 scripts/eval/latest_checkpoint/lm-evaluation-harness/
 configs/pipeline/                  # pipeline defaults and profiles
 src/multilingual_megatron/pipeline/ # stage implementations and registry
-pipeline_tools/                    # Bridge/data/eval helper wrappers
 sample_data/fixtures/              # tiny multilingual smoke data
 envs/                              # environment specs
 ```

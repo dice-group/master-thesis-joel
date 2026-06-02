@@ -128,7 +128,7 @@ h100_single_gpu_ep1_e4_next_bottleneck_sweep
 Command:
 
 ```bash
-python pipeline_tools/run_bridge_scaling_matrix.py \
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
   --config configs/pipeline \
   --base-profile bridge_arch_fair_t15_h100_scaling_probe_fixture \
   --matrix configs/scaling/thesis_switch_moe_scaling_law_h100_local.yaml \
@@ -169,7 +169,7 @@ h100_single_gpu_ep1_e4_memory_relief_lock_sweep
 Command:
 
 ```bash
-python pipeline_tools/run_bridge_scaling_matrix.py \
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
   --config configs/pipeline \
   --base-profile bridge_arch_fair_t15_h100_scaling_probe_fixture \
   --matrix configs/scaling/thesis_switch_moe_scaling_law_h100_local.yaml \

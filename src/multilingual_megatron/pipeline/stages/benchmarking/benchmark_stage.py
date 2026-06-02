@@ -24,6 +24,7 @@ from ..runtime import (
 )
 from ...checks import check_benchmark
 from ...context import PipelineContext
+from ...types import ArtifactSpec, StagePlan, StageResult
 
 
 def _read_selected_tasks_file(path) -> list[str]:
@@ -477,7 +478,8 @@ def _stage_bridge_hf_lm_eval_benchmark(
             raise SystemExit(f"Run '{run_id}' does not have a completed HF export: {export_manifest}")
         cmd = [
             "python",
-            str(ctx.repo_root / "pipeline_tools" / "run_bridge_hf_lm_eval.py"),
+            "-m",
+            "multilingual_megatron.pipeline.stages.benchmarking.tools.run_bridge_hf_lm_eval",
             "--checkpoint-export-manifest",
             str(export_manifest),
             "--tasks-file",
@@ -619,8 +621,9 @@ def stage_benchmark(ctx: PipelineContext) -> None:
                 raise SystemExit("Benchmark stage could not resolve trained language list.")
             ctx.benchmark_root.mkdir(parents=True, exist_ok=True)
             select_cmd = [
-                "python3",
-                str(ctx.repo_root / "pipeline_tools" / "select_multilingual_eval_tasks.py"),
+                "python",
+                "-m",
+                "multilingual_megatron.pipeline.stages.benchmarking.tools.select_multilingual_eval_tasks",
                 "--tasks-file",
                 str(tasks_file),
                 "--languages",
@@ -787,3 +790,34 @@ def stage_benchmark(ctx: PipelineContext) -> None:
                 )
                 _save_stage_state(ctx.state_path, "benchmark", signature, [str(path) for path in expected])
                 check_benchmark(ctx.benchmark_root, benchmark_summary_path, dry_run=ctx.args.dry_run)
+
+
+class BenchmarkStage:
+    name = "benchmark"
+
+    def plan(self, ctx: Any) -> StagePlan:
+        cfg = getattr(ctx, "benchmark_cfg", {})
+        enabled = bool(cfg.get("enabled", False)) if isinstance(cfg, dict) else False
+        benchmark_root = getattr(ctx, "benchmark_root", None)
+        artifacts = ()
+        if enabled and benchmark_root is not None:
+            artifacts = (
+                ArtifactSpec(benchmark_root / "benchmark_summary.json", required=True, description="Benchmark summary"),
+            )
+        return StagePlan(stage=self.name, enabled=enabled, expected_artifacts=artifacts)
+
+    def run(self, ctx: Any, plan: StagePlan) -> StageResult:
+        if not plan.enabled:
+            return StageResult(stage=self.name, status="skipped", metadata={"reason": "disabled"})
+        stage_benchmark(ctx)
+        benchmark_root = getattr(ctx, "benchmark_root", None)
+        artifacts = (benchmark_root / "benchmark_summary.json",) if benchmark_root is not None else ()
+        return StageResult(stage=self.name, artifacts=artifacts)
+
+    def validate(self, ctx: Any, result: StageResult) -> None:
+        del ctx, result
+
+
+stage = BenchmarkStage()
+
+__all__ = ["BenchmarkStage", "stage", "stage_benchmark"]

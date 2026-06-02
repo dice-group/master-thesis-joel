@@ -143,7 +143,7 @@ def check_tokenize(
     import pyarrow as pa
     import pyarrow.dataset as ds
     import pyarrow.compute as pc
-    from pipeline_tools.check_tokenized_parallel import _iter_ipc_batches
+    from multilingual_megatron.pipeline.stages.tokenization.tools.check_tokenized_parallel import _iter_ipc_batches
 
     rank_dirs = sorted(
         p for p in tokenized_dir.iterdir() if p.is_dir() and p.name.startswith("rank_")

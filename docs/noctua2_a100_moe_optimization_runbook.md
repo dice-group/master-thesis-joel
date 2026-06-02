@@ -87,7 +87,7 @@ call `sbatch`.
 
 ```bash
 /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-noctua2/bin/python \
-  pipeline_tools/run_bridge_scaling_matrix.py \
+  -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
   --config configs/pipeline \
   --base-profile bridge_arch_fair_t15_noctua2_scaling_probe_fixture \
   --matrix configs/scaling/noctua2_a100_moe_optimization_matrix.yaml \
@@ -97,7 +97,7 @@ call `sbatch`.
   --dry-run
 
 /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-noctua2/bin/python \
-  pipeline_tools/run_bridge_scaling_matrix.py \
+  -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
   --config configs/pipeline \
   --base-profile bridge_arch_fair_t15_noctua2_scaling_probe_fixture \
   --matrix configs/scaling/noctua2_a100_moe_optimization_matrix.yaml \
@@ -107,7 +107,7 @@ call `sbatch`.
   --dry-run
 
 /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-noctua2/bin/python \
-  pipeline_tools/run_bridge_scaling_matrix.py \
+  -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
   --config configs/pipeline \
   --base-profile bridge_arch_fair_t15_noctua2_scaling_probe_fixture \
   --matrix configs/scaling/noctua2_a100_moe_ep3_3pernode_matrix.yaml \
@@ -117,7 +117,7 @@ call `sbatch`.
   --dry-run
 
 /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-noctua2/bin/python \
-  pipeline_tools/run_bridge_scaling_matrix.py \
+  -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
   --config configs/pipeline \
   --base-profile bridge_arch_fair_t15_noctua2_scaling_probe_fixture \
   --matrix configs/scaling/noctua2_a100_moe_ep3_3pernode_matrix.yaml \
@@ -133,7 +133,7 @@ Remove `--dry-run` and add `--stop-on-failure` for the first wave:
 
 ```bash
 /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-noctua2/bin/python \
-  pipeline_tools/run_bridge_scaling_matrix.py \
+  -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
   --config configs/pipeline \
   --base-profile bridge_arch_fair_t15_noctua2_scaling_probe_fixture \
   --matrix configs/scaling/noctua2_a100_moe_optimization_matrix.yaml \
@@ -174,7 +174,7 @@ Fixes required on Noctua2:
 
 - Copied the existing Qwen3 Megatron GPT fixture and tokenizer from Otus into
   `outputs/pipeline_runs/bridge_arch_fair_t1_noctua2_100step_optimized/`.
-- Added `pipeline_tools/python_noctua2_bridge_train.sh` so Transformer Engine
+- Added `scripts/runtime/python_noctua2_bridge_train.sh` so Transformer Engine
   imports use the conda sysroot loader instead of the older system GLIBC.
 - Exported `PYTHON_EXEC` through Slurm scripts so `torch.distributed.run`
   worker ranks also launch through the wrapper.
@@ -757,7 +757,7 @@ placement, and a light NCCL algorithm/protocol sweep.
 Topology job `32826055` ran on `n2gpu1218` with `CUDA_VISIBLE_DEVICES=0,1,2,3`.
 `nvidia-smi topo -m` showed `NV4` for every GPU-to-GPU pair. Native
 `nccl-tests` binaries were not available in `PATH`, so the helper
-`pipeline_tools/a100_nccl_topology_sweep.py` used torch/NCCL pair benchmarks.
+`multilingual_megatron.experiments.throughput.a100_nccl_topology_sweep` used torch/NCCL pair benchmarks.
 
 Representative 256 MiB all-to-all bandwidths:
 

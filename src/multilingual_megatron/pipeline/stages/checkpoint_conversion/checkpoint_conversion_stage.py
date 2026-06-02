@@ -8,6 +8,7 @@ from typing import Any
 
 from ..runtime import _dump_json, _run_stage_cmd, _save_stage_state, _should_skip_stage, _stage_signature
 from ...context import PipelineContext
+from ...types import ArtifactSpec, StagePlan, StageResult
 
 
 CHECKPOINT_EXPORT_MANIFEST = "checkpoint_export_manifest.json"
@@ -31,7 +32,8 @@ class CheckpointConversionConfig:
     require_training_complete: bool
     hf_reference_model: str
     hf_export_subdir: str
-    conversion_script: Path
+    conversion_module: str
+    conversion_script: Path | None
     trust_remote_code: bool
     strict: bool
 
@@ -63,14 +65,15 @@ def resolve_checkpoint_conversion_config(ctx: PipelineContext) -> CheckpointConv
     ).strip()
     if mode == "bridge_hf_export" and not hf_reference_model:
         raise SystemExit("checkpoint_conversion.mode=bridge_hf_export requires checkpoint_conversion.hf_reference_model")
-    conversion_script_raw = str(
+    conversion_module = str(
         raw_cfg.get(
-            "conversion_script",
-            "pipeline_tools/run_bridge_hf_export.py",
+            "conversion_module",
+            "multilingual_megatron.pipeline.backends.megatron_bridge.run_bridge_hf_export",
         )
     ).strip()
-    conversion_script = Path(conversion_script_raw)
-    if not conversion_script.is_absolute():
+    conversion_script_raw = str(raw_cfg.get("conversion_script", "")).strip()
+    conversion_script = Path(conversion_script_raw) if conversion_script_raw else None
+    if conversion_script is not None and not conversion_script.is_absolute():
         conversion_script = repo_root / conversion_script
     return CheckpointConversionConfig(
         enabled=_as_bool(raw_cfg.get("enabled", False)),
@@ -80,6 +83,7 @@ def resolve_checkpoint_conversion_config(ctx: PipelineContext) -> CheckpointConv
         require_training_complete=_as_bool(raw_cfg.get("require_training_complete", True)),
         hf_reference_model=hf_reference_model,
         hf_export_subdir=str(raw_cfg.get("hf_export_subdir", "hf")).strip() or "hf",
+        conversion_module=conversion_module,
         conversion_script=conversion_script,
         trust_remote_code=_as_bool(raw_cfg.get("trust_remote_code", False)),
         strict=_as_bool(raw_cfg.get("strict", True)),
@@ -138,15 +142,22 @@ def _format_command(template: str, *, run_id: str, train_dir: Path, export_dir: 
 def _bridge_hf_export_command(cfg: CheckpointConversionConfig, *, latest_checkpoint: Path, hf_export_dir: Path) -> list[str]:
     cmd = [
         "python",
-        str(cfg.conversion_script),
-        "export",
-        "--hf-model",
-        cfg.hf_reference_model,
-        "--megatron-path",
-        str(latest_checkpoint),
-        "--hf-path",
-        str(hf_export_dir),
     ]
+    if cfg.conversion_script is not None:
+        cmd.append(str(cfg.conversion_script))
+    else:
+        cmd.extend(["-m", cfg.conversion_module])
+    cmd.extend(
+        [
+            "export",
+            "--hf-model",
+            cfg.hf_reference_model,
+            "--megatron-path",
+            str(latest_checkpoint),
+            "--hf-path",
+            str(hf_export_dir),
+        ]
+    )
     if cfg.trust_remote_code:
         cmd.append("--trust-remote-code")
     if not cfg.strict:
@@ -256,7 +267,7 @@ def stage_checkpoint_conversion(ctx: PipelineContext) -> None:
         elif cfg.mode == "bridge_hf_export":
             if not latest_checkpoint.exists() and not ctx.args.dry_run:
                 raise SystemExit(f"bridge_hf_export requires a saved checkpoint for run '{run_id}': {latest_checkpoint}")
-            if not cfg.conversion_script.exists() and not ctx.args.dry_run:
+            if cfg.conversion_script is not None and not cfg.conversion_script.exists() and not ctx.args.dry_run:
                 raise SystemExit(f"Bridge conversion script not found: {cfg.conversion_script}")
             hf_export_dir = export_dir / cfg.hf_export_subdir
             command = _bridge_hf_export_command(cfg, latest_checkpoint=latest_checkpoint, hf_export_dir=hf_export_dir)
@@ -306,3 +317,38 @@ def stage_checkpoint_conversion(ctx: PipelineContext) -> None:
         )
         _save_stage_state(ctx.state_path, "checkpoint_conversion", signature, [str(path) for path in expected])
     ctx.logger.info("[OK] checkpoint_exports=%s", cfg.output_dir / CHECKPOINT_EXPORT_INDEX)
+
+
+class CheckpointConversionStage:
+    name = "checkpoint_conversion"
+
+    def plan(self, ctx: Any) -> StagePlan:
+        cfg = resolve_checkpoint_conversion_config(ctx)
+        artifacts = ()
+        if cfg.enabled:
+            artifacts = (
+                ArtifactSpec(cfg.output_dir / CHECKPOINT_EXPORT_INDEX, required=True, description="Checkpoint export index"),
+            )
+        return StagePlan(stage=self.name, enabled=cfg.enabled, expected_artifacts=artifacts)
+
+    def run(self, ctx: Any, plan: StagePlan) -> StageResult:
+        if not plan.enabled:
+            return StageResult(stage=self.name, status="skipped", metadata={"reason": "disabled"})
+        stage_checkpoint_conversion(ctx)
+        cfg = resolve_checkpoint_conversion_config(ctx)
+        return StageResult(stage=self.name, artifacts=(cfg.output_dir / CHECKPOINT_EXPORT_INDEX,))
+
+    def validate(self, ctx: Any, result: StageResult) -> None:
+        del ctx, result
+
+
+stage = CheckpointConversionStage()
+
+__all__ = [
+    "CHECKPOINT_EXPORT_INDEX",
+    "CheckpointConversionConfig",
+    "CheckpointConversionStage",
+    "resolve_checkpoint_conversion_config",
+    "stage",
+    "stage_checkpoint_conversion",
+]

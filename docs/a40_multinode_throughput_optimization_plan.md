@@ -54,7 +54,7 @@ The A40 study uses these repo entrypoints:
 - feature branch: `feature/a40-throughput-optimization`
 - base profile: `bridge_arch_fair_t15_a40_scaling_probe_fixture`
 - matrix: `configs/scaling/a40_multinode_scaling_matrix.yaml`
-- driver: `pipeline_tools/run_bridge_scaling_matrix.py`
+- driver: `multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix`
 - aggregate outputs: `outputs/pipeline_runs/a40_multinode_throughput_<date>/analysis/`
   and the focused result run
   `outputs/pipeline_runs/a40_mfu_push_20260522/analysis/`,
@@ -630,7 +630,7 @@ Implemented bring-up surface:
 
 1. `glm_dense` target in `configs/architectures/targets.json`.
 2. `glm_dense` scaling registry entry with TP-compatible head counts.
-3. Study-local GLM dense recipe builder in `pipeline_tools/study_bridge_recipes.py`.
+3. Study-local GLM dense recipe builder in `src/multilingual_megatron/pipeline/backends/megatron_bridge/study_bridge_recipes.py`.
 4. GLM tokenizer/profile wiring in fair-tier profiles.
 5. Local smoke run `glm_dense_proxy` in `bridge_arch_smoke_local`.
 6. A40 smoke/fit stage `glm_dense_smoke_fit`.
@@ -894,7 +894,7 @@ export A40_ROOT="outputs/pipeline_runs/a40_multinode_throughput_$(date +%Y%m%d)"
 Dry-run the launch diagnostics:
 
 ```bash
-python pipeline_tools/run_bridge_scaling_matrix.py \
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
   --config configs/pipeline \
   --base-profile bridge_arch_fair_t15_a40_scaling_probe_fixture \
   --matrix configs/scaling/a40_multinode_scaling_matrix.yaml \
@@ -907,7 +907,7 @@ python pipeline_tools/run_bridge_scaling_matrix.py \
 Run the first stage:
 
 ```bash
-python pipeline_tools/run_bridge_scaling_matrix.py \
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
   --config configs/pipeline \
   --base-profile bridge_arch_fair_t15_a40_scaling_probe_fixture \
   --matrix configs/scaling/a40_multinode_scaling_matrix.yaml \
@@ -922,7 +922,7 @@ python pipeline_tools/run_bridge_scaling_matrix.py \
 Aggregate:
 
 ```bash
-python pipeline_tools/run_bridge_scaling_matrix.py \
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
   --config configs/pipeline \
   --base-profile bridge_arch_fair_t15_a40_scaling_probe_fixture \
   --matrix configs/scaling/a40_multinode_scaling_matrix.yaml \
@@ -934,7 +934,7 @@ Then run stages in order:
 
 ```bash
 for STAGE in core_fit core_strong promotion_15_30 all_nine_sanity; do
-  python pipeline_tools/run_bridge_scaling_matrix.py \
+  PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
     --config configs/pipeline \
     --base-profile bridge_arch_fair_t15_a40_scaling_probe_fixture \
     --matrix configs/scaling/a40_multinode_scaling_matrix.yaml \
@@ -944,7 +944,7 @@ for STAGE in core_fit core_strong promotion_15_30 all_nine_sanity; do
     --parallelism 1 \
     --force
 
-  python pipeline_tools/run_bridge_scaling_matrix.py \
+  PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
     --config configs/pipeline \
     --base-profile bridge_arch_fair_t15_a40_scaling_probe_fixture \
     --matrix configs/scaling/a40_multinode_scaling_matrix.yaml \

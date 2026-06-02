@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from typing import Any
+
 from ..common import ensure_lm_eval_layout
 from ..runtime import _abs, _run_stage_cmd, _save_stage_state, _should_skip_stage, _stage_signature
 from ...context import PipelineContext
+from ...types import ArtifactSpec, StagePlan, StageResult
 
 
 def build_baseline_eval_command(ctx: PipelineContext) -> list[str]:
@@ -10,8 +13,9 @@ def build_baseline_eval_command(ctx: PipelineContext) -> list[str]:
         "models", ["meta-llama/Llama-3.2-1B", "meta-llama/Llama-3.2-3B", "meta-llama/Llama-3.1-8B"]
     )
     cmd = [
-        "python3",
-        str(ctx.repo_root / "pipeline_tools" / "run_base_model_eval_cache.py"),
+        "python",
+        "-m",
+        "multilingual_megatron.pipeline.stages.benchmarking.tools.run_base_model_eval_cache",
         "--models",
         ",".join((str(x) for x in models)),
         "--tasks-file",
@@ -68,3 +72,38 @@ def stage_baseline_eval(ctx: PipelineContext) -> None:
             if not ctx.args.dry_run:
                 _save_stage_state(ctx.state_path, "baseline_eval", signature, [str(baseline_manifest)])
             ctx.logger.info("[OK] baseline_manifest=%s", baseline_manifest)
+
+
+class BaselineEvalStage:
+    name = "baseline_eval"
+
+    def plan(self, ctx: Any) -> StagePlan:
+        cfg = getattr(ctx, "baseline_eval_cfg", {})
+        enabled = bool(cfg.get("enabled", False)) if isinstance(cfg, dict) else False
+        baseline_root = getattr(ctx, "baseline_cache_root", None)
+        artifacts = ()
+        if enabled and baseline_root is not None:
+            artifacts = (
+                ArtifactSpec(baseline_root / "manifest.json", required=True, description="Baseline eval cache manifest"),
+            )
+        return StagePlan(stage=self.name, enabled=enabled, expected_artifacts=artifacts)
+
+    def run(self, ctx: Any, plan: StagePlan) -> StageResult:
+        if not plan.enabled:
+            return StageResult(stage=self.name, status="skipped", metadata={"reason": "disabled"})
+        stage_baseline_eval(ctx)
+        baseline_root = getattr(ctx, "baseline_cache_root", None)
+        artifacts = (baseline_root / "manifest.json",) if baseline_root is not None else ()
+        return StageResult(stage=self.name, artifacts=artifacts)
+
+    def validate(self, ctx: Any, result: StageResult) -> None:
+        if result.status == "skipped" or bool(getattr(getattr(ctx, "args", object()), "dry_run", False)):
+            return
+        for artifact in result.artifacts:
+            if not artifact.exists():
+                raise SystemExit(f"baseline_eval expected artifact missing: {artifact}")
+
+
+stage = BaselineEvalStage()
+
+__all__ = ["BaselineEvalStage", "build_baseline_eval_command", "stage", "stage_baseline_eval"]

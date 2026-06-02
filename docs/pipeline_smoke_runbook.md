@@ -17,7 +17,7 @@ git diff --check
 Optional import/CLI sanity checks:
 
 ```bash
-PYTHONPATH=src:. python -m compileall src tests pipeline_tools
+PYTHONPATH=src:. python -m compileall src tests scripts
 PYTHONPATH=src:. python -m multilingual_megatron.pipeline --help
 ```
 

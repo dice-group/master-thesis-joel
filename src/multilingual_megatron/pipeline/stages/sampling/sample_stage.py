@@ -14,6 +14,11 @@ from ..runtime import (
 )
 from ...checks import check_sample
 from ...context import PipelineContext
+from ...types import FunctionStage
+
+
+def _module_cmd(module: str) -> list[str]:
+    return ["python", "-m", module]
 
 
 def _resolve_data_files(repo_root, raw: object) -> str:
@@ -54,8 +59,7 @@ def _maybe_run_hq_source_plan(ctx: PipelineContext) -> dict[str, str]:
     output_json = _abs(ctx.repo_root, str(ctx.sample_cfg.get("hq_source_plan_json", ctx.sampled_dir / "hq_source_plan.json")))
     output_tsv = _abs(ctx.repo_root, str(ctx.sample_cfg.get("hq_source_plan_tsv", ctx.sampled_dir / "hq_source_plan.tsv")))
     cmd = [
-        "python3",
-        str(ctx.repo_root / "pipeline_tools" / "build_l200_hq_source_plan.py"),
+        *_module_cmd("multilingual_megatron.pipeline.stages.sampling.hq_source_plan"),
         "--source-inventory",
         str(source_inventory),
         "--source-policy",
@@ -122,8 +126,7 @@ def stage_sample(ctx: PipelineContext) -> None:
                 source_ids = str(ctx.sample_cfg.get("source_ids", "")).strip()
 
                 availability_cmd = [
-                    "python3",
-                    str(ctx.repo_root / "pipeline_tools" / "build_source_availability.py"),
+                    *_module_cmd("multilingual_megatron.pipeline.stages.sampling.tools.build_source_availability"),
                     "--source-inventory",
                     str(source_inventory),
                     "--corpus-blend",
@@ -148,8 +151,7 @@ def stage_sample(ctx: PipelineContext) -> None:
                 )
 
                 manifest_cmd = [
-                    "python3",
-                    str(ctx.repo_root / "pipeline_tools" / "build_corpus_manifest.py"),
+                    *_module_cmd("multilingual_megatron.pipeline.stages.sampling.tools.build_corpus_manifest"),
                     "--source-inventory",
                     str(source_inventory),
                     "--corpus-blend",
@@ -178,8 +180,7 @@ def stage_sample(ctx: PipelineContext) -> None:
                 )
 
                 sample_cmd = [
-                    "python3",
-                    str(ctx.repo_root / "pipeline_tools" / "sample_corpus_release.py"),
+                    *_module_cmd("multilingual_megatron.pipeline.stages.sampling.tools.sample_corpus_release"),
                     "--source-inventory",
                     str(source_inventory),
                     "--corpus-manifest",
@@ -204,8 +205,7 @@ def stage_sample(ctx: PipelineContext) -> None:
                 )
 
                 audit_cmd = [
-                    "python3",
-                    str(ctx.repo_root / "pipeline_tools" / "audit_corpus_release.py"),
+                    *_module_cmd("multilingual_megatron.pipeline.stages.sampling.tools.audit_corpus_release"),
                     "--manifest",
                     str(ctx.sampled_manifest),
                     "--output-json",
@@ -238,8 +238,7 @@ def stage_sample(ctx: PipelineContext) -> None:
                 availability_tsv = ctx.sampled_dir / "language_availability.tsv"
                 langs = ",".join(ctx.sample_cfg.get("languages", []))
                 plan_cmd = [
-                    "python3",
-                    str(ctx.repo_root / "pipeline_tools" / "build_fineweb_sampling_plan.py"),
+                    *_module_cmd("multilingual_megatron.pipeline.stages.sampling.tools.build_fineweb_sampling_plan"),
                     "--availability-csv",
                     str(availability_csv),
                     "--output-plan-csv",
@@ -283,19 +282,8 @@ def stage_sample(ctx: PipelineContext) -> None:
                     suffix="plan",
                     executor=ctx.executor,
                 )
-                datatrove_script = ctx.repo_root / "sample_data" / "sample_generator_datatrove.py"
-                if not datatrove_script.exists():
-                    fallback_script = ctx.repo_root / "data_sample" / "sample_generator_datatrove.py"
-                    if fallback_script.exists():
-                        datatrove_script = fallback_script
-                    else:
-                        raise SystemExit(
-                            "Missing datatrove sampler script. Expected one of: "
-                            f"{ctx.repo_root / 'sample_data' / 'sample_generator_datatrove.py'} or {fallback_script}"
-                        )
                 datatrove_cmd = [
-                    "python3",
-                    str(datatrove_script),
+                    *_module_cmd("multilingual_megatron.pipeline.stages.sampling.tools.datatrove_sampler"),
                     str(plan_csv),
                     str(ctx.sampled_dir),
                     "--num-proc",
@@ -329,8 +317,7 @@ def stage_sample(ctx: PipelineContext) -> None:
                     upsample_report_json = ctx.sampled_dir / "upsample_report.json"
                     upsample_report_tsv = ctx.sampled_dir / "upsample_report.tsv"
                     upsample_cmd = [
-                        "python3",
-                        str(ctx.repo_root / "pipeline_tools" / "apply_fineweb_upsample_cap.py"),
+                        *_module_cmd("multilingual_megatron.pipeline.stages.sampling.tools.apply_fineweb_upsample_cap"),
                         "--plan-csv",
                         str(plan_csv),
                         "--samples-root",
@@ -377,8 +364,7 @@ def stage_sample(ctx: PipelineContext) -> None:
                     _dump_json(ctx.sampled_manifest, manifest_payload)
             else:
                 cmd = [
-                    "python3",
-                    str(ctx.repo_root / "pipeline_tools" / "sample_multilingual_corpus.py"),
+                    *_module_cmd("multilingual_megatron.pipeline.stages.sampling.tools.sample_multilingual_corpus"),
                     "--output-dir",
                     str(ctx.sampled_dir),
                     "--source-type",
@@ -428,3 +414,8 @@ def stage_sample(ctx: PipelineContext) -> None:
             if not ctx.args.dry_run:
                 _save_stage_state(ctx.state_path, "sample", signature, [str(ctx.sampled_manifest)])
             check_sample(ctx.sampled_dir, ctx.sample_shard_dir, dry_run=ctx.args.dry_run)
+
+
+stage = FunctionStage("sample", stage_sample, enabled_key="sample_cfg")
+
+__all__ = ["_maybe_run_hq_source_plan", "stage", "stage_sample"]

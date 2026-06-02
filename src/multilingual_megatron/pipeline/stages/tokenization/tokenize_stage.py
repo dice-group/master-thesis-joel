@@ -5,6 +5,7 @@ import json
 import statistics
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from ..runtime import (
     _missing_modules,
@@ -22,7 +23,12 @@ from ...tokenizer_manifest import (
     tokenizer_training_enabled,
     tokenized_manifests_path,
 )
+from ...types import ArtifactSpec, StagePlan, StageResult
 from .config import MegatronTokenizationConfig, resolve_megatron_tokenization_config
+
+
+def _module_cmd(module: str, python_executable: str = "python") -> list[str]:
+    return [python_executable, "-m", module]
 
 
 def _resolve_languages_for_tokenize(ctx: PipelineContext) -> list[str]:
@@ -141,8 +147,7 @@ def _resolve_shard_doc_counts_tsv(ctx: PipelineContext, *, languages: list[str])
     if bool(token_cfg.get("shard_counts_from_sampled", False)):
         output_tsv = ctx.sampled_dir / "sampled_shard_doc_counts.tsv"
         cmd = [
-            "python3",
-            str(ctx.repo_root / "pipeline_tools" / "build_sampled_shard_doc_counts_tsv.py"),
+            *_module_cmd("multilingual_megatron.pipeline.stages.tokenization.tools.build_sampled_shard_doc_counts_tsv"),
             "--shard_dir",
             str(ctx.sample_shard_dir),
             "--output_tsv",
@@ -451,8 +456,7 @@ def _submit_tokenize_parallel_check(ctx: PipelineContext, *, languages: list[str
     lang_count = max(1, int(getattr(ctx, "lang_count", len(languages) or 0) or 0))
     job_name = f"tokc{lang_count}l"
     array_cmd = [
-        "python3",
-        str(ctx.repo_root / "pipeline_tools" / "check_tokenized_parallel.py"),
+        *_module_cmd("multilingual_megatron.pipeline.stages.tokenization.tools.check_tokenized_parallel"),
         "--tokenized-dir",
         str(ctx.tokenized_dir),
         "--output-dir",
@@ -476,8 +480,7 @@ def _submit_tokenize_parallel_check(ctx: PipelineContext, *, languages: list[str
     merge_log = _stage_log_path(merge_logs_root, ctx.env, "tokenize_check", "merge")
     merge_job_name = f"tokcm{lang_count}l"
     merge_cmd = [
-        "python3",
-        str(ctx.repo_root / "pipeline_tools" / "check_tokenized_parallel.py"),
+        *_module_cmd("multilingual_megatron.pipeline.stages.tokenization.tools.check_tokenized_parallel"),
         "--tokenized-dir",
         str(ctx.tokenized_dir),
         "--output-dir",
@@ -523,8 +526,7 @@ def _megatron_preprocess_cmd(
 ) -> list[str]:
     python_executable = str(ctx.tokenize_cfg.get("python_executable", ctx.env.get("PYTHON_EXECUTABLE", "python3")))
     cmd = [
-        python_executable,
-        str(ctx.repo_root / "pipeline_tools" / "preprocess_megatron_gpt.py"),
+        *_module_cmd("multilingual_megatron.pipeline.stages.tokenization.tools.preprocess_megatron_gpt", python_executable),
         "--bridge-root",
         str(ctx.repo_root / "external" / "Megatron-Bridge"),
         "--shard-dir",
@@ -1120,3 +1122,42 @@ def stage_tokenize(ctx: PipelineContext) -> None:
                 )
             if not ctx.args.dry_run:
                 _save_stage_state(ctx.state_path, "tokenize", signature, [str(ctx.tokenized_dir)])
+
+
+class TokenizationStage:
+    name = "tokenize"
+
+    def plan(self, ctx: Any) -> StagePlan:
+        cfg = getattr(ctx, "tokenize_cfg", {})
+        enabled = bool(cfg.get("enabled", True)) if isinstance(cfg, dict) else True
+        tokenized_dir = getattr(ctx, "tokenized_dir", None)
+        artifacts = ()
+        if tokenized_dir is not None:
+            artifacts = (
+                ArtifactSpec(tokenized_dir / "megatron_data_manifest.json", required=False, description="Megatron GPT manifest"),
+                ArtifactSpec(tokenized_dir / "tokenized_manifests.json", required=False, description="Multi-tokenizer manifest index"),
+                ArtifactSpec(tokenized_dir / "state.json", required=True, description="Tokenization state"),
+            )
+        return StagePlan(stage=self.name, enabled=enabled, expected_artifacts=artifacts)
+
+    def run(self, ctx: Any, plan: StagePlan) -> StageResult:
+        if not plan.enabled:
+            return StageResult(stage=self.name, status="skipped", metadata={"reason": "disabled"})
+        stage_tokenize(ctx)
+        tokenized_dir = getattr(ctx, "tokenized_dir", None)
+        artifacts = (tokenized_dir,) if tokenized_dir is not None else ()
+        return StageResult(stage=self.name, artifacts=artifacts)
+
+    def validate(self, ctx: Any, result: StageResult) -> None:
+        del ctx, result
+
+
+stage = TokenizationStage()
+
+__all__ = [
+    "TokenizationStage",
+    "_stage_tokenize_megatron_array",
+    "_stage_tokenize_megatron_multi",
+    "stage",
+    "stage_tokenize",
+]

@@ -105,10 +105,15 @@ def _bridge_training_cmd(
     eval_iters = int(eval_cfg.get("eval_iters", 1))
     log_interval = int(train.get("log_interval", train.get("logging_steps", 1)))
     expected_tokens = int(train_iters) * int(global_batch_size) * int(seq_length)
+    python_executable = str(run_cfg.get("python_executable", common.get("python_executable", "python"))).strip() or "python"
+    python_executable_path = Path(python_executable)
+    if not python_executable_path.is_absolute() and (repo_root / python_executable_path).exists():
+        python_executable = str(repo_root / python_executable_path)
 
     cmd = [
         "python",
-        str(repo_root / "pipeline_tools" / "run_megatron_bridge_training.py"),
+        "-m",
+        "multilingual_megatron.pipeline.backends.megatron_bridge.run_megatron_bridge_training",
         "--bridge-root",
         str(bridge_root),
         "--output-dir",
@@ -138,7 +143,7 @@ def _bridge_training_cmd(
         "--launcher",
         str(run_cfg.get("launcher", common.get("launcher", "python"))),
         "--python-executable",
-        str(run_cfg.get("python_executable", common.get("python_executable", "python"))),
+        python_executable,
     ]
     save_interval = as_positive_int(
         train.get(

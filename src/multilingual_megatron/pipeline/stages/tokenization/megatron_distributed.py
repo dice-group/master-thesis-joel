@@ -186,7 +186,8 @@ def _run_preprocess(
         return None
     cmd = [
         python_executable,
-        str(repo_root / "pipeline_tools" / "preprocess_megatron_gpt.py"),
+        "-m",
+        "multilingual_megatron.pipeline.stages.tokenization.tools.preprocess_megatron_gpt",
         "--bridge-root",
         str(bridge_root),
         "--shard-dir",

@@ -6,10 +6,10 @@ The pipeline is organized around stage packages under
 Each stage package owns its implementation, helpers, CLI, artifact contract, and
 tests. Implementation modules use stage-specific filenames such as
 `train_stage.py`, `tokenize_stage.py`, and `summary_stage.py` so editor tabs,
-stack traces, and agent handoffs stay self-describing. Generic `stage.py` files
-are compatibility shims only and should not receive new logic. The top-level
-pipeline only resolves config/context, selects stages, and executes them through
-the registry.
+stack traces, and agent handoffs stay self-describing. Generic `stage.py`
+compatibility wrappers are not kept in the stage packages. The top-level pipeline
+only resolves config/context, selects stages, and executes them through the
+registry.
 
 ## Stage Order
 
@@ -61,6 +61,5 @@ PYTHONPATH=src:. python -m multilingual_megatron.pipeline --config configs/pipel
 
 - Core pipeline code should stay in `src/multilingual_megatron/pipeline/`.
 - Stage-owned helpers should move into their stage package over time.
-- Experiment sweeps and profiler campaigns should not be added to core stages.
-- `pipeline_tools/` should become thin compatibility wrappers as stage and
-  experiment packages absorb reusable logic.
+- Experiment sweeps and profiler campaigns belong in
+  `src/multilingual_megatron/experiments/`, not in core stages.

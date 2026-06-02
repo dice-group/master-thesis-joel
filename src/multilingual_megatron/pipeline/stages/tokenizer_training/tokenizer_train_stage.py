@@ -15,6 +15,7 @@ from ..runtime import (
 )
 from ...context import PipelineContext
 from ...tokenizer_manifest import tokenizer_manifest_path
+from ...types import ArtifactSpec, StagePlan, StageResult
 from .config import SCRATCH_TOKENIZER_MODES, TokenizerTrainingConfig, TokenizerTrainingSpec, resolve_tokenizer_training_config
 
 
@@ -69,7 +70,8 @@ def _build_tokenizer_train_cmd(
 ) -> list[str]:
     cmd = [
         cfg.python_executable,
-        str(ctx.repo_root / "pipeline_tools" / "train_hf_tokenizer.py"),
+        "-m",
+        "multilingual_megatron.pipeline.stages.tokenizer_training.train_hf_tokenizer",
         "--input-dir",
         str(ctx.sample_shard_dir),
         "--output-dir",
@@ -248,3 +250,35 @@ def stage_tokenizer_train(ctx: PipelineContext) -> None:
         manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         _save_stage_state(ctx.state_path, "tokenizer_train", signature, [str(manifest_path)])
     ctx.logger.info("[OK] tokenizer_manifest=%s", manifest_path)
+
+
+class TokenizerTrainingStage:
+    name = "tokenizer_train"
+
+    def plan(self, ctx: Any) -> StagePlan:
+        cfg = getattr(ctx, "tokenizer_cfg", {})
+        enabled = bool(cfg.get("enabled", False)) if isinstance(cfg, dict) else False
+        artifacts = ()
+        if enabled:
+            artifacts = (
+                ArtifactSpec(
+                    tokenizer_manifest_path(ctx),
+                    required=True,
+                    description="Tokenizer-training manifest",
+                ),
+            )
+        return StagePlan(stage=self.name, enabled=enabled, expected_artifacts=artifacts)
+
+    def run(self, ctx: Any, plan: StagePlan) -> StageResult:
+        if not plan.enabled:
+            return StageResult(stage=self.name, status="skipped", metadata={"reason": "disabled"})
+        stage_tokenizer_train(ctx)
+        return StageResult(stage=self.name, artifacts=(tokenizer_manifest_path(ctx),))
+
+    def validate(self, ctx: Any, result: StageResult) -> None:
+        del ctx, result
+
+
+stage = TokenizerTrainingStage()
+
+__all__ = ["TokenizerTrainingStage", "stage", "stage_tokenizer_train"]

@@ -62,7 +62,7 @@ Target stage layout:
 - Added dedicated training config handling.
 - Added support for bounded Megatron data manifests for small real smoke runs.
 - Added run-level data manifest override support.
-- Keeps Bridge training execution in `pipeline_tools/run_megatron_bridge_training.py`.
+- Keeps Bridge training execution in `multilingual_megatron.pipeline.backends.megatron_bridge.run_megatron_bridge_training`.
 - Added tests for run planning, data manifest override, and bounded manifest
   generation.
 
@@ -81,7 +81,7 @@ Target stage layout:
   - `checkpoint_exported` when a checkpoint path exists.
   - `metadata_exported` when training completed but checkpoint saving was
     disabled or no checkpoint directory exists.
-- Uses `pipeline_tools/run_bridge_hf_export.py` as the repo-local Bridge export
+- Uses `multilingual_megatron.pipeline.backends.megatron_bridge.run_bridge_hf_export` as the repo-local Bridge export
   wrapper so this orchestration repo is not blocked by the current Bridge
   example script import mismatch.
 - Added focused checkpoint export tests.
@@ -93,7 +93,7 @@ Target stage layout:
 - Added `bridge_artifacts` backend for smoke verification.
 - Added `bridge_hf_lm_eval` backend for evaluating a Bridge HF export with
   lm-eval.
-- Added `pipeline_tools/run_bridge_hf_lm_eval.py`.
+- Added `multilingual_megatron.pipeline.stages.benchmarking.tools.run_bridge_hf_lm_eval`.
 - Supports a separate benchmark executor/profile env, used by the H100 smoke to
   run lm-eval in the `lm_eval` conda environment while training/conversion run
   in `bridge-train`.
@@ -213,7 +213,7 @@ Current verification commands:
 ```bash
 PYTHONPATH=src:. python -m unittest discover -s tests
 PYTHONPATH=src:. python -m multilingual_megatron.pipeline.config_validator --config configs/pipeline
-PYTHONPATH=src:. python -m compileall src tests pipeline_tools
+PYTHONPATH=src:. python -m compileall src tests scripts
 PYTHONPATH=src:. python -m multilingual_megatron.pipeline --help
 git diff --check
 ```

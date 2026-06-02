@@ -40,6 +40,20 @@ class StageDataPrepIntegrationTest(unittest.TestCase):
 
         self.assertTrue(stage_sample.__module__.startswith("multilingual_megatron.pipeline.stages.sampling"))
 
+    def test_stage_packages_use_explicit_implementation_modules(self) -> None:
+        stages_root = SRC_ROOT / "multilingual_megatron" / "pipeline" / "stages"
+        generic_stage_modules = sorted(stages_root.glob("*/stage.py"))
+
+        self.assertEqual(generic_stage_modules, [])
+
+    def test_tools_packages_are_reserved_for_multi_script_groups(self) -> None:
+        stages_root = SRC_ROOT / "multilingual_megatron" / "pipeline" / "stages"
+        tool_dirs = sorted({path.parent for path in stages_root.glob("*/tools/*.py")})
+
+        for tool_dir in tool_dirs:
+            scripts = sorted(path for path in tool_dir.glob("*.py") if path.name != "__init__.py")
+            self.assertGreaterEqual(len(scripts), 3, tool_dir)
+
     def test_thesis_language_maps_are_frozen_and_resolvable(self) -> None:
         import json
 
@@ -105,7 +119,7 @@ class StageDataPrepIntegrationTest(unittest.TestCase):
         self.assertEqual(len(executor.calls), 1)
         cmd, _env, dry_run, _log_path = executor.calls[0]
         self.assertTrue(dry_run)
-        self.assertIn("build_l200_hq_source_plan.py", " ".join(cmd))
+        self.assertIn("multilingual_megatron.pipeline.stages.sampling.hq_source_plan", " ".join(cmd))
         self.assertTrue(result["hq_source_plan_json"].endswith("hq_source_plan.json"))
         self.assertTrue(result["hq_source_plan_tsv"].endswith("hq_source_plan.tsv"))
 

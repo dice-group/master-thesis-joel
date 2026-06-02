@@ -552,7 +552,7 @@ reports/compute_estimates.csv
 ## Intended Commands
 
 The following commands define the desired interface. They may be implemented as
-new scripts or mapped onto existing `pipeline_tools/*` entrypoints if that keeps
+new scripts or mapped onto existing `multilingual_megatron` package entrypoints if that keeps
 the repo cleaner.
 
 ```bash

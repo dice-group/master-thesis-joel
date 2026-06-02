@@ -333,11 +333,13 @@ def _validate_profile(profile_name: str, merged_profile: dict[str, Any], errors:
                 f"{prefix}.checkpoint_conversion.hf_reference_model",
                 errors,
             )
-            _check_non_empty_string(
-                checkpoint_conversion.get("conversion_script"),
-                f"{prefix}.checkpoint_conversion.conversion_script",
-                errors,
-            )
+            conversion_script = str(checkpoint_conversion.get("conversion_script", "")).strip()
+            conversion_module = str(checkpoint_conversion.get("conversion_module", "")).strip()
+            if not conversion_script and not conversion_module:
+                errors.append(
+                    f"{prefix}.checkpoint_conversion requires conversion_module or conversion_script "
+                    "when mode='bridge_hf_export'"
+                )
 
     if isinstance(final_loss, dict):
         final_loss_enabled = final_loss.get("enabled", False)

@@ -14,7 +14,7 @@ Run stages:
 Commands:
 
 ```bash
-python -m pipeline_tools.run_bridge_scaling_matrix \
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
   --config configs/pipeline \
   --base-profile bridge_arch_fair_t15_a40_scaling_probe_fixture \
   --matrix configs/scaling/a40_multinode_scaling_matrix.yaml \
@@ -24,7 +24,7 @@ python -m pipeline_tools.run_bridge_scaling_matrix \
   --parallelism 4 \
   --rerun-status dry_run,failed
 
-python -m pipeline_tools.run_bridge_scaling_matrix \
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
   --config configs/pipeline \
   --base-profile bridge_arch_fair_t15_a40_scaling_probe_fixture \
   --matrix configs/scaling/a40_multinode_scaling_matrix.yaml \
@@ -34,7 +34,7 @@ python -m pipeline_tools.run_bridge_scaling_matrix \
   --parallelism 4 \
   --rerun-status dry_run,failed
 
-python -m pipeline_tools.run_bridge_scaling_matrix \
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
   --config configs/pipeline \
   --base-profile bridge_arch_fair_t15_a40_scaling_probe_fixture \
   --matrix configs/scaling/a40_multinode_scaling_matrix.yaml \
@@ -44,7 +44,7 @@ python -m pipeline_tools.run_bridge_scaling_matrix \
   --parallelism 1 \
   --rerun-status dry_run,failed
 
-python -m pipeline_tools.run_bridge_scaling_matrix \
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
   --config configs/pipeline \
   --base-profile bridge_arch_fair_t15_a40_scaling_probe_fixture \
   --matrix configs/scaling/a40_multinode_scaling_matrix.yaml \

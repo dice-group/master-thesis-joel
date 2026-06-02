@@ -11,6 +11,10 @@ requires-python = ">=3.10"
 [project.scripts]
 mms-pipeline = "multilingual_megatron.pipeline.cli:main"
 mms-config-validator = "multilingual_megatron.pipeline.config_validator:main"
+mms-bridge-scaling-matrix = "multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix:main"
+mms-check-h100-runtime = "multilingual_megatron.experiments.throughput.check_h100_runtime:main"
+mms-h100-arch-sweep = "multilingual_megatron.experiments.throughput.run_h100_arch_sweep:main"
+mms-validate-repo = "multilingual_megatron.devtools.validate_repo_config:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
