@@ -22,9 +22,9 @@ implementation verification:
 Use the existing nested language groupings for now:
 
 ```text
-configs/pg_language_groupings/12_languages_grouping.json
-configs/pg_language_groupings/72_languages_grouping.json
-configs/pg_language_groupings/200_languages_grouping.json
+configs/language_groupings/12_languages_grouping.json
+configs/language_groupings/72_languages_grouping.json
+configs/language_groupings/200_languages_grouping.json
 ```
 
 Current counts:

@@ -13,9 +13,9 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 DEFAULT_LANGUAGE_GROUPINGS = {
-    12: REPO_ROOT / "configs/pg_language_groupings/12_languages_grouping.json",
-    72: REPO_ROOT / "configs/pg_language_groupings/72_languages_grouping.json",
-    200: REPO_ROOT / "configs/pg_language_groupings/200_languages_grouping.json",
+    12: REPO_ROOT / "configs/language_groupings/12_languages_grouping.json",
+    72: REPO_ROOT / "configs/language_groupings/72_languages_grouping.json",
+    200: REPO_ROOT / "configs/language_groupings/200_languages_grouping.json",
 }
 DEFAULT_FINEWEB_DISTRIBUTION = REPO_ROOT / "data_prep/base_data/fineweb2-language-distribution.csv"
 

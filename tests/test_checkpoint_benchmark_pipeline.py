@@ -82,6 +82,42 @@ def _ctx(root: Path) -> SimpleNamespace:
     )
 
 
+class RecordingExecutor:
+    def __init__(self, *, write_hf_export: bool = False, write_lm_eval_metrics: bool = False) -> None:
+        self.write_hf_export = write_hf_export
+        self.write_lm_eval_metrics = write_lm_eval_metrics
+        self.calls: list[tuple[list[str], dict[str, str], bool, Path]] = []
+
+    def run(self, cmd: list[str], env: dict[str, str], dry_run: bool, log_path: Path) -> None:
+        self.calls.append((list(cmd), dict(env), dry_run, Path(log_path)))
+        if dry_run:
+            return
+        if self.write_hf_export and "--hf-path" in cmd:
+            hf_path = Path(cmd[cmd.index("--hf-path") + 1])
+            hf_path.mkdir(parents=True, exist_ok=True)
+            (hf_path / "config.json").write_text("{}", encoding="utf-8")
+        if self.write_lm_eval_metrics and "--output-dir" in cmd:
+            out_dir = Path(cmd[cmd.index("--output-dir") + 1])
+            out_dir.mkdir(parents=True, exist_ok=True)
+            (out_dir / "metrics.json").write_text(
+                json.dumps(
+                    {
+                        "backend": "bridge_hf_lm_eval",
+                        "run_id": "run_a",
+                        "num_tasks_expected": 1,
+                        "num_tasks_seen": 1,
+                        "missing_tasks": [],
+                        "metrics": [{"task": "belebele_arb_Arab", "metric": "acc,none", "value": 0.0}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+    def run_batch(self, jobs, dry_run: bool) -> None:
+        for cmd, env, log_path in jobs:
+            self.run(cmd, env, dry_run, log_path)
+
+
 class CheckpointBenchmarkPipelineTest(unittest.TestCase):
     def test_checkpoint_conversion_manifest_mode_writes_export_index(self) -> None:
         from multilingual_megatron.pipeline.stages.checkpoint_conversion.stage import stage_checkpoint_conversion
@@ -120,6 +156,35 @@ class CheckpointBenchmarkPipelineTest(unittest.TestCase):
             self.assertIsNone(run_manifest["latest_checkpoint"])
             self.assertFalse(index["runs"]["run_a"]["latest_checkpoint_exists"])
 
+    def test_checkpoint_conversion_bridge_hf_export_runs_conversion_and_records_hf_dir(self) -> None:
+        from multilingual_megatron.pipeline.stages.checkpoint_conversion.stage import stage_checkpoint_conversion
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_completed_training(root / "runs", "run_a")
+            executor = RecordingExecutor(write_hf_export=True)
+            ctx = _ctx(root)
+            ctx.executor = executor
+            ctx.profile["checkpoint_conversion"] = {
+                "enabled": True,
+                "output_dir": str(root / "exports"),
+                "mode": "bridge_hf_export",
+                "hf_reference_model": "hf-internal-testing/tiny-random-LlamaForCausalLM",
+                "strict": False,
+            }
+
+            stage_checkpoint_conversion(ctx)
+
+            self.assertEqual(len(executor.calls), 1)
+            cmd = executor.calls[0][0]
+            self.assertIn("export", cmd)
+            self.assertIn("--not-strict", cmd)
+            run_manifest = json.loads((root / "exports" / "run_a" / "checkpoint_export_manifest.json").read_text())
+            index = json.loads((root / "exports" / "checkpoint_exports.json").read_text())
+            self.assertEqual(run_manifest["status"], "hf_exported")
+            self.assertTrue(run_manifest["hf_export_exists"])
+            self.assertEqual(index["runs"]["run_a"]["status"], "hf_exported")
+
     def test_benchmark_bridge_artifact_backend_writes_metrics_and_summary(self) -> None:
         from multilingual_megatron.pipeline.stages.benchmarking.stage import stage_benchmark
 
@@ -137,6 +202,54 @@ class CheckpointBenchmarkPipelineTest(unittest.TestCase):
             self.assertEqual(metrics["global_step"], 10)
             self.assertEqual(summary["backend"], "bridge_artifacts")
             self.assertEqual(summary["runs"][0]["num_tasks_seen"], 1)
+
+    def test_benchmark_bridge_hf_lm_eval_backend_consumes_export_manifest(self) -> None:
+        from multilingual_megatron.pipeline.stages.benchmarking.stage import stage_benchmark
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_completed_training(root / "runs", "run_a")
+            hf_export = root / "exports" / "run_a" / "hf"
+            hf_export.mkdir(parents=True, exist_ok=True)
+            (hf_export / "config.json").write_text("{}", encoding="utf-8")
+            run_manifest = root / "exports" / "run_a" / "checkpoint_export_manifest.json"
+            run_manifest.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "stage": "checkpoint_conversion",
+                        "run_id": "run_a",
+                        "status": "hf_exported",
+                        "hf_export_dir": str(hf_export),
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (root / "exports" / "checkpoint_exports.json").write_text(
+                json.dumps({"runs": {"run_a": {"export_manifest": str(run_manifest), "status": "hf_exported"}}}),
+                encoding="utf-8",
+            )
+            tasks_file = root / "tasks.txt"
+            tasks_file.write_text("belebele_arb_Arab\n", encoding="utf-8")
+            ctx = _ctx(root)
+            ctx.active_stages = ["benchmark"]
+            ctx.executor = RecordingExecutor(write_lm_eval_metrics=True)
+            ctx.profile["checkpoint_conversion"] = {"output_dir": str(root / "exports")}
+            ctx.benchmark_cfg = {
+                "enabled": True,
+                "backend": "bridge_hf_lm_eval",
+                "tasks_file": str(tasks_file),
+                "tasks": ["belebele_arb_Arab"],
+                "output_dir": str(root / "benchmarks"),
+                "eval_limit": "1",
+            }
+
+            stage_benchmark(ctx)
+
+            summary = json.loads((root / "benchmarks" / "benchmark_summary.json").read_text())
+            self.assertEqual(summary["backend"], "bridge_hf_lm_eval")
+            self.assertEqual(summary["runs"][0]["num_tasks_seen"], 1)
+            self.assertTrue((root / "benchmarks" / "selected_tasks.txt").exists())
 
 
 if __name__ == "__main__":

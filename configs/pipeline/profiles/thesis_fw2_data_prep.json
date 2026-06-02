@@ -1,7 +1,7 @@
 {
   "thesis_fw2_data_prep_base_noctua2": {
     "output_root": "outputs/pipeline_runs/thesis_fw2_data_prep_base_noctua2",
-    "language_map_path": "configs/pg_language_groupings/thesis_fw2_k200.json",
+    "language_map_path": "configs/language_groupings/thesis_fw2_k200.json",
     "executor": {
       "type": "slurm",
       "partition": "normal",
@@ -134,7 +134,7 @@
       "megatron_slurm_array_enabled": true,
       "megatron_slurm_array_ranks": 256,
       "megatron_slurm_array_concurrency": 32,
-      "language_metadata": "configs/pg_language_groupings/thesis_fw2_language_sets.tsv"
+      "language_metadata": "configs/language_groupings/thesis_fw2_language_sets.tsv"
     },
     "audit": {
       "enabled": true
@@ -157,7 +157,7 @@
     "extends": "thesis_fw2_data_prep_base_noctua2",
     "output_root": "outputs/pipeline_runs/thesis_fw2_k200_tokenizer_64k",
     "logs_dir": "outputs/pipeline_runs/thesis_fw2_k200_tokenizer_64k/logs",
-    "language_map_path": "configs/pg_language_groupings/thesis_fw2_k200.json",
+    "language_map_path": "configs/language_groupings/thesis_fw2_k200.json",
     "run_naming": {
       "experiment_tag": "thesis-fw2-k200-tokenizer-64k",
       "language_count_hint": 200
@@ -216,7 +216,7 @@
     "extends": "thesis_fw2_data_prep_base_noctua2",
     "output_root": "outputs/pipeline_runs/thesis_fw2_k001_sample_tokenize",
     "logs_dir": "outputs/pipeline_runs/thesis_fw2_k001_sample_tokenize/logs",
-    "language_map_path": "configs/pg_language_groupings/thesis_fw2_k001.json",
+    "language_map_path": "configs/language_groupings/thesis_fw2_k001.json",
     "run_naming": {
       "experiment_tag": "thesis-fw2-k001-sample-tokenize",
       "language_count_hint": 1
@@ -257,7 +257,7 @@
     "extends": "thesis_fw2_data_prep_base_noctua2",
     "output_root": "outputs/pipeline_runs/thesis_fw2_k016_sample_tokenize",
     "logs_dir": "outputs/pipeline_runs/thesis_fw2_k016_sample_tokenize/logs",
-    "language_map_path": "configs/pg_language_groupings/thesis_fw2_k016.json",
+    "language_map_path": "configs/language_groupings/thesis_fw2_k016.json",
     "run_naming": {
       "experiment_tag": "thesis-fw2-k016-sample-tokenize",
       "language_count_hint": 16
@@ -298,7 +298,7 @@
     "extends": "thesis_fw2_data_prep_base_noctua2",
     "output_root": "outputs/pipeline_runs/thesis_fw2_k050_sample_tokenize",
     "logs_dir": "outputs/pipeline_runs/thesis_fw2_k050_sample_tokenize/logs",
-    "language_map_path": "configs/pg_language_groupings/thesis_fw2_k050.json",
+    "language_map_path": "configs/language_groupings/thesis_fw2_k050.json",
     "run_naming": {
       "experiment_tag": "thesis-fw2-k050-sample-tokenize",
       "language_count_hint": 50
@@ -339,7 +339,7 @@
     "extends": "thesis_fw2_data_prep_base_noctua2",
     "output_root": "outputs/pipeline_runs/thesis_fw2_k200_sample_tokenize",
     "logs_dir": "outputs/pipeline_runs/thesis_fw2_k200_sample_tokenize/logs",
-    "language_map_path": "configs/pg_language_groupings/thesis_fw2_k200.json",
+    "language_map_path": "configs/language_groupings/thesis_fw2_k200.json",
     "run_naming": {
       "experiment_tag": "thesis-fw2-k200-sample-tokenize",
       "language_count_hint": 200

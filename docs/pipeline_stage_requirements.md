@@ -37,7 +37,7 @@ either a local executor or a Slurm executor.
   writes `hq_source_plan.json` and `hq_source_plan.tsv` next to the sampled
   release.
 - Frozen thesis language maps are generated from
-  `configs/pg_language_groupings/200_languages_grouping.json` with `eng_Latn`
+  `configs/language_groupings/200_languages_grouping.json` with `eng_Latn`
   as the fixed anchor language.
 - The sample/tokenize data-prep profiles intentionally stop before real
   training in this pass.

@@ -120,7 +120,7 @@
     "selection_policy": {
       "anchor_language": "eng_Latn",
       "ordering": "anchor first, then lexicographic language code",
-      "source_map": "configs/pg_language_groupings/200_languages_grouping.json"
+      "source_map": "configs/language_groupings/200_languages_grouping.json"
     }
   }
 }

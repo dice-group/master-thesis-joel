@@ -50,13 +50,13 @@ class StageDataPrepIntegrationTest(unittest.TestCase):
             "thesis_fw2_k200.json": 200,
         }
         for file_name, expected_count in expected_counts.items():
-            path = REPO_ROOT / "configs" / "pg_language_groupings" / file_name
+            path = REPO_ROOT / "configs" / "language_groupings" / file_name
             payload = json.loads(path.read_text(encoding="utf-8"))
             languages = payload["0"]["languages"]
             self.assertEqual(len(languages), expected_count)
             self.assertEqual(languages[0], "eng_Latn")
             self.assertEqual(len(set(languages)), expected_count)
-        self.assertTrue((REPO_ROOT / "configs" / "pg_language_groupings" / "thesis_fw2_language_sets.tsv").exists())
+        self.assertTrue((REPO_ROOT / "configs" / "language_groupings" / "thesis_fw2_language_sets.tsv").exists())
 
     def test_thesis_data_prep_profiles_resolve_required_inputs(self) -> None:
         from pipeline.runtime import _abs, _load_pipeline_config, _resolve_profile

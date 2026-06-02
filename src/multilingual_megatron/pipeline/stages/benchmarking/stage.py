@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 from ..common import ensure_lm_eval_layout
 from ..runtime import (
@@ -30,6 +31,11 @@ def _read_selected_tasks_file(path) -> list[str]:
         return []
     lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines()]
     return [line for line in lines if line and not line.startswith("#")]
+
+
+def _write_selected_tasks_file(path: Path, tasks: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(tasks) + ("\n" if tasks else ""), encoding="utf-8")
 
 
 def _extract_tasks_from_payload(payload: object) -> set[str]:
@@ -84,6 +90,53 @@ def _collect_tasks_from_output_dir(path: Path) -> tuple[list[Path], set[str]]:
             continue
         task_seen.update(_extract_tasks_from_payload(payload))
     return files, task_seen
+
+
+def _explicit_benchmark_tasks(cfg: dict[str, Any]) -> list[str]:
+    raw = cfg.get("tasks", [])
+    if isinstance(raw, str):
+        return [item.strip() for item in raw.split(",") if item.strip()]
+    if isinstance(raw, list):
+        return [str(item).strip() for item in raw if str(item).strip()]
+    return []
+
+
+def _limit_tasks(tasks: list[str], cfg: dict[str, Any]) -> list[str]:
+    raw_limit = cfg.get("task_limit", cfg.get("max_tasks", None))
+    if raw_limit is None:
+        return tasks
+    try:
+        limit = int(raw_limit)
+    except (TypeError, ValueError):
+        return tasks
+    if limit <= 0:
+        return tasks
+    return tasks[:limit]
+
+
+def _resolve_checkpoint_export_index(ctx: PipelineContext) -> Path:
+    raw = str(ctx.benchmark_cfg.get("checkpoint_exports_index", "")).strip()
+    if raw:
+        return _abs(ctx.repo_root, raw)
+    conversion_cfg = getattr(ctx, "profile", {}).get("checkpoint_conversion", {})
+    if isinstance(conversion_cfg, dict):
+        output_dir = str(conversion_cfg.get("output_dir", "")).strip()
+        if output_dir:
+            return _abs(ctx.repo_root, output_dir) / "checkpoint_exports.json"
+    return ctx.output_root / "checkpoint_exports" / "checkpoint_exports.json"
+
+
+def _resolve_export_manifest_for_run(ctx: PipelineContext, index_payload: dict[str, Any], run_id: str) -> Path:
+    runs = index_payload.get("runs", {})
+    if not isinstance(runs, dict):
+        raise SystemExit(f"checkpoint export index has no runs object: {_resolve_checkpoint_export_index(ctx)}")
+    run_info = runs.get(run_id)
+    if not isinstance(run_info, dict):
+        raise SystemExit(f"checkpoint export index has no entry for run '{run_id}': {_resolve_checkpoint_export_index(ctx)}")
+    manifest = str(run_info.get("export_manifest", "")).strip()
+    if not manifest:
+        raise SystemExit(f"checkpoint export index entry for run '{run_id}' has no export_manifest")
+    return Path(manifest)
 
 
 def _resolve_eval_script(ctx: PipelineContext) -> str:
@@ -312,6 +365,188 @@ def _stage_bridge_artifact_benchmark(
         check_benchmark(ctx.benchmark_root, benchmark_summary_path, dry_run=ctx.args.dry_run)
 
 
+def _select_bridge_hf_tasks(ctx: PipelineContext, tasks_file: Path) -> tuple[list[str], dict[str, Any]]:
+    explicit = _explicit_benchmark_tasks(ctx.benchmark_cfg)
+    if explicit:
+        selected = explicit
+        mode = "explicit"
+    else:
+        all_tasks = _read_selected_tasks_file(tasks_file)
+        if bool(ctx.benchmark_cfg.get("select_tasks_by_language", True)):
+            langs = _resolve_benchmark_languages(ctx)
+            if not langs and bool(ctx.benchmark_cfg.get("fail_if_no_languages", False)):
+                raise SystemExit("Benchmark stage could not resolve trained language list.")
+            if langs:
+                selected = _select_tasks_for_languages(
+                    tasks_file=tasks_file,
+                    languages=langs,
+                    include_belebele=bool(ctx.benchmark_cfg.get("include_belebele", True)),
+                    include_sib200=bool(ctx.benchmark_cfg.get("include_sib200", True)),
+                    include_taxi1500=bool(ctx.benchmark_cfg.get("include_taxi1500", True)),
+                    include_flores=bool(ctx.benchmark_cfg.get("include_flores", True)),
+                    flores_mode=str(ctx.benchmark_cfg.get("flores_mode", "both")),
+                )
+                mode = "language_filtered"
+            else:
+                selected = all_tasks
+                mode = "all_tasks_no_languages"
+        else:
+            selected = all_tasks
+            mode = "all_tasks"
+    selected = _limit_tasks(selected, ctx.benchmark_cfg)
+    summary = {
+        "mode": mode,
+        "num_selected_tasks": len(selected),
+        "tasks": selected,
+    }
+    return selected, summary
+
+
+def _stage_bridge_hf_lm_eval_benchmark(
+    ctx: PipelineContext,
+    *,
+    runs: list[dict[str, object]],
+    signature: str,
+    selected_tasks_file: Path,
+    selected_tasks_summary: Path,
+    benchmark_summary_path: Path,
+    expected: list[Path],
+) -> None:
+    if _should_skip_stage(
+        state_path=ctx.state_path,
+        stage="benchmark",
+        signature=signature,
+        expected_artifacts=expected,
+        force_stages=ctx.force_stages,
+        dry_run=ctx.args.dry_run,
+    ):
+        ctx.logger.info("[SKIP] benchmark stage (cache hit)")
+        return
+
+    ctx.benchmark_root.mkdir(parents=True, exist_ok=True)
+    tasks_file = _abs(ctx.repo_root, str(ctx.benchmark_cfg.get("tasks_file", "configs/lm_eval/lm_eval_tasks.txt")))
+    if not tasks_file.exists() and not ctx.args.dry_run:
+        raise SystemExit(f"Benchmark tasks file not found: {tasks_file}")
+    selected_tasks, task_summary = _select_bridge_hf_tasks(ctx, tasks_file)
+    if not selected_tasks and bool(ctx.benchmark_cfg.get("fail_if_no_tasks", True)) and not ctx.args.dry_run:
+        raise SystemExit("Benchmark stage selected zero tasks.")
+    if not ctx.args.dry_run:
+        _write_selected_tasks_file(selected_tasks_file, selected_tasks)
+        _dump_json(selected_tasks_summary, task_summary)
+
+    checkpoint_index_path = _resolve_checkpoint_export_index(ctx)
+    checkpoint_index = _load_json(checkpoint_index_path) if checkpoint_index_path.exists() else {}
+    if not checkpoint_index and not ctx.args.dry_run:
+        raise SystemExit(f"Bridge HF benchmark requires checkpoint export index: {checkpoint_index_path}")
+
+    eval_limit = str(ctx.benchmark_cfg.get("eval_limit", ctx.benchmark_cfg.get("limit", ""))).strip()
+    batch_size = str(ctx.benchmark_cfg.get("batch_size", "auto"))
+    tokenizer = str(ctx.benchmark_cfg.get("tokenizer", ctx.benchmark_cfg.get("hf_tokenizer", ""))).strip()
+    lm_eval_bin = str(ctx.benchmark_cfg.get("lm_eval_bin", "lm_eval"))
+    seed = str(int(ctx.benchmark_cfg.get("seed", 42)))
+    extra_args = str(ctx.benchmark_cfg.get("extra_args", "")).strip()
+    include_paths = ctx.benchmark_cfg.get("include_paths", ctx.benchmark_cfg.get("include_path", []))
+    if isinstance(include_paths, str):
+        include_paths = [include_paths] if include_paths.strip() else []
+    if not isinstance(include_paths, list):
+        include_paths = []
+
+    benchmark_rows: list[dict[str, object]] = []
+    for run in runs:
+        run_id = str(run["id"])
+        out_dir = ctx.benchmark_root / run_id
+        out_dir.mkdir(parents=True, exist_ok=True)
+        if ctx.args.dry_run:
+            benchmark_rows.append(
+                {
+                    "run_id": run_id,
+                    "evaluated_checkpoint": "",
+                    "output_dir": str(out_dir.resolve()),
+                    "num_tasks_expected": len(selected_tasks),
+                    "num_tasks_seen": len(selected_tasks),
+                    "missing_tasks": [],
+                    "metrics": {"run_id": run_id, "dry_run": True},
+                }
+            )
+            continue
+
+        export_manifest = _resolve_export_manifest_for_run(ctx, checkpoint_index, run_id)
+        export_payload = _load_json(export_manifest)
+        hf_export_dir = Path(str(export_payload.get("hf_export_dir", "")))
+        if str(export_payload.get("status", "")) != "hf_exported" or not hf_export_dir.exists():
+            raise SystemExit(f"Run '{run_id}' does not have a completed HF export: {export_manifest}")
+        cmd = [
+            "python",
+            str(ctx.repo_root / "pipeline_tools" / "run_bridge_hf_lm_eval.py"),
+            "--checkpoint-export-manifest",
+            str(export_manifest),
+            "--tasks-file",
+            str(selected_tasks_file),
+            "--output-dir",
+            str(out_dir),
+            "--batch-size",
+            batch_size,
+            "--tokenizer",
+            tokenizer,
+            "--lm-eval-bin",
+            lm_eval_bin,
+            "--seed",
+            seed,
+            "--repo-root",
+            str(ctx.repo_root),
+        ]
+        if eval_limit:
+            cmd.extend(["--limit", eval_limit])
+        for include_path in include_paths:
+            value = str(include_path).strip()
+            if value:
+                cmd.extend(["--include-path", str(_abs(ctx.repo_root, value))])
+        if extra_args:
+            cmd.extend(["--extra-args", extra_args])
+        _run_stage_cmd(
+            cmd=cmd,
+            env=ctx.env,
+            dry_run=ctx.args.dry_run,
+            logs_root=ctx.logs_root,
+            stage="benchmark",
+            suffix=f"{run_id}.bridge_hf_lm_eval",
+            executor=ctx.executor,
+        )
+        metrics_path = out_dir / "metrics.json"
+        if not metrics_path.exists():
+            raise SystemExit(f"Bridge HF lm-eval did not write metrics: {metrics_path}")
+        metrics = _load_json(metrics_path)
+        benchmark_rows.append(
+            {
+                "run_id": run_id,
+                "evaluated_checkpoint": str(hf_export_dir.resolve()),
+                "checkpoint_export_manifest": str(export_manifest.resolve()),
+                "output_dir": str(out_dir.resolve()),
+                "num_tasks_expected": metrics.get("num_tasks_expected", len(selected_tasks)),
+                "num_tasks_seen": metrics.get("num_tasks_seen", 0),
+                "missing_tasks": metrics.get("missing_tasks", selected_tasks),
+                "metrics": metrics,
+            }
+        )
+
+    if not ctx.args.dry_run:
+        _dump_json(
+            benchmark_summary_path,
+            {
+                "backend": "bridge_hf_lm_eval",
+                "tasks_file": str(tasks_file.resolve()),
+                "selected_tasks_file": str(selected_tasks_file.resolve()),
+                "selected_tasks_summary": str(selected_tasks_summary.resolve()),
+                "checkpoint_exports_index": str(checkpoint_index_path.resolve()),
+                "num_selected_tasks": len(selected_tasks),
+                "eval_limit": eval_limit,
+                "runs": benchmark_rows,
+            },
+        )
+        _save_stage_state(ctx.state_path, "benchmark", signature, [str(path) for path in expected])
+        check_benchmark(ctx.benchmark_root, benchmark_summary_path, dry_run=ctx.args.dry_run)
+
+
 def stage_benchmark(ctx: PipelineContext) -> None:
     if "benchmark" in ctx.active_stages and bool(ctx.benchmark_cfg.get("enabled", False)):
         resolved_eval_tokenizer = str(ctx.benchmark_cfg.get("tokenizer", "")).strip()
@@ -351,6 +586,19 @@ def stage_benchmark(ctx: PipelineContext) -> None:
                 signature=signature,
                 benchmark_summary_path=benchmark_summary_path,
                 expected=artifact_expected,
+            )
+            return
+        if benchmark_backend == "bridge_hf_lm_eval":
+            bridge_hf_expected = [selected_tasks_file, selected_tasks_summary, benchmark_summary_path]
+            bridge_hf_expected.extend([ctx.benchmark_root / str(run["id"]) / "metrics.json" for run in runs])
+            _stage_bridge_hf_lm_eval_benchmark(
+                ctx,
+                runs=runs,
+                signature=signature,
+                selected_tasks_file=selected_tasks_file,
+                selected_tasks_summary=selected_tasks_summary,
+                benchmark_summary_path=benchmark_summary_path,
+                expected=bridge_hf_expected,
             )
             return
         if _should_skip_stage(

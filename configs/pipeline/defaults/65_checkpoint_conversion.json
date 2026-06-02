@@ -1,0 +1,14 @@
+{
+  "checkpoint_conversion": {
+    "command": "",
+    "conversion_script": "pipeline_tools/run_bridge_hf_export.py",
+    "enabled": false,
+    "hf_export_subdir": "hf",
+    "hf_reference_model": "",
+    "mode": "manifest",
+    "output_dir": "outputs/pipeline_runs/default/checkpoint_exports",
+    "require_training_complete": true,
+    "strict": true,
+    "trust_remote_code": false
+  }
+}

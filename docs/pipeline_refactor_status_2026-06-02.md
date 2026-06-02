@@ -66,6 +66,8 @@ Target stage layout:
 - Supports:
   - `mode: manifest` for metadata/export manifests.
   - `mode: command` for future external conversion commands.
+  - `mode: bridge_hf_export` for Bridge Megatron checkpoint to Hugging Face
+    export.
 - Writes per-run `checkpoint_export_manifest.json`.
 - Writes aggregate `checkpoint_exports.json`.
 - Requires `.training_complete` by default.
@@ -73,6 +75,9 @@ Target stage layout:
   - `checkpoint_exported` when a checkpoint path exists.
   - `metadata_exported` when training completed but checkpoint saving was
     disabled or no checkpoint directory exists.
+- Uses `pipeline_tools/run_bridge_hf_export.py` as the repo-local Bridge export
+  wrapper so this orchestration repo is not blocked by the current Bridge
+  example script import mismatch.
 - Added focused checkpoint export tests.
 
 ### Benchmarking
@@ -80,10 +85,41 @@ Target stage layout:
 - Replaced placeholder stage wrapper with explicit `BenchmarkStage` and
   `BaselineEvalStage`.
 - Added `bridge_artifacts` backend for smoke verification.
+- Added `bridge_hf_lm_eval` backend for evaluating a Bridge HF export with
+  lm-eval.
+- Added `pipeline_tools/run_bridge_hf_lm_eval.py`.
+- Supports a separate benchmark executor/profile env, used by the H100 smoke to
+  run lm-eval in the `lm_eval` conda environment while training/conversion run
+  in `bridge-train`.
 - Records training completion, global step, token count, checkpoint-dir
   existence, and `eval_limit`.
 - Writes `benchmarks/benchmark_summary.json` and per-run `metrics.json`.
 - Added focused benchmark tests.
+
+### Final Loss
+
+- Implemented `final_loss` as a strict artifact-normalization stage.
+- Extracts Megatron Bridge `lm loss`, skipped-iteration count, and NaN-iteration
+  count from training logs.
+- Falls back to trainer/result JSON where available.
+- Writes per-run `final_loss.json` plus aggregate `final_losses.json`.
+- Injects normalized final-loss fields back into `train_results.json`.
+- Added focused final-loss tests.
+
+### Baseline Eval
+
+- Added baseline-eval command planning and artifact validation.
+- Fixed the default lm-eval task path to `configs/lm_eval/lm_eval_tasks.txt`.
+- Added focused baseline-eval tests.
+
+### Analysis / Reporting
+
+- Implemented `SummaryStage`.
+- Reads training results, trainer state, final-loss artifacts, benchmark
+  summaries, and optional baseline manifests.
+- Writes normalized `summary.csv`, `gate.json`, and lineage manifest.
+- Defaults the primary metric to `final_loss`.
+- Added focused summary tests.
 
 ### Slurm / Runtime Fix
 
@@ -97,19 +133,21 @@ Target stage layout:
 Smoke config:
 
 ```text
-/scratch/hpc-prf-merlin/shared_cache/tmp/mms_e2e_h100_10step_bounded_config.json
+configs/pipeline profile: bridge_h100_2step_checkpoint_eval_smoke
 ```
 
 Smoke output root:
 
 ```text
-/scratch/hpc-prf-merlin/shared_cache/tmp/mms_e2e_h100_10step_bounded_bounded
+/scratch/hpc-prf-merlin/shared_cache/tmp/mms_h100_2step_checkpoint_eval_smoke
 ```
 
 Real H100 Slurm job:
 
 ```text
-1758754
+1774496 train
+1774497 checkpoint_conversion
+1774501 benchmark
 ```
 
 Verified stages:
@@ -119,20 +157,25 @@ Verified stages:
 - audit
 - train
 - checkpoint_conversion
+- final_loss
 - benchmark
+- summary
 
 Training details:
 
 - One H100.
 - Real Megatron Bridge training.
-- 10 optimizer steps.
+- 2 optimizer steps.
 - `global_batch_size=4`.
 - `micro_batch_size=1`.
-- `global_step=10`.
-- `num_input_tokens_seen=5120`.
-- Final logged loss: `9.039284E+00`.
+- `global_step=2`.
+- `num_input_tokens_seen=1024`.
+- Final logged loss: `1.032485E+01`.
 - Skipped iterations: `0`.
 - NaN iterations: `0`.
+- Real Megatron checkpoint saving enabled with MCore async checkpointing.
+- Bridge HF export completed.
+- lm-eval completed one `belebele_arb_Arab` item with `eval_limit=1`.
 
 Verified artifacts:
 
@@ -140,15 +183,22 @@ Verified artifacts:
 sampled/manifest.json
 tokenized_megatron/megatron_data_manifest.json
 audit/tokenization_audit.json
-runs/dense_gpt_tiny_trainonly_no_ckpt/megatron_data_manifest.training_subset.json
-runs/dense_gpt_tiny_trainonly_no_ckpt/train_results.json
-runs/dense_gpt_tiny_trainonly_no_ckpt/trainer_state.json
-runs/dense_gpt_tiny_trainonly_no_ckpt/.training_complete
-runs/dense_gpt_tiny_trainonly_no_ckpt/training_run_manifest.json
+runs/dense_gpt_tiny_ckpt_eval_2step/megatron_data_manifest.training_subset.json
+runs/dense_gpt_tiny_ckpt_eval_2step/train_results.json
+runs/dense_gpt_tiny_ckpt_eval_2step/trainer_state.json
+runs/dense_gpt_tiny_ckpt_eval_2step/.training_complete
+runs/dense_gpt_tiny_ckpt_eval_2step/training_run_manifest.json
+runs/dense_gpt_tiny_ckpt_eval_2step/checkpoints/iter_0000002/run_config.yaml
 checkpoint_exports/checkpoint_exports.json
-checkpoint_exports/dense_gpt_tiny_trainonly_no_ckpt/checkpoint_export_manifest.json
+checkpoint_exports/dense_gpt_tiny_ckpt_eval_2step/checkpoint_export_manifest.json
+checkpoint_exports/dense_gpt_tiny_ckpt_eval_2step/hf/config.json
+checkpoint_exports/dense_gpt_tiny_ckpt_eval_2step/hf/model.safetensors
+final_loss/final_losses.json
+final_loss/dense_gpt_tiny_ckpt_eval_2step/final_loss.json
 benchmarks/benchmark_summary.json
-benchmarks/dense_gpt_tiny_trainonly_no_ckpt/metrics.json
+benchmarks/dense_gpt_tiny_ckpt_eval_2step/metrics.json
+summary.csv
+gate.json
 ```
 
 Current verification commands:
@@ -161,49 +211,26 @@ python -m pipeline.run --help
 
 Latest result:
 
-- 30 unit tests pass.
+- 35 unit tests pass.
 - Compileall passes.
 - Pipeline CLI help loads successfully.
+- Pipeline config validator passes.
 
 ## Known Limitations
 
-### Checkpoint Saving
+### Benchmark Environment
 
-The H100 smoke disables real Megatron checkpoint saving because the current
-environment has an incompatible `nvidia-resiliency-ext` checkpoint-save path.
-The pipeline records this correctly as `metadata_exported`.
+`bridge_hf_lm_eval` requires an lm-eval environment with task dependencies.
+The maintained H100 smoke uses the `lm_eval` conda environment for the
+benchmark stage. The `bridge-train` environment is still used for training and
+Bridge conversion.
 
-Before requiring real checkpoint export, fix or pin `nvidia-resiliency-ext` and
-rerun a smoke with checkpoint saving enabled.
+### Bridge Export Shape
 
-### External Benchmarking
-
-The current benchmark backend verifies Bridge training artifacts. It does not
-run external lm-eval yet because this checkout does not currently provide a
-stable eval shell entrypoint.
-
-Next implementation step:
-
-- Add a dedicated external evaluation backend once the repo has a stable
-  lm-eval or Bridge checkpoint evaluation command.
-- Keep `bridge_artifacts` as the cheap smoke/CI backend.
-
-### Final Loss
-
-The `final_loss` stage still needs a clean implementation. It should probably
-read train/eval logs or trainer states and write a normalized per-run loss
-table for downstream reports.
-
-### Analysis / Reporting
-
-The analysis/report stage still needs the same treatment as the completed
-stages:
-
-- explicit config
-- input artifact validation
-- deterministic output paths
-- focused unit tests
-- one integration smoke
+The tiny H100 smoke trains a Llama-compatible GPT provider shape because Bridge
+HF export through `LlamaBridge` expects RoPE, RMSNorm, SwiGLU, and no linear
+biases. Generic `vanilla_gpt_pretrain_config` checkpoints with learned absolute
+position embeddings and bias terms do not export cleanly as Llama.
 
 ### Sampling
 
@@ -219,13 +246,12 @@ a dedicated sampling module that supports:
 ## Recommended Next Steps
 
 1. Commit this branch as the pipeline refactor branch.
-2. Promote the temporary 10-step H100 smoke profile into a maintained smoke
-   profile if it should be reused.
-3. Implement `final_loss` as a strict artifact-normalization stage.
-4. Implement analysis/reporting with tests.
-5. Add a real external benchmark backend when checkpoint saving and eval
-   entrypoints are stable.
-6. Repair the checkpoint-save environment and rerun the smoke with real
-   checkpoint writing enabled.
-7. Continue H100 throughput work on a separate branch based on this refactor.
-
+2. Keep `bridge_h100_2step_checkpoint_eval_smoke` as the maintained
+   train-checkpoint-export-eval-summary smoke profile.
+3. Add more robust Bridge HF export coverage for the non-Llama architecture
+   recipes once their bridge mappings are confirmed.
+4. Keep `bridge_artifacts` as the cheap smoke/CI backend and use
+   `bridge_hf_lm_eval` for real checkpoint evaluation.
+5. Continue reviewing sampling against the data-prep branch and high-quality
+   mixture path.
+6. Continue H100 throughput work on a separate branch based on this refactor.

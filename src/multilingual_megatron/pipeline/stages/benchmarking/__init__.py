@@ -41,16 +41,28 @@ class BaselineEvalStage:
     def plan(self, ctx: Any) -> StagePlan:
         cfg = getattr(ctx, "baseline_eval_cfg", {})
         enabled = bool(cfg.get("enabled", False)) if isinstance(cfg, dict) else False
-        return StagePlan(stage=self.name, enabled=enabled)
+        baseline_root = getattr(ctx, "baseline_cache_root", None)
+        artifacts = ()
+        if enabled and baseline_root is not None:
+            artifacts = (
+                ArtifactSpec(baseline_root / "manifest.json", required=True, description="Baseline eval cache manifest"),
+            )
+        return StagePlan(stage=self.name, enabled=enabled, expected_artifacts=artifacts)
 
     def run(self, ctx: Any, plan: StagePlan) -> StageResult:
         if not plan.enabled:
             return StageResult(stage=self.name, status="skipped", metadata={"reason": "disabled"})
         stage_baseline_eval(ctx)
-        return StageResult(stage=self.name)
+        baseline_root = getattr(ctx, "baseline_cache_root", None)
+        artifacts = (baseline_root / "manifest.json",) if baseline_root is not None else ()
+        return StageResult(stage=self.name, artifacts=artifacts)
 
     def validate(self, ctx: Any, result: StageResult) -> None:
-        del ctx, result
+        if result.status == "skipped" or bool(getattr(getattr(ctx, "args", object()), "dry_run", False)):
+            return
+        for artifact in result.artifacts:
+            if not artifact.exists():
+                raise SystemExit(f"baseline_eval expected artifact missing: {artifact}")
 
 
 benchmark_stage = BenchmarkStage()

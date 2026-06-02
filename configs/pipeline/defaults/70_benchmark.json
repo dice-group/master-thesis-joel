@@ -15,7 +15,7 @@
     "lang_mode": "no_ids",
     "lm_eval_bin": "lm_eval",
     "output_dir": "outputs/pipeline_runs/default/benchmarks",
-    "tasks_file": "configs/lm_eval_tasks.txt",
+    "tasks_file": "configs/lm_eval/lm_eval_tasks.txt",
     "wandb_mode": "disabled",
     "wandb_prefix": "eval/benchmark",
     "wandb_project": "multilingual-megatron-study"

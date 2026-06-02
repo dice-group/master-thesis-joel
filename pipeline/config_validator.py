@@ -25,6 +25,8 @@ REQUIRED_MERGED_PROFILE_KEYS = (
 ALLOWED_RUN_KINDS = {"megatron_bridge", "bridge"}
 ALLOWED_SAMPLE_SOURCE_TYPES = {"hf", "json", "fineweb_datatrove", "corpus_blend"}
 ALLOWED_FLORES_MODES = {"both", "into_en", "from_en"}
+ALLOWED_CHECKPOINT_CONVERSION_MODES = {"manifest", "command", "bridge_hf_export"}
+ALLOWED_BENCHMARK_BACKENDS = {"", "bridge_artifacts", "training_artifacts", "bridge_hf_lm_eval", "external"}
 ALLOWED_PROFILE_EXTRA_KEYS = {"run_naming", "logs_dir", "runtime", "execution", "extends", "stage_executors"}
 
 
@@ -177,6 +179,12 @@ def _validate_profile(profile_name: str, merged_profile: dict[str, Any], errors:
     training = _check_dict(merged_profile.get("training"), f"{prefix}.training", errors)
     summary = _check_dict(merged_profile.get("summary"), f"{prefix}.summary", errors)
     benchmark = _check_dict(merged_profile.get("benchmark"), f"{prefix}.benchmark", errors)
+    checkpoint_conversion = merged_profile.get("checkpoint_conversion", {})
+    if checkpoint_conversion is not None:
+        checkpoint_conversion = _check_dict(checkpoint_conversion, f"{prefix}.checkpoint_conversion", errors)
+    final_loss = merged_profile.get("final_loss", {})
+    if final_loss is not None:
+        final_loss = _check_dict(final_loss, f"{prefix}.final_loss", errors)
     runtime = merged_profile.get("runtime", {})
     if runtime is not None:
         runtime_cfg = _check_dict(runtime, f"{prefix}.runtime", errors)
@@ -288,8 +296,11 @@ def _validate_profile(profile_name: str, merged_profile: dict[str, Any], errors:
 
     _check_non_empty_string(summary.get("summary_csv"), f"{prefix}.summary.summary_csv", errors)
     _check_non_empty_string(summary.get("gate_json"), f"{prefix}.summary.gate_json", errors)
-    baseline_id = _check_non_empty_string(summary.get("baseline_id"), f"{prefix}.summary.baseline_id", errors)
-    _check_non_empty_string(summary.get("primary_metric"), f"{prefix}.summary.primary_metric", errors)
+    baseline_id = ""
+    if summary.get("baseline_id") is not None:
+        baseline_id = _check_non_empty_string(summary.get("baseline_id"), f"{prefix}.summary.baseline_id", errors)
+    if summary.get("primary_metric") is not None:
+        _check_non_empty_string(summary.get("primary_metric"), f"{prefix}.summary.primary_metric", errors)
     min_rel_impr = summary.get("min_relative_improvement")
     if not _is_number(min_rel_impr):
         errors.append(f"{prefix}.summary.min_relative_improvement must be numeric")
@@ -299,8 +310,50 @@ def _validate_profile(profile_name: str, merged_profile: dict[str, Any], errors:
             f"{prefix}.summary.baseline_id '{baseline_id}' is not present in {prefix}.training.runs ids"
         )
 
+    if isinstance(checkpoint_conversion, dict):
+        checkpoint_enabled = checkpoint_conversion.get("enabled", False)
+        if checkpoint_enabled is not None:
+            _check_bool(checkpoint_enabled, f"{prefix}.checkpoint_conversion.enabled", errors)
+        mode = str(checkpoint_conversion.get("mode", "manifest")).strip().lower()
+        if mode not in ALLOWED_CHECKPOINT_CONVERSION_MODES:
+            errors.append(
+                f"{prefix}.checkpoint_conversion.mode must be one of {sorted(ALLOWED_CHECKPOINT_CONVERSION_MODES)} "
+                f"(got '{mode}')"
+            )
+        _check_non_empty_string(
+            checkpoint_conversion.get("output_dir"),
+            f"{prefix}.checkpoint_conversion.output_dir",
+            errors,
+        )
+        if mode == "command":
+            _check_non_empty_string(checkpoint_conversion.get("command"), f"{prefix}.checkpoint_conversion.command", errors)
+        if mode == "bridge_hf_export":
+            _check_non_empty_string(
+                checkpoint_conversion.get("hf_reference_model"),
+                f"{prefix}.checkpoint_conversion.hf_reference_model",
+                errors,
+            )
+            _check_non_empty_string(
+                checkpoint_conversion.get("conversion_script"),
+                f"{prefix}.checkpoint_conversion.conversion_script",
+                errors,
+            )
+
+    if isinstance(final_loss, dict):
+        final_loss_enabled = final_loss.get("enabled", False)
+        if final_loss_enabled is not None:
+            _check_bool(final_loss_enabled, f"{prefix}.final_loss.enabled", errors)
+        _check_non_empty_string(final_loss.get("output_dir"), f"{prefix}.final_loss.output_dir", errors)
+
     benchmark_enabled = _check_bool(benchmark.get("enabled", False), f"{prefix}.benchmark.enabled", errors)
-    _check_non_empty_string(benchmark.get("tasks_file"), f"{prefix}.benchmark.tasks_file", errors)
+    benchmark_backend = str(benchmark.get("backend", "")).strip().lower()
+    if benchmark_backend not in ALLOWED_BENCHMARK_BACKENDS:
+        errors.append(
+            f"{prefix}.benchmark.backend must be one of {sorted(ALLOWED_BENCHMARK_BACKENDS)} "
+            f"(got '{benchmark_backend}')"
+        )
+    if benchmark_enabled and benchmark_backend not in {"bridge_artifacts", "training_artifacts"}:
+        _check_non_empty_string(benchmark.get("tasks_file"), f"{prefix}.benchmark.tasks_file", errors)
     _check_non_empty_string(benchmark.get("output_dir"), f"{prefix}.benchmark.output_dir", errors)
     if bool(benchmark.get("include_flores", True)):
         flores_mode = _check_non_empty_string(benchmark.get("flores_mode"), f"{prefix}.benchmark.flores_mode", errors)

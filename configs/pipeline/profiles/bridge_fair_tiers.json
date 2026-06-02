@@ -1,7 +1,7 @@
 {
   "bridge_arch_fair_t1_local": {
     "output_root": "outputs/pipeline_runs/bridge_arch_fair_t1_local",
-    "language_map_path": "configs/pg_language_groupings/bridge_smoke_4lang.json",
+    "language_map_path": "configs/language_groupings/bridge_smoke_4lang.json",
     "executor": {
       "type": "local",
       "cuda_visible_devices": "0",
@@ -479,6 +479,9 @@
         },
         {
           "id": "glm_dense_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "glm_dense_fair_t1_pretrain_config",
           "tokenizer_id": "glm_dense"
         },
         {
@@ -507,6 +510,9 @@
         },
         {
           "id": "deepseek_v3_mla_moe_fair_t1",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "deepseek_v3_mla_moe_fair_t1_pretrain_config",
           "tokenizer_id": "deepseek_mla_moe"
         }
       ]
@@ -684,7 +690,7 @@
     "extends": "bridge_arch_fair_t1_tokenizer_2b_h100_local",
     "output_root": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local",
     "logs_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local/logs",
-    "language_map_path": "configs/pg_language_groupings/200_languages_grouping.json",
+    "language_map_path": "configs/language_groupings/200_languages_grouping.json",
     "execution": {
       "local_group_by_tokenizer": true
     },
@@ -823,7 +829,7 @@
   },
   "bridge_arch_fair_t2_local": {
     "output_root": "outputs/pipeline_runs/bridge_arch_fair_t2_local",
-    "language_map_path": "configs/pg_language_groupings/bridge_smoke_4lang.json",
+    "language_map_path": "configs/language_groupings/bridge_smoke_4lang.json",
     "executor": {
       "type": "local",
       "cuda_visible_devices": "0",
@@ -982,7 +988,7 @@
   },
   "bridge_arch_fair_t3_local": {
     "output_root": "outputs/pipeline_runs/bridge_arch_fair_t3_local",
-    "language_map_path": "configs/pg_language_groupings/bridge_smoke_4lang.json",
+    "language_map_path": "configs/language_groupings/bridge_smoke_4lang.json",
     "executor": {
       "type": "local",
       "cuda_visible_devices": "0",

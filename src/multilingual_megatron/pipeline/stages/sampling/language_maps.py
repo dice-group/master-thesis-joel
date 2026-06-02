@@ -124,9 +124,9 @@ def generate_language_maps(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generate frozen thesis FineWeb2 language maps.")
-    parser.add_argument("--source-map", default="configs/pg_language_groupings/200_languages_grouping.json")
-    parser.add_argument("--output-dir", default="configs/pg_language_groupings")
-    parser.add_argument("--language-sets-tsv", default="configs/pg_language_groupings/thesis_fw2_language_sets.tsv")
+    parser.add_argument("--source-map", default="configs/language_groupings/200_languages_grouping.json")
+    parser.add_argument("--output-dir", default="configs/language_groupings")
+    parser.add_argument("--language-sets-tsv", default="configs/language_groupings/thesis_fw2_language_sets.tsv")
     parser.add_argument("--anchor-language", default="eng_Latn")
     args = parser.parse_args()
 
