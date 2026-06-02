@@ -698,7 +698,7 @@
       "enabled": true,
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local/sampled",
       "source_type": "fineweb_datatrove",
-      "availability_csv": "data_prep/base_data/fineweb2-language-distribution.csv",
+      "availability_csv": "configs/data_sources/fineweb2-language-distribution.csv",
       "languages": [],
       "max_languages": 0,
       "target_docs_per_language": 25000,

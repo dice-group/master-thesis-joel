@@ -39,7 +39,7 @@
       "quality_tier": "curated_web",
       "license": "source_specific",
       "url": "https://huggingface.co/datasets/HuggingFaceFW/fineweb-2",
-      "availability_file": "data_prep/base_data/fineweb2-language-distribution.csv",
+      "availability_file": "configs/data_sources/fineweb2-language-distribution.csv",
       "availability_language_column": "subset",
       "availability_documents_column": "documents",
       "availability_tokens_column": "words",

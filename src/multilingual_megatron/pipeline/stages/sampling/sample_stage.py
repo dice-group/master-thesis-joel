@@ -231,7 +231,7 @@ def stage_sample(ctx: PipelineContext) -> None:
                     raise SystemExit(f"Missing Python modules for datatrove planning: {missing}")
                 availability_csv = _abs(
                     ctx.repo_root,
-                    str(ctx.sample_cfg.get("availability_csv", "data_prep/base_data/fineweb2-language-distribution.csv")),
+                    str(ctx.sample_cfg.get("availability_csv", "configs/data_sources/fineweb2-language-distribution.csv")),
                 )
                 plan_csv = ctx.sampled_dir / "sampling_plan.csv"
                 report_json = ctx.sampled_dir / "sampling_report.json"

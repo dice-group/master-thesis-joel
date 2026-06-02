@@ -61,7 +61,7 @@
     "sample": {
       "enabled": true,
       "source_type": "fineweb_datatrove",
-      "availability_csv": "data_prep/base_data/fineweb2-language-distribution.csv",
+      "availability_csv": "configs/data_sources/fineweb2-language-distribution.csv",
       "output_dir": "outputs/pipeline_runs/thesis_fw2_data_prep_base_noctua2/sampled",
       "fairness_policy": "alpha_smoothing",
       "alpha": 0.3,
