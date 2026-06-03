@@ -1,7 +1,7 @@
 {
   "thesis_fw2_data_prep_base_noctua2": {
     "output_root": "outputs/pipeline_runs/thesis_fw2_data_prep_base_noctua2",
-    "language_map_path": "configs/pg_language_groupings/thesis_fw2_k200.json",
+    "language_map_path": "configs/language_groupings/thesis_fw2_k200.json",
     "executor": {
       "type": "slurm",
       "partition": "normal",
@@ -61,7 +61,7 @@
     "sample": {
       "enabled": true,
       "source_type": "fineweb_datatrove",
-      "availability_csv": "data_prep/base_data/fineweb2-language-distribution.csv",
+      "availability_csv": "configs/data_sources/fineweb2-language-distribution.csv",
       "output_dir": "outputs/pipeline_runs/thesis_fw2_data_prep_base_noctua2/sampled",
       "fairness_policy": "alpha_smoothing",
       "alpha": 0.3,
@@ -91,7 +91,10 @@
       "availability_split": "train",
       "auto_adjust_target_to_min_available": false,
       "allow_upsample": false,
-      "fail_on_missing": true
+      "fail_on_missing": true,
+      "hq_source_plan_enabled": true,
+      "hq_source_policy": "configs/data_sources/l200_hq_source_policy.json",
+      "hq_source_inventory": "configs/data_sources/source_inventory.json"
     },
     "tokenizer_training": {
       "enabled": false,
@@ -130,7 +133,8 @@
       "split_seed": 42,
       "megatron_slurm_array_enabled": true,
       "megatron_slurm_array_ranks": 256,
-      "language_metadata": "configs/pg_language_groupings/thesis_fw2_language_sets.tsv"
+      "megatron_slurm_array_concurrency": 32,
+      "language_metadata": "configs/language_groupings/thesis_fw2_language_sets.tsv"
     },
     "audit": {
       "enabled": true
@@ -153,7 +157,7 @@
     "extends": "thesis_fw2_data_prep_base_noctua2",
     "output_root": "outputs/pipeline_runs/thesis_fw2_k200_tokenizer_64k",
     "logs_dir": "outputs/pipeline_runs/thesis_fw2_k200_tokenizer_64k/logs",
-    "language_map_path": "configs/pg_language_groupings/thesis_fw2_k200.json",
+    "language_map_path": "configs/language_groupings/thesis_fw2_k200.json",
     "run_naming": {
       "experiment_tag": "thesis-fw2-k200-tokenizer-64k",
       "language_count_hint": 200
@@ -212,7 +216,7 @@
     "extends": "thesis_fw2_data_prep_base_noctua2",
     "output_root": "outputs/pipeline_runs/thesis_fw2_k001_sample_tokenize",
     "logs_dir": "outputs/pipeline_runs/thesis_fw2_k001_sample_tokenize/logs",
-    "language_map_path": "configs/pg_language_groupings/thesis_fw2_k001.json",
+    "language_map_path": "configs/language_groupings/thesis_fw2_k001.json",
     "run_naming": {
       "experiment_tag": "thesis-fw2-k001-sample-tokenize",
       "language_count_hint": 1
@@ -253,7 +257,7 @@
     "extends": "thesis_fw2_data_prep_base_noctua2",
     "output_root": "outputs/pipeline_runs/thesis_fw2_k016_sample_tokenize",
     "logs_dir": "outputs/pipeline_runs/thesis_fw2_k016_sample_tokenize/logs",
-    "language_map_path": "configs/pg_language_groupings/thesis_fw2_k016.json",
+    "language_map_path": "configs/language_groupings/thesis_fw2_k016.json",
     "run_naming": {
       "experiment_tag": "thesis-fw2-k016-sample-tokenize",
       "language_count_hint": 16
@@ -294,7 +298,7 @@
     "extends": "thesis_fw2_data_prep_base_noctua2",
     "output_root": "outputs/pipeline_runs/thesis_fw2_k050_sample_tokenize",
     "logs_dir": "outputs/pipeline_runs/thesis_fw2_k050_sample_tokenize/logs",
-    "language_map_path": "configs/pg_language_groupings/thesis_fw2_k050.json",
+    "language_map_path": "configs/language_groupings/thesis_fw2_k050.json",
     "run_naming": {
       "experiment_tag": "thesis-fw2-k050-sample-tokenize",
       "language_count_hint": 50
@@ -335,7 +339,7 @@
     "extends": "thesis_fw2_data_prep_base_noctua2",
     "output_root": "outputs/pipeline_runs/thesis_fw2_k200_sample_tokenize",
     "logs_dir": "outputs/pipeline_runs/thesis_fw2_k200_sample_tokenize/logs",
-    "language_map_path": "configs/pg_language_groupings/thesis_fw2_k200.json",
+    "language_map_path": "configs/language_groupings/thesis_fw2_k200.json",
     "run_naming": {
       "experiment_tag": "thesis-fw2-k200-sample-tokenize",
       "language_count_hint": 200
@@ -370,614 +374,6 @@
     "summary": {
       "summary_csv": "outputs/pipeline_runs/thesis_fw2_k200_sample_tokenize/summary.csv",
       "gate_json": "outputs/pipeline_runs/thesis_fw2_k200_sample_tokenize/gate.json"
-    }
-  },
-  "thesis_fw2_k001_realdata_train": {
-    "extends": "thesis_fw2_k001_sample_tokenize",
-    "output_root": "outputs/pipeline_runs/thesis_fw2_k001_realdata_train",
-    "logs_dir": "outputs/pipeline_runs/thesis_fw2_k001_realdata_train/logs",
-    "executor": {
-      "type": "slurm",
-      "cuda_visible_devices": "",
-      "partition": "gpu",
-      "gres": "gpu:a100:4",
-      "cpus_per_task": 32,
-      "mem": "256G",
-      "time": "16:00:00",
-      "modules": [
-        "compiler/GCC/13.2.0",
-        "system/CUDA/13.0.0"
-      ],
-      "conda_base": "/pc2/users/j/joeldag/miniconda3",
-      "conda_env": "bridge-train-noctua2",
-      "poll_interval_seconds": 30,
-      "extra_sbatch_flags": [
-        "--signal=USR1@300",
-        "--exclude=n2gpu1204,n2gpu1208,n2gpu1228"
-      ]
-    },
-    "runtime": {
-      "env": {
-        "BRIDGE_PREFER_VENV_CUDA_LIBS": "1",
-        "BRIDGE_LOG_THROUGHPUT": "1",
-        "BRIDGE_THROUGHPUT_WINDOW_SIZE": "20",
-        "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
-        "PROOF_DATASET_BUILDER_THREADS": "1",
-        "NVTE_FLASH_ATTN": "0",
-        "NVTE_FUSED_ATTN": "1",
-        "NVTE_UNFUSED_ATTN": "0",
-        "CUDA_DEVICE_MAX_CONNECTIONS": "8",
-        "PYTHON_EXEC": "/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/pipeline_tools/python_noctua2_bridge_train.sh",
-        "TRITON_CACHE_DIR": "/scratch/hpc-prf-merlin/shared_cache/tmp/triton_cache_a100",
-        "TRITON_HOME": "/scratch/hpc-prf-merlin/shared_cache/tmp/triton_home_a100",
-        "WANDB_DIR": "/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/thesis_fw2_k001_realdata_train/wandb"
-      }
-    },
-    "wandb": {
-      "enabled": true,
-      "entity": "dice-nlp",
-      "eval_prefix": "eval/benchmark",
-      "mode": "online",
-      "project": "multilingual-megatron-study",
-      "train_prefix": "train"
-    },
-    "wandb_mode": "online",
-    "sample": {
-      "enabled": false,
-      "output_dir": "outputs/pipeline_runs/thesis_fw2_k001_sample_tokenize/sampled"
-    },
-    "tokenizer_training": {
-      "enabled": false
-    },
-    "tokenization": {
-      "enabled": false,
-      "output_dir": "outputs/pipeline_runs/thesis_fw2_k001_sample_tokenize/tokenized_megatron",
-      "model_name": "outputs/pipeline_runs/thesis_fw2_k200_tokenizer_64k_manifest/tokenizers/thesis_fw2_k200_64k/tokenizer.model"
-    },
-    "training": {
-      "enabled": true,
-      "backend": "megatron_bridge",
-      "dataset": "llm-pretrain",
-      "output_dir": "outputs/pipeline_runs/thesis_fw2_k001_realdata_train/runs",
-      "seq_length": 2048,
-      "nproc_per_node": 4,
-      "nnodes": 1,
-      "launcher": "python",
-      "python_executable": "/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/pipeline_tools/python_noctua2_bridge_train.sh",
-      "launch": {
-        "preflight_cuda": true,
-        "srun_args": [
-          "--mpi=pmix",
-          "--cpu-bind=none",
-          "--gpu-bind=none"
-        ],
-        "nsys_profile": false
-      },
-      "overrides": [
-        "dataset.num_workers=0",
-        "dataset.persistent_workers=false",
-        "dataset.pin_memory=false",
-        "logger.log_timers_to_tensorboard=true",
-        "logger.log_validation_ppl_to_tensorboard=true",
-        "logger.log_memory_to_tensorboard=true",
-        "logger.wandb_project=multilingual-megatron-study",
-        "logger.wandb_entity=dice-nlp"
-      ],
-      "runs": [
-        {
-          "id": "thesis_fw2_k001_realdata_train",
-          "kind": "megatron_bridge",
-          "backend": "megatron_bridge",
-          "dataset": "llm-pretrain"
-        }
-      ]
-    },
-    "benchmark": {
-      "enabled": false
-    },
-    "baseline_eval": {
-      "enabled": false
-    },
-    "summary": {
-      "summary_csv": "outputs/pipeline_runs/thesis_fw2_k001_realdata_train/summary.csv",
-      "gate_json": "outputs/pipeline_runs/thesis_fw2_k001_realdata_train/gate.json"
-    }
-  },
-  "thesis_fw2_k016_realdata_train": {
-    "extends": "thesis_fw2_k016_sample_tokenize",
-    "output_root": "outputs/pipeline_runs/thesis_fw2_k016_realdata_train",
-    "logs_dir": "outputs/pipeline_runs/thesis_fw2_k016_realdata_train/logs",
-    "executor": {
-      "type": "slurm",
-      "cuda_visible_devices": "",
-      "partition": "gpu",
-      "gres": "gpu:a100:4",
-      "cpus_per_task": 32,
-      "mem": "256G",
-      "time": "16:00:00",
-      "modules": [
-        "compiler/GCC/13.2.0",
-        "system/CUDA/13.0.0"
-      ],
-      "conda_base": "/pc2/users/j/joeldag/miniconda3",
-      "conda_env": "bridge-train-noctua2",
-      "poll_interval_seconds": 30,
-      "extra_sbatch_flags": [
-        "--signal=USR1@300",
-        "--exclude=n2gpu1204,n2gpu1208,n2gpu1228"
-      ]
-    },
-    "runtime": {
-      "env": {
-        "BRIDGE_PREFER_VENV_CUDA_LIBS": "1",
-        "BRIDGE_LOG_THROUGHPUT": "1",
-        "BRIDGE_THROUGHPUT_WINDOW_SIZE": "20",
-        "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
-        "PROOF_DATASET_BUILDER_THREADS": "1",
-        "NVTE_FLASH_ATTN": "0",
-        "NVTE_FUSED_ATTN": "1",
-        "NVTE_UNFUSED_ATTN": "0",
-        "CUDA_DEVICE_MAX_CONNECTIONS": "8",
-        "PYTHON_EXEC": "/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/pipeline_tools/python_noctua2_bridge_train.sh",
-        "TRITON_CACHE_DIR": "/scratch/hpc-prf-merlin/shared_cache/tmp/triton_cache_a100",
-        "TRITON_HOME": "/scratch/hpc-prf-merlin/shared_cache/tmp/triton_home_a100",
-        "WANDB_DIR": "/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/thesis_fw2_k016_realdata_train/wandb"
-      }
-    },
-    "wandb": {
-      "enabled": true,
-      "entity": "dice-nlp",
-      "eval_prefix": "eval/benchmark",
-      "mode": "online",
-      "project": "multilingual-megatron-study",
-      "train_prefix": "train"
-    },
-    "wandb_mode": "online",
-    "sample": {
-      "enabled": false,
-      "output_dir": "outputs/pipeline_runs/thesis_fw2_k016_sample_tokenize/sampled"
-    },
-    "tokenizer_training": {
-      "enabled": false
-    },
-    "tokenization": {
-      "enabled": false,
-      "output_dir": "outputs/pipeline_runs/thesis_fw2_k016_sample_tokenize/tokenized_megatron",
-      "model_name": "outputs/pipeline_runs/thesis_fw2_k200_tokenizer_64k_manifest/tokenizers/thesis_fw2_k200_64k/tokenizer.model"
-    },
-    "training": {
-      "enabled": true,
-      "backend": "megatron_bridge",
-      "dataset": "llm-pretrain",
-      "output_dir": "outputs/pipeline_runs/thesis_fw2_k016_realdata_train/runs",
-      "seq_length": 2048,
-      "nproc_per_node": 4,
-      "nnodes": 1,
-      "launcher": "python",
-      "python_executable": "/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/pipeline_tools/python_noctua2_bridge_train.sh",
-      "launch": {
-        "preflight_cuda": true,
-        "srun_args": [
-          "--mpi=pmix",
-          "--cpu-bind=none",
-          "--gpu-bind=none"
-        ],
-        "nsys_profile": false
-      },
-      "overrides": [
-        "dataset.num_workers=0",
-        "dataset.persistent_workers=false",
-        "dataset.pin_memory=false",
-        "logger.log_timers_to_tensorboard=true",
-        "logger.log_validation_ppl_to_tensorboard=true",
-        "logger.log_memory_to_tensorboard=true",
-        "logger.wandb_project=multilingual-megatron-study",
-        "logger.wandb_entity=dice-nlp"
-      ],
-      "runs": [
-        {
-          "id": "thesis_fw2_k016_realdata_train",
-          "kind": "megatron_bridge",
-          "backend": "megatron_bridge",
-          "dataset": "llm-pretrain"
-        }
-      ]
-    },
-    "benchmark": {
-      "enabled": false
-    },
-    "baseline_eval": {
-      "enabled": false
-    },
-    "summary": {
-      "summary_csv": "outputs/pipeline_runs/thesis_fw2_k016_realdata_train/summary.csv",
-      "gate_json": "outputs/pipeline_runs/thesis_fw2_k016_realdata_train/gate.json"
-    }
-  },
-  "thesis_fw2_k050_realdata_train": {
-    "extends": "thesis_fw2_k050_sample_tokenize",
-    "output_root": "outputs/pipeline_runs/thesis_fw2_k050_realdata_train",
-    "logs_dir": "outputs/pipeline_runs/thesis_fw2_k050_realdata_train/logs",
-    "executor": {
-      "type": "slurm",
-      "cuda_visible_devices": "",
-      "partition": "gpu",
-      "gres": "gpu:a100:4",
-      "cpus_per_task": 32,
-      "mem": "256G",
-      "time": "16:00:00",
-      "modules": [
-        "compiler/GCC/13.2.0",
-        "system/CUDA/13.0.0"
-      ],
-      "conda_base": "/pc2/users/j/joeldag/miniconda3",
-      "conda_env": "bridge-train-noctua2",
-      "poll_interval_seconds": 30,
-      "extra_sbatch_flags": [
-        "--signal=USR1@300",
-        "--exclude=n2gpu1204,n2gpu1208,n2gpu1228"
-      ]
-    },
-    "runtime": {
-      "env": {
-        "BRIDGE_PREFER_VENV_CUDA_LIBS": "1",
-        "BRIDGE_LOG_THROUGHPUT": "1",
-        "BRIDGE_THROUGHPUT_WINDOW_SIZE": "20",
-        "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
-        "PROOF_DATASET_BUILDER_THREADS": "1",
-        "NVTE_FLASH_ATTN": "0",
-        "NVTE_FUSED_ATTN": "1",
-        "NVTE_UNFUSED_ATTN": "0",
-        "CUDA_DEVICE_MAX_CONNECTIONS": "8",
-        "PYTHON_EXEC": "/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/pipeline_tools/python_noctua2_bridge_train.sh",
-        "TRITON_CACHE_DIR": "/scratch/hpc-prf-merlin/shared_cache/tmp/triton_cache_a100",
-        "TRITON_HOME": "/scratch/hpc-prf-merlin/shared_cache/tmp/triton_home_a100",
-        "WANDB_DIR": "/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/thesis_fw2_k050_realdata_train/wandb"
-      }
-    },
-    "wandb": {
-      "enabled": true,
-      "entity": "dice-nlp",
-      "eval_prefix": "eval/benchmark",
-      "mode": "online",
-      "project": "multilingual-megatron-study",
-      "train_prefix": "train"
-    },
-    "wandb_mode": "online",
-    "sample": {
-      "enabled": false,
-      "output_dir": "outputs/pipeline_runs/thesis_fw2_k050_sample_tokenize/sampled"
-    },
-    "tokenizer_training": {
-      "enabled": false
-    },
-    "tokenization": {
-      "enabled": false,
-      "output_dir": "outputs/pipeline_runs/thesis_fw2_k050_sample_tokenize/tokenized_megatron",
-      "model_name": "outputs/pipeline_runs/thesis_fw2_k200_tokenizer_64k_manifest/tokenizers/thesis_fw2_k200_64k/tokenizer.model"
-    },
-    "training": {
-      "enabled": true,
-      "backend": "megatron_bridge",
-      "dataset": "llm-pretrain",
-      "output_dir": "outputs/pipeline_runs/thesis_fw2_k050_realdata_train/runs",
-      "seq_length": 2048,
-      "nproc_per_node": 4,
-      "nnodes": 1,
-      "launcher": "python",
-      "python_executable": "/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/pipeline_tools/python_noctua2_bridge_train.sh",
-      "launch": {
-        "preflight_cuda": true,
-        "srun_args": [
-          "--mpi=pmix",
-          "--cpu-bind=none",
-          "--gpu-bind=none"
-        ],
-        "nsys_profile": false
-      },
-      "overrides": [
-        "dataset.num_workers=0",
-        "dataset.persistent_workers=false",
-        "dataset.pin_memory=false",
-        "logger.log_timers_to_tensorboard=true",
-        "logger.log_validation_ppl_to_tensorboard=true",
-        "logger.log_memory_to_tensorboard=true",
-        "logger.wandb_project=multilingual-megatron-study",
-        "logger.wandb_entity=dice-nlp"
-      ],
-      "runs": [
-        {
-          "id": "thesis_fw2_k050_realdata_train",
-          "kind": "megatron_bridge",
-          "backend": "megatron_bridge",
-          "dataset": "llm-pretrain"
-        }
-      ]
-    },
-    "benchmark": {
-      "enabled": false
-    },
-    "baseline_eval": {
-      "enabled": false
-    },
-    "summary": {
-      "summary_csv": "outputs/pipeline_runs/thesis_fw2_k050_realdata_train/summary.csv",
-      "gate_json": "outputs/pipeline_runs/thesis_fw2_k050_realdata_train/gate.json"
-    }
-  },
-  "thesis_fw2_k200_realdata_train": {
-    "extends": "thesis_fw2_k200_sample_tokenize",
-    "output_root": "outputs/pipeline_runs/thesis_fw2_k200_realdata_train",
-    "logs_dir": "outputs/pipeline_runs/thesis_fw2_k200_realdata_train/logs",
-    "executor": {
-      "type": "slurm",
-      "cuda_visible_devices": "",
-      "partition": "gpu",
-      "gres": "gpu:a100:4",
-      "cpus_per_task": 32,
-      "mem": "256G",
-      "time": "16:00:00",
-      "modules": [
-        "compiler/GCC/13.2.0",
-        "system/CUDA/13.0.0"
-      ],
-      "conda_base": "/pc2/users/j/joeldag/miniconda3",
-      "conda_env": "bridge-train-noctua2",
-      "poll_interval_seconds": 30,
-      "extra_sbatch_flags": [
-        "--signal=USR1@300",
-        "--exclude=n2gpu1204,n2gpu1208,n2gpu1228"
-      ]
-    },
-    "runtime": {
-      "env": {
-        "BRIDGE_PREFER_VENV_CUDA_LIBS": "1",
-        "BRIDGE_LOG_THROUGHPUT": "1",
-        "BRIDGE_THROUGHPUT_WINDOW_SIZE": "20",
-        "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
-        "PROOF_DATASET_BUILDER_THREADS": "1",
-        "NVTE_FLASH_ATTN": "0",
-        "NVTE_FUSED_ATTN": "1",
-        "NVTE_UNFUSED_ATTN": "0",
-        "CUDA_DEVICE_MAX_CONNECTIONS": "8",
-        "PYTHON_EXEC": "/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/pipeline_tools/python_noctua2_bridge_train.sh",
-        "TRITON_CACHE_DIR": "/scratch/hpc-prf-merlin/shared_cache/tmp/triton_cache_a100",
-        "TRITON_HOME": "/scratch/hpc-prf-merlin/shared_cache/tmp/triton_home_a100",
-        "WANDB_DIR": "/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/thesis_fw2_k200_realdata_train/wandb"
-      }
-    },
-    "wandb": {
-      "enabled": true,
-      "entity": "dice-nlp",
-      "eval_prefix": "eval/benchmark",
-      "mode": "online",
-      "project": "multilingual-megatron-study",
-      "train_prefix": "train"
-    },
-    "wandb_mode": "online",
-    "sample": {
-      "enabled": false,
-      "output_dir": "outputs/pipeline_runs/thesis_fw2_k200_sample_tokenize/sampled"
-    },
-    "tokenizer_training": {
-      "enabled": false
-    },
-    "tokenization": {
-      "enabled": false,
-      "output_dir": "outputs/pipeline_runs/thesis_fw2_k200_sample_tokenize/tokenized_megatron",
-      "model_name": "outputs/pipeline_runs/thesis_fw2_k200_tokenizer_64k_manifest/tokenizers/thesis_fw2_k200_64k/tokenizer.model"
-    },
-    "training": {
-      "enabled": true,
-      "backend": "megatron_bridge",
-      "dataset": "llm-pretrain",
-      "output_dir": "outputs/pipeline_runs/thesis_fw2_k200_realdata_train/runs",
-      "seq_length": 2048,
-      "nproc_per_node": 4,
-      "nnodes": 1,
-      "launcher": "python",
-      "python_executable": "/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/pipeline_tools/python_noctua2_bridge_train.sh",
-      "launch": {
-        "preflight_cuda": true,
-        "srun_args": [
-          "--mpi=pmix",
-          "--cpu-bind=none",
-          "--gpu-bind=none"
-        ],
-        "nsys_profile": false
-      },
-      "overrides": [
-        "dataset.num_workers=0",
-        "dataset.persistent_workers=false",
-        "dataset.pin_memory=false",
-        "logger.log_timers_to_tensorboard=true",
-        "logger.log_validation_ppl_to_tensorboard=true",
-        "logger.log_memory_to_tensorboard=true",
-        "logger.wandb_project=multilingual-megatron-study",
-        "logger.wandb_entity=dice-nlp"
-      ],
-      "runs": [
-        {
-          "id": "thesis_fw2_k200_realdata_train",
-          "kind": "megatron_bridge",
-          "backend": "megatron_bridge",
-          "dataset": "llm-pretrain"
-        }
-      ]
-    },
-    "benchmark": {
-      "enabled": false
-    },
-    "baseline_eval": {
-      "enabled": false
-    },
-    "summary": {
-      "summary_csv": "outputs/pipeline_runs/thesis_fw2_k200_realdata_train/summary.csv",
-      "gate_json": "outputs/pipeline_runs/thesis_fw2_k200_realdata_train/gate.json"
-    }
-  },
-  "thesis_fw2_k001_a_e4_realdata_smoke": {
-    "extends": "thesis_fw2_k001_sample_tokenize",
-    "output_root": "outputs/pipeline_runs/thesis_fw2_k001_a_e4_realdata_smoke",
-    "logs_dir": "outputs/pipeline_runs/thesis_fw2_k001_a_e4_realdata_smoke/logs",
-    "run_naming": {
-      "experiment_tag": "thesis-k001-a-e4-realdata-smoke",
-      "language_count_hint": 1
-    },
-    "executor": {
-      "type": "slurm",
-      "cuda_visible_devices": "",
-      "partition": "gpu",
-      "gres": "gpu:a100:4",
-      "cpus_per_task": 32,
-      "mem": "256G",
-      "time": "02:00:00",
-      "modules": [
-        "compiler/GCC/13.2.0",
-        "system/CUDA/13.0.0"
-      ],
-      "conda_base": "/pc2/users/j/joeldag/miniconda3",
-      "conda_env": "bridge-train-noctua2",
-      "poll_interval_seconds": 30,
-      "extra_sbatch_flags": [
-        "--signal=USR1@300"
-      ]
-    },
-    "runtime": {
-      "env": {
-        "BRIDGE_PREFER_VENV_CUDA_LIBS": "1",
-        "BRIDGE_LOG_THROUGHPUT": "1",
-        "BRIDGE_THROUGHPUT_WINDOW_SIZE": "20",
-        "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
-        "PROOF_DATASET_BUILDER_THREADS": "1",
-        "NVTE_FLASH_ATTN": "0",
-        "NVTE_FUSED_ATTN": "1",
-        "NVTE_UNFUSED_ATTN": "0",
-        "CUDA_DEVICE_MAX_CONNECTIONS": "8",
-        "PYTHON_EXEC": "/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/pipeline_tools/python_noctua2_bridge_train.sh",
-        "TRITON_CACHE_DIR": "/scratch/hpc-prf-merlin/shared_cache/tmp/triton_cache_a100",
-        "TRITON_HOME": "/scratch/hpc-prf-merlin/shared_cache/tmp/triton_home_a100",
-        "WANDB_DIR": "/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/thesis_fw2_k001_a_e4_realdata_smoke/wandb"
-      }
-    },
-    "wandb": {
-      "enabled": true,
-      "entity": "dice-nlp",
-      "eval_prefix": "eval/benchmark",
-      "mode": "online",
-      "project": "multilingual-megatron-study",
-      "train_prefix": "train"
-    },
-    "wandb_mode": "online",
-    "sample": {
-      "enabled": false,
-      "output_dir": "outputs/pipeline_runs/thesis_fw2_k001_sample_tokenize/sampled"
-    },
-    "tokenizer_training": {
-      "enabled": false
-    },
-    "tokenization": {
-      "enabled": false,
-      "output_dir": "outputs/pipeline_runs/thesis_fw2_k001_sample_tokenize/tokenized_megatron",
-      "model_name": "outputs/pipeline_runs/thesis_fw2_k200_tokenizer_64k_manifest/tokenizers/thesis_fw2_k200_64k/tokenizer.model"
-    },
-    "training": {
-      "enabled": true,
-      "backend": "megatron_bridge",
-      "dataset": "llm-pretrain",
-      "recipe": "thesis_switch_swiglu_scale_thesis_a_e4_pretrain_config",
-      "output_dir": "outputs/pipeline_runs/thesis_fw2_k001_a_e4_realdata_smoke/runs",
-      "seq_length": 2048,
-      "nproc_per_node": 4,
-      "nnodes": 1,
-      "launcher": "python",
-      "python_executable": "/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/pipeline_tools/python_noctua2_bridge_train.sh",
-      "train": {
-        "train_iters": 100,
-        "global_batch_size": 256,
-        "micro_batch_size": 16,
-        "log_interval": 50,
-        "save_interval": 50
-      },
-      "eval": {
-        "eval_interval": 25,
-        "eval_iters": 10
-      },
-      "launch": {
-        "preflight_cuda": true,
-        "srun_args": [
-          "--mpi=pmix",
-          "--cpu-bind=none",
-          "--gpu-bind=none"
-        ],
-        "nsys_profile": false
-      },
-      "overrides": [
-        "mixed_precision=bf16_mixed",
-        "model.transformer_impl=transformer_engine",
-        "model.attention_backend=auto",
-        "model.cross_entropy_loss_fusion=true",
-        "model.cross_entropy_fusion_impl=te",
-        "model.gradient_accumulation_fusion=true",
-        "model.cuda_graph_impl=none",
-        "model.apply_rope_fusion=true",
-        "model.bias_dropout_fusion=true",
-        "model.persist_layer_norm=true",
-        "model.masked_softmax_fusion=true",
-        "model.moe_grouped_gemm=true",
-        "model.moe_permute_fusion=true",
-        "model.moe_router_fusion=true",
-        "model.moe_token_dispatcher_type=alltoall",
-        "model.moe_router_topk=1",
-        "model.moe_router_pre_softmax=true",
-        "model.moe_pad_expert_input_to_capacity=false",
-        "model.moe_expert_capacity_factor=null",
-        "model.moe_shared_expert_overlap=false",
-        "model.overlap_moe_expert_parallel_comm=false",
-        "model.delay_wgrad_compute=false",
-        "model.tensor_model_parallel_size=1",
-        "model.pipeline_model_parallel_size=1",
-        "model.context_parallel_size=1",
-        "model.expert_model_parallel_size=1",
-        "model.expert_tensor_parallel_size=1",
-        "dist.distributed_backend=nccl",
-        "profiling.record_memory_history=false",
-        "checkpoint.async_save=false",
-        "checkpoint.async_strategy=mcore",
-        "ddp.use_distributed_optimizer=false",
-        "optimizer.use_distributed_optimizer=false",
-        "dataset.num_workers=0",
-        "dataset.persistent_workers=false",
-        "dataset.pin_memory=false",
-        "logger.tensorboard_dir=/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/thesis_fw2_k001_a_e4_realdata_smoke/tensorboard",
-        "logger.tensorboard_log_interval=50",
-        "logger.log_timers_to_tensorboard=true",
-        "logger.log_validation_ppl_to_tensorboard=true",
-        "logger.log_memory_to_tensorboard=true",
-        "logger.wandb_project=multilingual-megatron-study",
-        "logger.wandb_entity=dice-nlp",
-        "logger.wandb_exp_name=thesis_k001_a_e4_realdata_smoke",
-        "logger.wandb_save_dir=/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/outputs/pipeline_runs/thesis_fw2_k001_a_e4_realdata_smoke/wandb"
-      ],
-      "runs": [
-        {
-          "id": "thesis_k001_a_e4_realdata_smoke",
-          "kind": "megatron_bridge",
-          "backend": "megatron_bridge",
-          "recipe": "thesis_switch_swiglu_scale_thesis_a_e4_pretrain_config",
-          "dataset": "llm-pretrain"
-        }
-      ]
-    },
-    "benchmark": {
-      "enabled": false
-    },
-    "baseline_eval": {
-      "enabled": false
-    },
-    "summary": {
-      "summary_csv": "outputs/pipeline_runs/thesis_fw2_k001_a_e4_realdata_smoke/summary.csv",
-      "gate_json": "outputs/pipeline_runs/thesis_fw2_k001_a_e4_realdata_smoke/gate.json"
     }
   }
 }

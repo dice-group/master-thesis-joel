@@ -34,7 +34,7 @@ defaults:
   env:
     BRIDGE_LOG_THROUGHPUT: "1"
     BRIDGE_THROUGHPUT_WINDOW_SIZE: "20"
-    PYTHON_EXEC: "/scratch/hpc-prf-merlin/joel/megatron_bridge/throughput_optimization/multilingual-megatron-study/pipeline_tools/python_noctua2_bridge_train.sh"
+    PYTHON_EXEC: "scripts/runtime/python_noctua2_bridge_train.sh"
     PROOF_GPU_MONITOR_INTERVAL_SECONDS: "5"
     PROOF_DATASET_BUILDER_THREADS: "1"
     PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"

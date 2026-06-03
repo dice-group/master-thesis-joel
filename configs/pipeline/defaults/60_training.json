@@ -8,7 +8,7 @@
       "eval_interval": 10,
       "eval_iters": 1
     },
-    "launcher": "uv",
+    "launcher": "python",
     "nproc_per_node": 1,
     "output_dir": "outputs/pipeline_runs/default/runs",
     "recipe": "vanilla_gpt_pretrain_config",

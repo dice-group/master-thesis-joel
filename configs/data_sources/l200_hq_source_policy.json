@@ -2,7 +2,7 @@
   "schema_version": 1,
   "policy_id": "l200_hq_first_reasoning_stem_2026_05_29",
   "description": "HQ-first source-selection policy for the fixed 200-language training tier. For each language, prefer native/high-quality sources and use FineWeb2 as the guaranteed fallback coverage floor.",
-  "language_map_path": "configs/pg_language_groupings/200_languages_grouping.json",
+  "language_map_path": "configs/language_groupings/200_languages_grouping.json",
   "source_inventory": "configs/data_sources/source_inventory.json",
   "fallback_source_id": "fineweb2",
   "fallback_rule": "If a language has no accepted native/high-quality source after access, license, deduplication, and contamination gates, select available FineWeb2 train data for that language.",
@@ -72,6 +72,7 @@
       "languages": [
         "arb_Arab",
         "ces_Latn",
+        "cmn_Hani",
         "dan_Latn",
         "deu_Latn",
         "ell_Grek",
@@ -87,8 +88,7 @@
         "spa_Latn",
         "swe_Latn",
         "tur_Latn",
-        "vie_Latn",
-        "cmn_Hani"
+        "vie_Latn"
       ]
     },
     {
@@ -217,24 +217,6 @@
       ]
     },
     {
-      "source_id": "baai_cci3_hq",
-      "priority": 18,
-      "category": "native_hq_chinese_web",
-      "notes": "L201 Chinese capability-extension source; keep separate from strict L200 runs.",
-      "languages": [
-        "cmn_Hani"
-      ]
-    },
-    {
-      "source_id": "opencsg_fineweb_edu_chinese_v2_2",
-      "priority": 20,
-      "category": "native_chinese_educational_web",
-      "notes": "L201 Chinese educational/HQ web source. License terms must be checked before materialized training use.",
-      "languages": [
-        "cmn_Hani"
-      ]
-    },
-    {
       "source_id": "wikimedia_reference",
       "priority": 30,
       "category": "curated_reference_floor",
@@ -302,12 +284,24 @@
       "category": "post_training_multilingual_instruction",
       "notes": "Use only for Stage 4/post-training; decontaminate task/eval overlaps.",
       "coverage_mode": "discover_per_language"
-    }
-  ],
-  "known_non_l201_sources": [
+    },
     {
-      "source_id": "map_matrix",
-      "reason": "English/Chinese source; useful as global capability/reference data, but it remains a research candidate rather than an accepted L201 source."
+      "source_id": "baai_cci3_hq",
+      "priority": 18,
+      "category": "native_hq_chinese_web",
+      "notes": "L201 Chinese capability-extension source; keep separate from strict L200 runs.",
+      "languages": [
+        "cmn_Hani"
+      ]
+    },
+    {
+      "source_id": "opencsg_fineweb_edu_chinese_v2_2",
+      "priority": 20,
+      "category": "native_chinese_educational_web",
+      "notes": "L201 Chinese educational/HQ web source. License terms must be checked before materialized training use.",
+      "languages": [
+        "cmn_Hani"
+      ]
     }
   ],
   "required_gates_before_training": [
@@ -319,5 +313,11 @@
     "benchmark contamination exclusions applied",
     "per-language token and document counts frozen",
     "FineWeb2 fallback shortfalls reported explicitly"
+  ],
+  "known_non_l201_sources": [
+    {
+      "source_id": "map_matrix",
+      "reason": "English/Chinese source; useful as global capability/reference data, but it remains a research candidate rather than an accepted L201 source."
+    }
   ]
 }

@@ -8,7 +8,7 @@
     "data_prep/source_availability/hq_source_availability.json"
   ],
   "language_set": {
-    "base_language_map": "configs/pg_language_groupings/200_languages_grouping.json",
+    "base_language_map": "configs/language_groupings/200_languages_grouping.json",
     "extra_languages": [
       {
         "language": "cmn_Hani",

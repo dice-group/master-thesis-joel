@@ -6,7 +6,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from pipeline_tools.build_hq_first_token_plan import _allocate_with_bounds, build_plan
+from multilingual_megatron.pipeline.stages.sampling.tools.build_hq_first_token_plan import (
+    _allocate_with_bounds,
+    build_plan,
+)
 
 
 class HqFirstTokenPlanTests(unittest.TestCase):
@@ -28,7 +31,7 @@ class HqFirstTokenPlanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "configs/data_sources").mkdir(parents=True)
-            (root / "configs/pg_language_groupings").mkdir(parents=True)
+            (root / "configs/language_groupings").mkdir(parents=True)
             (root / "availability").mkdir()
             (root / "reports/data_prep").mkdir(parents=True)
 
@@ -41,7 +44,7 @@ class HqFirstTokenPlanTests(unittest.TestCase):
                     },
                 }
             }
-            (root / "configs/pg_language_groupings/test.json").write_text(json.dumps(language_map), encoding="utf-8")
+            (root / "configs/language_groupings/test.json").write_text(json.dumps(language_map), encoding="utf-8")
 
             with (root / "availability/fineweb.csv").open("w", encoding="utf-8", newline="") as handle:
                 writer = csv.DictWriter(handle, fieldnames=["subset", "split", "documents", "words"])
@@ -122,7 +125,7 @@ class HqFirstTokenPlanTests(unittest.TestCase):
                 "blend_id": "test",
                 "source_inventory": "configs/data_sources/source_inventory.json",
                 "source_policy": "configs/data_sources/policy.json",
-                "language_set": {"base_language_map": "configs/pg_language_groupings/test.json", "extra_languages": []},
+                "language_set": {"base_language_map": "configs/language_groupings/test.json", "extra_languages": []},
                 "target": {"unit": "tokens", "total_tokens": 100, "min_tokens_per_language": 20, "max_language_share": 0.8},
                 "language_policy": {
                     "allocation": "alpha_smoothing",
@@ -164,11 +167,11 @@ class HqFirstTokenPlanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "configs/data_sources").mkdir(parents=True)
-            (root / "configs/pg_language_groupings").mkdir(parents=True)
+            (root / "configs/language_groupings").mkdir(parents=True)
             (root / "availability").mkdir()
 
             language_map = {"0": {"languages": ["aaa_Latn"], "metadata": {}}}
-            (root / "configs/pg_language_groupings/test.json").write_text(json.dumps(language_map), encoding="utf-8")
+            (root / "configs/language_groupings/test.json").write_text(json.dumps(language_map), encoding="utf-8")
             availability = {
                 "rows": [
                     {"source_id": "fineweb2", "language": "aaa_Latn", "available_words": 1000},
@@ -221,7 +224,7 @@ class HqFirstTokenPlanTests(unittest.TestCase):
                 "blend_id": "test",
                 "source_inventory": "configs/data_sources/source_inventory.json",
                 "source_policy": "configs/data_sources/policy.json",
-                "language_set": {"base_language_map": "configs/pg_language_groupings/test.json", "extra_languages": []},
+                "language_set": {"base_language_map": "configs/language_groupings/test.json", "extra_languages": []},
                 "target": {"unit": "tokens", "total_tokens": 100, "min_tokens_per_language": 0, "max_language_share": 1.0},
                 "language_policy": {
                     "allocation": "alpha_smoothing",
@@ -252,10 +255,10 @@ class HqFirstTokenPlanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "configs/data_sources").mkdir(parents=True)
-            (root / "configs/pg_language_groupings").mkdir(parents=True)
+            (root / "configs/language_groupings").mkdir(parents=True)
 
             language_map = {"0": {"languages": ["aaa_Latn"], "metadata": {}}}
-            (root / "configs/pg_language_groupings/test.json").write_text(json.dumps(language_map), encoding="utf-8")
+            (root / "configs/language_groupings/test.json").write_text(json.dumps(language_map), encoding="utf-8")
             inventory = {
                 "schema_version": 1,
                 "sources": {
@@ -291,7 +294,7 @@ class HqFirstTokenPlanTests(unittest.TestCase):
                 "blend_id": "test",
                 "source_inventory": "configs/data_sources/source_inventory.json",
                 "source_policy": "configs/data_sources/policy.json",
-                "language_set": {"base_language_map": "configs/pg_language_groupings/test.json", "extra_languages": []},
+                "language_set": {"base_language_map": "configs/language_groupings/test.json", "extra_languages": []},
                 "target": {"unit": "tokens", "total_tokens": 100, "min_tokens_per_language": 0, "max_language_share": 1.0},
                 "language_policy": {"allocation": "alpha_smoothing", "alpha": 0.3, "availability_proxy": "exact_tokens"},
                 "source_selection": {
