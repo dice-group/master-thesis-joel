@@ -71,7 +71,7 @@ Decision:
   `L200 core + cmn_Hani capability extension`.
 - Keep all current 200 languages because weak languages such as `zsm_Arab`,
   `tuk_Arab`, and `rmy_Cyrl` are useful low-resource stress tests.
-- Do not silently edit `configs/pg_language_groupings/200_languages_grouping.json`.
+- Do not silently edit `configs/language_groupings/200_languages_grouping.json`.
 - If a strict 200-language training run is later required, handle Chinese as an
   explicit ablation or replacement decision, not as part of this search pass.
 

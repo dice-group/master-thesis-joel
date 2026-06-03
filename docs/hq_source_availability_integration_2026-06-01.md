@@ -7,8 +7,8 @@ have concrete availability rows instead of only prose scale notes.
 
 ## Artifacts
 
-- `data_prep/source_availability/hq_source_availability.json`
-- `data_prep/source_availability/hq_source_availability.tsv`
+- `configs/data_sources/hq_source_availability.json`
+- `configs/data_sources/hq_source_availability.tsv`
 - `reports/data_prep/l201_hq_stem_alpha03_10b_plan.json`
 - `reports/data_prep/l201_hq_stem_alpha03_10b_plan.tsv`
 - `reports/data_prep/l201_hq_stem_alpha03_10b_language_quotas.tsv`

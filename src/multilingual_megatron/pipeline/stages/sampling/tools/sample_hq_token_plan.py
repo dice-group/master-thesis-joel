@@ -12,6 +12,7 @@ import os
 import random
 import shutil
 import sys
+import time
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -88,6 +89,25 @@ def _load_dataset_stream(source_id: str, language: str):
             streaming=True,
         )
     raise NotImplementedError(f"No sampling adapter for source_id={source_id}")
+
+
+def _is_transient_dataset_error(exc: Exception) -> bool:
+    message = str(exc).lower()
+    return any(marker in message for marker in ("500 server error", "502 bad gateway", "503 service unavailable", "504 gateway"))
+
+
+def _load_dataset_stream_with_retries(source_id: str, language: str, attempts: int, sleep_seconds: float):
+    last_error: Exception | None = None
+    for attempt in range(max(1, attempts)):
+        try:
+            return _load_dataset_stream(source_id, language)
+        except Exception as exc:
+            last_error = exc
+            if attempt + 1 >= max(1, attempts) or not _is_transient_dataset_error(exc):
+                raise
+            time.sleep(max(0.0, sleep_seconds))
+    assert last_error is not None
+    raise last_error
 
 
 def _is_pending_gated_access(exc: Exception) -> bool:
@@ -198,6 +218,8 @@ def main() -> int:
     parser.add_argument("--max-upsample-cache-documents", type=int, default=1_000_000)
     parser.add_argument("--max-upsample-cache-estimated-tokens", type=int, default=250_000_000)
     parser.add_argument("--include-gated", action="store_true")
+    parser.add_argument("--dataset-load-retries", type=int, default=3)
+    parser.add_argument("--dataset-load-retry-sleep-seconds", type=float, default=5.0)
     parser.add_argument("--languages", default="", help="Optional comma-separated language filter for debugging.")
     parser.add_argument("--source-ids", default="", help="Optional comma-separated source-id filter for debugging.")
     parser.add_argument("--max-plan-rows", type=int, default=0, help="Optional cap on sampled positive plan rows.")
@@ -278,7 +300,12 @@ def main() -> int:
                 continue
 
             try:
-                stream = _load_dataset_stream(source_id, language)
+                stream = _load_dataset_stream_with_retries(
+                    source_id,
+                    language,
+                    attempts=args.dataset_load_retries,
+                    sleep_seconds=args.dataset_load_retry_sleep_seconds,
+                )
                 for example in stream:
                     scanned_docs += 1
                     if scanned_docs > args.max_scan_documents_per_row:

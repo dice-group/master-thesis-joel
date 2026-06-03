@@ -13,7 +13,7 @@ For each L200 language:
 ```
 
 The active language set is
-`configs/pg_language_groupings/200_languages_grouping.json`. It contains 200
+`configs/language_groupings/200_languages_grouping.json`. It contains 200
 language-script IDs. Every one has a FineWeb2 train row in
 `data_prep/base_data/fineweb2-language-distribution.csv`, so FineWeb2 is a
 guaranteed coverage floor. It is not the target quality level.
@@ -145,7 +145,7 @@ Do not mix these into base pretraining. Keep them for Stage 4.
 
 ## Collection Order
 
-1. Freeze the L200 list from `configs/pg_language_groupings/200_languages_grouping.json`.
+1. Freeze the L200 list from `configs/language_groupings/200_languages_grouping.json`.
 2. For every source in `configs/data_sources/source_inventory.json`, record
    access/license status and whether data can be used for thesis training.
 3. Build availability adapters for:

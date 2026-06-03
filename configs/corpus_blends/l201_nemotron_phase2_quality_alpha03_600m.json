@@ -5,7 +5,7 @@
   "source_inventory": "configs/data_sources/source_inventory.json",
   "source_policy": "configs/data_sources/l200_hq_source_policy.json",
   "source_availability_files": [
-    "data_prep/source_availability/hq_source_availability.json"
+    "configs/data_sources/hq_source_availability.json"
   ],
   "language_set": {
     "base_language_map": "configs/language_groupings/200_languages_grouping.json",

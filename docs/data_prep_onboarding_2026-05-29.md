@@ -80,7 +80,7 @@ python3 pipeline_tools/build_corpus_manifest.py \
   --source-inventory configs/data_sources/source_inventory.json \
   --corpus-blend configs/corpus_blends/fixture_capability_anchor_4lang.json \
   --availability-json /tmp/mbs_fixture_availability.json \
-  --language-map configs/pg_language_groupings/bridge_smoke_4lang.json \
+  --language-map configs/language_groupings/bridge_smoke_4lang.json \
   --output-json /tmp/mbs_fixture_corpus_manifest.json \
   --output-plan-tsv /tmp/mbs_fixture_sampling_plan.tsv
 
@@ -104,19 +104,19 @@ Result: 32 emitted fixture documents, 4 languages, 2 sources, audit pass.
 The `thesis_fw2_data_prep.json` profile family references language maps and
 metadata that are not checked in:
 
-- `configs/pg_language_groupings/thesis_fw2_k001.json`
-- `configs/pg_language_groupings/thesis_fw2_k016.json`
-- `configs/pg_language_groupings/thesis_fw2_k050.json`
-- `configs/pg_language_groupings/thesis_fw2_k200.json`
-- `configs/pg_language_groupings/thesis_fw2_language_sets.tsv`
+- `configs/language_groupings/thesis_fw2_k001.json`
+- `configs/language_groupings/thesis_fw2_k016.json`
+- `configs/language_groupings/thesis_fw2_k050.json`
+- `configs/language_groupings/thesis_fw2_k200.json`
+- `configs/language_groupings/thesis_fw2_language_sets.tsv`
 
 Only these language maps are currently present:
 
-- `configs/pg_language_groupings/bridge_smoke_4lang.json`
-- `configs/pg_language_groupings/12_languages_grouping.json`
-- `configs/pg_language_groupings/72_languages_grouping.json`
-- `configs/pg_language_groupings/200_languages_grouping.json`
-- `configs/pg_language_groupings/empty_grouping.json`
+- `configs/language_groupings/bridge_smoke_4lang.json`
+- `configs/language_groupings/12_languages_grouping.json`
+- `configs/language_groupings/72_languages_grouping.json`
+- `configs/language_groupings/200_languages_grouping.json`
+- `configs/language_groupings/empty_grouping.json`
 
 The full pipeline dry-run currently fails in this local sandbox before stage
 planning because profile runtime env points `TMPDIR` to
@@ -148,13 +148,13 @@ select those labels. For source inventory and availability reports, it should
 prefer an explicit exclusion policy for `_removed` and `und_*`, while optionally
 preserving them in audit-only outputs.
 
-Using the checked-in `configs/pg_language_groupings/200_languages_grouping.json`
+Using the checked-in `configs/language_groupings/200_languages_grouping.json`
 with the current alpha-smoothed FineWeb2 planner:
 
 ```bash
 python3 pipeline_tools/build_fineweb_sampling_plan.py \
   --availability-csv data_prep/base_data/fineweb2-language-distribution.csv \
-  --language-map configs/pg_language_groupings/200_languages_grouping.json \
+  --language-map configs/language_groupings/200_languages_grouping.json \
   --target-docs-per-language 12000 \
   --fairness-policy alpha_smoothing \
   --alpha 0.3 \

@@ -254,8 +254,8 @@ def _write_tsv(path: Path, rows: list[dict[str, Any]]) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build accepted HQ source availability rows.")
     parser.add_argument("--repo-root", default=".")
-    parser.add_argument("--output-json", default="data_prep/source_availability/hq_source_availability.json")
-    parser.add_argument("--output-tsv", default="data_prep/source_availability/hq_source_availability.tsv")
+    parser.add_argument("--output-json", default="configs/data_sources/hq_source_availability.json")
+    parser.add_argument("--output-tsv", default="configs/data_sources/hq_source_availability.tsv")
     args = parser.parse_args()
 
     repo_root = Path(args.repo_root).resolve()
