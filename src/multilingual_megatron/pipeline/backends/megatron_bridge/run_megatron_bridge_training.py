@@ -57,22 +57,27 @@ def _prepend_bridge_venv_cuda_libs(env: dict[str, str], bridge_root: Path) -> No
 
 
 def _prepare_pybind11_shim(output_dir: Path, env: dict[str, str]) -> Path | None:
-    """Provide the small ``python -m pybind11 --includes`` surface Megatron needs.
+    """Provide the small pybind11/python-config surface Megatron needs.
 
     The Otus ``merlin`` environment has torch and the pybind11 headers bundled
     under torch, but it does not install the pybind11 Python package. Megatron
-    Core's dataset helper Makefile shells out to ``python -m pybind11
-    --includes``; this runtime shim keeps that compile step working without
-    mutating the cluster environment.
+    Core's dataset helper Makefile shells out to ``python3 -m pybind11
+    --includes`` and ``python3-config --extension-suffix``; this runtime shim
+    keeps that compile step on the active interpreter without mutating the
+    environment.
     """
     if str(env.get("PROOF_ENABLE_PYBIND11_SHIM", "")).strip() != "1":
         return None
 
     shim_root = output_dir / "runtime_shims"
+    bin_dir = shim_root / "bin"
     package_dir = shim_root / "pybind11"
+    bin_dir.mkdir(parents=True, exist_ok=True)
     package_dir.mkdir(parents=True, exist_ok=True)
     init_py = package_dir / "__init__.py"
     main_py = package_dir / "__main__.py"
+    python3 = bin_dir / "python3"
+    python_config = bin_dir / "python3-config"
     init_py.write_text(
         "\n".join(
             [
@@ -102,6 +107,40 @@ def _prepare_pybind11_shim(output_dir: Path, env: dict[str, str]) -> Path | None
         ),
         encoding="utf-8",
     )
+    python_config.write_text(
+        "\n".join(
+            [
+                f"#!{sys.executable}",
+                "import sys",
+                "import sysconfig",
+                "",
+                "args = set(sys.argv[1:])",
+                "if '--extension-suffix' in args:",
+                "    print(sysconfig.get_config_var('EXT_SUFFIX') or '')",
+                "elif '--includes' in args:",
+                "    include = sysconfig.get_paths().get('include', '')",
+                "    platinclude = sysconfig.get_paths().get('platinclude', include)",
+                "    print(' '.join(f'-I{path}' for path in dict.fromkeys([include, platinclude]) if path))",
+                "else:",
+                "    raise SystemExit('unsupported python3-config shim invocation')",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    python3.write_text(
+        "\n".join(
+            [
+                "#!/usr/bin/env sh",
+                f"exec {shlex.quote(sys.executable)} \"$@\"",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    python3.chmod(0o755)
+    python_config.chmod(0o755)
+    env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
     return shim_root
 
 
@@ -153,6 +192,8 @@ def _blend_value(manifest: dict) -> list[object]:
     prefixes = [str(item) for item in manifest.get("prefixes", []) if str(item).strip()]
     if not prefixes:
         raise SystemExit("Megatron data manifest has no prefixes.")
+    if len(prefixes) == 1:
+        return [prefixes, None]
     weights = manifest.get("weights")
     if isinstance(weights, list) and weights:
         return [prefixes, [float(item) for item in weights]]

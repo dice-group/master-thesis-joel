@@ -18,15 +18,16 @@ if str(SRC_ROOT) not in sys.path:
 
 
 class RecordingExecutor:
-    def __init__(self, *, complete: bool = False) -> None:
+    def __init__(self, *, complete: bool = False, metrics_by_mbs: dict[int, dict[str, float]] | None = None) -> None:
         self.complete = complete
+        self.metrics_by_mbs = metrics_by_mbs or {}
         self.calls: list[tuple[list[str], dict[str, str], bool, Path]] = []
         self.batch_calls: list[list[tuple[list[str], dict[str, str], Path]]] = []
 
     def run(self, cmd: list[str], env: dict[str, str], dry_run: bool, log_path: Path) -> None:
         self.calls.append((list(cmd), dict(env), dry_run, log_path))
         if self.complete and not dry_run:
-            self._complete_from_cmd(cmd)
+            self._complete_from_cmd(cmd, log_path)
 
     def run_batch(self, jobs, dry_run: bool) -> None:
         jobs = [(list(cmd), dict(env), Path(log_path)) for cmd, env, log_path in jobs]
@@ -34,11 +35,12 @@ class RecordingExecutor:
         for cmd, env, log_path in jobs:
             self.run(cmd, env, dry_run, log_path)
 
-    def _complete_from_cmd(self, cmd: list[str]) -> None:
+    def _complete_from_cmd(self, cmd: list[str], log_path: Path) -> None:
         output_dir = Path(cmd[cmd.index("--output-dir") + 1])
         output_dir.mkdir(parents=True, exist_ok=True)
         train_iters = int(cmd[cmd.index("--train-iters") + 1])
         global_batch = int(cmd[cmd.index("--global-batch-size") + 1])
+        micro_batch = int(cmd[cmd.index("--micro-batch-size") + 1])
         seq_length = int(cmd[cmd.index("--seq-length") + 1])
         (output_dir / "train_results.json").write_text(
             json.dumps(
@@ -59,6 +61,27 @@ class RecordingExecutor:
             encoding="utf-8",
         )
         (output_dir / ".training_complete").write_text("ok\n", encoding="utf-8")
+        metrics = self.metrics_by_mbs.get(micro_batch, {})
+        if metrics:
+            tokens_per_second = float(metrics.get("tokens_per_second", 1000.0))
+            model_tflops = float(metrics.get("model_tflops", 0.0))
+            allocated = float(metrics.get("allocated_gb", 10.0))
+            reserved = float(metrics.get("reserved_gb", allocated))
+            step_ms = 1000.0 * global_batch * seq_length / tokens_per_second
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            lines = []
+            for step in range(1, train_iters + 1):
+                lines.append(
+                    f"iteration {step}/ {train_iters} | elapsed time per iteration (ms): {step_ms:.3f} | "
+                    f"global batch size: {global_batch}"
+                )
+                lines.append(
+                    f"mem-max-allocated-gigabytes: {allocated:.3f} | "
+                    f"mem-max-reserved-gigabytes: {reserved:.3f}"
+                )
+                if model_tflops > 0:
+                    lines.append(f"GPU utilization: {model_tflops:.2f}MODEL_TFLOP/s/GPU")
+            log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def _write_tokenized_index(root: Path) -> None:
@@ -121,6 +144,55 @@ def _ctx(root: Path, *, runs: list[dict], dry_run: bool, executor: RecordingExec
 
 
 class TrainingPipelineTest(unittest.TestCase):
+    def test_calibration_candidate_generation_filters_illegal_mbs(self) -> None:
+        from multilingual_megatron.pipeline.stages.training.calibration import (
+            TrainingCalibrationSettings,
+            candidate_micro_batch_sizes,
+        )
+
+        candidates = candidate_micro_batch_sizes(
+            settings=TrainingCalibrationSettings(candidate_micro_batch_sizes=(1, 2, 3, 4, 8, 16)),
+            base_micro_batch_size=1,
+            global_batch_size=8,
+        )
+
+        self.assertEqual(candidates, [1, 2, 4, 8])
+
+    def test_calibration_selector_prefers_largest_when_smaller_not_clearly_better(self) -> None:
+        from multilingual_megatron.pipeline.stages.training.calibration import select_calibration_candidate
+
+        selected = select_calibration_candidate(
+            [
+                {"selectable": True, "micro_batch_size": 2, "median_tokens_per_second": 1000.0},
+                {"selectable": True, "micro_batch_size": 4, "median_tokens_per_second": 980.0},
+            ],
+            throughput_drop_threshold=0.03,
+        )
+
+        self.assertIsNotNone(selected)
+        self.assertEqual(selected["micro_batch_size"], 4)
+        self.assertEqual(selected["selection_rationale"], "largest_stable")
+
+    def test_calibration_selector_uses_smaller_when_clearly_faster(self) -> None:
+        from multilingual_megatron.pipeline.stages.training.calibration import select_calibration_candidate
+
+        selected = select_calibration_candidate(
+            [
+                {"selectable": True, "micro_batch_size": 2, "median_tokens_per_second": 1050.0},
+                {"selectable": True, "micro_batch_size": 4, "median_tokens_per_second": 1000.0},
+            ],
+            throughput_drop_threshold=0.03,
+        )
+
+        self.assertIsNotNone(selected)
+        self.assertEqual(selected["micro_batch_size"], 2)
+        self.assertEqual(selected["selection_rationale"], "smaller_faster_by_threshold")
+
+    def test_calibration_oom_detector_matches_torch_out_of_memory_error(self) -> None:
+        from multilingual_megatron.pipeline.stages.training.calibration import _is_oom
+
+        self.assertTrue(_is_oom("torch.OutOfMemoryError: CUDA allocation failed"))
+
     def test_command_builder_resolves_tokenized_manifest_entry(self) -> None:
         from multilingual_megatron.pipeline.stages.training.planner import build_training_cmd
 
@@ -130,7 +202,7 @@ class TrainingPipelineTest(unittest.TestCase):
             _write_tokenized_index(tokenized_dir)
             cmd, env = build_training_cmd(
                 repo_root=REPO_ROOT,
-                env={"BASE": "1"},
+                env={"BASE": "1", "PYTHON_EXECUTABLE": "/opt/test-python"},
                 output_dir=root / "run",
                 run_cfg={"id": "run_a", "tokenizer_id": "tok_a"},
                 common={
@@ -147,6 +219,8 @@ class TrainingPipelineTest(unittest.TestCase):
             )
 
         self.assertEqual(env["BASE"], "1")
+        self.assertEqual(cmd[0], "/opt/test-python")
+        self.assertEqual(cmd[cmd.index("--python-executable") + 1], "/opt/test-python")
         joined = " ".join(cmd)
         self.assertIn("--data-manifest", cmd)
         self.assertIn("tok_a/megatron_data_manifest.json", joined)
@@ -231,9 +305,51 @@ class TrainingPipelineTest(unittest.TestCase):
             subset = json.loads(subset_path.read_text())
             self.assertEqual(subset_path, output_dir / "megatron_data_manifest.training_subset.json")
             self.assertEqual(subset["prefixes"], ["a"])
-            self.assertEqual(subset["weights"], [1.0])
+            self.assertIsNone(subset["weights"])
             self.assertEqual(subset["languages"], ["lang_a"])
             self.assertEqual(subset["bounded_max_prefixes"], 1)
+
+    def test_data_manifest_single_prefix_prefers_combined_partition_prefix(self) -> None:
+        from multilingual_megatron.pipeline.stages.training.planner import build_training_cmd
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tokenized_dir = root / "tokenized"
+            _write_tokenized_index(tokenized_dir)
+            manifest_path = tokenized_dir / "tok_a" / "megatron_data_manifest.json"
+            manifest_path.parent.mkdir(parents=True, exist_ok=True)
+            partition_prefix = str(manifest_path.parent / "lang_a_0_text_document")
+            combined_prefix = str(manifest_path.parent / "lang_a_text_document")
+            Path(f"{combined_prefix}.bin").write_text("", encoding="utf-8")
+            Path(f"{combined_prefix}.idx").write_text("", encoding="utf-8")
+            manifest_path.write_text(
+                json.dumps(
+                    {
+                        "format": "megatron_gpt",
+                        "prefixes": [partition_prefix],
+                        "weights": [1.0],
+                        "prefixes_by_language": {"lang_a": [partition_prefix]},
+                        "documents_per_language": {"lang_a": 2},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            output_dir = root / "run"
+            cmd, _env = build_training_cmd(
+                repo_root=REPO_ROOT,
+                env={},
+                output_dir=output_dir,
+                run_cfg={"id": "run_a", "tokenizer_id": "tok_a", "data_manifest_max_prefixes": 1},
+                common={"backend": "megatron_bridge", "dataset": "llm-pretrain"},
+                language_map_path=root / "language_map.json",
+                tokenized_path=tokenized_dir,
+                run_name="run-a",
+            )
+            subset = json.loads(Path(cmd[cmd.index("--data-manifest") + 1]).read_text())
+
+            self.assertEqual(subset["prefixes"], [combined_prefix])
+            self.assertEqual(subset["prefixes_by_language"], {"lang_a": [combined_prefix]})
+            self.assertIsNone(subset["weights"])
 
     def test_stage_dry_run_batches_multiple_runs_and_writes_command_plans(self) -> None:
         from multilingual_megatron.pipeline.stages.training.train_stage import stage_train
@@ -278,6 +394,49 @@ class TrainingPipelineTest(unittest.TestCase):
             self.assertEqual(aggregate["runs"]["run_a"]["status"], "complete")
             self.assertTrue((root / "runs" / "_check.json").exists())
 
+    def test_stage_calibrates_then_trains_with_selected_micro_batch(self) -> None:
+        from multilingual_megatron.pipeline.stages.training.train_stage import stage_train
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            executor = RecordingExecutor(
+                complete=True,
+                metrics_by_mbs={
+                    2: {"tokens_per_second": 1000.0, "allocated_gb": 20.0, "reserved_gb": 24.0},
+                    4: {"tokens_per_second": 1100.0, "allocated_gb": 28.0, "reserved_gb": 32.0},
+                },
+            )
+            ctx = _ctx(
+                root,
+                runs=[{"id": "run_a", "tokenizer_id": "tok_a"}],
+                dry_run=False,
+                executor=executor,
+            )
+            ctx.train_cfg["calibration"] = {
+                "enabled": True,
+                "mode": "calibrate_then_train",
+                "candidate_micro_batch_sizes": [2, 4],
+                "probe_train_iters": 4,
+                "warmup_iters": 1,
+                "gpu_memory_total_gb": 80,
+            }
+            stage_train(ctx)
+
+            final_calls = [
+                cmd
+                for cmd, _env, _dry_run, _log_path in executor.calls
+                if Path(cmd[cmd.index("--output-dir") + 1]) == root / "runs" / "run_a"
+            ]
+            self.assertEqual(len(final_calls), 1)
+            self.assertEqual(final_calls[0][final_calls[0].index("--micro-batch-size") + 1], "4")
+
+            calibration = json.loads((root / "runs" / "run_a" / "training_calibration.json").read_text())
+            run_manifest = json.loads((root / "runs" / "run_a" / "training_run_manifest.json").read_text())
+            aggregate = json.loads((root / "runs" / "training_calibrations.json").read_text())
+            self.assertEqual(calibration["selected_candidate"]["micro_batch_size"], 4)
+            self.assertEqual(run_manifest["metadata"]["micro_batch_size"], 4)
+            self.assertEqual(aggregate["runs"]["run_a"]["selected_candidate"]["micro_batch_size"], 4)
+
     def test_bridge_wrapper_failure_artifacts_do_not_mark_complete(self) -> None:
         from multilingual_megatron.pipeline.backends.megatron_bridge.run_megatron_bridge_training import (
             _write_wrapper_artifacts,
@@ -306,6 +465,32 @@ class TrainingPipelineTest(unittest.TestCase):
             self.assertEqual(results["return_code"], 7)
             self.assertEqual(results["num_input_tokens_seen"], 2 * 4 * 128)
             self.assertFalse((root / ".training_complete").exists())
+
+    def test_bridge_pybind11_shim_adds_python3_config(self) -> None:
+        from multilingual_megatron.pipeline.backends.megatron_bridge.run_megatron_bridge_training import (
+            _prepare_pybind11_shim,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = {"PROOF_ENABLE_PYBIND11_SHIM": "1", "PATH": "/usr/bin"}
+            shim_root = _prepare_pybind11_shim(root, env)
+
+            self.assertEqual(shim_root, root / "runtime_shims")
+            self.assertTrue((root / "runtime_shims" / "pybind11" / "__main__.py").exists())
+            python3 = root / "runtime_shims" / "bin" / "python3"
+            self.assertTrue(python3.exists())
+            self.assertTrue(python3.stat().st_mode & 0o111)
+            python_config = root / "runtime_shims" / "bin" / "python3-config"
+            self.assertTrue(python_config.exists())
+            self.assertTrue(env["PATH"].startswith(str(root / "runtime_shims" / "bin")))
+
+    def test_bridge_blend_value_uses_single_prefix_fast_path(self) -> None:
+        from multilingual_megatron.pipeline.backends.megatron_bridge.run_megatron_bridge_training import (
+            _blend_value,
+        )
+
+        self.assertEqual(_blend_value({"prefixes": ["a"], "weights": [1.0]}), [["a"], None])
 
 
 if __name__ == "__main__":
