@@ -14,6 +14,22 @@ For source-level recommendations and candidate datasets, read
 For the concrete implementation sequence, read
 `docs/dataset_construction_plan.md`.
 
+For the Qwen, Nemotron, and DeepSeek data-technique synthesis behind the current
+source priorities, read
+`docs/data_sota_techniques_qwen_nemotron_deepseek_2026-05-29.md`.
+
+For the current fixed 200-language HQ-first collection policy, read
+`docs/l200_hq_data_collection_plan_2026-05-29.md`.
+
+For non-English STEM, math, physics, and reasoning source candidates, read
+`docs/non_english_stem_dataset_search_2026-06-01.md`.
+
+For accepted HQ/STEM source availability integration into the L201 planning
+blend, read `docs/hq_source_availability_integration_2026-06-01.md`.
+
+For the Qwen-style 30T/5T two-stage schedule translated to L201 10B scale, read
+`docs/qwen_style_data_schedule_2026-06-01.md`.
+
 This is not the old LoRA-adapter extension setting. The pipeline now needs to
 answer a harder question: which data mixtures and training stages produce strong
 massively multilingual base models while preserving general intelligence,
@@ -170,6 +186,9 @@ Policy:
 
 - prioritize data quality, then language balance
 - cap extreme upsampling
+- cap math/STEM-only HQ sources so they enrich rather than replace general
+  language modeling; the current L201 default uses Nemotron's disclosed Phase 1
+  math + STEM-SFT share (`17.5%`) as the per-language ceiling
 - keep English strong intentionally, but measure and cap accidental dominance
 - compare at least one capability-anchored blend against one multilingual-heavy
   blend before committing to larger runs
@@ -189,6 +208,9 @@ Mixture:
 Policy:
 
 - keep this as a distinct higher-quality stage
+- use a separate refinement release when mimicking frontier training; the
+  current L201 Nemotron-style plan uses a `94%` foundation / `6%` quality split
+  and raises the math/STEM per-language ceiling to `34.8%` only in Phase 2
 - track domain shares separately from language shares
 - avoid benchmark contamination aggressively
 
