@@ -18,6 +18,22 @@ class HqTokenSamplerTests(unittest.TestCase):
 
         self.assertEqual([row["source_id"] for row in ordered], ["fineweb2_hq", "arabicweb24", "fineweb2"])
 
+    def test_order_rows_for_sampling_shuffles_within_equal_priority_tier(self) -> None:
+        rows = [
+            {"language": "eng_Latn", "source_id": f"source_{index}", "source_class": "hq_reference", "priority": 10}
+            for index in range(8)
+        ]
+
+        ordered_a = sample_hq_token_plan._order_rows_for_sampling(rows, random.Random(1))
+        ordered_b = sample_hq_token_plan._order_rows_for_sampling(rows, random.Random(2))
+
+        source_ids_a = [row["source_id"] for row in ordered_a]
+        source_ids_b = [row["source_id"] for row in ordered_b]
+        self.assertCountEqual(source_ids_a, [row["source_id"] for row in rows])
+        self.assertCountEqual(source_ids_b, [row["source_id"] for row in rows])
+        self.assertNotEqual(source_ids_a, [row["source_id"] for row in rows])
+        self.assertNotEqual(source_ids_a, source_ids_b)
+
     def test_load_dataset_stream_retries_transient_errors(self) -> None:
         calls = 0
 

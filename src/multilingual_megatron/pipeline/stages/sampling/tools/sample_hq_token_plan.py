@@ -31,6 +31,10 @@ OCCIGLOT_TO_L201 = {
 }
 
 
+_DEFAULT_PRIORITY = 999999
+_FINEWEB2_FALLBACK_SOURCE_CLASS = "fineweb2_fallback"
+
+
 def _load_json(path: Path) -> dict[str, Any]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
@@ -177,20 +181,27 @@ def _scale_rows(plan: dict[str, Any], total_estimated_tokens: int, min_row_token
 
 
 def _priority_value(row: dict[str, Any]) -> int:
-    value = row.get("priority", 999999)
+    value = row.get("priority", _DEFAULT_PRIORITY)
     try:
         return int(float(value))
     except (TypeError, ValueError):
-        return 999999
+        return _DEFAULT_PRIORITY
 
 
 def _sampling_priority_key(row: dict[str, Any]) -> tuple[int, int]:
     source_class = str(row.get("source_class", ""))
-    fallback_rank = 1 if source_class == "fineweb2_fallback" else 0
+    fallback_rank = 1 if source_class == _FINEWEB2_FALLBACK_SOURCE_CLASS else 0
     return (fallback_rank, _priority_value(row))
 
 
 def _order_rows_for_sampling(rows: list[dict[str, Any]], rng: random.Random) -> list[dict[str, Any]]:
+    """Order rows for global-dedup sampling while preserving tier diversity.
+
+    Lower numeric priority wins. FineWeb2 fallback rows are always sampled after
+    HQ and other non-fallback rows, so overlapping fallback text cannot claim
+    seen_hashes before a higher-quality source. Python's stable sort preserves
+    the seeded shuffle order within equivalent priority tiers.
+    """
     ordered = list(rows)
     rng.shuffle(ordered)
     ordered.sort(key=_sampling_priority_key)
