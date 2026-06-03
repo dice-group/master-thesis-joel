@@ -44,6 +44,7 @@ def _pipeline_env() -> dict[str, str]:
 
 FAILURE_PATTERNS = [
     ("cuda_launch", re.compile(r"Megatron requires CUDA|cuda_available[\"']?\s*:\s*false|cuda_device_count[\"']?\s*:\s*0", re.IGNORECASE)),
+    ("cuda_runtime_mismatch", re.compile(r"bad_cuda13_runtime|libcudart\.so\.13|CUDA/13[^\\n]*libcudart|libcudart[^\\n]*CUDA/13", re.IGNORECASE)),
     ("invalid_parallelism", re.compile(r"num_moe_experts.*must be divisible|expert.*parallel.*size.*not.*divide|experts.*not divisible by.*ranks|expert_model_parallel_size.*invalid|virtual_pipeline_model_parallel_size must be specified", re.IGNORECASE)),
     ("triton_cache", re.compile(r"FileNotFoundError.*(?:\.triton/cache|triton_cache)|_permute_kernel\.json|TRITON_CACHE_DIR", re.IGNORECASE)),
     ("nccl", re.compile(r"NCCL error|NCCL WARN|DistBackendError|NCCL_ERROR|ncclInternalError|ncclInvalidArgument", re.IGNORECASE)),
@@ -262,7 +263,9 @@ def _batch_autotune_variants(
     if raw_candidates is None:
         maximum = int(_scale_cfg_value(cfg, "max_micro_batch_size", scale_label, base_gbs))
         raw_candidates = _doubling_candidates(base_mbs, maximum)
-    candidates = sorted({int(item) for item in _as_list(raw_candidates) if int(item) > 0})
+    raw_candidate_values = {int(item) for item in _as_list(raw_candidates) if int(item) > 0}
+    candidate_order = str(cfg.get("candidate_order", "ascending")).strip().lower()
+    candidates = sorted(raw_candidate_values, reverse=candidate_order in {"descending", "high_to_low", "highest_first"})
     if bool(cfg.get("require_divides_global_batch", True)):
         candidates = [mbs for mbs in candidates if mbs <= base_gbs and base_gbs % mbs == 0]
     if not bool(cfg.get("include_smaller_than_base", False)):
@@ -336,6 +339,19 @@ def _effective_num_experts(metadata: dict[str, Any], overrides: list[Any]) -> in
     return _metadata_num_experts(metadata)
 
 
+def _positive_int_override(overrides: list[Any], key: str) -> int | None:
+    raw = _override_value(overrides, key)
+    if raw is None:
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        raise SystemExit(f"{key} override must be a positive integer, got {raw!r}") from None
+    if value < 1:
+        raise SystemExit(f"{key} override must be a positive integer, got {raw!r}")
+    return value
+
+
 def _metadata_with_row_experts(metadata: dict[str, Any], num_experts: int) -> dict[str, Any]:
     row = dict(metadata)
     if row.get("family") == "thesis_switch_moe" and num_experts > 0:
@@ -379,7 +395,7 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
     scales = [str(item) for item in _as_list(stage_cfg.get("scales", []))]
     gpu_counts = [int(item) for item in _as_list(stage_cfg.get("gpus", [1]))]
     gated_scales = {str(item) for item in _as_list(matrix.get("gated_scales", []))}
-    max_gpus_per_node = int(defaults.get("max_gpus_per_node", 8))
+    default_max_gpus_per_node = int(stage_cfg.get("max_gpus_per_node", defaults.get("max_gpus_per_node", 8)))
     rows: list[ProbeRow] = []
     for family in families:
         if family not in ARCHITECTURE_FAMILIES:
@@ -409,7 +425,8 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                         scale_label=scale_label,
                     ):
                         label = _variant_label(variant)
-                        num_nodes, gpus_per_node, nproc_per_node = _gpu_layout(num_gpus, max_gpus_per_node)
+                        variant_max_gpus_per_node = int(variant.get("max_gpus_per_node", default_max_gpus_per_node))
+                        num_nodes, gpus_per_node, nproc_per_node = _gpu_layout(num_gpus, variant_max_gpus_per_node)
                         parallel = _parallelism(matrix, family, scale_label, num_gpus)
                         variant_parallel = variant.get("parallelism")
                         if isinstance(variant_parallel, dict):
@@ -433,6 +450,13 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                                 f"Invalid expert parallelism for {family} {scale_label} on {num_gpus} GPUs: "
                                 f"num_experts={num_experts} is not divisible by ep={parallel['ep']}"
                             )
+                        distopt_instances = _positive_int_override(expert_overrides, "ddp.num_distributed_optimizer_instances")
+                        if distopt_instances and parallel["edp"] % distopt_instances != 0:
+                            raise SystemExit(
+                                f"Invalid distributed optimizer instances for {family} {scale_label} on {num_gpus} GPUs: "
+                                f"expert_data_parallel_size={parallel['edp']} is not divisible by "
+                                f"ddp.num_distributed_optimizer_instances={distopt_instances}"
+                            )
                         train_iters = int(variant.get("train_iters", stage_cfg.get("train_iters", defaults.get("train_iters", 50))))
                         warmup_iters = int(variant.get("warmup_iters", stage_cfg.get("warmup_iters", defaults.get("warmup_iters", 10))))
                         log_interval = int(variant.get("log_interval", stage_cfg.get("log_interval", defaults.get("log_interval", 5))))
@@ -440,7 +464,16 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                         eval_iters = int(variant.get("eval_iters", stage_cfg.get("eval_iters", 0)))
                         seq_length = int(variant.get("seq_length", stage_cfg.get("seq_length", defaults.get("seq_length", 4096))))
                         global_batch_size = int(variant.get("global_batch_size", stage_cfg.get("global_batch_size", defaults.get("global_batch_size", 32))))
-                        micro_batch_size = int(variant.get("micro_batch_size", _micro_batch(matrix, family, scale_label, num_gpus, stage_cfg)))
+                        micro_batch_size = max(1, int(variant.get("micro_batch_size", _micro_batch(matrix, family, scale_label, num_gpus, stage_cfg))))
+                        microbatch_divisor = micro_batch_size * parallel["dp"]
+                        if global_batch_size % microbatch_divisor != 0:
+                            if str(variant.get("_batch_autotune_group", "")).strip():
+                                continue
+                            raise SystemExit(
+                                f"Invalid batch shape for {family} {scale_label} on {num_gpus} GPUs: "
+                                f"global_batch_size={global_batch_size} must be divisible by "
+                                f"micro_batch_size*data_parallel={micro_batch_size}*{parallel['dp']}"
+                            )
                         row_run_id = scaling_run_id(family, scale_label, num_gpus)
                         if label:
                             row_run_id = f"{row_run_id}_{label}"
@@ -478,7 +511,7 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                                 expert_tensor_parallel=parallel["etp"],
                                 expert_data_parallel=parallel["edp"],
                                 global_batch_size=global_batch_size,
-                                micro_batch_size=max(1, micro_batch_size),
+                                micro_batch_size=micro_batch_size,
                                 train_iters=train_iters,
                                 warmup_iters=warmup_iters,
                                 log_interval=log_interval,
@@ -621,6 +654,11 @@ def _materialize_config(
     stage_cfg = _stage_config(matrix, row.stage)
     _apply_env_overrides(runtime_env, stage_cfg.get("env", {}))
     _apply_env_overrides(runtime_env, dict(row.extra_env), row_root=row_root)
+    training_python = str(runtime_env.get("BRIDGE_TRAIN_PYTHON") or runtime_env.get("PYTHON_EXEC") or "").strip()
+    executor_cfg = _resource_override(base_profile, row)
+    conda_env = str(runtime_env.get("CONDA_PREFIX") or runtime_env.get("CONDA_DEFAULT_ENV") or "").strip()
+    if conda_env:
+        executor_cfg["conda_env"] = conda_env
 
     training_overrides = _base_training_overrides(base_profile)
     training_overrides.extend(
@@ -665,10 +703,40 @@ def _materialize_config(
             "micro_batch_size": row.micro_batch_size,
         },
     }
+    training_cfg: dict[str, Any] = {
+        "output_dir": str(row_root / "runs"),
+        "seq_length": row.seq_length,
+        "nproc_per_node": row.nproc_per_node,
+        "nnodes": row.num_nodes,
+        "train": {
+            "train_iters": row.train_iters,
+            "global_batch_size": row.global_batch_size,
+            "micro_batch_size": row.micro_batch_size,
+            "log_interval": row.log_interval,
+            "token_budget_tokens": "",
+        },
+        "eval": {
+            "eval_interval": row.eval_interval,
+            "eval_iters": row.eval_iters,
+        },
+        "overrides": training_overrides,
+        "launch": {
+            "preflight_cuda": row.preflight_cuda,
+            "srun_args": list(row.srun_args),
+            "nsys_profile": row.nsys_profile,
+            "nsys_output_dir": _render_row_template(row.nsys_output_dir, row_root=row_root),
+            "nsys_trace": list(row.nsys_trace),
+            "nsys_extra_args": list(row.nsys_extra_args),
+        },
+        "runs": [run_cfg],
+    }
+    if training_python:
+        training_cfg["python_executable"] = training_python
+
     profile_override = {
         "output_root": str(row_root),
         "logs_dir": str(row_root / "logs"),
-        "executor": _resource_override(base_profile, row),
+        "executor": executor_cfg,
         "runtime": {"env": runtime_env},
         "sample": {
             "output_dir": _stage_output_dir(base_profile, "sample", str(row_root / "sampled")),
@@ -679,33 +747,7 @@ def _materialize_config(
         "tokenization": {
             "output_dir": _stage_output_dir(base_profile, "tokenization", str(row_root / "tokenized_megatron")),
         },
-        "training": {
-            "output_dir": str(row_root / "runs"),
-            "seq_length": row.seq_length,
-            "nproc_per_node": row.nproc_per_node,
-            "nnodes": row.num_nodes,
-            "train": {
-                "train_iters": row.train_iters,
-                "global_batch_size": row.global_batch_size,
-                "micro_batch_size": row.micro_batch_size,
-                "log_interval": row.log_interval,
-                "token_budget_tokens": "",
-            },
-            "eval": {
-                "eval_interval": row.eval_interval,
-                "eval_iters": row.eval_iters,
-            },
-            "overrides": training_overrides,
-            "launch": {
-                "preflight_cuda": row.preflight_cuda,
-                "srun_args": list(row.srun_args),
-                "nsys_profile": row.nsys_profile,
-                "nsys_output_dir": _render_row_template(row.nsys_output_dir, row_root=row_root),
-                "nsys_trace": list(row.nsys_trace),
-                "nsys_extra_args": list(row.nsys_extra_args),
-            },
-            "runs": [run_cfg],
-        },
+        "training": training_cfg,
         "benchmark": {
             "output_dir": str(row_root / "benchmarks"),
         },
@@ -715,6 +757,11 @@ def _materialize_config(
         },
     }
     resolved_profile = _deep_merge(base_profile, profile_override)
+    resolved_runtime = resolved_profile.setdefault("runtime", {}).setdefault("env", {})
+    if isinstance(resolved_runtime, dict):
+        _apply_env_overrides(resolved_runtime, defaults.get("env", {}))
+        _apply_env_overrides(resolved_runtime, stage_cfg.get("env", {}))
+        _apply_env_overrides(resolved_runtime, dict(row.extra_env), row_root=row_root)
     resolved_profile["training"]["runs"] = [run_cfg]
     sweep_config = {
         "schema_version": config.get("schema_version", 1),
@@ -835,6 +882,14 @@ def _summarize(row: ProbeRow, row_root: Path, *, peak_tflops_per_gpu: float) -> 
 
 
 def _latest_slurm_log(row_root: Path) -> Path | None:
+    attempts_root = row_root / "logs" / "attempts"
+    attempt_logs: list[Path] = []
+    if attempts_root.exists():
+        attempt_logs = list(attempts_root.glob("*/stages/train/*/train.slurm.log"))
+        attempt_logs.extend(attempts_root.glob("*/chain/slurm/chain_train.*.slurm.log"))
+    if attempt_logs:
+        return max(attempt_logs, key=lambda path: path.stat().st_mtime)
+
     slurm_root = row_root / "logs" / "chain" / "slurm"
     if not slurm_root.exists():
         return None
@@ -1040,9 +1095,9 @@ def _write_batch_autotune_selection(output_dir: Path, rows: list[dict[str, Any]]
         return min(
             near_best,
             key=lambda row: (
-                _row_float(row, "max_reserved_gb"),
-                int(row.get("micro_batch_size", 0) or 0),
+                -int(row.get("micro_batch_size", 0) or 0),
                 -_row_float(row, "mean_mfu_pct_of_peak"),
+                _row_float(row, "max_reserved_gb"),
             ),
         )
 

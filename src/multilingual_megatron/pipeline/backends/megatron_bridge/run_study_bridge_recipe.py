@@ -188,6 +188,9 @@ _trace_import("install startup shims done")
 _trace_import("import megatron.bridge.training.config begin")
 from megatron.bridge.training.config import ConfigContainer, GPTDatasetConfig, MockGPTDatasetConfig
 _trace_import("import megatron.bridge.training.config done")
+_trace_import("import megatron.bridge.training.mixed_precision begin")
+from megatron.bridge.training.mixed_precision import get_mixed_precision_config
+_trace_import("import megatron.bridge.training.mixed_precision done")
 _trace_import("import megatron.bridge.training.gpt_step begin")
 from megatron.bridge.training.gpt_step import forward_step as gpt_forward_step
 _trace_import("import megatron.bridge.training.gpt_step done")
@@ -402,6 +405,8 @@ def _set_nested_attr(config: ConfigContainer, key: str, value) -> None:
         if isinstance(target, dict):
             target = target[field]
         else:
+            if field == "mixed_precision" and isinstance(getattr(target, field, None), str):
+                setattr(target, field, get_mixed_precision_config(getattr(target, field)))
             target = getattr(target, field)
     leaf = fields[-1]
     if isinstance(target, dict):

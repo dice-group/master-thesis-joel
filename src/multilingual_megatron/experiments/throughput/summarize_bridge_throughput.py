@@ -26,19 +26,32 @@ ITER_MFU_RE = re.compile(r"throughput per GPU \(TFLOP/s/GPU\):\s*(?P<mfu>[0-9.]+
 def _latest_train_logs(logs_root: Path) -> dict[str, Path]:
     train_root = logs_root / "train_runs"
     logs: dict[str, Path] = {}
+    def update(run_id: str, path: Path) -> None:
+        current = logs.get(run_id)
+        if current is None or current.name == "train.log" or path.stat().st_mtime > current.stat().st_mtime:
+            logs[run_id] = path
+
     if train_root.exists():
         for pattern in ("*/*.train.log", "*/*.train.slurm.log"):
             for path in train_root.glob(pattern):
                 run_id = path.parent.name
-                if run_id not in logs or path.stat().st_mtime > logs[run_id].stat().st_mtime:
-                    logs[run_id] = path
+                update(run_id, path)
+    attempts_root = logs_root / "attempts"
+    if attempts_root.exists():
+        for pattern in ("*/stages/train/*/train.log", "*/stages/train/*/train.slurm.log"):
+            for path in attempts_root.glob(pattern):
+                run_id = path.parent.name
+                update(run_id, path)
+        for path in attempts_root.glob("*/chain/slurm/chain_train.*.slurm.log"):
+            stem = path.name.removeprefix("chain_train.").removesuffix(".slurm.log")
+            run_id = stem.rsplit(".", 1)[0]
+            update(run_id, path)
     slurm_root = logs_root / "chain" / "slurm"
     if slurm_root.exists():
         for path in slurm_root.glob("chain_train.*.slurm.log"):
             stem = path.name.removeprefix("chain_train.").removesuffix(".slurm.log")
             run_id = stem.rsplit(".", 1)[0]
-            if run_id not in logs or path.stat().st_mtime > logs[run_id].stat().st_mtime:
-                logs[run_id] = path
+            update(run_id, path)
     return logs
 
 

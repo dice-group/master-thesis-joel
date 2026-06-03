@@ -433,6 +433,8 @@ class SlurmExecutor:
             "FI_",
             "STRAGGLER_",
             "NCCL_",
+            "DEEP_EP_",
+            "NVSHMEM_",
             "NVTE_",
             "TOKENIZERS_",
             "TRANSFORMERS_",

@@ -30,6 +30,146 @@ from pathlib import Path
 from multilingual_megatron.repo import find_repo_root
 
 
+_PYTHON_ENV_CUDA_PACKAGES = (
+    "cuda_runtime",
+    "cuda_cupti",
+    "cuda_nvrtc",
+    "cublas",
+    "cudnn",
+    "nccl",
+    "cusparselt",
+    "cusparse",
+    "cufft",
+    "curand",
+    "cusolver",
+    "cufile",
+    "nvjitlink",
+    "nvshmem",
+    "nvtx",
+)
+_RUNTIME_EXPORT_KEYS = {
+    "PATH",
+    "LD_LIBRARY_PATH",
+    "PYTHONPATH",
+    "PYTHON_EXEC",
+    "PYTHON_EXECUTABLE",
+    "BRIDGE_TRAIN_PYTHON",
+    "CONDA_PREFIX",
+    "CONDA_DEFAULT_ENV",
+    "CUDA_DEVICE_MAX_CONNECTIONS",
+    "CUDA_HOME",
+    "CUDA_PATH",
+    "CUDA_VISIBLE_DEVICES",
+    "MASTER_ADDR",
+    "MASTER_PORT",
+    "NEMO_EXPERIMENTS_DIR",
+    "TRITON_CACHE_DIR",
+    "TRITON_HOME",
+    "PROOF_TRITON_CACHE_PARENT",
+}
+_RUNTIME_EXPORT_PREFIXES = (
+    "BRIDGE_",
+    "FI_",
+    "NCCL_",
+    "DEEP_EP_",
+    "NVSHMEM_",
+    "NVTE_",
+    "OMPI_",
+    "PMI_",
+    "PMIX_",
+    "PROOF_",
+    "PYTORCH_",
+    "UCX_",
+)
+
+
+def _dedupe_paths(entries: list[str]) -> list[str]:
+    deduped: list[str] = []
+    seen: set[str] = set()
+    for entry in entries:
+        value = str(entry).strip()
+        if not value or value in seen:
+            continue
+        seen.add(value)
+        deduped.append(value)
+    return deduped
+
+
+def _prepend_ld_library_path(env: dict[str, str], lib_dirs: list[Path]) -> None:
+    entries = [str(path) for path in lib_dirs if path.is_dir()]
+    existing = str(env.get("LD_LIBRARY_PATH", "")).strip()
+    if existing:
+        entries.extend(existing.split(":"))
+    entries = _dedupe_paths(entries)
+    if entries:
+        env["LD_LIBRARY_PATH"] = ":".join(entries)
+
+
+def _python_prefix_for_executable(python_executable: str, env: dict[str, str]) -> Path | None:
+    executable = str(python_executable).strip()
+    if executable:
+        path = Path(executable)
+        if path.name.startswith("python") and path.parent.name == "bin":
+            return path.parent.parent
+    conda_prefix = str(env.get("CONDA_PREFIX", "")).strip()
+    if conda_prefix:
+        return Path(conda_prefix)
+    if Path(sys.executable).name.startswith("python") and Path(sys.executable).parent.name == "bin":
+        return Path(sys.executable).parent.parent
+    return None
+
+
+def _site_root_version(path: Path) -> tuple[int, ...]:
+    raw = path.parent.name.removeprefix("python")
+    parts: list[int] = []
+    for item in raw.split("."):
+        try:
+            parts.append(int(item))
+        except ValueError:
+            parts.append(0)
+    return tuple(parts)
+
+
+def _python_env_site_roots(prefix: Path) -> list[Path]:
+    roots = [
+        path
+        for path in sorted((prefix / "lib").glob("python*/site-packages"))
+        if path.is_dir()
+    ]
+    if not roots:
+        return []
+    highest = max(_site_root_version(path) for path in roots)
+    return [path for path in roots if _site_root_version(path) == highest]
+
+
+def _prepend_python_env_cuda_libs(env: dict[str, str], python_executable: str) -> list[Path]:
+    """Prefer CUDA and TE libraries bundled with the configured Python env."""
+    if str(env.get("PROOF_PREFER_PYTHON_ENV_CUDA_LIBS", "")).strip() != "1":
+        return []
+
+    prefix = _python_prefix_for_executable(python_executable, env)
+    if prefix is None:
+        return []
+
+    site_roots = _python_env_site_roots(prefix)
+    lib_dirs: list[Path] = []
+    for site_root in site_roots:
+        for package in _PYTHON_ENV_CUDA_PACKAGES:
+            lib_dirs.append(site_root / "nvidia" / package / "lib")
+        lib_dirs.append(site_root / "transformer_engine" / "wheel_lib")
+        lib_dirs.append(site_root / "torch" / "lib")
+        cuda_include = site_root / "nvidia" / "cuda_runtime" / "include"
+        if (cuda_include / "cuda_runtime.h").exists():
+            env.setdefault("NVTE_CUDA_INCLUDE_PATH", str(cuda_include))
+    lib_dirs.append(prefix / "lib")
+
+    _prepend_ld_library_path(env, lib_dirs)
+    env["PROOF_PYTHON_ENV_PREFIX"] = str(prefix)
+    env["CONDA_PREFIX"] = str(prefix)
+    env["CONDA_DEFAULT_ENV"] = prefix.name
+    return [path for path in lib_dirs if path.is_dir()]
+
+
 def _prepend_bridge_venv_cuda_libs(env: dict[str, str], bridge_root: Path) -> None:
     """Prefer CUDA libraries bundled with the Bridge venv."""
     if str(env.get("BRIDGE_PREFER_VENV_CUDA_LIBS", "")).strip() != "1":
@@ -46,14 +186,7 @@ def _prepend_bridge_venv_cuda_libs(env: dict[str, str], bridge_root: Path) -> No
         for path in sorted(lib_root.glob("python*/site-packages/transformer_engine/wheel_lib"))
         if path.is_dir()
     )
-    if not lib_dirs:
-        return
-
-    existing = str(env.get("LD_LIBRARY_PATH", "")).strip()
-    entries = [str(path) for path in lib_dirs]
-    if existing:
-        entries.append(existing)
-    env["LD_LIBRARY_PATH"] = ":".join(entries)
+    _prepend_ld_library_path(env, lib_dirs)
 
 
 def _prepare_pybind11_shim(output_dir: Path, env: dict[str, str]) -> Path | None:
@@ -180,23 +313,12 @@ def _srun_cmd(nnodes: int, extra_args: list[str], inner_cmd: str) -> list[str]:
 
 
 def _export_runtime_env(env: dict[str, str]) -> str:
-    keys = [
-        "PATH",
-        "LD_LIBRARY_PATH",
-        "PYTHONPATH",
-        "PYTHON_EXEC",
-        "CONDA_PREFIX",
-        "CONDA_DEFAULT_ENV",
-        "CUDA_HOME",
-        "CUDA_PATH",
-        "CUDA_VISIBLE_DEVICES",
-        "MASTER_ADDR",
-        "MASTER_PORT",
-        "TRITON_CACHE_DIR",
-        "TRITON_HOME",
-        "PROOF_TRITON_CACHE_PARENT",
-    ]
     exports = []
+    keys = sorted(
+        key
+        for key in env
+        if key in _RUNTIME_EXPORT_KEYS or any(key.startswith(prefix) for prefix in _RUNTIME_EXPORT_PREFIXES)
+    )
     for key in keys:
         value = str(env.get(key, "")).strip()
         if value:
@@ -288,40 +410,86 @@ def _run_cuda_preflight(
 ) -> None:
     script_path = output_dir / "cuda_preflight.py"
     script_path.write_text(
-        "\n".join(
-            [
-                "import json",
-                "import os",
-                "import socket",
-                "import sys",
-                "",
-                "payload = {",
-                "    'host': socket.gethostname(),",
-                "    'argv': sys.argv,",
-                "    'SLURM_PROCID': os.environ.get('SLURM_PROCID', ''),",
-                "    'SLURM_NODEID': os.environ.get('SLURM_NODEID', ''),",
-                "    'SLURM_LOCALID': os.environ.get('SLURM_LOCALID', ''),",
-                "    'CUDA_VISIBLE_DEVICES': os.environ.get('CUDA_VISIBLE_DEVICES', ''),",
-                "    'MASTER_ADDR': os.environ.get('MASTER_ADDR', ''),",
-                "    'MASTER_PORT': os.environ.get('MASTER_PORT', ''),",
-                "}",
-                "try:",
-                "    import torch",
-                "    payload['torch_version'] = torch.__version__",
-                "    payload['cuda_available'] = bool(torch.cuda.is_available())",
-                "    payload['cuda_device_count'] = int(torch.cuda.device_count())",
-                "    payload['cuda_version'] = getattr(torch.version, 'cuda', '')",
-                "    if torch.cuda.is_available():",
-                "        payload['current_device'] = int(torch.cuda.current_device())",
-                "        payload['device_name'] = torch.cuda.get_device_name(torch.cuda.current_device())",
-                "except Exception as exc:",
-                "    payload['exception'] = repr(exc)",
-                "print(json.dumps(payload, sort_keys=True), flush=True)",
-                "if not payload.get('cuda_available') or int(payload.get('cuda_device_count') or 0) < 1:",
-                "    raise SystemExit(42)",
-                "",
-            ]
-        ),
+        """
+import json
+import os
+import socket
+import sys
+from pathlib import Path
+
+
+def _loaded_library_paths() -> list[str]:
+    tokens = (
+        "libcuda",
+        "libcudart",
+        "libcudnn",
+        "libnccl",
+        "libtorch",
+        "transformer_engine",
+    )
+    paths: list[str] = []
+    try:
+        lines = Path("/proc/self/maps").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return paths
+    for line in lines:
+        raw = line.rsplit(" ", 1)[-1].strip()
+        if raw.startswith("/") and any(token in raw for token in tokens):
+            paths.append(raw)
+    return sorted(set(paths))
+
+
+payload = {
+    "host": socket.gethostname(),
+    "argv": sys.argv,
+    "python": sys.executable,
+    "SLURM_PROCID": os.environ.get("SLURM_PROCID", ""),
+    "SLURM_NODEID": os.environ.get("SLURM_NODEID", ""),
+    "SLURM_LOCALID": os.environ.get("SLURM_LOCALID", ""),
+    "CUDA_VISIBLE_DEVICES": os.environ.get("CUDA_VISIBLE_DEVICES", ""),
+    "LD_LIBRARY_PATH": os.environ.get("LD_LIBRARY_PATH", ""),
+    "NVTE_CUDA_INCLUDE_PATH": os.environ.get("NVTE_CUDA_INCLUDE_PATH", ""),
+    "MASTER_ADDR": os.environ.get("MASTER_ADDR", ""),
+    "MASTER_PORT": os.environ.get("MASTER_PORT", ""),
+}
+try:
+    import torch
+
+    payload["torch_version"] = torch.__version__
+    payload["torch_cuda_version"] = getattr(torch.version, "cuda", "")
+    payload["torch_cudnn_version"] = torch.backends.cudnn.version()
+    payload["cuda_available"] = bool(torch.cuda.is_available())
+    payload["cuda_device_count"] = int(torch.cuda.device_count())
+    if torch.cuda.is_available():
+        current = int(torch.cuda.current_device())
+        payload["current_device"] = current
+        payload["device_name"] = torch.cuda.get_device_name(current)
+        payload["device_capability"] = torch.cuda.get_device_capability(current)
+except Exception as exc:
+    payload["torch_exception"] = repr(exc)
+
+try:
+    import transformer_engine
+    import transformer_engine.pytorch
+
+    payload["transformer_engine_version"] = getattr(transformer_engine, "__version__", "")
+    payload["transformer_engine_pytorch_import"] = "ok"
+except Exception as exc:
+    payload["transformer_engine_exception"] = repr(exc)
+
+payload["loaded_libraries"] = _loaded_library_paths()
+payload["bad_cuda13_runtime"] = any(
+    "libcudart.so.13" in path or ("libcudart" in path and "/CUDA/13" in path)
+    for path in payload["loaded_libraries"]
+)
+print(json.dumps(payload, sort_keys=True), flush=True)
+if not payload.get("cuda_available") or int(payload.get("cuda_device_count") or 0) < 1:
+    raise SystemExit(42)
+if payload.get("bad_cuda13_runtime"):
+    raise SystemExit(43)
+if payload.get("transformer_engine_pytorch_import") != "ok":
+    raise SystemExit(44)
+""".lstrip(),
         encoding="utf-8",
     )
     preflight_python = str(args.python_executable) if args.python_executable else sys.executable
@@ -475,6 +643,7 @@ def main() -> int:
         pythonpath_entries.append(existing_pythonpath)
     env["PYTHONPATH"] = ":".join(pythonpath_entries)
     _prepend_bridge_venv_cuda_libs(env, bridge_root)
+    python_env_lib_dirs = _prepend_python_env_cuda_libs(env, str(args.python_executable))
     srun_args = [str(item) for item in args.srun_arg if str(item).strip()]
 
     started = time.time()
@@ -499,6 +668,21 @@ def main() -> int:
                 "nnodes": nnodes,
                 "nproc_per_node": int(args.nproc_per_node),
                 "nsys_profile": bool(args.nsys_profile),
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (output_dir / "runtime_environment.json").write_text(
+        json.dumps(
+            {
+                "python_executable": str(args.python_executable),
+                "python_env_prefix": env.get("PROOF_PYTHON_ENV_PREFIX", ""),
+                "python_env_cuda_lib_dirs": [str(path) for path in python_env_lib_dirs],
+                "ld_library_path": env.get("LD_LIBRARY_PATH", ""),
+                "nvte_cuda_include_path": env.get("NVTE_CUDA_INCLUDE_PATH", ""),
+                "runtime_exports": _export_runtime_env(env).split("; ") if _export_runtime_env(env) else [],
             },
             indent=2,
         )
