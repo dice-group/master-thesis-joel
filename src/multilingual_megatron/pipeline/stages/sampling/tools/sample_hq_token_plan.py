@@ -176,6 +176,27 @@ def _scale_rows(plan: dict[str, Any], total_estimated_tokens: int, min_row_token
     return rows
 
 
+def _priority_value(row: dict[str, Any]) -> int:
+    value = row.get("priority", 999999)
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return 999999
+
+
+def _sampling_priority_key(row: dict[str, Any]) -> tuple[int, int]:
+    source_class = str(row.get("source_class", ""))
+    fallback_rank = 1 if source_class == "fineweb2_fallback" else 0
+    return (fallback_rank, _priority_value(row))
+
+
+def _order_rows_for_sampling(rows: list[dict[str, Any]], rng: random.Random) -> list[dict[str, Any]]:
+    ordered = list(rows)
+    rng.shuffle(ordered)
+    ordered.sort(key=_sampling_priority_key)
+    return ordered
+
+
 def _write_jsonl_row(handle, row: dict[str, Any]) -> None:
     handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
 
@@ -250,7 +271,7 @@ def main() -> int:
     if source_filter:
         rows = [row for row in rows if str(row.get("source_id", "")) in source_filter]
     rng = random.Random(args.seed)
-    rng.shuffle(rows)
+    rows = _order_rows_for_sampling(rows, rng)
     if args.max_plan_rows > 0:
         rows = rows[: args.max_plan_rows]
 
