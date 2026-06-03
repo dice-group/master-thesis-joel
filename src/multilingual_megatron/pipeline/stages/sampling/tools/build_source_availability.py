@@ -145,11 +145,17 @@ def _availability_file_rows(repo_root: Path, source_id: str, cfg: dict[str, Any]
     documents_column = str(cfg.get("availability_documents_column", "documents")).strip() or "documents"
     chars_column = str(cfg.get("availability_chars_column", "")).strip()
     tokens_column = str(cfg.get("availability_tokens_column", "tokens")).strip() or "tokens"
+    bytes_column = str(cfg.get("availability_bytes_column", "available_bytes")).strip()
+    source_id_column = str(cfg.get("availability_source_id_column", "source_id")).strip()
     split_column = str(cfg.get("availability_split_column", "split")).strip()
     split_value = str(cfg.get("availability_split", "")).strip()
 
     rows: list[dict[str, Any]] = []
     for raw in raw_rows:
+        if source_id_column and source_id_column in raw:
+            row_source_id = str(raw.get(source_id_column, "")).strip()
+            if row_source_id and row_source_id != source_id:
+                continue
         if split_value and split_column and str(raw.get(split_column, "")).strip() != split_value:
             continue
         language = (
@@ -162,6 +168,7 @@ def _availability_file_rows(repo_root: Path, source_id: str, cfg: dict[str, Any]
         documents = _as_int(_first_present(raw, [documents_column, "documents", "doc_count", "count", "num_docs"]))
         chars = _as_int(_first_present(raw, [chars_column, "chars", "characters"], 0)) if chars_column else 0
         tokens = _as_int(_first_present(raw, [tokens_column, "tokens", "num_tokens", "words"], 0))
+        bytes_ = _as_int(_first_present(raw, [bytes_column, "bytes", "size_bytes"], 0)) if bytes_column else 0
         rows.append(
             {
                 "source_id": source_id,
@@ -172,6 +179,7 @@ def _availability_file_rows(repo_root: Path, source_id: str, cfg: dict[str, Any]
                 "available_documents": documents,
                 "available_chars": chars,
                 "available_tokens": tokens,
+                "available_bytes": bytes_,
                 "availability_source": str(path),
             }
         )
@@ -202,6 +210,7 @@ def _manual_availability(source_id: str, cfg: dict[str, Any]) -> list[dict[str, 
                 "available_documents": int(item.get("available_documents", item.get("documents", 0)) or 0),
                 "available_chars": int(item.get("available_chars", item.get("chars", 0)) or 0),
                 "available_tokens": int(item.get("available_tokens", item.get("tokens", 0)) or 0),
+                "available_bytes": int(item.get("available_bytes", item.get("bytes", 0)) or 0),
                 "availability_source": "manual",
             }
         )
@@ -219,6 +228,7 @@ def _write_tsv(path: Path, rows: list[dict[str, Any]]) -> None:
         "available_documents",
         "available_chars",
         "available_tokens",
+        "available_bytes",
         "availability_source",
     ]
     with path.open("w", encoding="utf-8", newline="") as handle:

@@ -15,6 +15,9 @@ mms-bridge-scaling-matrix = "multilingual_megatron.experiments.throughput.run_br
 mms-check-h100-runtime = "multilingual_megatron.experiments.throughput.check_h100_runtime:main"
 mms-h100-arch-sweep = "multilingual_megatron.experiments.throughput.run_h100_arch_sweep:main"
 mms-validate-repo = "multilingual_megatron.devtools.validate_repo_config:main"
+mms-build-hq-token-plan = "multilingual_megatron.pipeline.stages.sampling.tools.build_hq_first_token_plan:main"
+mms-build-hq-source-availability = "multilingual_megatron.pipeline.stages.sampling.tools.build_hq_source_availability:main"
+mms-sample-hq-token-plan = "multilingual_megatron.pipeline.stages.sampling.tools.sample_hq_token_plan:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
