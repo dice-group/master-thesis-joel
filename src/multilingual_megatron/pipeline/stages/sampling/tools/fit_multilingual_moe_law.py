@@ -7,15 +7,10 @@ import argparse
 import csv
 import json
 import math
-import sys
 from pathlib import Path
 from typing import Iterable
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
-
-from pipeline_tools.multilingual_moe_scaling import STUDY_ID, write_json
+from multilingual_megatron.pipeline.stages.sampling.tools.multilingual_moe_scaling import STUDY_ID, write_json
 
 
 PARAMS_FULL = (
@@ -82,10 +77,10 @@ def _filter_holdout(rows: list[dict[str, float]], holdout: str) -> tuple[list[di
         test = [row for row in rows if row["N_act"] == max_n]
     elif holdout == "E32":
         test = [row for row in rows if row["E"] == 32.0]
-    elif holdout == "K100":
-        test = [row for row in rows if row["K"] == 100.0]
-    elif holdout == "E32_K100":
-        test = [row for row in rows if row["E"] == 32.0 and row["K"] == 100.0]
+    elif holdout == "K200":
+        test = [row for row in rows if row["K"] == 200.0]
+    elif holdout == "E32_K200":
+        test = [row for row in rows if row["E"] == 32.0 and row["K"] == 200.0]
     else:
         raise SystemExit(f"Unknown holdout {holdout!r}")
     test_ids = {id(row) for row in test}
@@ -198,8 +193,8 @@ def main() -> int:
     parser.add_argument("--output-json", required=True)
     parser.add_argument(
         "--holdout",
-        choices=["none", "largest_D", "ladder_D", "E32", "K100", "E32_K100"],
-        default="E32_K100",
+        choices=["none", "largest_D", "ladder_D", "E32", "K200", "E32_K200"],
+        default="E32_K200",
     )
     args = parser.parse_args()
 
@@ -250,4 +245,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

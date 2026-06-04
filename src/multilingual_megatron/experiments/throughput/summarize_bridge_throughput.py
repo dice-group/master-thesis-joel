@@ -24,6 +24,12 @@ ITER_MFU_RE = re.compile(r"throughput per GPU \(TFLOP/s/GPU\):\s*(?P<mfu>[0-9.]+
 
 
 def _latest_train_logs(logs_root: Path) -> dict[str, Path]:
+    def add_slurm_log(path: Path) -> None:
+        stem = path.name.removeprefix("chain_train.").removesuffix(".slurm.log")
+        run_id = stem.rsplit(".", 1)[0]
+        if run_id not in logs or path.stat().st_mtime > logs[run_id].stat().st_mtime:
+            logs[run_id] = path
+
     train_root = logs_root / "train_runs"
     logs: dict[str, Path] = {}
     if train_root.exists():
@@ -35,10 +41,9 @@ def _latest_train_logs(logs_root: Path) -> dict[str, Path]:
     slurm_root = logs_root / "chain" / "slurm"
     if slurm_root.exists():
         for path in slurm_root.glob("chain_train.*.slurm.log"):
-            stem = path.name.removeprefix("chain_train.").removesuffix(".slurm.log")
-            run_id = stem.rsplit(".", 1)[0]
-            if run_id not in logs or path.stat().st_mtime > logs[run_id].stat().st_mtime:
-                logs[run_id] = path
+            add_slurm_log(path)
+    for path in logs_root.glob("attempts/*/chain/slurm/chain_train.*.slurm.log"):
+        add_slurm_log(path)
     return logs
 
 

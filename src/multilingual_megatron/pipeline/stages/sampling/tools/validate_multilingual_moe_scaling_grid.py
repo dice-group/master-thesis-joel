@@ -5,14 +5,9 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
-
-from pipeline_tools.multilingual_moe_scaling import DEFAULT_STUDY_DIR, validate_artifacts
+from multilingual_megatron.pipeline.stages.sampling.tools.multilingual_moe_scaling import DEFAULT_STUDY_DIR, validate_artifacts
 
 
 def _load_jsonl(path: Path) -> list[dict]:
@@ -54,4 +49,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

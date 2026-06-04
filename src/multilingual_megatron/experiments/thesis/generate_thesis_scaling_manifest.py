@@ -84,7 +84,7 @@ BATCH_RAMP = (
     {"until_tokens": 1_000_000_000, "tokens_per_step": 131_072, "global_batch_size": 64},
     {"until_tokens": None, "tokens_per_step": 262_144, "global_batch_size": 128},
 )
-A40_PEAK_TFLOPS = 149.7
+H100_PEAK_TFLOPS = 756.0
 
 
 def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
@@ -95,7 +95,7 @@ def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
                 fieldnames.append(key)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fieldnames or ["id"])
+        writer = csv.DictWriter(handle, fieldnames=fieldnames or ["id"], lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
 
@@ -150,9 +150,9 @@ def _steps_for_tokens(target_tokens: int) -> int:
     return steps
 
 
-def _rough_a40_gpu_hours(active_params: int, tokens: int, *, mfu: float, sparse_overhead: float) -> float:
+def _rough_h100_gpu_hours(active_params: int, tokens: int, *, mfu: float, sparse_overhead: float) -> float:
     train_flops = 6 * active_params * tokens * sparse_overhead
-    gpu_seconds = train_flops / (A40_PEAK_TFLOPS * 1e12 * mfu)
+    gpu_seconds = train_flops / (H100_PEAK_TFLOPS * 1e12 * mfu)
     return gpu_seconds / 3600
 
 
@@ -168,13 +168,13 @@ def _recommended_ep(spec: dict[str, Any], experts: int, train_state_limit_gb: fl
     return experts
 
 
-def _recommended_a40_gpus(experts: int, expert_parallel: int) -> int:
+def _recommended_h100_gpus(experts: int, expert_parallel: int) -> int:
     if experts == 1:
-        return 3
-    for gpus in (1, 3, 6, 12, 24):
+        return 1
+    for gpus in (1, 2, 4):
         if gpus % expert_parallel == 0:
             return gpus
-    return 24
+    return 4
 
 
 def _parameter_rows(train_state_limit_gb: float) -> list[dict[str, Any]]:
@@ -202,8 +202,8 @@ def _parameter_rows(train_state_limit_gb: float) -> list[dict[str, Any]]:
                     "total_params": total,
                     "active_non_embedding_params": _active_non_embedding_params(spec),
                     "peak_lr": f"{_peak_lr(spec, experts):.8g}",
-                    "recommended_a40_expert_parallel": ep,
-                    "recommended_a40_gpus": _recommended_a40_gpus(experts, ep),
+                    "recommended_h100_expert_parallel": ep,
+                    "recommended_h100_gpus": _recommended_h100_gpus(experts, ep),
                     "estimated_local_params_at_recommended_ep": local_params,
                     "rough_train_state_gb_per_rank": round(local_params * 16 / 1e9, 2),
                 }
@@ -236,10 +236,10 @@ def _trajectory_rows(param_rows: list[dict[str, Any]], mfu: float) -> list[dict[
                     "peak_lr": params["peak_lr"],
                     "final_tokens": final_tokens,
                     "final_optimizer_steps": _steps_for_tokens(final_tokens),
-                    "recommended_a40_gpus": params["recommended_a40_gpus"],
-                    "recommended_a40_expert_parallel": params["recommended_a40_expert_parallel"],
-                    "estimated_a40_gpu_hours_at_assumed_mfu": round(
-                        _rough_a40_gpu_hours(
+                    "recommended_h100_gpus": params["recommended_h100_gpus"],
+                    "recommended_h100_expert_parallel": params["recommended_h100_expert_parallel"],
+                    "estimated_h100_gpu_hours_at_assumed_mfu": round(
+                        _rough_h100_gpu_hours(
                             int(params["active_params"]),
                             final_tokens,
                             mfu=mfu,
@@ -287,7 +287,9 @@ def _summary(
         "vocab_size": VOCAB_SIZE,
         "seq_length": SEQ_LENGTH,
         "sampling_alpha": SAMPLING_ALPHA,
-        "assumed_a40_mfu_for_gpu_hour_estimates": assumed_mfu,
+        "target_hardware": "H100",
+        "h100_peak_tflops_per_gpu": H100_PEAK_TFLOPS,
+        "assumed_h100_mfu_for_gpu_hour_estimates": assumed_mfu,
         "batch_ramp": list(BATCH_RAMP),
         "warmup_tokens": 130_000_000,
         "final_decay_fraction": 0.2,
@@ -298,7 +300,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, default=Path("reports/thesis_scaling"))
     parser.add_argument("--assumed-mfu", type=float, default=0.35)
-    parser.add_argument("--train-state-limit-gb", type=float, default=32.0)
+    parser.add_argument("--train-state-limit-gb", type=float, default=72.0)
     args = parser.parse_args()
 
     output_dir = args.output_dir

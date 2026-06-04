@@ -835,10 +835,8 @@ def _summarize(row: ProbeRow, row_root: Path, *, peak_tflops_per_gpu: float) -> 
 
 
 def _latest_slurm_log(row_root: Path) -> Path | None:
-    slurm_root = row_root / "logs" / "chain" / "slurm"
-    if not slurm_root.exists():
-        return None
-    logs = list(slurm_root.glob("chain_train.*.slurm.log"))
+    logs = list((row_root / "logs" / "chain" / "slurm").glob("chain_train.*.slurm.log"))
+    logs.extend(row_root.glob("logs/attempts/*/chain/slurm/chain_train.*.slurm.log"))
     if not logs:
         return None
     return max(logs, key=lambda path: path.stat().st_mtime)
@@ -941,8 +939,37 @@ def _write_result(
         round(median_tokens_per_second / row.num_gpus, 2) if median_tokens_per_second > 0 else ""
     )
     result["mfu_gate_pct"] = _mfu_gate_pct(matrix, row.stage)
+    active_params = int(metadata.get("estimated_active_params", 0) or 0)
+    median_tokens_per_second_per_gpu = (
+        median_tokens_per_second / row.num_gpus
+        if median_tokens_per_second > 0 and row.num_gpus > 0
+        else 0.0
+    )
+    result["proposal_active_params"] = active_params or ""
+    result["proposal_mfu_formula"] = "6*active_params*tokens_per_second_per_gpu/peak_flops_per_gpu"
+    if active_params > 0 and median_tokens_per_second_per_gpu > 0 and peak_tflops_per_gpu > 0:
+        proposal_tflops = 6.0 * active_params * median_tokens_per_second_per_gpu / 1e12
+        proposal_mfu_pct = 100.0 * proposal_tflops / peak_tflops_per_gpu
+        gate_tokens_per_second_per_gpu = (
+            result["mfu_gate_pct"] / 100.0 * peak_tflops_per_gpu * 1e12 / (6.0 * active_params)
+        )
+        result["proposal_model_tflops_per_gpu"] = round(proposal_tflops, 2)
+        result["proposal_mfu_pct_of_peak"] = round(proposal_mfu_pct, 2)
+        result["proposal_mfu_gate_tokens_per_second_per_gpu"] = round(gate_tokens_per_second_per_gpu, 2)
+        result["proposal_mfu_gap_to_gate_factor"] = round(
+            gate_tokens_per_second_per_gpu / median_tokens_per_second_per_gpu,
+            3,
+        )
+    else:
+        result["proposal_model_tflops_per_gpu"] = ""
+        result["proposal_mfu_pct_of_peak"] = ""
+        result["proposal_mfu_gate_tokens_per_second_per_gpu"] = ""
+        result["proposal_mfu_gap_to_gate_factor"] = ""
+    result["megatron_model_tflops_per_gpu"] = result.get("mean_model_tflops_per_gpu", "")
+    result["megatron_mfu_pct_of_peak"] = result.get("mean_mfu_pct_of_peak", "")
+    result["promotion_mfu_pct_of_peak"] = result.get("proposal_mfu_pct_of_peak", result.get("mean_mfu_pct_of_peak", ""))
     try:
-        mfu_pct = float(result.get("mean_mfu_pct_of_peak", "") or 0.0)
+        mfu_pct = float(result.get("promotion_mfu_pct_of_peak", "") or 0.0)
     except (TypeError, ValueError):
         mfu_pct = 0.0
     result["promotion_status"] = "promote" if result["status"] == "ok" and mfu_pct >= result["mfu_gate_pct"] else "hold"
@@ -994,12 +1021,34 @@ def _float_value(row: dict[str, Any], key: str, default: float = 0.0) -> float:
         return default
 
 
+def _promotion_mfu_pct(row: dict[str, Any]) -> float:
+    return _float_value(row, "promotion_mfu_pct_of_peak", _float_value(row, "mean_mfu_pct_of_peak"))
+
+
+def _promotion_tflops_per_gpu(row: dict[str, Any]) -> float:
+    return _float_value(
+        row,
+        "proposal_model_tflops_per_gpu",
+        _float_value(row, "mean_model_tflops_per_gpu"),
+    )
+
+
+def _mfu_field_value(row: dict[str, Any], key: str) -> Any:
+    if key == "promotion_mfu_pct_of_peak":
+        value = row.get("promotion_mfu_pct_of_peak", "")
+        return value if value != "" else row.get("mean_mfu_pct_of_peak", "")
+    if key == "promotion_model_tflops_per_gpu":
+        value = row.get("proposal_model_tflops_per_gpu", "")
+        return value if value != "" else row.get("mean_model_tflops_per_gpu", "")
+    return row.get(key, "")
+
+
 def _write_mfu_rankings(aggregate_root: Path, rows: list[dict[str, Any]]) -> None:
     ok_rows = [row for row in rows if row.get("status") == "ok"]
     ranked = sorted(
         ok_rows,
         key=lambda row: (
-            _float_value(row, "mean_mfu_pct_of_peak"),
+            _promotion_mfu_pct(row),
             _float_value(row, "median_tokens_per_second_per_gpu"),
         ),
         reverse=True,
@@ -1016,7 +1065,7 @@ def _write_mfu_rankings(aggregate_root: Path, rows: list[dict[str, Any]]) -> Non
             max(
                 group,
                 key=lambda row: (
-                    _float_value(row, "mean_mfu_pct_of_peak"),
+                    _promotion_mfu_pct(row),
                     _float_value(row, "median_tokens_per_second_per_gpu"),
                 ),
             )
@@ -1042,7 +1091,7 @@ def _write_batch_autotune_selection(output_dir: Path, rows: list[dict[str, Any]]
             key=lambda row: (
                 _row_float(row, "max_reserved_gb"),
                 int(row.get("micro_batch_size", 0) or 0),
-                -_row_float(row, "mean_mfu_pct_of_peak"),
+                -_promotion_mfu_pct(row),
             ),
         )
 
@@ -1101,7 +1150,7 @@ def _write_batch_autotune_selection(output_dir: Path, rows: list[dict[str, Any]]
         ]
         passing_rows = [
             row for row in stable_rows
-            if _row_float(row, "mean_mfu_pct_of_peak") >= target
+            if _promotion_mfu_pct(row) >= target
         ]
         if passing_rows:
             winner = select_with_tolerance(passing_rows, throughput_tolerance)
@@ -1119,7 +1168,7 @@ def _write_batch_autotune_selection(output_dir: Path, rows: list[dict[str, Any]]
             )
             decision = "blocked_no_successful_batch"
 
-        selected_mfu = _row_float(winner, "mean_mfu_pct_of_peak")
+        selected_mfu = _promotion_mfu_pct(winner)
         meets_target = selected_mfu >= target
         meets_promotion = selected_mfu >= promotion
         memory_risky = _row_float(winner, "max_reserved_gb") > max_reserved
@@ -1153,7 +1202,8 @@ def _write_batch_autotune_selection(output_dir: Path, rows: list[dict[str, Any]]
             "selected_gradient_accumulation": (
                 int(winner.get("global_batch_size", 0) or 0) // max(1, int(winner.get("micro_batch_size", 1) or 1))
             ),
-            "selected_mfu_pct": winner.get("mean_mfu_pct_of_peak", ""),
+            "selected_mfu_pct": _mfu_field_value(winner, "promotion_mfu_pct_of_peak"),
+            "selected_megatron_mfu_pct": winner.get("megatron_mfu_pct_of_peak", winner.get("mean_mfu_pct_of_peak", "")),
             "selected_median_tokens_per_second": winner.get("median_tokens_per_second", ""),
             "selected_median_step_ms": winner.get("median_step_ms", ""),
             "selected_max_reserved_gb": winner.get("max_reserved_gb", ""),
@@ -1208,7 +1258,10 @@ def _aggregate(output_root: Path) -> None:
             "num_gpus": row.get("num_gpus", ""),
             "median_tokens_per_second": row.get("median_tokens_per_second", ""),
             "median_tokens_per_second_per_gpu": row.get("median_tokens_per_second_per_gpu", ""),
-            "mean_mfu_pct_of_peak": row.get("mean_mfu_pct_of_peak", ""),
+            "proposal_mfu_pct_of_peak": row.get("proposal_mfu_pct_of_peak", ""),
+            "promotion_mfu_pct_of_peak": _mfu_field_value(row, "promotion_mfu_pct_of_peak"),
+            "proposal_mfu_gap_to_gate_factor": row.get("proposal_mfu_gap_to_gate_factor", ""),
+            "megatron_mfu_pct_of_peak": row.get("megatron_mfu_pct_of_peak", row.get("mean_mfu_pct_of_peak", "")),
             "estimated_5_5b_wall_hours": row.get("estimated_5_5b_wall_hours", ""),
             "estimated_5_5b_gpu_hours": row.get("estimated_5_5b_gpu_hours", ""),
             "estimated_12b_gpu_hours": row.get("estimated_12b_gpu_hours", ""),
@@ -1232,9 +1285,9 @@ def _write_promotion_report(path: Path, rows: list[dict[str, Any]]) -> None:
         row
         for row in ok_rows
         if str(row.get("promotion_status", "")) == "promote"
-        or float(row.get("mean_mfu_pct_of_peak", "") or 0.0) >= float(row.get("mfu_gate_pct", "") or 30.0)
+        or _promotion_mfu_pct(row) >= float(row.get("mfu_gate_pct", "") or 30.0)
     ]
-    promoted.sort(key=lambda row: float(row.get("mean_mfu_pct_of_peak", "") or 0.0), reverse=True)
+    promoted.sort(key=_promotion_mfu_pct, reverse=True)
     hardware_labels = sorted({str(row.get("hardware", "")).strip() for row in rows if str(row.get("hardware", "")).strip()})
     hardware_text = ", ".join(hardware_labels) if hardware_labels else "unspecified"
     peak_values = sorted({str(row.get("peak_tflops_per_gpu", "")).strip() for row in rows if str(row.get("peak_tflops_per_gpu", "")).strip()})
@@ -1249,29 +1302,31 @@ def _write_promotion_report(path: Path, rows: list[dict[str, Any]]) -> None:
         f"Hardware: {hardware_text}",
         f"MFU denominator TFLOP/s/GPU: {peak_text}",
         f"MFU promotion gate: {gate_text}% of configured hardware peak",
+        "Promotion MFU formula: 6 * estimated_active_params * tokens/s/GPU / peak_flops",
         f"Promoted rows: {len(promoted)}",
         "",
         "## MFU Gate Passes",
         "",
-        "| family | scale | GPUs | MFU % | TFLOP/s/GPU | tok/s | est 12B GPU-h |",
-        "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
+        "| family | scale | GPUs | proposal MFU % | proposal TFLOP/s/GPU | Megatron TFLOP/s/GPU | tok/s | est 12B GPU-h |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     if promoted:
         for row in promoted[:20]:
             lines.append(
-                "| {family} | {scale}{variant} | {gpus} | {mfu} | {tflops} | {tok_s} | {hours} |".format(
+                "| {family} | {scale}{variant} | {gpus} | {mfu} | {proposal_tflops} | {megatron_tflops} | {tok_s} | {hours} |".format(
                     family=row.get("family", ""),
                     scale=row.get("scale_label", ""),
                     variant=f" ({row.get('variant_label')})" if row.get("variant_label") else "",
                     gpus=row.get("num_gpus", ""),
-                    mfu=row.get("mean_mfu_pct_of_peak", ""),
-                    tflops=row.get("mean_model_tflops_per_gpu", ""),
+                    mfu=_mfu_field_value(row, "promotion_mfu_pct_of_peak"),
+                    proposal_tflops=_mfu_field_value(row, "promotion_model_tflops_per_gpu"),
+                    megatron_tflops=row.get("megatron_model_tflops_per_gpu", row.get("mean_model_tflops_per_gpu", "")),
                     tok_s=row.get("median_tokens_per_second", ""),
                     hours=row.get("estimated_12b_gpu_hours", ""),
                 )
             )
     else:
-        lines.append("| none |  |  |  |  |  |  |")
+        lines.append("| none |  |  |  |  |  |  |  |")
     lines.extend([
         "",
         "## Fastest 12B Estimates",
@@ -1293,14 +1348,14 @@ def _write_promotion_report(path: Path, rows: list[dict[str, Any]]) -> None:
         )
     lines.extend(["", "## Family Status", ""])
     lines.extend([
-        "| family | status | best scale | variant | GPUs | MFU % | blocker | next action |",
+        "| family | status | best scale | variant | GPUs | proposal MFU % | blocker | next action |",
         "| --- | --- | --- | --- | ---: | ---: | --- | --- |",
     ])
     for family in sorted({str(row.get("family", "")) for row in rows if str(row.get("family", "")).strip()}):
         fam_rows = [row for row in rows if row.get("family") == family]
         fam_ok = [row for row in fam_rows if row.get("status") == "ok"]
-        best = max(fam_ok, key=lambda row: float(row.get("mean_mfu_pct_of_peak", "") or 0.0), default={})
-        best_mfu = float(best.get("mean_mfu_pct_of_peak", "") or 0.0) if best else 0.0
+        best = max(fam_ok, key=_promotion_mfu_pct, default={})
+        best_mfu = _promotion_mfu_pct(best) if best else 0.0
         blockers: dict[str, int] = {}
         for row in fam_rows:
             status = str(row.get("status", ""))
@@ -1328,7 +1383,7 @@ def _write_promotion_report(path: Path, rows: list[dict[str, Any]]) -> None:
                 scale=best.get("scale_label", ""),
                 variant=best.get("variant_label", ""),
                 gpus=best.get("num_gpus", ""),
-                mfu=best.get("mean_mfu_pct_of_peak", ""),
+                mfu=_mfu_field_value(best, "promotion_mfu_pct_of_peak"),
                 blocker=blocker,
                 action=action,
             )

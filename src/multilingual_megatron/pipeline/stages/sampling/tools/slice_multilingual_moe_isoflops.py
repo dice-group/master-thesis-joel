@@ -7,15 +7,16 @@ import argparse
 import csv
 import json
 import math
-import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
-
-from pipeline_tools.fit_multilingual_moe_law import predict, transformed_expert_count
-from pipeline_tools.multilingual_moe_scaling import E_CORE, K_CORE, STUDY_ID, write_csv, write_json
+from multilingual_megatron.pipeline.stages.sampling.tools.fit_multilingual_moe_law import predict, transformed_expert_count
+from multilingual_megatron.pipeline.stages.sampling.tools.multilingual_moe_scaling import (
+    E_CORE,
+    K_CORE,
+    STUDY_ID,
+    write_csv,
+    write_json,
+)
 
 
 def _read_run_matrix(path: Path) -> list[dict[str, str]]:
@@ -117,4 +118,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

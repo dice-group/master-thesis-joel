@@ -10,20 +10,29 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from multilingual_megatron.repo import find_repo_root
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+
+REPO_ROOT = find_repo_root(Path(__file__))
 DEFAULT_STUDY_DIR = REPO_ROOT / "configs/scaling_law/multilingual_moe_v1"
-DEFAULT_FINEWEB2_CSV = REPO_ROOT / "data_prep/base_data/fineweb2-language-distribution.csv"
+DEFAULT_FINEWEB2_CSV = REPO_ROOT / "configs/data_sources/fineweb2-language-distribution.csv"
+LANGUAGE_GROUPING_DIR = REPO_ROOT / "configs/language_groupings"
 
 STUDY_ID = "multilingual_moe_v1"
-STATUS_DATE = "2026-05-22"
+STATUS_DATE = "2026-06-02"
 VOCAB_SIZE = 64_000
 SEQ_LENGTH = 2_048
 E_CORE = (1, 4, 16, 32)
-K_CORE = (1, 4, 16, 50, 100)
+K_CORE = (1, 16, 50, 200)
 MOE_MULTIPLIERS = {1: 1.00, 4: 1.10, 16: 1.25, 32: 1.35}
-H100_EFFECTIVE_FLOPS_PER_GPU_HOUR = 1.424e18
-A40_EFFECTIVE_FLOPS_PER_GPU_HOUR = 3.60e17
+H100_PEAK_TFLOPS_PER_GPU = 756.0
+H100_ASSUMED_MFU = 0.35
+H100_EFFECTIVE_FLOPS_PER_GPU_HOUR = H100_PEAK_TFLOPS_PER_GPU * 1e12 * H100_ASSUMED_MFU * 3600
+ROUTING_GATE = {
+    "max_dropped_assignment_rate": 0.05,
+    "require_zero_kept_tokens": True,
+    "min_capacity_factor": 1.0,
+}
 
 
 @dataclass(frozen=True)
@@ -51,20 +60,34 @@ class Ladder:
 
 
 LADDERS = (
-    Ladder("A", 8, 8, 512, (500_000_000, 1_000_000_000, 2_000_000_000, 4_000_000_000)),
-    Ladder("B", 10, 10, 640, (500_000_000, 1_000_000_000, 2_000_000_000, 4_000_000_000, 8_000_000_000)),
+    Ladder("A", 8, 8, 512, (500_000_000, 1_000_000_000, 2_000_000_000, 4_000_000_000, 8_000_000_000)),
     Ladder(
-        "C",
+        "B",
         12,
         12,
         768,
         (500_000_000, 1_000_000_000, 2_000_000_000, 4_000_000_000, 8_000_000_000, 16_000_000_000),
     ),
     Ladder(
-        "D",
+        "C",
         16,
         16,
         1024,
+        (
+            500_000_000,
+            1_000_000_000,
+            2_000_000_000,
+            4_000_000_000,
+            8_000_000_000,
+            16_000_000_000,
+            32_000_000_000,
+        ),
+    ),
+    Ladder(
+        "D",
+        20,
+        20,
+        1280,
         (
             500_000_000,
             1_000_000_000,
@@ -231,44 +254,71 @@ def _language_entry(short_code: str, inventory: dict[str, dict[str, Any]], *, so
     }
 
 
+def _load_language_grouping(k: int) -> dict[str, Any]:
+    path = LANGUAGE_GROUPING_DIR / f"thesis_fw2_k{k:03d}.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    group = payload.get("0")
+    if not isinstance(group, dict):
+        raise ValueError(f"{path} does not contain grouping key '0'")
+    languages = group.get("languages")
+    if not isinstance(languages, list):
+        raise ValueError(f"{path} grouping key '0' has no language list")
+    if len(languages) != k:
+        raise ValueError(f"{path} has {len(languages)} languages, expected K={k}")
+    return group
+
+
+def _language_entry_from_subset(
+    subset: str,
+    inventory: dict[str, dict[str, Any]],
+    *,
+    metadata: dict[str, Any],
+    source: str,
+    rank: int,
+) -> dict[str, Any]:
+    row = inventory.get(subset, {})
+    code = str(row.get("code") or subset.split("_", 1)[0])
+    script = row.get("script") or metadata.get("script", "")
+    if not script and "_" in subset:
+        script = subset.split("_", 1)[1]
+    return {
+        "id": subset,
+        "short_code": code,
+        "fineweb2_subset": subset,
+        "source": source,
+        "k200_rank": rank,
+        "name": row.get("name") or metadata.get("name", ""),
+        "family": row.get("family") or metadata.get("family", ""),
+        "script": script,
+        "fineweb2_train_documents": int(row.get("documents") or 0),
+        "fineweb2_train_words": int(row.get("words") or 0),
+        "resource_availability": row.get("resource_availability") or metadata.get("resource_availability", ""),
+        "fallback_sources": [] if subset in inventory else ["wikimedia/wikipedia", "native_source_or_manual_inventory"],
+    }
+
+
 def build_language_sets(inventory: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     inventory = inventory or read_fineweb2_inventory()
-    used_subsets = {SHORT_CODE_TO_FINEWEB2_SUBSET[code] for code in K50_CODES if SHORT_CODE_TO_FINEWEB2_SUBSET.get(code)}
-    candidates = [
-        row
-        for subset, row in inventory.items()
-        if subset not in used_subsets and int(row.get("documents") or 0) > 0
-        and str(row.get("code", "")).strip() != "und"
-    ]
-    candidates.sort(key=lambda row: (int(row.get("documents") or 0), str(row.get("subset", ""))), reverse=True)
-    additions = candidates[:50]
-    k100_entries = [_language_entry(code, inventory, source="atlas_50v0") for code in K50_CODES]
-    for rank, row in enumerate(additions, start=1):
-        subset = str(row["subset"])
-        k100_entries.append(
-            {
-                "id": subset,
-                "short_code": str(row.get("code", "")),
-                "fineweb2_subset": subset,
-                "source": "fineweb2_top_remaining",
-                "k100_added_rank": rank,
-                "name": row.get("name", ""),
-                "family": row.get("family", ""),
-                "script": row.get("script", ""),
-                "fineweb2_train_documents": int(row.get("documents") or 0),
-                "fineweb2_train_words": int(row.get("words") or 0),
-                "resource_availability": row.get("resource_availability", ""),
-                "fallback_sources": [],
-            }
-        )
-
-    by_k = {
-        1: [_language_entry(code, inventory, source="nested_core") for code in K1_CODES],
-        4: [_language_entry(code, inventory, source="nested_core") for code in K4_CODES],
-        16: [_language_entry(code, inventory, source="nested_core") for code in K16_CODES],
-        50: [_language_entry(code, inventory, source="atlas_50v0") for code in K50_CODES],
-        100: k100_entries,
-    }
+    by_k: dict[int, list[dict[str, Any]]] = {}
+    grouping_sources: dict[int, str] = {}
+    for k in K_CORE:
+        group = _load_language_grouping(k)
+        languages = [str(item) for item in group["languages"]]
+        metadata = group.get("metadata", {})
+        if not isinstance(metadata, dict):
+            metadata = {}
+        source_map = group.get("selection_policy", {}).get("source_map", "") if isinstance(group.get("selection_policy"), dict) else ""
+        grouping_sources[k] = str(source_map)
+        by_k[k] = [
+            _language_entry_from_subset(
+                subset,
+                inventory,
+                metadata=metadata.get(subset, {}) if isinstance(metadata.get(subset, {}), dict) else {},
+                source=f"thesis_fw2_k{k:03d}",
+                rank=rank,
+            )
+            for rank, subset in enumerate(languages, start=1)
+        ]
     for k, entries in by_k.items():
         if len(entries) != k:
             raise ValueError(f"Language set K={k} has {len(entries)} entries")
@@ -277,9 +327,15 @@ def build_language_sets(inventory: dict[str, dict[str, Any]] | None = None) -> d
         "study_id": STUDY_ID,
         "status_date": STATUS_DATE,
         "source_inventory": str(DEFAULT_FINEWEB2_CSV.relative_to(REPO_ROOT)),
+        "language_groupings": {
+            f"K{k}": str((LANGUAGE_GROUPING_DIR / f"thesis_fw2_k{k:03d}.json").relative_to(REPO_ROOT))
+            for k in K_CORE
+        },
+        "grouping_source_maps": {f"K{k}": source for k, source in grouping_sources.items()},
         "notes": [
-            "K=100 is K=50 plus the 50 highest-document named FineWeb2 train subsets not already used by resolved K=50 mappings.",
-            "Short-code entries without a FineWeb2 subset remain in the set and require Wikipedia or native-source fallback data.",
+            "K sets are frozen from configs/language_groupings/thesis_fw2_k*.json.",
+            "K=200 is the largest real-study language set; smaller K sets are fixed subsets for controlled scaling comparisons.",
+            "FineWeb2 subsets missing from the local inventory are retained and require Wikipedia or native-source fallback data before real training.",
         ],
         "sets": {f"K{k}": {"language_set_id": f"{STUDY_ID}_K{k}", "K": k, "languages": entries} for k, entries in by_k.items()},
     }
@@ -306,17 +362,55 @@ def batch_schedule() -> list[dict[str, int]]:
     ]
 
 
-def a40_plan_for_run(ladder: Ladder, experts: int) -> dict[str, Any]:
+def h100_plan_for_run(ladder: Ladder, experts: int) -> dict[str, Any]:
     if experts == 1:
-        return {"stage": "a40_smoke", "gpus": 1, "tensor_parallel": 1, "expert_parallel": 1, "notes": "dense baseline"}
-    if experts <= 4:
-        return {"stage": "a40_smoke", "gpus": 1, "tensor_parallel": 1, "expert_parallel": 1, "notes": "single A40 first"}
+        return {"stage": "h100_shape_smoke", "gpus": 1, "tensor_parallel": 1, "expert_parallel": 1, "notes": "dense baseline/control"}
+    if experts == 4:
+        return {
+            "stage": "h100_shape_smoke",
+            "gpus": 1,
+            "tensor_parallel": 1,
+            "expert_parallel": 1,
+            "notes": "single-H100 Switch-MoE baseline before EP tuning",
+        }
+    if experts == 16:
+        if ladder.label in {"A", "B"}:
+            return {
+                "stage": "h100_shape_smoke",
+                "gpus": 1,
+                "tensor_parallel": 1,
+                "expert_parallel": 1,
+                "notes": "try one H100 first; promote to EP2 if memory or MFU gate fails",
+            }
+        return {
+            "stage": "h100_shape_smoke",
+            "gpus": 2,
+            "tensor_parallel": 1,
+            "expert_parallel": 2,
+            "notes": "two-H100 expert parallel candidate for larger active scales",
+        }
+    if ladder.label == "A":
+        return {
+            "stage": "h100_shape_smoke",
+            "gpus": 1,
+            "tensor_parallel": 1,
+            "expert_parallel": 1,
+            "notes": "try one H100 first; route diagnostics decide whether EP2 is needed",
+        }
+    if ladder.label in {"B", "C"}:
+        return {
+            "stage": "h100_shape_smoke",
+            "gpus": 2,
+            "tensor_parallel": 1,
+            "expert_parallel": 2,
+            "notes": "two-H100 EP2 candidate for E32",
+        }
     return {
-        "stage": "a40_smoke",
-        "gpus": 2,
+        "stage": "h100_shape_smoke",
+        "gpus": 4,
         "tensor_parallel": 1,
-        "expert_parallel": 2,
-        "notes": "use 2-way expert parallelism if one A40 OOMs; avoid 3-way TP for this vocabulary and head grid",
+        "expert_parallel": 4,
+        "notes": "four-H100 EP4 candidate for largest E32 shape",
     }
 
 
@@ -385,14 +479,15 @@ def build_run_configs(language_sets: dict[str, Any] | None = None) -> list[dict[
                             "token_checkpoints": list(ladder.token_checkpoints),
                         },
                         "checkpoints": checkpoints,
-                        "a40_rollout": a40_plan_for_run(ladder, experts),
+                        "routing_gate": dict(ROUTING_GATE),
+                        "h100_rollout": h100_plan_for_run(ladder, experts),
                     }
                 )
     return runs
 
 
 def build_corpus_manifest(language_sets: dict[str, Any]) -> dict[str, Any]:
-    languages = language_sets["sets"]["K100"]["languages"]
+    languages = language_sets["sets"]["K200"]["languages"]
     return {
         "schema_version": 1,
         "corpus_manifest_id": f"{STUDY_ID}_hq_first_v0",
@@ -450,6 +545,8 @@ def build_study_spec() -> dict[str, Any]:
             "context_length": SEQ_LENGTH,
             "tokenizer": "64k multilingual SentencePiece",
             "language_sampling": "uniform over active K",
+            "language_counts": list(K_CORE),
+            "target_hardware": "H100",
         },
         "ladders": [
             {
@@ -465,6 +562,7 @@ def build_study_spec() -> dict[str, Any]:
         ],
         "experts": list(E_CORE),
         "language_counts": list(K_CORE),
+        "routing_gate": dict(ROUTING_GATE),
         "parameter_counting": {
             "N_total": "2*d_model*d_vocab + (4+9E)*N_blocks*d_model^2",
             "N_act": "2*d_model*d_vocab + 13*N_blocks*d_model^2",
@@ -472,12 +570,13 @@ def build_study_spec() -> dict[str, Any]:
             "F_train": "6*N_act*D",
             "d_vocab": VOCAB_SIZE,
         },
-        "a40_rollout_policy": {
-            "strategy": "mixed_staged",
-            "max_partition_gpus": 30,
-            "gpus_per_node": 3,
-            "max_walltime": "7-00:00:00",
-            "default": "use A40 for validation, smoke runs, and ladder-A pilots before full H100-scale collection",
+        "h100_optimization_policy": {
+            "strategy": "shape-first local H100 optimization",
+            "target_hardware": "H100",
+            "gpus_per_run": "1-4",
+            "mfu_gate_pct": 35.0,
+            "default": "optimize one systems config per (ladder,E); K variants reuse the locked shape unless corpus throughput changes materially",
+            "routing_gate": dict(ROUTING_GATE),
         },
     }
 
@@ -501,9 +600,12 @@ def run_matrix_rows(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "peak_lr": f"{training['peak_lr']:.10g}",
                 "D_max": training["D_max"],
                 "num_checkpoints": len(run["checkpoints"]),
-                "a40_gpus": run["a40_rollout"]["gpus"],
-                "a40_tensor_parallel": run["a40_rollout"]["tensor_parallel"],
-                "a40_expert_parallel": run["a40_rollout"]["expert_parallel"],
+                "h100_gpus": run["h100_rollout"]["gpus"],
+                "h100_tensor_parallel": run["h100_rollout"]["tensor_parallel"],
+                "h100_expert_parallel": run["h100_rollout"]["expert_parallel"],
+                "max_dropped_assignment_rate": run["routing_gate"]["max_dropped_assignment_rate"],
+                "require_zero_kept_tokens": run["routing_gate"]["require_zero_kept_tokens"],
+                "min_capacity_factor": run["routing_gate"]["min_capacity_factor"],
             }
         )
     return rows
@@ -537,7 +639,7 @@ def validate_artifacts(language_sets: dict[str, Any], runs: list[dict[str, Any]]
     errors: list[str] = []
     expected_checkpoints = sum(len(ladder.token_checkpoints) for ladder in LADDERS) * len(E_CORE) * len(K_CORE)
     if len(runs) != len(LADDERS) * len(E_CORE) * len(K_CORE):
-        errors.append(f"expected 80 runs, found {len(runs)}")
+        errors.append(f"expected {len(LADDERS) * len(E_CORE) * len(K_CORE)} runs, found {len(runs)}")
     if sum(len(run["checkpoints"]) for run in runs) != expected_checkpoints:
         errors.append(f"expected {expected_checkpoints} checkpoint observations")
     for k in K_CORE:
@@ -579,6 +681,6 @@ def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
         path.write_text("", encoding="utf-8")
         return
     with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(rows[0].keys()))
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0].keys()), lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)

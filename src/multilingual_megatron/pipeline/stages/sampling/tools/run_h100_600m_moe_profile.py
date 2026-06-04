@@ -11,8 +11,10 @@ import sys
 import time
 from pathlib import Path
 
+from multilingual_megatron.repo import find_repo_root
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+
+REPO_ROOT = find_repo_root(Path(__file__))
 DEFAULT_PROFILE = "bridge_600m_moe_h100_profile_local"
 DEFAULT_RUN = "generic_moe_fair_t15"
 DEFAULT_PEAK_TFLOPS = 756.0
@@ -112,7 +114,8 @@ def _sweep_command(args: argparse.Namespace, candidates: list[str]) -> list[str]
     train_iters = int(args.train_iters or _default_iters(args.phase))
     cmd = [
         sys.executable,
-        str(REPO_ROOT / "pipeline_tools" / "run_h100_arch_sweep.py"),
+        "-m",
+        "multilingual_megatron.experiments.throughput.run_h100_arch_sweep",
         "--config",
         str(args.config),
         "--tier",
@@ -190,7 +193,8 @@ def _run_nsys_stats(args: argparse.Namespace) -> None:
         subprocess.run(
             [
                 sys.executable,
-                str(REPO_ROOT / "pipeline_tools" / "summarize_nsys_moe_profile.py"),
+                "-m",
+                "multilingual_megatron.pipeline.stages.sampling.tools.summarize_nsys_moe_profile",
                 "--kernel-csv",
                 str(kernel_csv),
                 "--output-dir",
@@ -227,6 +231,7 @@ def main() -> int:
     local_bin = Path.home() / ".local" / "bin"
     if local_bin.exists():
         env["PATH"] = f"{local_bin}:{env.get('PATH', '')}"
+    env["PYTHONPATH"] = f"{REPO_ROOT / 'src'}:{REPO_ROOT}:{env.get('PYTHONPATH', '')}"
     env["CUDA_VISIBLE_DEVICES"] = str(args.gpu)
 
     print("[600M_MOE_PROFILE] " + " ".join(str(part) for part in cmd))

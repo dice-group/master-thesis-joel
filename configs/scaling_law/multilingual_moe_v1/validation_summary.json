@@ -1,7 +1,7 @@
 {
   "errors": [],
-  "num_checkpoint_observations": 440,
-  "num_runs": 80,
+  "num_checkpoint_observations": 400,
+  "num_runs": 64,
   "outputs": [
     "study_spec.json",
     "language_sets.json",
