@@ -8,3 +8,6 @@
 	path = external/research/research-vault
 	url = git@github.com:JoelDag/multilingual-llm-research-vault.git
 	ignore = dirty
+[submodule "external/research/master_thesis"]
+	path = external/research/master_thesis
+	url = git@github.com:JoelDag/master_thesis.git
