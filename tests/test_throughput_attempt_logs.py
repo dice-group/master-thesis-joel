@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -178,6 +180,346 @@ class ThroughputAttemptLogTest(unittest.TestCase):
         self.assertIn("mbs16", csv_text)
         self.assertIn(",16,", csv_text)
 
+    def test_selected_batch_rows_promote_to_locked_rows_for_multiple_groups(self) -> None:
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import (
+            _build_rows,
+            _promoted_selection_plans,
+        )
+
+        matrix = {
+            "defaults": {
+                "max_gpus_per_node": 3,
+                "extra_sbatch_flags": ["--exclude=fpga1710"],
+                "launch": {"srun_args": ["--mpi=pmix"]},
+            },
+            "stages": {
+                "batch_probe": {
+                    "families": ["thesis_switch_moe"],
+                    "scales": ["thesis_b"],
+                    "gpus": [1, 2],
+                    "train_iters": 20,
+                    "warmup_iters": 4,
+                    "global_batch_size": 128,
+                    "micro_batch_size": 1,
+                    "batch_autotune": {
+                        "enabled": True,
+                        "candidate_micro_batch_sizes_by_scale": {"thesis_b": [2, 4, 8]},
+                    },
+                    "variants": [
+                        {
+                            "label": "e4_g1_auto",
+                            "family": "thesis_switch_moe",
+                            "scale": "thesis_b",
+                            "gpus": [1],
+                            "global_batch_size": 128,
+                            "overrides": ["model.num_moe_experts=4"],
+                            "parallelism": {"tp": 1, "pp": 1, "cp": 1, "ep": 1, "etp": 1},
+                        },
+                        {
+                            "label": "e16_g2_auto",
+                            "family": "thesis_switch_moe",
+                            "scale": "thesis_b",
+                            "gpus": [2],
+                            "global_batch_size": 128,
+                            "overrides": ["model.num_moe_experts=16"],
+                            "parallelism": {"tp": 1, "pp": 1, "cp": 1, "ep": 1, "etp": 1},
+                        },
+                    ],
+                },
+                "locked_train": {
+                    "train_iters": 400,
+                    "warmup_iters": 40,
+                    "log_interval": 20,
+                    "time": "04:00:00",
+                    "extra_sbatch_flags": ["--qos=test"],
+                    "launch": {"srun_args": ["--mpi=pmix", "--cpu-bind=none"]},
+                },
+            },
+        }
+
+        source_rows = _build_rows(matrix, "batch_probe", max_gpus=2)
+        plans = _promoted_selection_plans(
+            matrix=matrix,
+            source_rows=source_rows,
+            selections=[
+                {
+                    "stage": "batch_probe",
+                    "family": "thesis_switch_moe",
+                    "scale_label": "thesis_b",
+                    "batch_autotune_group": "e4_g1_auto",
+                    "num_experts": "4",
+                    "num_gpus": "1",
+                    "selected_variant_label": "e4_g1_auto_gbs128_mbs4_batch",
+                    "selected_global_batch_size": "128",
+                    "selected_micro_batch_size": "4",
+                    "selected_status": "ok",
+                    "selected_memory_risky": "false",
+                    "selected_meets_target": "true",
+                    "selected_meets_promotion": "false",
+                },
+                {
+                    "stage": "batch_probe",
+                    "family": "thesis_switch_moe",
+                    "scale_label": "thesis_b",
+                    "batch_autotune_group": "e16_g2_auto",
+                    "num_experts": "16",
+                    "num_gpus": "2",
+                    "selected_variant_label": "e16_g2_auto_gbs128_mbs8_batch",
+                    "selected_global_batch_size": "128",
+                    "selected_micro_batch_size": "8",
+                    "selected_status": "ok",
+                    "selected_memory_risky": "false",
+                    "selected_meets_target": "true",
+                    "selected_meets_promotion": "true",
+                },
+                {
+                    "stage": "batch_probe",
+                    "family": "thesis_switch_moe",
+                    "scale_label": "thesis_b",
+                    "batch_autotune_group": "e16_g2_auto",
+                    "num_experts": "16",
+                    "num_gpus": "2",
+                    "selected_variant_label": "e16_g2_auto_gbs128_mbs4_batch",
+                    "selected_global_batch_size": "128",
+                    "selected_micro_batch_size": "4",
+                    "selected_status": "ok",
+                    "selected_memory_risky": "true",
+                    "selected_meets_target": "true",
+                    "selected_meets_promotion": "true",
+                },
+            ],
+            promotion_stage="locked_train",
+            label_suffix="locked",
+            require_target=False,
+            require_promotion=False,
+        )
+
+        self.assertEqual(len(plans), 2)
+        rows_by_experts = {plan.row.num_experts: plan.row for plan in plans}
+        self.assertEqual(rows_by_experts[4].stage, "locked_train")
+        self.assertEqual(rows_by_experts[4].micro_batch_size, 4)
+        self.assertEqual(rows_by_experts[4].train_iters, 400)
+        self.assertEqual(rows_by_experts[4].warmup_iters, 40)
+        self.assertEqual(rows_by_experts[4].batch_autotune_group, "")
+        self.assertIn("--qos=test", rows_by_experts[4].extra_sbatch_flags)
+        self.assertEqual(rows_by_experts[16].num_gpus, 2)
+        self.assertEqual(rows_by_experts[16].data_parallel, 2)
+        self.assertEqual(rows_by_experts[16].micro_batch_size, 8)
+        self.assertIn("locked_gbs128_mbs8", rows_by_experts[16].variant_label)
+
+    def test_promote_selected_rows_dry_run_writes_multiple_locked_manifests(self) -> None:
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import (
+            _build_rows,
+            _peak_tflops_per_gpu,
+            _promote_selected_rows,
+            _row_root,
+            _write_result,
+        )
+
+        matrix = {
+            "hardware": "a40",
+            "peak_tflops_per_gpu": 149.7,
+            "defaults": {"max_gpus_per_node": 3},
+            "stages": {
+                "batch_probe": {
+                    "families": ["thesis_switch_moe"],
+                    "scales": ["thesis_b"],
+                    "gpus": [1, 2],
+                    "train_iters": 20,
+                    "warmup_iters": 4,
+                    "global_batch_size": 128,
+                    "micro_batch_size": 1,
+                    "mfu_gate_pct": 35.0,
+                    "batch_autotune": {
+                        "enabled": True,
+                        "target_mfu_pct": 35.0,
+                        "promotion_mfu_pct": 35.0,
+                        "max_reserved_gb": 40.0,
+                        "candidate_micro_batch_sizes_by_scale": {"thesis_b": [2, 4, 8]},
+                    },
+                    "variants": [
+                        {
+                            "label": "e4_g1_auto",
+                            "family": "thesis_switch_moe",
+                            "scale": "thesis_b",
+                            "gpus": [1],
+                            "global_batch_size": 128,
+                            "overrides": ["model.num_moe_experts=4"],
+                            "parallelism": {"tp": 1, "pp": 1, "cp": 1, "ep": 1, "etp": 1},
+                        },
+                        {
+                            "label": "e16_g2_auto",
+                            "family": "thesis_switch_moe",
+                            "scale": "thesis_b",
+                            "gpus": [2],
+                            "global_batch_size": 128,
+                            "overrides": ["model.num_moe_experts=16"],
+                            "parallelism": {"tp": 1, "pp": 1, "cp": 1, "ep": 1, "etp": 1},
+                        },
+                    ],
+                },
+                "locked_train": {
+                    "train_iters": 400,
+                    "warmup_iters": 40,
+                    "log_interval": 20,
+                    "time": "04:00:00",
+                },
+            },
+        }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            output_root = Path(tmp) / "source"
+            promotion_root = Path(tmp) / "locked"
+            source_rows = _build_rows(matrix, "batch_probe", max_gpus=2)
+            peak = _peak_tflops_per_gpu(matrix, "batch_probe")
+            for row in source_rows:
+                reserved_gb = "30.0"
+                if row.variant_label.startswith("e4_g1_auto"):
+                    tok_s = 1000.0 + row.micro_batch_size
+                    mfu = 32.0 + row.micro_batch_size
+                    if row.micro_batch_size == 8:
+                        reserved_gb = "45.0"
+                elif row.variant_label.startswith("e16_g2_auto"):
+                    tok_s = 2000.0 + row.micro_batch_size
+                    mfu = 30.0 + row.micro_batch_size
+                else:
+                    continue
+                row_root = _row_root(output_root, row)
+                row_root.mkdir(parents=True, exist_ok=True)
+                _write_result(
+                    row,
+                    row_root,
+                    0,
+                    {
+                        "median_tokens_per_second": str(tok_s),
+                        "mean_mfu_pct_of_peak": str(mfu),
+                        "max_reserved_gb": reserved_gb,
+                    },
+                    matrix,
+                    peak_tflops_per_gpu=peak,
+                )
+
+            with patch(
+                "multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix._run_pipeline",
+                return_value=0,
+            ) as run_pipeline:
+                _promote_selected_rows(
+                    config_path=REPO_ROOT / "configs" / "pipeline",
+                    base_profile_name="bridge_arch_fair_t15_a40_scaling_probe_fixture",
+                    matrix=matrix,
+                    source_rows=source_rows,
+                    output_root=output_root,
+                    promotion_output_root=promotion_root,
+                    promotion_stage="locked_train",
+                    label_suffix="locked",
+                    require_target=False,
+                    require_promotion=False,
+                    promotion_groups=set(),
+                    promotion_limit=0,
+                    dry_run=True,
+                    force=True,
+                    submit_only=False,
+                    parallelism=2,
+                )
+
+            manifest = json.loads(
+                (promotion_root / "analysis" / "locked_train_selected_production_runs.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+
+        self.assertEqual(run_pipeline.call_count, 2)
+        self.assertEqual(len(manifest["runs"]), 2)
+        self.assertTrue(all(row["status"] == "dry_run" for row in manifest["runs"]))
+        self.assertEqual({int(row["micro_batch_size"]) for row in manifest["runs"]}, {4, 8})
+
+    def test_promote_selected_rows_filters_by_group(self) -> None:
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import (
+            _build_rows,
+            _promoted_selection_plans,
+        )
+
+        matrix = {
+            "defaults": {"max_gpus_per_node": 3},
+            "stages": {
+                "batch_probe": {
+                    "families": ["thesis_switch_moe"],
+                    "scales": ["thesis_b"],
+                    "gpus": [1],
+                    "global_batch_size": 128,
+                    "micro_batch_size": 1,
+                    "batch_autotune": {
+                        "enabled": True,
+                        "candidate_micro_batch_sizes_by_scale": {"thesis_b": [4, 8]},
+                    },
+                    "variants": [
+                        {
+                            "label": "e1_g1_auto",
+                            "family": "thesis_switch_moe",
+                            "scale": "thesis_b",
+                            "gpus": [1],
+                            "overrides": ["model.num_moe_experts=1"],
+                        },
+                        {
+                            "label": "e4_g1_auto",
+                            "family": "thesis_switch_moe",
+                            "scale": "thesis_b",
+                            "gpus": [1],
+                            "overrides": ["model.num_moe_experts=4"],
+                        },
+                    ],
+                },
+                "locked_train": {"train_iters": 40},
+            },
+        }
+        source_rows = _build_rows(matrix, "batch_probe", max_gpus=1)
+        selections = [
+            {
+                "stage": "batch_probe",
+                "family": "thesis_switch_moe",
+                "scale_label": "thesis_b",
+                "batch_autotune_group": "e1_g1_auto",
+                "num_experts": "1",
+                "num_gpus": "1",
+                "selected_variant_label": "e1_g1_auto_gbs128_mbs8_batch",
+                "selected_global_batch_size": "128",
+                "selected_micro_batch_size": "8",
+                "selected_status": "ok",
+                "selected_memory_risky": "false",
+            },
+            {
+                "stage": "batch_probe",
+                "family": "thesis_switch_moe",
+                "scale_label": "thesis_b",
+                "batch_autotune_group": "e4_g1_auto",
+                "num_experts": "4",
+                "num_gpus": "1",
+                "selected_variant_label": "e4_g1_auto_gbs128_mbs4_batch",
+                "selected_global_batch_size": "128",
+                "selected_micro_batch_size": "4",
+                "selected_status": "ok",
+                "selected_memory_risky": "false",
+            },
+        ]
+        filtered = [
+            selection
+            for selection in selections
+            if selection["batch_autotune_group"] == "e4_g1_auto"
+        ]
+        plans = _promoted_selection_plans(
+            matrix=matrix,
+            source_rows=source_rows,
+            selections=filtered,
+            promotion_stage="locked_train",
+            label_suffix="locked",
+            require_target=False,
+            require_promotion=False,
+        )
+
+        self.assertEqual(len(plans), 1)
+        self.assertEqual(plans[0].row.num_experts, 4)
+        self.assertEqual(plans[0].row.micro_batch_size, 4)
+
     def test_scaling_runner_allows_variant_gpu_layout_override(self) -> None:
         from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows
 
@@ -304,6 +646,150 @@ class ThroughputAttemptLogTest(unittest.TestCase):
         self.assertTrue(all(row.expert_parallel == 2 for row in rows))
         self.assertTrue(all(row.num_experts == 16 for row in rows))
         self.assertTrue(all(row.micro_batch_size == 8 for row in rows))
+
+    def test_a40_ep1_mbs_boundary_stage_uses_expert_pairs(self) -> None:
+        import yaml
+
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows
+
+        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_a40.yaml"
+        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
+        stage = matrix["stages"]["a40_b_ladder_ep1_mbs_boundary_clean"]
+
+        rows = _build_rows(matrix, "a40_b_ladder_ep1_mbs_boundary_clean", max_gpus=2)
+        batch_pairs = {(row.micro_batch_size, row.global_batch_size) for row in rows}
+
+        self.assertEqual(len(rows), 6)
+        self.assertEqual(batch_pairs, {(16, 128), (18, 144), (20, 160), (22, 176), (24, 192), (26, 208)})
+        self.assertTrue(all(row.num_experts == 16 for row in rows))
+        self.assertTrue(all(row.num_gpus == 2 for row in rows))
+        self.assertTrue(all(row.expert_parallel == 1 for row in rows))
+        self.assertTrue(all(row.tensor_parallel == 1 for row in rows))
+        self.assertTrue(all(row.pipeline_parallel == 1 for row in rows))
+        self.assertTrue(all(row.context_parallel == 1 for row in rows))
+        self.assertTrue(all(row.global_batch_size == row.micro_batch_size * row.data_parallel * 4 for row in rows))
+        self.assertEqual(stage["env"]["CUDA_DEVICE_MAX_CONNECTIONS"], None)
+        self.assertIn("BRIDGE_THROUGHPUT_WINDOW_SIZE", stage["env"])
+        self.assertIn("profiling.use_pytorch_profiler=false", stage["overrides"])
+
+    def test_a40_ab_ladder_autocalibrate_covers_proposal_a_b_experts(self) -> None:
+        import yaml
+
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows
+
+        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_a40.yaml"
+        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
+
+        rows = _build_rows(matrix, "a40_ab_ladder_mbs_autocalibrate", max_gpus=2)
+        groups = {row.batch_autotune_group for row in rows}
+        a_pairs = {
+            (row.global_batch_size, row.micro_batch_size)
+            for row in rows
+            if row.scale_label == "thesis_a"
+        }
+        b_pairs = {
+            (row.global_batch_size, row.micro_batch_size)
+            for row in rows
+            if row.scale_label == "thesis_b"
+        }
+
+        self.assertEqual(len(rows), 72)
+        self.assertEqual(
+            groups,
+            {
+                "a_e1_ep1_g1_auto",
+                "a_e4_ep1_g1_auto",
+                "a_e16_ep1_g1_auto",
+                "a_e32_ep1_g1_auto",
+                "b_e1_ep1_g2_auto",
+                "b_e4_ep1_g2_auto",
+                "b_e16_ep1_g2_auto",
+                "b_e32_ep2_g2_auto",
+            },
+        )
+        self.assertIn((256, 64), a_pairs)
+        self.assertIn((176, 22), b_pairs)
+        self.assertTrue(all(row.global_batch_size % (row.micro_batch_size * row.data_parallel) == 0 for row in rows))
+        self.assertTrue(all(row.batch_autotune_max_reserved_gb == 43.0 for row in rows))
+
+    def test_a40_ab_ladder_promotion_materializes_token_budget_and_training_calibration(self) -> None:
+        import csv
+        import json
+        import yaml
+
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import (
+            _build_rows,
+            _promote_selected_rows,
+        )
+
+        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_a40.yaml"
+        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
+        source_rows = _build_rows(matrix, "a40_ab_ladder_mbs_autocalibrate", max_gpus=2)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            output_root = Path(tmp) / "calibration"
+            analysis = output_root / "analysis"
+            analysis.mkdir(parents=True)
+            rows = [
+                {
+                    "decision": "selected_best_stable_below_target",
+                    "stage": "a40_ab_ladder_mbs_autocalibrate",
+                    "family": "thesis_switch_moe",
+                    "scale_label": "thesis_b",
+                    "batch_autotune_group": "b_e16_ep1_g2_auto",
+                    "batch_autotune_kind": "fixed_pairs",
+                    "num_experts": "16",
+                    "num_gpus": "2",
+                    "selected_variant_label": "b_e16_ep1_g2_auto_gbs176_mbs22_batch",
+                    "selected_global_batch_size": "176",
+                    "selected_micro_batch_size": "22",
+                    "selected_status": "ok",
+                    "selected_memory_risky": "false",
+                    "selected_meets_target": "false",
+                    "selected_meets_promotion": "false",
+                }
+            ]
+            with (analysis / "batch_autotune_selection.csv").open("w", encoding="utf-8", newline="") as handle:
+                writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+                writer.writeheader()
+                writer.writerows(rows)
+
+            promotion_root = Path(tmp) / "production"
+            exit_code = _promote_selected_rows(
+                config_path=REPO_ROOT / "configs" / "pipeline",
+                base_profile_name="thesis_fw2_k001_a40_ladder_train",
+                matrix=matrix,
+                source_rows=source_rows,
+                output_root=output_root,
+                promotion_output_root=promotion_root,
+                promotion_stage="a40_ab_ladder_locked_production",
+                label_suffix="locked",
+                require_target=False,
+                require_promotion=False,
+                promotion_groups={"b_e16_ep1_g2_auto"},
+                promotion_limit=1,
+                dry_run=True,
+                force=True,
+                submit_only=False,
+                parallelism=1,
+            )
+
+            self.assertEqual(exit_code, 0)
+            manifest = json.loads(
+                (promotion_root / "analysis" / "a40_ab_ladder_locked_production_selected_production_runs.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            config_path = Path(manifest["runs"][0]["config_path"])
+            config = json.loads(config_path.read_text(encoding="utf-8"))
+            profile = next(iter(config["profiles"].values()))
+            training = profile["training"]
+
+        self.assertEqual(manifest["runs"][0]["token_budget_tokens"], 16000000000)
+        self.assertEqual(manifest["runs"][0]["save_interval"], 1388)
+        self.assertEqual(training["train"]["token_budget_tokens"], 16000000000)
+        self.assertTrue(training["calibration"]["enabled"])
+        self.assertIn({"global_batch_size": 176, "micro_batch_size": 22}, training["calibration"]["candidate_batch_pairs"])
 
 
 if __name__ == "__main__":

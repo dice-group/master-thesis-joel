@@ -28,6 +28,24 @@ def _module_cmd(module: str, python_executable: str = "python") -> list[str]:
     return [python_executable, "-m", module]
 
 
+def _resolve_tokenizer_model(ctx: PipelineContext, tokenizer_type: str, tokenizer_model: str) -> str:
+    """Resolve repo-local tokenizer files before spawning workers with different cwd."""
+
+    value = str(tokenizer_model).strip()
+    if not value:
+        return value
+    path = Path(value)
+    if path.is_absolute():
+        return str(path)
+    candidate = ctx.repo_root / path
+    if candidate.exists():
+        return str(candidate.resolve())
+    local_hint = value.startswith((".", "configs/", "outputs/")) or value.endswith((".model", ".json", ".vocab"))
+    if str(tokenizer_type).strip() == "SentencePieceTokenizer" and local_hint:
+        raise SystemExit(f"tokenization tokenizer_model not found: {value} (looked under {ctx.repo_root})")
+    return value
+
+
 def _resolve_languages_for_tokenize(ctx: PipelineContext) -> list[str]:
     token_cfg = ctx.tokenize_cfg
     english_key = str(token_cfg.get("language_rates_english_key", "english")).strip() or "english"
@@ -140,6 +158,7 @@ def _megatron_preprocess_cmd(
     trust_remote_code: bool = False,
 ) -> list[str]:
     python_executable = str(ctx.tokenize_cfg.get("python_executable", ctx.env.get("PYTHON_EXECUTABLE", "python3")))
+    resolved_tokenizer_model = _resolve_tokenizer_model(ctx, tokenizer_type, tokenizer_model)
     cmd = [
         *_module_cmd("multilingual_megatron.pipeline.stages.tokenization.tools.preprocess_megatron_gpt", python_executable),
         "--bridge-root",
@@ -151,7 +170,7 @@ def _megatron_preprocess_cmd(
         "--tokenizer-type",
         tokenizer_type,
         "--tokenizer-model",
-        tokenizer_model,
+        resolved_tokenizer_model,
         "--workers",
         str(int(ctx.tokenize_cfg.get("workers", ctx.tokenize_cfg.get("num_proc", 4)))),
         "--log-interval",
@@ -231,6 +250,7 @@ def _megatron_worker_cmd(
     include_rank_arg: bool,
     rank: int = 0,
 ) -> list[str]:
+    resolved_tokenizer_model = _resolve_tokenizer_model(ctx, cfg.tokenizer_type, cfg.tokenizer_model)
     cmd = _megatron_array_common_cmd(ctx, cfg)
     cmd.extend(
         [
@@ -246,7 +266,7 @@ def _megatron_worker_cmd(
             "--tokenizer-type",
             cfg.tokenizer_type,
             "--tokenizer-model",
-            cfg.tokenizer_model,
+            resolved_tokenizer_model,
             "--workers",
             str(cfg.workers),
             "--workers-per-language",
@@ -290,6 +310,7 @@ def _megatron_merge_cmd(
     ranks_dir: Path,
     output_dir: Path,
 ) -> list[str]:
+    resolved_tokenizer_model = _resolve_tokenizer_model(ctx, cfg.tokenizer_type, cfg.tokenizer_model)
     cmd = _megatron_array_common_cmd(ctx, cfg)
     cmd.extend(
         [
@@ -301,7 +322,7 @@ def _megatron_merge_cmd(
             "--tokenizer-type",
             cfg.tokenizer_type,
             "--tokenizer-model",
-            cfg.tokenizer_model,
+            resolved_tokenizer_model,
             "--blend-weight-policy",
             cfg.blend_weight_policy,
         ]

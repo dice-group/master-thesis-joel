@@ -14,11 +14,10 @@
         "system/CUDA/13.0.0"
       ],
       "conda_base": "/pc2/users/j/joeldag/miniconda3",
-      "conda_env": "bridge-train-noctua2",
+      "conda_env": "bridge-train",
       "poll_interval_seconds": 30,
       "extra_sbatch_flags": [
-        "--signal=USR1@300",
-        "--exclude=n2gpu1204,n2gpu1208,n2gpu1228"
+        "--signal=USR1@300"
       ]
     },
     "runtime": {
@@ -37,9 +36,9 @@
         "type": "slurm",
         "partition": "normal",
         "gres": "none",
-        "cpus_per_task": 2,
-        "mem": "16G",
-        "time": "04:00:00"
+        "cpus_per_task": 64,
+        "mem": "256G",
+        "time": "24:00:00"
       },
       "tokenizer_train": {
         "type": "slurm",
@@ -72,7 +71,7 @@
       "english_subset": "eng_Latn",
       "target_docs_per_language": 12000,
       "num_proc": 24,
-      "datatrove_internal_slurm_enabled": true,
+      "datatrove_internal_slurm_enabled": false,
       "datatrove_tasks_per_subset": 1,
       "datatrove_target_docs_per_task": 250000,
       "datatrove_max_tasks_per_subset": 256,
@@ -228,7 +227,7 @@
         "gres": "none",
         "cpus_per_task": 16,
         "mem": "64G",
-        "time": "02:00:00"
+        "time": "04:00:00"
       }
     },
     "sample": {
@@ -269,7 +268,7 @@
         "gres": "none",
         "cpus_per_task": 16,
         "mem": "64G",
-        "time": "02:00:00"
+        "time": "06:00:00"
       }
     },
     "sample": {
@@ -310,7 +309,7 @@
         "gres": "none",
         "cpus_per_task": 16,
         "mem": "64G",
-        "time": "02:00:00"
+        "time": "08:00:00"
       }
     },
     "sample": {
@@ -351,7 +350,7 @@
         "gres": "none",
         "cpus_per_task": 16,
         "mem": "64G",
-        "time": "02:00:00"
+        "time": "12:00:00"
       }
     },
     "sample": {

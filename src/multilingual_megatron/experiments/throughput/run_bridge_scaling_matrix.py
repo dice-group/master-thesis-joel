@@ -12,7 +12,7 @@ import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -85,6 +85,8 @@ class ProbeRow:
     eval_interval: int
     eval_iters: int
     seq_length: int
+    token_budget_tokens: int
+    save_interval: int
     time_limit: str
     run_id: str
     extra_overrides: tuple[str, ...]
@@ -102,6 +104,13 @@ class ProbeRow:
     batch_autotune_promotion_mfu_pct: float = 0.0
     batch_autotune_max_reserved_gb: float = 0.0
     batch_autotune_throughput_tolerance_pct: float = 0.0
+
+
+@dataclass(frozen=True)
+class PromotionPlan:
+    source_row: ProbeRow
+    row: ProbeRow
+    selection: dict[str, Any]
 
 
 def _load_yaml(path: Path) -> dict[str, Any]:
@@ -228,6 +237,35 @@ def _scale_cfg_value(cfg: dict[str, Any], key: str, scale_label: str, default: A
     return cfg.get(key, default)
 
 
+def _first_scale_cfg_value(
+    *,
+    key: str,
+    scale_label: str,
+    sources: tuple[dict[str, Any], ...],
+    default: Any = None,
+) -> Any:
+    for cfg in sources:
+        value = _scale_cfg_value(cfg, key, scale_label, None)
+        if value is not None:
+            return value
+    return default
+
+
+def _positive_int_value(value: Any, default: int = 0) -> int:
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return default
+    return parsed if parsed > 0 else default
+
+
+def _steps_for_tokens(tokens: int, *, global_batch_size: int, seq_length: int) -> int:
+    if tokens <= 0:
+        return 0
+    tokens_per_step = max(1, int(global_batch_size) * int(seq_length))
+    return max(1, (int(tokens) + tokens_per_step - 1) // tokens_per_step)
+
+
 def _doubling_candidates(start: int, maximum: int) -> list[int]:
     values: list[int] = []
     current = max(1, int(start))
@@ -260,6 +298,7 @@ def _batch_autotune_variants(
     group = str(variant.get("batch_autotune_group", base_label)).strip() or base_label
 
     raw_candidates = _scale_cfg_value(cfg, "candidate_micro_batch_sizes", scale_label)
+    raw_candidates_configured = raw_candidates is not None
     if raw_candidates is None:
         maximum = int(_scale_cfg_value(cfg, "max_micro_batch_size", scale_label, base_gbs))
         raw_candidates = _doubling_candidates(base_mbs, maximum)
@@ -272,6 +311,41 @@ def _batch_autotune_variants(
         candidates = [mbs for mbs in candidates if mbs >= base_mbs]
 
     expanded: list[dict[str, Any]] = []
+    raw_pairs = _scale_cfg_value(cfg, "candidate_batch_pairs", scale_label, [])
+    pair_rows: list[tuple[int, int]] = []
+    for raw_pair in _as_list(raw_pairs):
+        if isinstance(raw_pair, dict):
+            gbs = int(raw_pair.get("global_batch_size", raw_pair.get("gbs", 0)) or 0)
+            mbs = int(raw_pair.get("micro_batch_size", raw_pair.get("mbs", 0)) or 0)
+        else:
+            values = _as_list(raw_pair)
+            if len(values) < 2:
+                continue
+            gbs = int(values[0])
+            mbs = int(values[1])
+        if gbs > 0 and mbs > 0:
+            pair_rows.append((gbs, mbs))
+    if pair_rows:
+        pair_rows = sorted(set(pair_rows), key=lambda item: (item[1], item[0]), reverse=candidate_order in {"descending", "high_to_low", "highest_first"})
+        for gbs, mbs in pair_rows:
+            if bool(cfg.get("require_divides_global_batch", True)) and (mbs > gbs or gbs % mbs != 0):
+                continue
+            if not bool(cfg.get("include_smaller_than_base", False)) and mbs < base_mbs:
+                continue
+            row = dict(variant)
+            row["global_batch_size"] = gbs
+            row["micro_batch_size"] = mbs
+            row["label"] = f"{base_label}_gbs{gbs}_mbs{mbs}_batch"
+            row["_batch_autotune_group"] = group
+            row["_batch_autotune_kind"] = "fixed_pairs"
+            row["_batch_autotune_target_mfu_pct"] = target_mfu
+            row["_batch_autotune_promotion_mfu_pct"] = promotion_mfu
+            row["_batch_autotune_max_reserved_gb"] = max_reserved
+            row["_batch_autotune_throughput_tolerance_pct"] = throughput_tolerance
+            expanded.append(row)
+        if not raw_candidates_configured:
+            candidates = []
+
     for mbs in candidates:
         row = dict(variant)
         row["global_batch_size"] = base_gbs
@@ -465,6 +539,41 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                         seq_length = int(variant.get("seq_length", stage_cfg.get("seq_length", defaults.get("seq_length", 4096))))
                         global_batch_size = int(variant.get("global_batch_size", stage_cfg.get("global_batch_size", defaults.get("global_batch_size", 32))))
                         micro_batch_size = max(1, int(variant.get("micro_batch_size", _micro_batch(matrix, family, scale_label, num_gpus, stage_cfg))))
+                        token_budget_tokens = _positive_int_value(
+                            _first_scale_cfg_value(
+                                key="token_budget_tokens",
+                                scale_label=scale_label,
+                                sources=(variant, stage_cfg, defaults),
+                            )
+                        )
+                        if token_budget_tokens > 0:
+                            train_iters = _steps_for_tokens(
+                                token_budget_tokens,
+                                global_batch_size=global_batch_size,
+                                seq_length=seq_length,
+                            )
+                            if "eval_interval" not in variant and "eval_interval" not in stage_cfg:
+                                eval_interval = train_iters
+                        save_interval = _positive_int_value(
+                            _first_scale_cfg_value(
+                                key="save_interval",
+                                scale_label=scale_label,
+                                sources=(variant, stage_cfg, defaults),
+                            )
+                        )
+                        save_interval_tokens = _positive_int_value(
+                            _first_scale_cfg_value(
+                                key="save_interval_tokens",
+                                scale_label=scale_label,
+                                sources=(variant, stage_cfg, defaults),
+                            )
+                        )
+                        if save_interval <= 0 and save_interval_tokens > 0:
+                            save_interval = _steps_for_tokens(
+                                save_interval_tokens,
+                                global_batch_size=global_batch_size,
+                                seq_length=seq_length,
+                            )
                         microbatch_divisor = micro_batch_size * parallel["dp"]
                         if global_batch_size % microbatch_divisor != 0:
                             if str(variant.get("_batch_autotune_group", "")).strip():
@@ -518,6 +627,8 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                                 eval_interval=eval_interval,
                                 eval_iters=eval_iters,
                                 seq_length=seq_length,
+                                token_budget_tokens=token_budget_tokens,
+                                save_interval=save_interval,
                                 time_limit=str(variant.get("time", stage_cfg.get("time", defaults.get("time", "01:00:00")))),
                                 run_id=row_run_id,
                                 extra_overrides=tuple(str(item) for item in variant.get("overrides", []) if str(item).strip()),
@@ -586,6 +697,28 @@ def _apply_env_overrides(env: dict[str, str], source: Any, *, row_root: Path | N
         env[key] = value
 
 
+def _matrix_training_calibration_cfg(
+    *,
+    defaults: dict[str, Any],
+    stage_cfg: dict[str, Any],
+    scale_label: str,
+    peak_tflops_per_gpu: float,
+) -> dict[str, Any]:
+    calibration: dict[str, Any] = {}
+    for source in (defaults.get("training_calibration", {}), stage_cfg.get("training_calibration", {})):
+        if isinstance(source, dict):
+            calibration = _deep_merge(calibration, source)
+    if not calibration:
+        return {}
+    for key in ("candidate_batch_pairs", "candidate_micro_batch_sizes"):
+        by_scale = calibration.pop(f"{key}_by_scale", None)
+        if isinstance(by_scale, dict) and scale_label in by_scale:
+            calibration[key] = by_scale[scale_label]
+    if "peak_tflops_per_gpu" not in calibration and peak_tflops_per_gpu > 0:
+        calibration["peak_tflops_per_gpu"] = peak_tflops_per_gpu
+    return calibration
+
+
 def _gres_with_count(base_gres: str, gpus_per_node: int) -> str:
     parts = base_gres.split(":")
     if len(parts) >= 3 and parts[0] == "gpu":
@@ -644,14 +777,16 @@ def _materialize_config(
     profile_name = f"scaling_{row.stage}_{row.family}_{row.scale_label}_g{row.num_gpus}"
     metadata = _metadata_with_row_experts(as_metadata_row(row.family, row.scale_label), row.num_experts)
     family_cfg = ARCHITECTURE_FAMILIES[row.family]
-    tokenizer_by_family = matrix.get("tokenizer_id_by_family", {})
+    stage_cfg = _stage_config(matrix, row.stage)
+    tokenizer_by_family: dict[str, Any] = {}
+    for source in (matrix.get("tokenizer_id_by_family", {}), stage_cfg.get("tokenizer_id_by_family", {})):
+        if isinstance(source, dict):
+            tokenizer_by_family.update(source)
     tokenizer_id = str(family_cfg["tokenizer_id"])
-    if isinstance(tokenizer_by_family, dict):
-        tokenizer_id = str(tokenizer_by_family.get(row.family, tokenizer_id))
+    tokenizer_id = str(tokenizer_by_family.get(row.family, tokenizer_id))
     runtime_env = {}
     defaults = matrix.get("defaults", {}) if isinstance(matrix.get("defaults", {}), dict) else {}
     _apply_env_overrides(runtime_env, defaults.get("env", {}))
-    stage_cfg = _stage_config(matrix, row.stage)
     _apply_env_overrides(runtime_env, stage_cfg.get("env", {}))
     _apply_env_overrides(runtime_env, dict(row.extra_env), row_root=row_root)
     training_python = str(runtime_env.get("BRIDGE_TRAIN_PYTHON") or runtime_env.get("PYTHON_EXEC") or "").strip()
@@ -672,6 +807,15 @@ def _materialize_config(
         if str(item).strip()
     )
     training_overrides.extend(_render_row_template(item, row_root=row_root) for item in row.extra_overrides)
+    if row.save_interval > 0:
+        train_run_root = row_root / "runs" / row.run_id
+        training_overrides.extend(
+            [
+                f"checkpoint.save={train_run_root / 'checkpoints'}",
+                f"checkpoint.save_interval={row.save_interval}",
+                "checkpoint.async_save=false",
+            ]
+        )
     if any(item.strip() == "profiling.use_pytorch_profiler=true" for item in training_overrides) and not _has_override_key(
         training_overrides, "logger.tensorboard_dir"
     ):
@@ -713,7 +857,7 @@ def _materialize_config(
             "global_batch_size": row.global_batch_size,
             "micro_batch_size": row.micro_batch_size,
             "log_interval": row.log_interval,
-            "token_budget_tokens": "",
+            "token_budget_tokens": row.token_budget_tokens or "",
         },
         "eval": {
             "eval_interval": row.eval_interval,
@@ -730,6 +874,17 @@ def _materialize_config(
         },
         "runs": [run_cfg],
     }
+    if row.save_interval > 0:
+        training_cfg["train"]["save_interval"] = row.save_interval
+        training_cfg["train"]["save_interval_iters"] = row.save_interval
+    calibration_cfg = _matrix_training_calibration_cfg(
+        defaults=defaults,
+        stage_cfg=stage_cfg,
+        scale_label=row.scale_label,
+        peak_tflops_per_gpu=_peak_tflops_per_gpu(matrix, row.stage),
+    )
+    if calibration_cfg:
+        training_cfg["calibration"] = calibration_cfg
     if training_python:
         training_cfg["python_executable"] = training_python
 
@@ -974,8 +1129,12 @@ def _write_result(
         "global_batch_size": row.global_batch_size,
         "micro_batch_size": row.micro_batch_size,
         "train_iters": row.train_iters,
+        "token_budget_tokens": row.token_budget_tokens,
+        "save_interval": row.save_interval,
         "warmup_iters": row.warmup_iters,
         "seq_length": row.seq_length,
+        "token_budget_tokens": row.token_budget_tokens,
+        "save_interval": row.save_interval,
         "mfu_peak_tflops_per_gpu": peak_tflops_per_gpu,
         "batch_autotune_group": row.batch_autotune_group,
         "batch_autotune_kind": row.batch_autotune_kind,
@@ -1247,6 +1406,392 @@ def _write_batch_autotune_selection(output_dir: Path, rows: list[dict[str, Any]]
     (output_dir / "batch_autotune_selection.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def _read_csv_rows(path: Path) -> list[dict[str, str]]:
+    if not path.exists():
+        return []
+    with path.open(newline="", encoding="utf-8") as handle:
+        return [dict(row) for row in csv.DictReader(handle)]
+
+
+def _truthy_text(value: Any) -> bool:
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _int_field(row: dict[str, Any], key: str, default: int = 0) -> int:
+    try:
+        return int(str(row.get(key, "")).strip())
+    except (TypeError, ValueError):
+        return default
+
+
+def _selection_is_promotable(
+    selection: dict[str, Any],
+    *,
+    require_target: bool,
+    require_promotion: bool,
+) -> bool:
+    if str(selection.get("selected_status", "")).strip() != "ok":
+        return False
+    if _truthy_text(selection.get("selected_memory_risky", "")):
+        return False
+    if require_target and not _truthy_text(selection.get("selected_meets_target", "")):
+        return False
+    if require_promotion and not _truthy_text(selection.get("selected_meets_promotion", "")):
+        return False
+    return True
+
+
+def _source_row_for_selection(source_rows: list[ProbeRow], selection: dict[str, Any]) -> ProbeRow:
+    selected_variant = str(selection.get("selected_variant_label", "")).strip()
+    if not selected_variant:
+        raise SystemExit("batch_autotune_selection.csv row is missing selected_variant_label")
+    matches = [
+        row
+        for row in source_rows
+        if row.stage == str(selection.get("stage", "")).strip()
+        and row.family == str(selection.get("family", "")).strip()
+        and row.scale_label == str(selection.get("scale_label", "")).strip()
+        and row.variant_label == selected_variant
+        and row.num_experts == _int_field(selection, "num_experts", row.num_experts)
+        and row.num_gpus == _int_field(selection, "num_gpus", row.num_gpus)
+    ]
+    if len(matches) == 1:
+        return matches[0]
+    if not matches:
+        raise SystemExit(
+            "Could not match selected batch-autotune row back to a source ProbeRow: "
+            f"stage={selection.get('stage')} variant={selected_variant}"
+        )
+    raise SystemExit(
+        "Selected batch-autotune row is ambiguous; add a more specific selection key: "
+        f"stage={selection.get('stage')} variant={selected_variant}"
+    )
+
+
+def _stage_launch_cfg(defaults: dict[str, Any], stage_cfg: dict[str, Any]) -> dict[str, Any]:
+    launch_cfg: dict[str, Any] = {}
+    for source in (defaults.get("launch", {}), stage_cfg.get("launch", {})):
+        if isinstance(source, dict):
+            launch_cfg.update(source)
+    return launch_cfg
+
+
+def _dedupe_ordered(values: list[str]) -> tuple[str, ...]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        text = str(value).strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        out.append(text)
+    return tuple(out)
+
+
+def _promotion_variant_label(selection: dict[str, Any], source_row: ProbeRow, *, suffix: str) -> str:
+    group = str(selection.get("batch_autotune_group", "")).strip() or source_row.variant_label
+    selected_gbs = _int_field(selection, "selected_global_batch_size", source_row.global_batch_size)
+    selected_mbs = _int_field(selection, "selected_micro_batch_size", source_row.micro_batch_size)
+    suffix_text = re.sub(r"[^A-Za-z0-9_.-]+", "_", suffix.strip()).strip("_")
+    parts = [group]
+    if suffix_text:
+        parts.append(suffix_text)
+    parts.append(f"gbs{selected_gbs}")
+    parts.append(f"mbs{selected_mbs}")
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", "_".join(parts)).strip("_")
+
+
+def _promoted_selection_plans(
+    *,
+    matrix: dict[str, Any],
+    source_rows: list[ProbeRow],
+    selections: list[dict[str, Any]],
+    promotion_stage: str,
+    label_suffix: str,
+    require_target: bool,
+    require_promotion: bool,
+) -> list[PromotionPlan]:
+    if not promotion_stage.strip():
+        raise SystemExit("--promotion-stage is required with --promote-selected")
+    defaults = matrix.get("defaults", {}) if isinstance(matrix.get("defaults", {}), dict) else {}
+    target_stage_cfg = _stage_config(matrix, promotion_stage)
+    launch_cfg = _stage_launch_cfg(defaults, target_stage_cfg)
+
+    plans: list[PromotionPlan] = []
+    for selection in selections:
+        if not _selection_is_promotable(
+            selection,
+            require_target=require_target,
+            require_promotion=require_promotion,
+        ):
+            continue
+        source_row = _source_row_for_selection(source_rows, selection)
+        selected_gbs = _int_field(selection, "selected_global_batch_size", source_row.global_batch_size)
+        selected_mbs = _int_field(selection, "selected_micro_batch_size", source_row.micro_batch_size)
+        divisor = selected_mbs * source_row.data_parallel
+        if divisor <= 0 or selected_gbs % divisor != 0:
+            raise SystemExit(
+                "Selected batch shape is not divisible by micro_batch_size*data_parallel: "
+                f"gbs={selected_gbs}, mbs={selected_mbs}, dp={source_row.data_parallel}"
+            )
+
+        extra_flags = list(source_row.extra_sbatch_flags)
+        for item in _as_list(target_stage_cfg.get("extra_sbatch_flags", [])):
+            extra_flags.append(str(item))
+        target_seq_length = int(target_stage_cfg.get("seq_length", source_row.seq_length))
+        target_token_budget = _positive_int_value(
+            _first_scale_cfg_value(
+                key="token_budget_tokens",
+                scale_label=source_row.scale_label,
+                sources=(target_stage_cfg, defaults),
+                default=source_row.token_budget_tokens,
+            )
+        )
+        target_train_iters = int(target_stage_cfg.get("train_iters", source_row.train_iters))
+        if target_token_budget > 0:
+            target_train_iters = _steps_for_tokens(
+                target_token_budget,
+                global_batch_size=selected_gbs,
+                seq_length=target_seq_length,
+            )
+        target_save_interval = _positive_int_value(
+            _first_scale_cfg_value(
+                key="save_interval",
+                scale_label=source_row.scale_label,
+                sources=(target_stage_cfg, defaults),
+                default=source_row.save_interval,
+            )
+        )
+        target_save_interval_tokens = _positive_int_value(
+            _first_scale_cfg_value(
+                key="save_interval_tokens",
+                scale_label=source_row.scale_label,
+                sources=(target_stage_cfg, defaults),
+            )
+        )
+        if target_save_interval <= 0 and target_save_interval_tokens > 0:
+            target_save_interval = _steps_for_tokens(
+                target_save_interval_tokens,
+                global_batch_size=selected_gbs,
+                seq_length=target_seq_length,
+            )
+        label = _promotion_variant_label(selection, source_row, suffix=label_suffix)
+        promoted = replace(
+            source_row,
+            stage=promotion_stage,
+            variant_label=label,
+            run_id=f"{scaling_run_id(source_row.family, source_row.scale_label, source_row.num_gpus)}_{label}",
+            global_batch_size=selected_gbs,
+            micro_batch_size=selected_mbs,
+            train_iters=target_train_iters,
+            warmup_iters=int(target_stage_cfg.get("warmup_iters", source_row.warmup_iters)),
+            log_interval=int(target_stage_cfg.get("log_interval", source_row.log_interval)),
+            eval_interval=int(target_stage_cfg.get("eval_interval", target_train_iters)),
+            eval_iters=int(target_stage_cfg.get("eval_iters", source_row.eval_iters)),
+            seq_length=target_seq_length,
+            token_budget_tokens=target_token_budget,
+            save_interval=target_save_interval,
+            time_limit=str(target_stage_cfg.get("time", source_row.time_limit)),
+            extra_sbatch_flags=_dedupe_ordered(extra_flags),
+            preflight_cuda=bool(launch_cfg.get("preflight_cuda", source_row.preflight_cuda)),
+            srun_args=tuple(str(item) for item in launch_cfg.get("srun_args", source_row.srun_args) if str(item).strip()),
+            nsys_profile=bool(launch_cfg.get("nsys_profile", source_row.nsys_profile)),
+            nsys_output_dir=str(launch_cfg.get("nsys_output_dir", source_row.nsys_output_dir)).strip(),
+            nsys_trace=tuple(str(item) for item in _as_list(launch_cfg.get("nsys_trace", source_row.nsys_trace)) if str(item).strip()),
+            nsys_extra_args=tuple(str(item) for item in _as_list(launch_cfg.get("nsys_extra_args", source_row.nsys_extra_args)) if str(item).strip()),
+            batch_autotune_group="",
+            batch_autotune_kind="",
+            batch_autotune_target_mfu_pct=0.0,
+            batch_autotune_promotion_mfu_pct=0.0,
+            batch_autotune_max_reserved_gb=0.0,
+            batch_autotune_throughput_tolerance_pct=0.0,
+        )
+        plans.append(PromotionPlan(source_row=source_row, row=promoted, selection=dict(selection)))
+    return plans
+
+
+def _promotion_manifest_row(plan: PromotionPlan, *, row_root: Path, config_path: Path | None, status: str, exit_code: int | str) -> dict[str, Any]:
+    row = plan.row
+    selection = plan.selection
+    return {
+        "source_stage": plan.source_row.stage,
+        "promotion_stage": row.stage,
+        "family": row.family,
+        "scale_label": row.scale_label,
+        "num_experts": row.num_experts,
+        "num_gpus": row.num_gpus,
+        "source_variant_label": plan.source_row.variant_label,
+        "selected_variant_label": selection.get("selected_variant_label", ""),
+        "promoted_variant_label": row.variant_label,
+        "run_id": row.run_id,
+        "global_batch_size": row.global_batch_size,
+        "micro_batch_size": row.micro_batch_size,
+        "train_iters": row.train_iters,
+        "token_budget_tokens": row.token_budget_tokens,
+        "save_interval": row.save_interval,
+        "warmup_iters": row.warmup_iters,
+        "selected_mfu_pct": selection.get("selected_mfu_pct", ""),
+        "selected_median_tokens_per_second": selection.get("selected_median_tokens_per_second", ""),
+        "selected_max_reserved_gb": selection.get("selected_max_reserved_gb", ""),
+        "selection_decision": selection.get("decision", ""),
+        "selection_next_action": selection.get("next_action", ""),
+        "row_root": str(row_root),
+        "config_path": str(config_path) if config_path is not None else "",
+        "status": status,
+        "exit_code": exit_code,
+    }
+
+
+def _write_promotion_outputs(
+    *,
+    output_root: Path,
+    promotion_stage: str,
+    selection_path: Path,
+    manifest_rows: list[dict[str, Any]],
+) -> None:
+    analysis_root = output_root / "analysis"
+    _write_csv(analysis_root / f"{promotion_stage}_selected_production_runs.csv", manifest_rows)
+    payload = {
+        "schema_version": 1,
+        "kind": "selected_production_runs",
+        "selection_path": str(selection_path),
+        "promotion_stage": promotion_stage,
+        "runs": manifest_rows,
+    }
+    (analysis_root / f"{promotion_stage}_selected_production_runs.json").write_text(
+        json.dumps(payload, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _promote_selected_rows(
+    *,
+    config_path: Path,
+    base_profile_name: str,
+    matrix: dict[str, Any],
+    source_rows: list[ProbeRow],
+    output_root: Path,
+    promotion_output_root: Path,
+    promotion_stage: str,
+    label_suffix: str,
+    require_target: bool,
+    require_promotion: bool,
+    promotion_groups: set[str],
+    promotion_limit: int,
+    dry_run: bool,
+    force: bool,
+    submit_only: bool,
+    parallelism: int,
+) -> int:
+    _aggregate(output_root)
+    selection_path = output_root / "analysis" / "batch_autotune_selection.csv"
+    selections = _read_csv_rows(selection_path)
+    if not selections:
+        raise SystemExit(f"No batch-autotune selections found at {selection_path}")
+    if promotion_groups:
+        selections = [
+            selection
+            for selection in selections
+            if str(selection.get("batch_autotune_group", "")).strip() in promotion_groups
+        ]
+        if not selections:
+            raise SystemExit(f"No selected rows matched --promotion-group filters: {sorted(promotion_groups)}")
+    plans = _promoted_selection_plans(
+        matrix=matrix,
+        source_rows=source_rows,
+        selections=selections,
+        promotion_stage=promotion_stage,
+        label_suffix=label_suffix,
+        require_target=require_target,
+        require_promotion=require_promotion,
+    )
+    if not plans:
+        raise SystemExit(
+            "No selected rows were eligible for promotion. "
+            "Check selected_status, selected_memory_risky, and target/promotion gates."
+        )
+    if promotion_limit > 0:
+        plans = plans[:promotion_limit]
+
+    manifest_rows: list[dict[str, Any]] = []
+
+    def run_promotion(plan: PromotionPlan) -> dict[str, Any]:
+        row = plan.row
+        config_out, profile_name, row_root = _materialize_config(
+            config_path=config_path,
+            base_profile_name=base_profile_name,
+            output_root=promotion_output_root,
+            matrix=matrix,
+            row=row,
+        )
+        existing = row_root / "probe_result.json"
+        if existing.exists() and not force:
+            try:
+                existing_result = json.loads(existing.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                existing_result = {}
+            status = str(existing_result.get("status", "existing"))
+            exit_code: int | str = existing_result.get("exit_code", "")
+            return _promotion_manifest_row(plan, row_root=row_root, config_path=config_out, status=status, exit_code=exit_code)
+
+        print(f"[PROMOTE] stage={row.stage} run={row.run_id} gpus={row.num_gpus} config={config_out}")
+        peak_tflops_per_gpu = _peak_tflops_per_gpu(matrix, row.stage)
+        exit_code = _run_pipeline(
+            config_path=config_out,
+            profile_name=profile_name,
+            row=row,
+            row_root=row_root,
+            dry_run=dry_run,
+            force=force,
+            submit_only=submit_only,
+        )
+        if dry_run:
+            result = {
+                "run_id": row.run_id,
+                "stage": row.stage,
+                "family": row.family,
+                "scale_label": row.scale_label,
+                "variant_label": row.variant_label,
+                "num_gpus": row.num_gpus,
+                "exit_code": exit_code,
+                "status": "dry_run",
+                "row_root": str(row_root),
+            }
+            (row_root / "probe_result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+            status = "dry_run"
+        else:
+            metrics = {"submission_mode": "submit_only"} if submit_only else _summarize(
+                row,
+                row_root,
+                peak_tflops_per_gpu=peak_tflops_per_gpu,
+            )
+            result = _write_result(row, row_root, exit_code, metrics, matrix, peak_tflops_per_gpu=peak_tflops_per_gpu)
+            status = str(result.get("status", ""))
+        return _promotion_manifest_row(plan, row_root=row_root, config_path=config_out, status=status, exit_code=exit_code)
+
+    if parallelism == 1:
+        for plan in plans:
+            manifest_rows.append(run_promotion(plan))
+    else:
+        with ThreadPoolExecutor(max_workers=parallelism) as pool:
+            futures = [pool.submit(run_promotion, plan) for plan in plans]
+            for future in as_completed(futures):
+                manifest_rows.append(future.result())
+    manifest_rows.sort(key=lambda row: str(row.get("run_id", "")))
+    _write_promotion_outputs(
+        output_root=promotion_output_root,
+        promotion_stage=promotion_stage,
+        selection_path=selection_path,
+        manifest_rows=manifest_rows,
+    )
+    _aggregate(promotion_output_root)
+    print(
+        f"[PROMOTE_OK] selected={len(plans)} "
+        f"manifest={promotion_output_root / 'analysis' / f'{promotion_stage}_selected_production_runs.csv'}"
+    )
+    return 0
+
+
 def _aggregate(output_root: Path) -> None:
     rows = _collect_results(output_root)
     aggregate_root = output_root / "analysis"
@@ -1515,6 +2060,55 @@ def main() -> int:
         action="store_true",
         help="Do not launch jobs; resummarize existing row logs and rewrite probe_result.json/analysis.",
     )
+    parser.add_argument(
+        "--promote-selected",
+        action="store_true",
+        help=(
+            "Read analysis/batch_autotune_selection.csv for --stage, materialize fixed selected rows "
+            "under --promotion-stage, and run or submit those locked production rows."
+        ),
+    )
+    parser.add_argument(
+        "--promotion-stage",
+        default="",
+        help="Matrix stage whose stage-level settings should be used for promoted locked production rows.",
+    )
+    parser.add_argument(
+        "--promotion-output-root",
+        type=Path,
+        default=None,
+        help="Output root for promoted rows. Defaults to --output-root.",
+    )
+    parser.add_argument(
+        "--promotion-label-suffix",
+        default="locked",
+        help="Suffix added to promoted variant labels, e.g. group_locked_gbs128_mbs16.",
+    )
+    parser.add_argument(
+        "--promotion-group",
+        action="append",
+        default=[],
+        help=(
+            "Only promote selected rows whose batch_autotune_group matches this value. "
+            "May be comma-separated or repeated."
+        ),
+    )
+    parser.add_argument(
+        "--promotion-limit",
+        type=int,
+        default=0,
+        help="Promote at most this many selected rows after filtering. 0 means no limit.",
+    )
+    parser.add_argument(
+        "--promotion-require-target",
+        action="store_true",
+        help="Only promote selections that met their target MFU gate.",
+    )
+    parser.add_argument(
+        "--promotion-require-promotion",
+        action="store_true",
+        help="Only promote selections that met their stricter promotion MFU gate.",
+    )
     parser.add_argument("--stop-on-failure", action="store_true")
     args = parser.parse_args()
 
@@ -1529,7 +2123,7 @@ def main() -> int:
     config_path = args.config if args.config.is_absolute() else REPO_ROOT / args.config
     matrix = _load_yaml(matrix_path)
     rows = _build_rows(matrix, args.stage, max_gpus=max(1, int(args.max_gpus)))
-    if args.limit > 0:
+    if args.limit > 0 and not args.promote_selected:
         rows = rows[: args.limit]
     manifest_path = output_root / f"{args.stage}_planned_rows.csv"
     _write_csv(
@@ -1540,6 +2134,35 @@ def main() -> int:
         ],
     )
     print(f"[PLAN] rows={len(rows)} manifest={manifest_path}")
+
+    if args.promote_selected:
+        promotion_output_root = args.promotion_output_root or output_root
+        if not promotion_output_root.is_absolute():
+            promotion_output_root = REPO_ROOT / promotion_output_root
+        promotion_output_root.mkdir(parents=True, exist_ok=True)
+        return _promote_selected_rows(
+            config_path=config_path,
+            base_profile_name=args.base_profile,
+            matrix=matrix,
+            source_rows=rows,
+            output_root=output_root,
+            promotion_output_root=promotion_output_root,
+            promotion_stage=str(args.promotion_stage).strip(),
+            label_suffix=str(args.promotion_label_suffix),
+            require_target=bool(args.promotion_require_target),
+            require_promotion=bool(args.promotion_require_promotion),
+            promotion_groups={
+                group.strip()
+                for raw in args.promotion_group
+                for group in str(raw).split(",")
+                if group.strip()
+            },
+            promotion_limit=max(0, int(args.promotion_limit)),
+            dry_run=bool(args.dry_run),
+            force=bool(args.force),
+            submit_only=bool(args.submit_only),
+            parallelism=max(1, int(args.parallelism)),
+        )
 
     rerun_statuses = {
         status.strip()

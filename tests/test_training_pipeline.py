@@ -147,6 +147,7 @@ class TrainingPipelineTest(unittest.TestCase):
     def test_calibration_candidate_generation_filters_illegal_mbs(self) -> None:
         from multilingual_megatron.pipeline.stages.training.calibration import (
             TrainingCalibrationSettings,
+            candidate_batch_shapes,
             candidate_micro_batch_sizes,
         )
 
@@ -157,6 +158,16 @@ class TrainingPipelineTest(unittest.TestCase):
         )
 
         self.assertEqual(candidates, [1, 2, 4, 8])
+
+        shapes = candidate_batch_shapes(
+            settings=TrainingCalibrationSettings(
+                candidate_batch_pairs=((176, 22), (160, 20), (129, 16)),
+            ),
+            base_micro_batch_size=1,
+            global_batch_size=128,
+        )
+
+        self.assertEqual(shapes, [(176, 22), (160, 20)])
 
     def test_calibration_selector_prefers_largest_when_smaller_not_clearly_better(self) -> None:
         from multilingual_megatron.pipeline.stages.training.calibration import select_calibration_candidate
@@ -415,7 +426,10 @@ class TrainingPipelineTest(unittest.TestCase):
             ctx.train_cfg["calibration"] = {
                 "enabled": True,
                 "mode": "calibrate_then_train",
-                "candidate_micro_batch_sizes": [2, 4],
+                "candidate_batch_pairs": [
+                    {"global_batch_size": 8, "micro_batch_size": 2},
+                    {"global_batch_size": 12, "micro_batch_size": 4},
+                ],
                 "probe_train_iters": 4,
                 "warmup_iters": 1,
                 "gpu_memory_total_gb": 80,
@@ -429,12 +443,15 @@ class TrainingPipelineTest(unittest.TestCase):
             ]
             self.assertEqual(len(final_calls), 1)
             self.assertEqual(final_calls[0][final_calls[0].index("--micro-batch-size") + 1], "4")
+            self.assertEqual(final_calls[0][final_calls[0].index("--global-batch-size") + 1], "12")
 
             calibration = json.loads((root / "runs" / "run_a" / "training_calibration.json").read_text())
             run_manifest = json.loads((root / "runs" / "run_a" / "training_run_manifest.json").read_text())
             aggregate = json.loads((root / "runs" / "training_calibrations.json").read_text())
             self.assertEqual(calibration["selected_candidate"]["micro_batch_size"], 4)
+            self.assertEqual(calibration["selected_candidate"]["global_batch_size"], 12)
             self.assertEqual(run_manifest["metadata"]["micro_batch_size"], 4)
+            self.assertEqual(run_manifest["metadata"]["global_batch_size"], 12)
             self.assertEqual(aggregate["runs"]["run_a"]["selected_candidate"]["micro_batch_size"], 4)
 
     def test_bridge_wrapper_failure_artifacts_do_not_mark_complete(self) -> None:

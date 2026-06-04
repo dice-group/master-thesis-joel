@@ -6,13 +6,13 @@ This branch now starts A40 optimization with the B ladder only. The first target
 is the Switch-MoE B shape with expert counts `E={1,4,16,32}` and an explicit
 A40 MFU gate of `35%`.
 
-## Current Result After EP1 Clean Pass
+## Current Result After EP1 MBS Boundary Pass
 
 The latest validated A40 result supersedes the earlier smoke/autoselect
 baseline below. The current best row is:
 
 ```text
-b_e16_ep1_g2_mbs16_allgather_distopt_clean
+b_e16_ep1_g2_mbs22_gbs176_distopt_clean
 ```
 
 Observed clean ranking result:
@@ -21,22 +21,25 @@ Observed clean ranking result:
 experts = 16
 GPUs = 2
 EP = 1
-MBS = 16
-GBS = 128
+MBS = 22
+GBS = 176
 distributed optimizer = on
-median tokens/s = 100,284.62
-median step = 2.614 s
-model throughput = 48.15 TFLOP/s/GPU
-MFU = 32.16%
+median tokens/s = 103,899.46
+median step = 3.469 s
+model throughput = 49.86 TFLOP/s/GPU
+MFU = 33.31%
+max allocated = 42.607 GB
+max reserved = 44.590 GB
 ```
 
 The previous best EP2 profiler-era row was `25.95%` MFU. The EP1 replicated
 expert pass therefore validated that removing expert-parallel all-to-all is the
-highest-value A40 B-ladder change so far.
+highest-value A40 B-ladder change so far, and the follow-up MBS boundary sweep
+showed that larger EP1 micro-batches improve MFU up to MBS22.
 
-The 35% MFU gate is still not reached. The next planned experiment is a narrow
-E16 EP1 g2 micro-batch boundary sweep around MBS `18/20/24` with valid global
-batch sizes.
+The 35% MFU gate is still not reached. MBS24 and MBS26 OOM, so the next planned
+experiment should target runtime overhead and memory reduction rather than
+larger micro-batches without a memory-saving lever.
 
 ## Historical Initial Plan
 

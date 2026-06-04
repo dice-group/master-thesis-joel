@@ -34,6 +34,7 @@ OOM_MARKERS = (
 class TrainingCalibrationSettings:
     enabled: bool = False
     mode: str = "calibrate_then_train"
+    candidate_batch_pairs: tuple[tuple[int, int], ...] = ()
     candidate_micro_batch_sizes: tuple[int, ...] = ()
     max_micro_batch_size: int = 16
     probe_train_iters: int = 50
@@ -103,6 +104,27 @@ def _positive_int_tuple(value: Any) -> tuple[int, ...]:
     return tuple(out)
 
 
+def _positive_int_pair_tuple(value: Any) -> tuple[tuple[int, int], ...]:
+    if not isinstance(value, list):
+        return ()
+    out: list[tuple[int, int]] = []
+    for item in value:
+        if isinstance(item, dict):
+            gbs = item.get("global_batch_size", item.get("gbs"))
+            mbs = item.get("micro_batch_size", item.get("mbs"))
+        elif isinstance(item, list) and len(item) >= 2:
+            gbs, mbs = item[0], item[1]
+        else:
+            continue
+        try:
+            pair = (int(gbs), int(mbs))
+        except (TypeError, ValueError):
+            continue
+        if pair[0] > 0 and pair[1] > 0 and pair not in out:
+            out.append(pair)
+    return tuple(out)
+
+
 def resolve_training_calibration_settings(
     *,
     common: dict[str, Any],
@@ -121,6 +143,7 @@ def resolve_training_calibration_settings(
     return TrainingCalibrationSettings(
         enabled=_as_bool(raw.get("enabled", False), False),
         mode=mode,
+        candidate_batch_pairs=_positive_int_pair_tuple(raw.get("candidate_batch_pairs", [])),
         candidate_micro_batch_sizes=_positive_int_tuple(raw.get("candidate_micro_batch_sizes", [])),
         max_micro_batch_size=_as_positive_int(raw.get("max_micro_batch_size", 16), 16),
         probe_train_iters=probe_train_iters,
@@ -184,6 +207,32 @@ def candidate_micro_batch_sizes(
     return filtered
 
 
+def candidate_batch_shapes(
+    *,
+    settings: TrainingCalibrationSettings,
+    base_micro_batch_size: int,
+    global_batch_size: int,
+) -> list[tuple[int, int]]:
+    if settings.candidate_batch_pairs:
+        shapes = list(settings.candidate_batch_pairs)
+        if settings.require_global_batch_divisibility:
+            shapes = [(gbs, mbs) for gbs, mbs in shapes if mbs <= gbs and gbs % mbs == 0]
+        if not shapes:
+            raise SystemExit(
+                "training.calibration produced no legal batch-pair candidates; "
+                "check candidate_batch_pairs divisibility"
+            )
+        return shapes
+    return [
+        (global_batch_size, micro_batch_size)
+        for micro_batch_size in candidate_micro_batch_sizes(
+            settings=settings,
+            base_micro_batch_size=base_micro_batch_size,
+            global_batch_size=global_batch_size,
+        )
+    ]
+
+
 def _candidate_id(global_batch_size: int, micro_batch_size: int) -> str:
     return f"gbs{int(global_batch_size)}_mbs{int(micro_batch_size)}"
 
@@ -191,11 +240,14 @@ def _candidate_id(global_batch_size: int, micro_batch_size: int) -> str:
 def _probe_run_cfg(
     *,
     run_cfg: dict[str, Any],
+    global_batch_size: int,
     micro_batch_size: int,
     settings: TrainingCalibrationSettings,
 ) -> dict[str, Any]:
     probe = dict(run_cfg)
     train = _deep_merge(probe.get("train", {}), {})
+    train["global_batch_size"] = int(global_batch_size)
+    train["global_batch"] = int(global_batch_size)
     train["micro_batch_size"] = int(micro_batch_size)
     train["micro_batch"] = int(micro_batch_size)
     train["train_iters"] = int(settings.probe_train_iters)
@@ -229,7 +281,12 @@ def build_calibration_probe_plan(
     log_path = log_dir / f"{base_plan.run_name}.calibration.{candidate_id}.train.log"
     probe_plan = build_training_run_plan(
         ctx,
-        run=_probe_run_cfg(run_cfg=run_cfg, micro_batch_size=micro_batch_size, settings=settings),
+        run=_probe_run_cfg(
+            run_cfg=run_cfg,
+            global_batch_size=global_batch_size,
+            micro_batch_size=micro_batch_size,
+            settings=settings,
+        ),
         common=common,
         output_dir=output_dir,
         log_path=log_path,
@@ -392,6 +449,8 @@ def _selected_run_cfg(
 ) -> dict[str, Any]:
     out = dict(run_cfg)
     train = _deep_merge(out.get("train", {}), {})
+    train["global_batch_size"] = int(selected["global_batch_size"])
+    train["global_batch"] = int(selected["global_batch_size"])
     train["micro_batch_size"] = int(selected["micro_batch_size"])
     train["micro_batch"] = int(selected["micro_batch_size"])
     out["train"] = train
@@ -454,6 +513,10 @@ def _write_run_calibration_manifest(
             "run_id": base_plan.run_id,
             "settings": {
                 "mode": settings.mode,
+                "candidate_batch_pairs": [
+                    {"global_batch_size": gbs, "micro_batch_size": mbs}
+                    for gbs, mbs in settings.candidate_batch_pairs
+                ],
                 "probe_train_iters": settings.probe_train_iters,
                 "warmup_iters": settings.warmup_iters,
                 "memory_headroom_fraction": settings.memory_headroom_fraction,
@@ -480,21 +543,21 @@ def run_training_calibration(
     train = _merged_train_cfg(common, run_cfg)
     global_batch_size = _global_batch_size(train)
     base_micro_batch_size = _micro_batch_size(train)
-    candidates = candidate_micro_batch_sizes(
+    candidates = candidate_batch_shapes(
         settings=settings,
         base_micro_batch_size=base_micro_batch_size,
         global_batch_size=global_batch_size,
     )
 
     records: list[dict[str, Any]] = []
-    for micro_batch_size in candidates:
+    for candidate_global_batch_size, micro_batch_size in candidates:
         probe_plan = build_calibration_probe_plan(
             ctx,
             run_cfg=run_cfg,
             common=common,
             base_plan=base_plan,
             settings=settings,
-            global_batch_size=global_batch_size,
+            global_batch_size=candidate_global_batch_size,
             micro_batch_size=micro_batch_size,
         )
         probe_plan.output_dir.mkdir(parents=True, exist_ok=True)
@@ -508,7 +571,7 @@ def run_training_calibration(
         record = _candidate_record(
             plan=probe_plan,
             micro_batch_size=micro_batch_size,
-            global_batch_size=global_batch_size,
+            global_batch_size=candidate_global_batch_size,
             settings=settings,
             error=error,
             dry_run=bool(ctx.args.dry_run),
