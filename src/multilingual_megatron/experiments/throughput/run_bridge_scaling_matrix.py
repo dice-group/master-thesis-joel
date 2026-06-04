@@ -538,7 +538,18 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                         eval_iters = int(variant.get("eval_iters", stage_cfg.get("eval_iters", 0)))
                         seq_length = int(variant.get("seq_length", stage_cfg.get("seq_length", defaults.get("seq_length", 4096))))
                         global_batch_size = int(variant.get("global_batch_size", stage_cfg.get("global_batch_size", defaults.get("global_batch_size", 32))))
-                        micro_batch_size = max(1, int(variant.get("micro_batch_size", _micro_batch(matrix, family, scale_label, num_gpus, stage_cfg))))
+                        micro_batch_size = max(
+                            1,
+                            int(
+                                variant.get(
+                                    "micro_batch_size",
+                                    stage_cfg.get(
+                                        "micro_batch_size",
+                                        _micro_batch(matrix, family, scale_label, num_gpus, stage_cfg),
+                                    ),
+                                )
+                            ),
+                        )
                         token_budget_tokens = _positive_int_value(
                             _first_scale_cfg_value(
                                 key="token_budget_tokens",
@@ -813,7 +824,12 @@ def _materialize_config(
             [
                 f"checkpoint.save={train_run_root / 'checkpoints'}",
                 f"checkpoint.save_interval={row.save_interval}",
-                "checkpoint.async_save=false",
+                # In current MCore, the synchronous torch_dist save path still
+                # creates an async request and auto-selects NVRx when the package
+                # imports. The A40 env has an incompatible NVRx API, so force the
+                # stable MCore async implementation for checkpointed production runs.
+                "checkpoint.async_save=true",
+                "checkpoint.async_strategy=mcore",
             ]
         )
     if any(item.strip() == "profiling.use_pytorch_profiler=true" for item in training_overrides) and not _has_override_key(

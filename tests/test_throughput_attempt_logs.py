@@ -712,6 +712,30 @@ class ThroughputAttemptLogTest(unittest.TestCase):
         self.assertTrue(all(row.global_batch_size % (row.micro_batch_size * row.data_parallel) == 0 for row in rows))
         self.assertTrue(all(row.batch_autotune_max_reserved_gb == 43.0 for row in rows))
 
+    def test_a40_checkpoint_save_smoke_is_tiny_and_checkpointed(self) -> None:
+        import yaml
+
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows
+
+        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_a40.yaml"
+        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
+
+        rows = _build_rows(matrix, "a40_checkpoint_save_smoke", max_gpus=1)
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].train_iters, 4)
+        self.assertEqual(rows[0].save_interval, 2)
+        self.assertEqual(rows[0].num_gpus, 1)
+        self.assertEqual(rows[0].num_experts, 1)
+
+        distopt_rows = _build_rows(matrix, "a40_checkpoint_save_distopt_smoke", max_gpus=2)
+        self.assertEqual(len(distopt_rows), 1)
+        self.assertEqual(distopt_rows[0].train_iters, 4)
+        self.assertEqual(distopt_rows[0].save_interval, 2)
+        self.assertEqual(distopt_rows[0].num_gpus, 2)
+        self.assertEqual(distopt_rows[0].data_parallel, 2)
+        self.assertIn("optimizer.use_distributed_optimizer=true", distopt_rows[0].extra_overrides)
+
     def test_a40_ab_ladder_promotion_materializes_token_budget_and_training_calibration(self) -> None:
         import csv
         import json
@@ -784,10 +808,18 @@ class ThroughputAttemptLogTest(unittest.TestCase):
             config = json.loads(config_path.read_text(encoding="utf-8"))
             profile = next(iter(config["profiles"].values()))
             training = profile["training"]
+            overrides = training["overrides"]
+            override_map = {
+                item.split("=", 1)[0]: item.split("=", 1)[1]
+                for item in overrides
+                if "=" in item
+            }
 
         self.assertEqual(manifest["runs"][0]["token_budget_tokens"], 16000000000)
         self.assertEqual(manifest["runs"][0]["save_interval"], 1388)
         self.assertEqual(training["train"]["token_budget_tokens"], 16000000000)
+        self.assertEqual(override_map["checkpoint.async_save"], "true")
+        self.assertEqual(override_map["checkpoint.async_strategy"], "mcore")
         self.assertTrue(training["calibration"]["enabled"])
         self.assertIn({"global_batch_size": 176, "micro_batch_size": 22}, training["calibration"]["candidate_batch_pairs"])
 

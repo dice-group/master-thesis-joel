@@ -1788,6 +1788,62 @@ stages:
     env: *a40_ab_ladder_clean_env
     overrides: *a40_ab_ladder_clean_overrides
 
+  a40_checkpoint_save_smoke:
+    mfu_gate_pct: 0.0
+    families: [thesis_switch_moe]
+    scales: [thesis_a]
+    gpus: [1]
+    train_iters: 4
+    warmup_iters: 0
+    log_interval: 1
+    global_batch_size: 16
+    micro_batch_size: 4
+    save_interval: 2
+    time: "00:45:00"
+    env: *a40_ab_ladder_clean_env
+    overrides: *a40_ab_ladder_clean_overrides
+    variants:
+      - label: checkpoint_e1_ep1_g1_mcore_async
+        family: thesis_switch_moe
+        scale: thesis_a
+        gpus: [1]
+        overrides:
+          - model.num_moe_experts=1
+          - model.moe_token_dispatcher_type=allgather
+          - ddp.use_distributed_optimizer=false
+          - optimizer.use_distributed_optimizer=false
+          - dataset.split='1,0,0'
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+
+  a40_checkpoint_save_distopt_smoke:
+    mfu_gate_pct: 0.0
+    families: [thesis_switch_moe]
+    scales: [thesis_b]
+    gpus: [2]
+    train_iters: 4
+    warmup_iters: 0
+    log_interval: 1
+    global_batch_size: 16
+    micro_batch_size: 4
+    save_interval: 2
+    time: "00:45:00"
+    env: *a40_ab_ladder_clean_env
+    overrides: *a40_ab_ladder_clean_overrides
+    variants:
+      - label: checkpoint_e1_ep1_g2_distopt_mcore_async
+        family: thesis_switch_moe
+        scale: thesis_b
+        gpus: [2]
+        overrides:
+          - model.num_moe_experts=1
+          - model.moe_token_dispatcher_type=allgather
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.overlap_grad_reduce=true
+          - ddp.overlap_param_gather=true
+          - dataset.split='1,0,0'
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
+
   thesis_core_shape_smoke:
     families: [thesis_dense, thesis_switch_moe]
     scales: [thesis_a, thesis_b, thesis_c, thesis_d]
