@@ -95,13 +95,6 @@ defaults:
     - model.cuda_graph_impl=none
     - model.share_embeddings_and_output_weights=false
     - model.should_pad_vocab=false
-    - model.moe_router_topk=1
-    - model.moe_router_pre_softmax=true
-    - model.moe_layer_freq=1
-    - model.moe_aux_loss_coeff=0.01
-    - model.moe_z_loss_coeff=0.001
-    - model.moe_grouped_gemm=true
-    - model.moe_permute_fusion=true
     - dist.distributed_backend=nccl
     - profiling.record_memory_history=false
     - checkpoint.save=null
@@ -110,6 +103,15 @@ defaults:
     - ddp.use_distributed_optimizer=false
     - optimizer.use_distributed_optimizer=false
     - dataset.split='1,0,0'
+  overrides_by_family:
+    thesis_switch_moe:
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_layer_freq=1
+      - model.moe_aux_loss_coeff=0.01
+      - model.moe_z_loss_coeff=0.001
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
 
 micro_batch_by_family:
   thesis_dense:
@@ -1591,7 +1593,7 @@ stages:
 
   a40_ab_ladder_mbs_autocalibrate:
     mfu_gate_pct: 35.0
-    families: [thesis_switch_moe]
+    families: [thesis_dense, thesis_switch_moe]
     scales: [thesis_a, thesis_b]
     gpus: [1, 2]
     train_iters: 120
@@ -1631,6 +1633,9 @@ stages:
           - {global_batch_size: 96, micro_batch_size: 12}
           - {global_batch_size: 64, micro_batch_size: 8}
           - {global_batch_size: 32, micro_batch_size: 4}
+    tokenizer_id_by_family:
+      thesis_dense: thesis_fw2_k200_64k
+      thesis_switch_moe: thesis_fw2_k200_64k
     env: &a40_ab_ladder_clean_env
       CUDA_DEVICE_MAX_CONNECTIONS:
       PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
@@ -1648,17 +1653,6 @@ stages:
       - model.bias_dropout_fusion=true
       - model.persist_layer_norm=true
       - model.masked_softmax_fusion=true
-      - model.moe_grouped_gemm=true
-      - model.moe_permute_fusion=true
-      - model.moe_router_fusion=true
-      - model.moe_router_topk=1
-      - model.moe_router_pre_softmax=true
-      - model.moe_router_dtype=fp32
-      - model.moe_expert_capacity_factor=null
-      - model.moe_pad_expert_input_to_capacity=false
-      - model.moe_shared_expert_overlap=false
-      - model.overlap_moe_expert_parallel_comm=false
-      - model.delay_wgrad_compute=false
       - train.manual_gc=true
       - train.manual_gc_interval=100
       - ddp.use_distributed_optimizer=true
@@ -1672,14 +1666,24 @@ stages:
       - profiling.record_memory_history=false
       - profiling.pytorch_profiler_collect_shapes=false
       - profiling.pytorch_profiler_collect_callstack=false
+    overrides_by_family: &a40_ab_ladder_moe_overrides_by_family
+      thesis_switch_moe:
+        - model.moe_grouped_gemm=true
+        - model.moe_permute_fusion=true
+        - model.moe_router_fusion=true
+        - model.moe_router_topk=1
+        - model.moe_router_pre_softmax=true
+        - model.moe_router_dtype=fp32
+        - model.moe_expert_capacity_factor=null
+        - model.moe_pad_expert_input_to_capacity=false
+        - model.moe_shared_expert_overlap=false
+        - model.overlap_moe_expert_parallel_comm=false
+        - model.delay_wgrad_compute=false
     variants:
-      - label: a_e1_ep1_g1_auto
-        family: thesis_switch_moe
+      - label: a_e1_dense_g1_auto
+        family: thesis_dense
         scale: thesis_a
         gpus: [1]
-        overrides: &a40_ab_ladder_e1_overrides
-          - model.num_moe_experts=1
-          - model.moe_token_dispatcher_type=allgather
         parallelism: &a40_ab_ladder_ep1_g1_parallelism {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
       - label: a_e4_ep1_g1_auto
         family: thesis_switch_moe
@@ -1705,11 +1709,10 @@ stages:
           - model.num_moe_experts=32
           - model.moe_token_dispatcher_type=allgather
         parallelism: *a40_ab_ladder_ep1_g1_parallelism
-      - label: b_e1_ep1_g2_auto
-        family: thesis_switch_moe
+      - label: b_e1_dense_g2_auto
+        family: thesis_dense
         scale: thesis_b
         gpus: [2]
-        overrides: *a40_ab_ladder_e1_overrides
         parallelism: &a40_ab_ladder_ep1_g2_parallelism {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
       - label: b_e4_ep1_g2_auto
         family: thesis_switch_moe
@@ -1738,7 +1741,7 @@ stages:
 
   a40_ab_ladder_locked_production:
     mfu_gate_pct: 35.0
-    families: [thesis_switch_moe]
+    families: [thesis_dense, thesis_switch_moe]
     scales: [thesis_a, thesis_b]
     gpus: [1, 2]
     token_budget_tokens_by_scale:
@@ -1751,7 +1754,10 @@ stages:
     log_interval: 50
     eval_iters: 10
     time: "120:00:00"
+    pipeline_start_at: train
+    pipeline_stop_after: summary
     tokenizer_id_by_family:
+      thesis_dense: thesis_fw2_k200_64k
       thesis_switch_moe: thesis_fw2_k200_64k
     training_calibration:
       enabled: true
@@ -1788,10 +1794,37 @@ stages:
           - {global_batch_size: 32, micro_batch_size: 4}
     env: *a40_ab_ladder_clean_env
     overrides: *a40_ab_ladder_clean_overrides
+    overrides_by_family: *a40_ab_ladder_moe_overrides_by_family
+    profile_overrides:
+      cooldown_readout:
+        enabled: true
+        output_dir: "{row_root}/cooldown_readouts"
+        horizons_tokens_by_scale:
+          thesis_a: [500000000, 1000000000, 2000000000, 4000000000, 8000000000]
+          thesis_b: [500000000, 1000000000, 2000000000, 4000000000, 8000000000, 16000000000]
+        cooldown_fraction: 0.05
+        cooldown_max_tokens: 256000000
+        eval_iters: 10
+        require_training_complete: true
+        require_checkpoint: true
+        run_forks: true
+      checkpoint_conversion:
+        enabled: true
+        mode: manifest
+        output_dir: "{row_root}/checkpoint_exports"
+        require_training_complete: true
+      final_loss:
+        enabled: true
+        output_dir: "{row_root}/final_loss"
+        require_training_complete: true
+      summary:
+        summary_csv: "{row_root}/summary.csv"
+        gate_json: "{row_root}/gate.json"
+        primary_metric: final_loss
 
   a40_ab_ladder_realdata_calibrated_profile_50:
     mfu_gate_pct: 35.0
-    families: [thesis_switch_moe]
+    families: [thesis_dense, thesis_switch_moe]
     scales: [thesis_a, thesis_b]
     gpus: [1, 2]
     train_iters: 50
@@ -1807,6 +1840,7 @@ stages:
       thesis_a: 8000000000
       thesis_b: 16000000000
     tokenizer_id_by_family:
+      thesis_dense: thesis_fw2_k200_64k
       thesis_switch_moe: thesis_fw2_k200_64k
     training_calibration:
       enabled: true
@@ -1857,17 +1891,6 @@ stages:
       - model.bias_dropout_fusion=true
       - model.persist_layer_norm=true
       - model.masked_softmax_fusion=true
-      - model.moe_grouped_gemm=true
-      - model.moe_permute_fusion=true
-      - model.moe_router_fusion=true
-      - model.moe_router_topk=1
-      - model.moe_router_pre_softmax=true
-      - model.moe_router_dtype=fp32
-      - model.moe_expert_capacity_factor=null
-      - model.moe_pad_expert_input_to_capacity=false
-      - model.moe_shared_expert_overlap=false
-      - model.overlap_moe_expert_parallel_comm=false
-      - model.delay_wgrad_compute=false
       - train.manual_gc=true
       - train.manual_gc_interval=100
       - ddp.use_distributed_optimizer=true
@@ -1884,12 +1907,12 @@ stages:
       - profiling.record_memory_history=false
       - profiling.pytorch_profiler_collect_shapes=false
       - profiling.pytorch_profiler_collect_callstack=false
+    overrides_by_family: *a40_ab_ladder_moe_overrides_by_family
     variants:
-      - label: a_e1_ep1_g1_profile50
-        family: thesis_switch_moe
+      - label: a_e1_dense_g1_profile50
+        family: thesis_dense
         scale: thesis_a
         gpus: [1]
-        overrides: *a40_ab_ladder_e1_overrides
         parallelism: *a40_ab_ladder_ep1_g1_parallelism
       - label: a_e4_ep1_g1_profile50
         family: thesis_switch_moe
@@ -1909,11 +1932,10 @@ stages:
         gpus: [1]
         overrides: *a40_ab_ladder_e32_overrides
         parallelism: *a40_ab_ladder_ep1_g1_parallelism
-      - label: b_e1_ep1_g2_profile50
-        family: thesis_switch_moe
+      - label: b_e1_dense_g2_profile50
+        family: thesis_dense
         scale: thesis_b
         gpus: [2]
-        overrides: *a40_ab_ladder_e1_overrides
         parallelism: *a40_ab_ladder_ep1_g2_parallelism
       - label: b_e4_ep1_g2_profile50
         family: thesis_switch_moe

@@ -1,164 +1,136 @@
 # A40 A/B Ladder Submission Plan
 
-Status: `2026-06-04`
+Status: `2026-06-05`
 
-This runbook prepares the proposal Stage-1 A/B subset on A40:
+This runbook launches the proposal A/B ladder subset on A40:
 
-- ladders: `thesis_a`, `thesis_b`
-- expert counts: `E={1,4,16,32}` using the optimized Switch-style Top-1 MoE recipe
+- ladders: `thesis_a` to `8B` tokens, `thesis_b` to `16B` tokens
+- expert settings: true dense `E=1` plus Switch-MoE `E=4,16,32`
 - language counts: `K={1,16,50,200}`
-- data horizons: `8B` tokens for A, `16B` tokens for B
 - tokenizer: shared `thesis_fw2_k200_64k`
-- sampling: alpha-smoothed FineWeb2 profiles with `alpha=0.3`
+- data: K-specific FineWeb2 sample/tokenize artifacts
 
-The workflow is calibration-first and locked-run second. Calibration/profiling
-uses the existing fixture data path. Production uses K-specific FineWeb2
-sample/tokenize artifacts only after those manifests exist.
+## One-Command Workflow
 
-## Data Prep
-
-Build the shared K200 tokenizer first:
+Preflight checks data, tokenizer, Nsight, dense/MoE row expansion, and dense
+override cleanliness:
 
 ```bash
-PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
-  --config configs/pipeline \
-  --profile thesis_fw2_k200_tokenizer_64k_manifest \
-  --start-at sample \
-  --stop-after tokenizer_train \
-  --submit-chain
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_a40_ab_ladder_pipeline \
+  --phase preflight \
+  --max-gpus 2
 ```
 
-After the tokenizer stage is complete, submit the K-specific sample/tokenize
-chains:
+Run the real-data 50-step profile/calibration gate for all K values:
 
 ```bash
-for profile in \
-  thesis_fw2_k001_sample_tokenize \
-  thesis_fw2_k016_sample_tokenize \
-  thesis_fw2_k050_sample_tokenize \
-  thesis_fw2_k200_sample_tokenize
-do
-  PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
-    --config configs/pipeline \
-    --profile "${profile}" \
-    --start-at sample \
-    --stop-after summary \
-    --submit-chain
-done
+RUN_LABEL="$(date +%Y%m%d_%H%M)"
+
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_a40_ab_ladder_pipeline \
+  --phase profile50 \
+  --run-label "${RUN_LABEL}" \
+  --max-gpus 2 \
+  --profile-parallelism 2 \
+  --force
 ```
 
-Production training must not be submitted until these files exist:
+After profile50 finishes successfully, submit all 32 locked production jobs:
+
+```bash
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_a40_ab_ladder_pipeline \
+  --phase submit-production \
+  --run-label "${RUN_LABEL}" \
+  --max-gpus 2 \
+  --production-parallelism 8 \
+  --force
+```
+
+For a command/config dry run:
+
+```bash
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_a40_ab_ladder_pipeline \
+  --phase profile50 \
+  --run-label dryrun \
+  --max-gpus 2 \
+  --profile-parallelism 1 \
+  --dry-run
+```
+
+## What The Wrapper Does
+
+`profile50` materializes 8 rows per K:
+
+- `A/E1` dense on 1 GPU
+- `A/E4,E16,E32` MoE on 1 GPU
+- `B/E1` dense on 2 GPUs
+- `B/E4,E16` MoE EP1 on 2 GPUs
+- `B/E32` MoE EP2 on 2 GPUs
+
+Each profile50 row runs train-stage calibration first, then one fixed 50-step
+profiled run. The submit phase converts each row's
+`training_calibration.json` into `analysis/batch_autotune_selection.csv`, then
+uses the existing matrix promotion path to submit locked production configs.
+
+Locked production runs use `--submit-chain` with:
 
 ```text
+train -> cooldown_readout -> checkpoint_conversion -> final_loss -> summary
+```
+
+The production stage keeps train-stage calibration enabled, so every long run
+records its tried MBS/GBS candidates and then trains with the selected fixed
+batch shape.
+
+## Cooldown Readouts
+
+The `cooldown_readout` stage creates proposal-style cooled observations:
+
+- A horizons: `0.5B, 1B, 2B, 4B, 8B`
+- B horizons: `0.5B, 1B, 2B, 4B, 8B, 16B`
+- cooldown tokens: `min(0.05 * D_i, 256M)`
+
+Forks load the checkpoint with optimizer/RNG reset:
+
+```text
+checkpoint.finetune=true
+checkpoint.load_optim=false
+checkpoint.load_rng=false
+checkpoint.load_main_params_from_ckpt=true
+checkpoint.exit_on_missing_checkpoint=true
+```
+
+Readout outputs:
+
+```text
+cooldown_readouts/checkpoint_readout_plan.json
+cooldown_readouts/cooldown_readout_manifest.json
+cooldown_readouts/checkpoint_observations_for_fit.csv
+```
+
+## Required Prepared Data
+
+Preflight requires:
+
+```text
+outputs/pipeline_runs/thesis_fw2_k200_tokenizer_64k_manifest/tokenizers/tokenizer_manifest.json
 outputs/pipeline_runs/thesis_fw2_k001_sample_tokenize/tokenized_megatron/megatron_data_manifest.json
 outputs/pipeline_runs/thesis_fw2_k016_sample_tokenize/tokenized_megatron/megatron_data_manifest.json
 outputs/pipeline_runs/thesis_fw2_k050_sample_tokenize/tokenized_megatron/megatron_data_manifest.json
 outputs/pipeline_runs/thesis_fw2_k200_sample_tokenize/tokenized_megatron/megatron_data_manifest.json
 ```
 
-## Hardware Calibration
+## Main Artifacts
 
-Run the A/B calibration sweep on fixture data:
-
-```bash
-export A40_AB_CAL_ROOT="outputs/pipeline_runs/a40_ab_ladder_calibration_$(date +%Y%m%d)"
-
-PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
-  --config configs/pipeline \
-  --base-profile bridge_arch_fair_t15_a40_scaling_probe_fixture \
-  --matrix configs/scaling/thesis_switch_moe_scaling_law_a40.yaml \
-  --output-root "${A40_AB_CAL_ROOT}" \
-  --stage a40_ab_ladder_mbs_autocalibrate \
-  --max-gpus 2 \
-  --parallelism 8 \
-  --force
-```
-
-Review:
-
-```text
-${A40_AB_CAL_ROOT}/analysis/batch_autotune_selection.csv
-${A40_AB_CAL_ROOT}/analysis/promotion_report.md
-```
-
-The selector prefers the largest stable GBS/MBS pair within 2% of best
-throughput, below `43GB` reserved memory when possible. This preserves about
-10% A40 memory headroom.
-
-## Real-Data Profile50 Sweep
-
-Use this before long production submission when the goal is to measure the
-real K-specific A/B ladder efficiency and collect Nsight bottleneck evidence.
-This stage keeps calibration probes clean, then profiles only the selected
-fixed 50-step run.
-
-Preflight:
-
-```bash
-export NSYS_BIN=/opt/software/opt/openmpi/cuda-12.6/bin/nsys
-"${NSYS_BIN}" --version
-```
-
-The matrix runner fails before submission when `nsys` is not resolvable through
-`launch.nsys_bin`, `NSYS_BIN`, or `PATH`.
-
-Run the real-data profiled sweep:
-
-```bash
-for k in 001 016 050 200
-do
-  PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
-    --config configs/pipeline \
-    --base-profile "thesis_fw2_k${k}_a40_ladder_train" \
-    --matrix configs/scaling/thesis_switch_moe_scaling_law_a40.yaml \
-    --output-root "outputs/pipeline_runs/a40_ab_ladder_k${k}_profile50_$(date +%Y%m%d)" \
-    --stage a40_ab_ladder_realdata_calibrated_profile_50 \
-    --max-gpus 2 \
-    --parallelism 2 \
-    --force
-done
-```
-
-Review:
+Profile gate:
 
 ```text
 outputs/pipeline_runs/a40_ab_ladder_k*/analysis/a40_ab_ladder_profile_summary.csv
-outputs/pipeline_runs/a40_ab_ladder_k*/analysis/all_probe_results.csv
+outputs/pipeline_runs/a40_ab_ladder_k*/analysis/batch_autotune_selection.csv
 ```
 
-The profile summary reports selected GBS/MBS, MFU, tokens/s, memory, estimated
-wall/GPU hours for the configured A/B budgets, Nsight trace paths, kernel phase
-shares, and coarse recommendations.
-
-## Locked Production
-
-For each K profile, promote the selected A/B hardware rows into production
-configs. The production configs still enable train-stage `training.calibration`
-with the same GBS/MBS boundary pairs. This means each long run begins with
-short calibration probes, writes `training_calibration.json`, then trains with
-the selected fixed GBS/MBS.
-
-```bash
-for k in 001 016 050 200
-do
-  PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
-    --config configs/pipeline \
-    --base-profile "thesis_fw2_k${k}_a40_ladder_train" \
-    --matrix configs/scaling/thesis_switch_moe_scaling_law_a40.yaml \
-    --output-root "${A40_AB_CAL_ROOT}" \
-    --stage a40_ab_ladder_mbs_autocalibrate \
-    --max-gpus 2 \
-    --promote-selected \
-    --promotion-stage a40_ab_ladder_locked_production \
-    --promotion-output-root "outputs/pipeline_runs/a40_ab_ladder_k${k}_production_$(date +%Y%m%d)" \
-    --submit-only \
-    --force \
-    --parallelism 8
-done
-```
-
-Each promoted production manifest is written under:
+Production submission:
 
 ```text
-outputs/pipeline_runs/a40_ab_ladder_k*/analysis/a40_ab_ladder_locked_production_selected_production_runs.csv
+outputs/pipeline_runs/a40_ab_ladder_k*_production_*/analysis/a40_ab_ladder_locked_production_selected_production_runs.csv
+outputs/pipeline_runs/a40_ab_ladder_k*_production_*/analysis/a40_ab_ladder_locked_production_selected_production_runs.json
 ```

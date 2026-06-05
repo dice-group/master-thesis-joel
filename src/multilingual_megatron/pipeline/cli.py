@@ -102,6 +102,7 @@ def _stage_profile_cfg(profile: dict[str, Any], stage: str) -> dict[str, Any]:
         "tokenize": "tokenization",
         "audit": "audit",
         "train": "training",
+        "cooldown_readout": "cooldown_readout",
         "checkpoint_conversion": "checkpoint_conversion",
         "final_loss": "final_loss",
         "benchmark": "benchmark",
@@ -135,7 +136,7 @@ def _resolve_stage_cfg(profile: dict[str, Any], stage: str) -> dict[str, Any]:
 
 
 def _is_unconfigured_architecture_slot(profile: dict[str, Any], stage: str) -> bool:
-    return stage in {"checkpoint_conversion", "final_loss"} and not _stage_profile_cfg(profile, stage)
+    return stage in {"cooldown_readout", "checkpoint_conversion", "final_loss"} and not _stage_profile_cfg(profile, stage)
 
 
 def _build_language_map_from_csv(
@@ -531,6 +532,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
         "audit": "audit",
         "summary": "sum",
         "train": "train",
+        "cooldown_readout": "cool",
         "checkpoint_conversion": "ckpt",
         "final_loss": "floss",
         "benchmark": "bench",
@@ -546,7 +548,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
         stage_cfg = _resolve_stage_cfg(profile, stage)
         if isinstance(stage_cfg, dict) and stage_cfg.get("enabled") is False:
             continue
-        if stage in {"checkpoint_conversion", "final_loss"} and not stage_cfg:
+        if stage in {"cooldown_readout", "checkpoint_conversion", "final_loss"} and not stage_cfg:
             continue
         executor = build_executor(profile, stage_cfg)
         if not isinstance(executor, SlurmExecutor):

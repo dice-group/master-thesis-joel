@@ -106,6 +106,8 @@ class ProbeRow:
     batch_autotune_promotion_mfu_pct: float = 0.0
     batch_autotune_max_reserved_gb: float = 0.0
     batch_autotune_throughput_tolerance_pct: float = 0.0
+    pipeline_start_at: str = "train"
+    pipeline_stop_after: str = "train"
 
 
 @dataclass(frozen=True)
@@ -406,6 +408,8 @@ def _metadata_num_experts(metadata: dict[str, Any]) -> int:
 
 
 def _effective_num_experts(metadata: dict[str, Any], overrides: list[Any]) -> int:
+    if str(metadata.get("family", "")) == "thesis_dense":
+        return 1
     raw = _override_value(overrides, "model.num_moe_experts")
     if raw:
         try:
@@ -439,6 +443,31 @@ def _metadata_with_row_experts(metadata: dict[str, Any], num_experts: int) -> di
         row["estimated_active_params"] = 2 * embedding + 13 * layers * hidden * hidden
         row["estimated_total_params"] = 2 * embedding + (4 + 9 * num_experts) * layers * hidden * hidden
     return row
+
+
+def _family_scoped_overrides(cfg: dict[str, Any], family: str) -> list[Any]:
+    items = list(_as_list(cfg.get("overrides", [])))
+    by_family = cfg.get("overrides_by_family", {})
+    if isinstance(by_family, dict):
+        items.extend(_as_list(by_family.get(family, [])))
+    return items
+
+
+def _render_templates(value: Any, *, row_root: Path, row: ProbeRow) -> Any:
+    if isinstance(value, str):
+        return (
+            value.replace("{row_root}", str(row_root))
+            .replace("{run_id}", row.run_id)
+            .replace("{stage}", row.stage)
+            .replace("{family}", row.family)
+            .replace("{scale_label}", row.scale_label)
+            .replace("{variant_label}", row.variant_label)
+        )
+    if isinstance(value, list):
+        return [_render_templates(item, row_root=row_root, row=row) for item in value]
+    if isinstance(value, dict):
+        return {str(key): _render_templates(item, row_root=row_root, row=row) for key, item in value.items()}
+    return value
 
 
 def _row_excluded(matrix: dict[str, Any], *, stage: str, family: str, scale_label: str, num_gpus: int) -> bool:
@@ -511,9 +540,9 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                         metadata = as_metadata_row(family, scale_label)
                         expert_overrides: list[Any] = []
                         for source in (
-                            defaults.get("overrides", []),
-                            stage_cfg.get("overrides", []),
-                            variant.get("overrides", []),
+                            _family_scoped_overrides(defaults, family),
+                            _family_scoped_overrides(stage_cfg, family),
+                            _family_scoped_overrides(variant, family),
                         ):
                             expert_overrides.extend(_as_list(source))
                         num_experts = _effective_num_experts(metadata, expert_overrides)
@@ -603,6 +632,12 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                         for source in (defaults.get("launch", {}), stage_cfg.get("launch", {}), variant.get("launch", {})):
                             if isinstance(source, dict):
                                 launch_cfg.update(source)
+                        pipeline_start_at = str(
+                            variant.get("pipeline_start_at", stage_cfg.get("pipeline_start_at", defaults.get("pipeline_start_at", "train")))
+                        ).strip() or "train"
+                        pipeline_stop_after = str(
+                            variant.get("pipeline_stop_after", stage_cfg.get("pipeline_stop_after", defaults.get("pipeline_stop_after", "train")))
+                        ).strip() or "train"
                         env_items: dict[str, str | None] = {}
                         for source in (variant.get("env", {}),):
                             if isinstance(source, dict):
@@ -644,7 +679,11 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                                 save_interval=save_interval,
                                 time_limit=str(variant.get("time", stage_cfg.get("time", defaults.get("time", "01:00:00")))),
                                 run_id=row_run_id,
-                                extra_overrides=tuple(str(item) for item in variant.get("overrides", []) if str(item).strip()),
+                                extra_overrides=tuple(
+                                    str(item)
+                                    for item in _family_scoped_overrides(variant, family)
+                                    if str(item).strip()
+                                ),
                                 extra_env=tuple(env_items.items()),
                                 extra_sbatch_flags=tuple(extra_sbatch_flags),
                                 preflight_cuda=bool(launch_cfg.get("preflight_cuda", False)),
@@ -660,6 +699,8 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                                 batch_autotune_promotion_mfu_pct=float(variant.get("_batch_autotune_promotion_mfu_pct", 0.0) or 0.0),
                                 batch_autotune_max_reserved_gb=float(variant.get("_batch_autotune_max_reserved_gb", 0.0) or 0.0),
                                 batch_autotune_throughput_tolerance_pct=float(variant.get("_batch_autotune_throughput_tolerance_pct", 0.0) or 0.0),
+                                pipeline_start_at=pipeline_start_at,
+                                pipeline_stop_after=pipeline_stop_after,
                             )
                         )
     if bool(stage_cfg.get("variant_ordered", False)) and not bool(stage_cfg.get("batch_autotune", {}).get("enabled", False)):
@@ -687,6 +728,31 @@ def _base_training_overrides(profile: dict[str, Any]) -> list[str]:
 def _has_override_key(overrides: list[str], key: str) -> bool:
     prefix = f"{key}="
     return any(str(item).strip().startswith(prefix) for item in overrides)
+
+
+def _override_key(item: str) -> str:
+    return str(item).strip().split("=", 1)[0].strip()
+
+
+def _filter_overrides_for_family(overrides: list[str], family: str) -> list[str]:
+    if family != "thesis_dense":
+        return overrides
+    blocked_prefixes = (
+        "model.moe_",
+        "model.expert_",
+    )
+    blocked_exact = {
+        "model.num_moe_experts",
+        "model.overlap_moe_expert_parallel_comm",
+        "model.delay_wgrad_compute",
+    }
+    filtered: list[str] = []
+    for item in overrides:
+        key = _override_key(item)
+        if key in blocked_exact or any(key.startswith(prefix) for prefix in blocked_prefixes):
+            continue
+        filtered.append(item)
+    return filtered
 
 
 def _render_row_template(value: str, *, row_root: Path) -> str:
@@ -812,15 +878,16 @@ def _materialize_config(
     training_overrides = _base_training_overrides(base_profile)
     training_overrides.extend(
         _render_row_template(str(item), row_root=row_root)
-        for item in defaults.get("overrides", [])
+        for item in _family_scoped_overrides(defaults, row.family)
         if str(item).strip()
     )
     training_overrides.extend(
         _render_row_template(str(item), row_root=row_root)
-        for item in stage_cfg.get("overrides", [])
+        for item in _family_scoped_overrides(stage_cfg, row.family)
         if str(item).strip()
     )
     training_overrides.extend(_render_row_template(item, row_root=row_root) for item in row.extra_overrides)
+    training_overrides = _filter_overrides_for_family(training_overrides, row.family)
     if row.save_interval > 0:
         train_run_root = row_root / "runs" / row.run_id
         training_overrides.extend(
@@ -862,6 +929,16 @@ def _materialize_config(
         "backend": "megatron_bridge",
         "recipe": recipe_name(row.family, row.scale_label),
         "tokenizer_id": tokenizer_id,
+        "scaling": {
+            "stage": row.stage,
+            "family": row.family,
+            "scale_label": row.scale_label,
+            "variant_label": row.variant_label,
+            "num_experts": row.num_experts,
+            "num_gpus": row.num_gpus,
+            "token_budget_tokens": row.token_budget_tokens,
+            "save_interval": row.save_interval,
+        },
         "train": {
             "micro_batch_size": row.micro_batch_size,
         },
@@ -931,6 +1008,12 @@ def _materialize_config(
             "gate_json": str(row_root / "gate.json"),
         },
     }
+    raw_profile_overrides = stage_cfg.get("profile_overrides", {})
+    if isinstance(raw_profile_overrides, dict) and raw_profile_overrides:
+        profile_override = _deep_merge(
+            profile_override,
+            _render_templates(raw_profile_overrides, row_root=row_root, row=row),
+        )
     resolved_profile = _deep_merge(base_profile, profile_override)
     resolved_runtime = resolved_profile.setdefault("runtime", {}).setdefault("env", {})
     if isinstance(resolved_runtime, dict):
@@ -972,9 +1055,9 @@ def _run_pipeline(
         "--profile",
         profile_name,
         "--start-at",
-        "train",
+        row.pipeline_start_at,
         "--stop-after",
-        "train",
+        row.pipeline_stop_after,
         "--run-id",
         row.run_id,
     ]
@@ -983,7 +1066,7 @@ def _run_pipeline(
     if dry_run:
         cmd.append("--dry-run")
     if force:
-        cmd.extend(["--force-stage", "train"])
+        cmd.extend(["--force-stage", row.pipeline_start_at])
     driver_log = row_root / "scaling_driver.log"
     with driver_log.open("a", encoding="utf-8") as handle:
         handle.write(f"[{dt.datetime.now(dt.timezone.utc).isoformat()}] [CMD] {' '.join(cmd)}\n")
@@ -1790,6 +1873,10 @@ def _promoted_selection_plans(
             batch_autotune_promotion_mfu_pct=0.0,
             batch_autotune_max_reserved_gb=0.0,
             batch_autotune_throughput_tolerance_pct=0.0,
+            pipeline_start_at=str(target_stage_cfg.get("pipeline_start_at", source_row.pipeline_start_at)).strip()
+            or source_row.pipeline_start_at,
+            pipeline_stop_after=str(target_stage_cfg.get("pipeline_stop_after", source_row.pipeline_stop_after)).strip()
+            or source_row.pipeline_stop_after,
         )
         plans.append(PromotionPlan(source_row=source_row, row=promoted, selection=dict(selection)))
     return plans

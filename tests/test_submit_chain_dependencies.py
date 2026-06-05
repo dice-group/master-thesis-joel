@@ -38,6 +38,18 @@ class SubmitChainDependencyTest(unittest.TestCase):
         self.assertEqual(dependency, "afterok:333")
         self.assertFalse(direct_train)
 
+    def test_checkpoint_after_cooldown_keeps_stage_dependency(self) -> None:
+        from multilingual_megatron.pipeline.cli import _chain_dependency_for_stage
+
+        dependency, direct_train = _chain_dependency_for_stage(
+            stage="checkpoint_conversion",
+            dependency_ids=["222"],
+            stage_job_ids_by_stage={"train": ["111"], "cooldown_readout": ["222"]},
+        )
+
+        self.assertEqual(dependency, "afterok:222")
+        self.assertFalse(direct_train)
+
     def test_summary_depends_on_previous_stage(self) -> None:
         from multilingual_megatron.pipeline.cli import _chain_dependency_for_stage
 

@@ -697,11 +697,11 @@ class ThroughputAttemptLogTest(unittest.TestCase):
         self.assertEqual(
             groups,
             {
-                "a_e1_ep1_g1_auto",
+                "a_e1_dense_g1_auto",
                 "a_e4_ep1_g1_auto",
                 "a_e16_ep1_g1_auto",
                 "a_e32_ep1_g1_auto",
-                "b_e1_ep1_g2_auto",
+                "b_e1_dense_g2_auto",
                 "b_e4_ep1_g2_auto",
                 "b_e16_ep1_g2_auto",
                 "b_e32_ep2_g2_auto",
@@ -711,6 +711,9 @@ class ThroughputAttemptLogTest(unittest.TestCase):
         self.assertIn((176, 22), b_pairs)
         self.assertTrue(all(row.global_batch_size % (row.micro_batch_size * row.data_parallel) == 0 for row in rows))
         self.assertTrue(all(row.batch_autotune_max_reserved_gb == 43.0 for row in rows))
+        dense_rows = [row for row in rows if row.family == "thesis_dense"]
+        self.assertEqual({row.num_experts for row in dense_rows}, {1})
+        self.assertEqual({row.batch_autotune_group for row in dense_rows}, {"a_e1_dense_g1_auto", "b_e1_dense_g2_auto"})
 
     def test_a40_checkpoint_save_smoke_is_tiny_and_checkpointed(self) -> None:
         import yaml
@@ -756,6 +759,10 @@ class ThroughputAttemptLogTest(unittest.TestCase):
         self.assertEqual(_projection_token_budget_tokens(matrix, rows[0].stage, "thesis_a"), 8000000000)
         self.assertEqual(_projection_token_budget_tokens(matrix, rows[0].stage, "thesis_b"), 16000000000)
 
+        dense_labels = {row.variant_label for row in rows if row.family == "thesis_dense"}
+        self.assertEqual(dense_labels, {"a_e1_dense_g1_profile50", "b_e1_dense_g2_profile50"})
+        self.assertEqual({row.num_experts for row in rows if row.family == "thesis_dense"}, {1})
+
         b_e32 = next(row for row in rows if row.variant_label == "b_e32_ep2_g2_profile50")
         self.assertEqual(b_e32.num_experts, 32)
         self.assertEqual(b_e32.num_gpus, 2)
@@ -763,12 +770,13 @@ class ThroughputAttemptLogTest(unittest.TestCase):
         self.assertIn("model.moe_token_dispatcher_type=alltoall", b_e32.extra_overrides)
 
         with tempfile.TemporaryDirectory() as tmp:
+            dense_row = next(row for row in rows if row.variant_label == "a_e1_dense_g1_profile50")
             config_path, _profile_name, _row_root = _materialize_config(
                 config_path=REPO_ROOT / "configs" / "pipeline",
                 base_profile_name="thesis_fw2_k001_a40_ladder_train",
                 output_root=Path(tmp),
                 matrix=matrix,
-                row=rows[0],
+                row=dense_row,
             )
             config = json.loads(config_path.read_text(encoding="utf-8"))
             profile = next(iter(config["profiles"].values()))
@@ -782,11 +790,15 @@ class ThroughputAttemptLogTest(unittest.TestCase):
         self.assertTrue(training["calibration"]["enabled"])
         self.assertFalse(training["calibration"]["profile_probes"])
         self.assertTrue(training["launch"]["nsys_profile"])
+        self.assertEqual(training["runs"][0]["recipe"], "thesis_dense_scale_thesis_a_pretrain_config")
+        self.assertEqual(training["runs"][0]["tokenizer_id"], "thesis_fw2_k200_64k")
         self.assertEqual(training["launch"]["nsys_trace"], ["cuda", "nvtx", "osrt", "cublas", "cudnn"])
         self.assertEqual(override_map["profiling.use_nsys_profiler"], "true")
         self.assertEqual(override_map["profiling.profile_step_start"], "35")
         self.assertEqual(override_map["profiling.profile_step_end"], "45")
         self.assertEqual(override_map["dataset.split"], "'100,0,0'")
+        self.assertFalse(any(key.startswith("model.moe_") for key in override_map))
+        self.assertNotIn("model.num_moe_experts", override_map)
 
     def test_profiled_matrix_row_fails_before_launch_without_nsys(self) -> None:
         import yaml
@@ -902,10 +914,69 @@ class ThroughputAttemptLogTest(unittest.TestCase):
         self.assertEqual(manifest["runs"][0]["token_budget_tokens"], 16000000000)
         self.assertEqual(manifest["runs"][0]["save_interval"], 1388)
         self.assertEqual(training["train"]["token_budget_tokens"], 16000000000)
+        self.assertTrue(profile["cooldown_readout"]["enabled"])
+        self.assertEqual(profile["cooldown_readout"]["horizons_tokens_by_scale"]["thesis_b"][-1], 16000000000)
+        self.assertTrue(profile["checkpoint_conversion"]["enabled"])
+        self.assertTrue(profile["final_loss"]["enabled"])
         self.assertEqual(override_map["checkpoint.async_save"], "true")
         self.assertEqual(override_map["checkpoint.async_strategy"], "mcore")
         self.assertTrue(training["calibration"]["enabled"])
         self.assertIn({"global_batch_size": 176, "micro_batch_size": 22}, training["calibration"]["candidate_batch_pairs"])
+
+    def test_a40_profile50_training_calibration_selection_feeds_promotion(self) -> None:
+        import csv
+        import json
+
+        from multilingual_megatron.experiments.throughput.run_a40_ab_ladder_pipeline import (
+            SOURCE_STAGE,
+            _write_profile_calibration_selection,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "profile"
+            row_root = root / "a40_ab_ladder_realdata_calibrated_profile_50" / "thesis_dense" / "thesis_b" / "g2" / "b_e1_dense_g2_profile50"
+            run_id = "thesis_dense_scale_thesis_b_g2_b_e1_dense_g2_profile50"
+            (row_root / "runs" / run_id).mkdir(parents=True)
+            (row_root / "probe_result.json").write_text(
+                json.dumps(
+                    {
+                        "row_root": str(row_root),
+                        "run_id": run_id,
+                        "family": "thesis_dense",
+                        "scale_label": "thesis_b",
+                        "variant_label": "b_e1_dense_g2_profile50",
+                        "num_experts": 1,
+                        "num_gpus": 2,
+                        "status": "ok",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (row_root / "runs" / run_id / "training_calibration.json").write_text(
+                json.dumps(
+                    {
+                        "selected_candidate": {
+                            "status": "ok",
+                            "global_batch_size": 176,
+                            "micro_batch_size": 22,
+                            "mean_mfu_pct_of_peak": 36.0,
+                            "max_reserved_gb": 39.5,
+                            "selection_rationale": "largest_stable",
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            selection_path = _write_profile_calibration_selection(root)
+            with selection_path.open(newline="", encoding="utf-8") as handle:
+                rows = list(csv.DictReader(handle))
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["stage"], SOURCE_STAGE)
+        self.assertEqual(rows[0]["batch_autotune_group"], "b_e1_dense_g2_auto")
+        self.assertEqual(rows[0]["selected_variant_label"], "b_e1_dense_g2_auto_gbs176_mbs22_batch")
+        self.assertEqual(rows[0]["selected_status"], "ok")
 
 
 if __name__ == "__main__":
