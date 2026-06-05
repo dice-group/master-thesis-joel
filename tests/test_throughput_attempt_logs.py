@@ -736,6 +736,90 @@ class ThroughputAttemptLogTest(unittest.TestCase):
         self.assertEqual(distopt_rows[0].data_parallel, 2)
         self.assertIn("optimizer.use_distributed_optimizer=true", distopt_rows[0].extra_overrides)
 
+    def test_a40_ab_ladder_profile50_materializes_realdata_nsys_stage(self) -> None:
+        import yaml
+
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import (
+            _build_rows,
+            _materialize_config,
+            _projection_token_budget_tokens,
+        )
+
+        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_a40.yaml"
+        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
+        rows = _build_rows(matrix, "a40_ab_ladder_realdata_calibrated_profile_50", max_gpus=2)
+
+        self.assertEqual(len(rows), 8)
+        self.assertTrue(all(row.train_iters == 50 for row in rows))
+        self.assertTrue(all(row.warmup_iters == 15 for row in rows))
+        self.assertTrue(all(row.nsys_profile for row in rows))
+        self.assertEqual(_projection_token_budget_tokens(matrix, rows[0].stage, "thesis_a"), 8000000000)
+        self.assertEqual(_projection_token_budget_tokens(matrix, rows[0].stage, "thesis_b"), 16000000000)
+
+        b_e32 = next(row for row in rows if row.variant_label == "b_e32_ep2_g2_profile50")
+        self.assertEqual(b_e32.num_experts, 32)
+        self.assertEqual(b_e32.num_gpus, 2)
+        self.assertEqual(b_e32.expert_parallel, 2)
+        self.assertIn("model.moe_token_dispatcher_type=alltoall", b_e32.extra_overrides)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config_path, _profile_name, _row_root = _materialize_config(
+                config_path=REPO_ROOT / "configs" / "pipeline",
+                base_profile_name="thesis_fw2_k001_a40_ladder_train",
+                output_root=Path(tmp),
+                matrix=matrix,
+                row=rows[0],
+            )
+            config = json.loads(config_path.read_text(encoding="utf-8"))
+            profile = next(iter(config["profiles"].values()))
+            training = profile["training"]
+            override_map = {
+                item.split("=", 1)[0]: item.split("=", 1)[1]
+                for item in training["overrides"]
+                if "=" in item
+            }
+
+        self.assertTrue(training["calibration"]["enabled"])
+        self.assertFalse(training["calibration"]["profile_probes"])
+        self.assertTrue(training["launch"]["nsys_profile"])
+        self.assertEqual(training["launch"]["nsys_trace"], ["cuda", "nvtx", "osrt", "cublas", "cudnn"])
+        self.assertEqual(override_map["profiling.use_nsys_profiler"], "true")
+        self.assertEqual(override_map["profiling.profile_step_start"], "35")
+        self.assertEqual(override_map["profiling.profile_step_end"], "45")
+        self.assertEqual(override_map["dataset.split"], "'100,0,0'")
+
+    def test_profiled_matrix_row_fails_before_launch_without_nsys(self) -> None:
+        import yaml
+        from dataclasses import replace
+
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows, _run_pipeline
+
+        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_a40.yaml"
+        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
+        row = replace(_build_rows(matrix, "a40_ab_ladder_realdata_calibrated_profile_50", max_gpus=1)[0], nsys_bin="")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            row_root = Path(tmp) / "row"
+            row_root.mkdir()
+            with patch.dict("os.environ", {}, clear=True), patch(
+                "multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix.shutil.which",
+                return_value=None,
+            ):
+                exit_code = _run_pipeline(
+                    config_path=Path(tmp) / "missing_config",
+                    profile_name="missing_profile",
+                    row=row,
+                    row_root=row_root,
+                    dry_run=False,
+                    force=True,
+                    submit_only=False,
+                )
+
+            log_text = (row_root / "scaling_driver.log").read_text(encoding="utf-8")
+
+        self.assertEqual(exit_code, 2)
+        self.assertIn("[NSYS_PREFLIGHT_FAIL]", log_text)
+
     def test_a40_ab_ladder_promotion_materializes_token_budget_and_training_calibration(self) -> None:
         import csv
         import json

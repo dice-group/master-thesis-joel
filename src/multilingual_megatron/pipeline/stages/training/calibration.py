@@ -46,6 +46,7 @@ class TrainingCalibrationSettings:
     require_global_batch_divisibility: bool = True
     stop_after_first_oom: bool = True
     gpu_monitor_interval_seconds: int = 1
+    profile_probes: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,6 +156,7 @@ def resolve_training_calibration_settings(
         require_global_batch_divisibility=_as_bool(raw.get("require_global_batch_divisibility", True), True),
         stop_after_first_oom=_as_bool(raw.get("stop_after_first_oom", True), True),
         gpu_monitor_interval_seconds=_as_positive_int(raw.get("gpu_monitor_interval_seconds", 1), 1),
+        profile_probes=_as_bool(raw.get("profile_probes", False), False),
     )
 
 
@@ -257,6 +259,19 @@ def _probe_run_cfg(
     train["save_interval"] = int(settings.probe_train_iters) + 1
     train["save_interval_iters"] = int(settings.probe_train_iters) + 1
     probe["train"] = train
+
+    if not settings.profile_probes:
+        launch = _deep_merge(probe.get("launch", {}), {})
+        launch["nsys_profile"] = False
+        probe["launch"] = launch
+        overrides = list(probe.get("overrides", [])) if isinstance(probe.get("overrides", []), list) else []
+        overrides.extend(
+            [
+                "profiling.use_nsys_profiler=false",
+                "profiling.use_pytorch_profiler=false",
+            ]
+        )
+        probe["overrides"] = overrides
 
     eval_cfg = _deep_merge(probe.get("eval", {}), {})
     eval_cfg["eval_interval"] = int(settings.probe_train_iters)
@@ -523,6 +538,7 @@ def _write_run_calibration_manifest(
                 "throughput_drop_threshold": settings.throughput_drop_threshold,
                 "gpu_memory_total_gb": settings.gpu_memory_total_gb,
                 "peak_tflops_per_gpu": settings.peak_tflops_per_gpu,
+                "profile_probes": settings.profile_probes,
             },
             "candidates": candidates,
             "selected_candidate": selected,

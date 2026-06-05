@@ -9,6 +9,7 @@ import datetime as dt
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -95,6 +96,7 @@ class ProbeRow:
     preflight_cuda: bool
     srun_args: tuple[str, ...]
     nsys_profile: bool
+    nsys_bin: str
     nsys_output_dir: str
     nsys_trace: tuple[str, ...]
     nsys_extra_args: tuple[str, ...]
@@ -648,6 +650,7 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                                 preflight_cuda=bool(launch_cfg.get("preflight_cuda", False)),
                                 srun_args=tuple(str(item) for item in launch_cfg.get("srun_args", []) if str(item).strip()),
                                 nsys_profile=bool(launch_cfg.get("nsys_profile", False)),
+                                nsys_bin=str(launch_cfg.get("nsys_bin", "")).strip(),
                                 nsys_output_dir=str(launch_cfg.get("nsys_output_dir", "")).strip(),
                                 nsys_trace=tuple(str(item) for item in _as_list(launch_cfg.get("nsys_trace", [])) if str(item).strip()),
                                 nsys_extra_args=tuple(str(item) for item in _as_list(launch_cfg.get("nsys_extra_args", [])) if str(item).strip()),
@@ -884,6 +887,7 @@ def _materialize_config(
             "preflight_cuda": row.preflight_cuda,
             "srun_args": list(row.srun_args),
             "nsys_profile": row.nsys_profile,
+            "nsys_bin": row.nsys_bin,
             "nsys_output_dir": _render_row_template(row.nsys_output_dir, row_root=row_root),
             "nsys_trace": list(row.nsys_trace),
             "nsys_extra_args": list(row.nsys_extra_args),
@@ -983,6 +987,13 @@ def _run_pipeline(
     driver_log = row_root / "scaling_driver.log"
     with driver_log.open("a", encoding="utf-8") as handle:
         handle.write(f"[{dt.datetime.now(dt.timezone.utc).isoformat()}] [CMD] {' '.join(cmd)}\n")
+        if row.nsys_profile and not dry_run and not _row_nsys_bin(row):
+            handle.write(
+                "[NSYS_PREFLIGHT_FAIL] nsys_profile=true but no nsys binary was found. "
+                "Set launch.nsys_bin, NSYS_BIN, or PATH before launching this profiled row.\n"
+            )
+            handle.write("[EXIT] 2\n")
+            return 2
         handle.flush()
         proc = subprocess.run(
             cmd,
@@ -1027,6 +1038,155 @@ def _mfu_gate_pct(matrix: dict[str, Any], stage: str | None = None) -> float:
         return 30.0
 
 
+def _projection_token_budget_tokens(matrix: dict[str, Any], stage: str, scale_label: str) -> int:
+    defaults = matrix.get("defaults", {}) if isinstance(matrix.get("defaults", {}), dict) else {}
+    stage_cfg = _stage_config(matrix, stage)
+    return _positive_int_value(
+        _first_scale_cfg_value(
+            key="projection_token_budget_tokens",
+            scale_label=scale_label,
+            sources=(stage_cfg, defaults),
+            default=_first_scale_cfg_value(
+                key="token_budget_tokens",
+                scale_label=scale_label,
+                sources=(stage_cfg, defaults),
+            ),
+        )
+    )
+
+
+def _row_nsys_bin(row: ProbeRow) -> str:
+    if row.nsys_bin:
+        return row.nsys_bin
+    env = dict(row.extra_env)
+    raw_env_bin = env.get("NSYS_BIN", "")
+    env_bin = "" if raw_env_bin is None else str(raw_env_bin).strip()
+    if env_bin:
+        return env_bin
+    process_env_bin = str(os.environ.get("NSYS_BIN", "")).strip()
+    if process_env_bin:
+        return process_env_bin
+    return shutil.which("nsys") or ""
+
+
+def _latest_nsys_report(row_root: Path) -> Path | None:
+    reports = list(row_root.glob("**/*.nsys-rep"))
+    if not reports:
+        return None
+    return max(reports, key=lambda path: path.stat().st_mtime)
+
+
+def _nsys_stats_outputs(output_dir: Path, report_name: str) -> list[Path]:
+    candidates = [
+        output_dir / f"{report_name}.csv",
+        output_dir / f"{report_name}_{report_name}.csv",
+    ]
+    candidates.extend(sorted(output_dir.glob(f"{report_name}*.csv")))
+    out: list[Path] = []
+    seen: set[Path] = set()
+    for path in candidates:
+        if path.exists() and path not in seen:
+            seen.add(path)
+            out.append(path)
+    return out
+
+
+def _run_nsys_stats(nsys_bin: str, report: Path, output_dir: Path, report_name: str) -> Path | None:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output_base = output_dir / report_name
+    cmd = [
+        nsys_bin,
+        "stats",
+        "--force-overwrite=true",
+        "--report",
+        report_name,
+        "--format",
+        "csv",
+        "--output",
+        str(output_base),
+        str(report),
+    ]
+    completed = subprocess.run(cmd, cwd=REPO_ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+    (output_dir / f"{report_name}.log").write_text(completed.stdout or "", encoding="utf-8")
+    if completed.returncode != 0:
+        return None
+    outputs = _nsys_stats_outputs(output_dir, report_name)
+    return outputs[0] if outputs else None
+
+
+def _summarize_nsys(row: ProbeRow, row_root: Path) -> dict[str, str]:
+    if not row.nsys_profile:
+        return {}
+    summary: dict[str, str] = {"nsys_status": "missing_report"}
+    report = _latest_nsys_report(row_root)
+    if report is None:
+        return summary
+    summary["nsys_report_path"] = str(report)
+    nsys_bin = _row_nsys_bin(row)
+    if not nsys_bin:
+        summary["nsys_status"] = "missing_nsys"
+        return summary
+
+    output_dir = row_root / "analysis" / "nsys"
+    exported: dict[str, Path] = {}
+    for report_name in ("cuda_gpu_kern_sum", "cuda_api_sum", "nvtx_sum"):
+        csv_path = _run_nsys_stats(nsys_bin, report, output_dir, report_name)
+        if csv_path is not None:
+            exported[report_name] = csv_path
+            summary[f"nsys_{report_name}_csv"] = str(csv_path)
+    kernel_csv = exported.get("cuda_gpu_kern_sum")
+    if kernel_csv is None:
+        summary["nsys_status"] = "stats_failed"
+        summary["nsys_summary_dir"] = str(output_dir)
+        return summary
+
+    summarize_cmd = [
+        sys.executable,
+        "-m",
+        "multilingual_megatron.pipeline.stages.sampling.tools.summarize_nsys_moe_profile",
+        "--kernel-csv",
+        str(kernel_csv),
+        "--output-dir",
+        str(output_dir),
+    ]
+    completed = subprocess.run(
+        summarize_cmd,
+        cwd=REPO_ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        check=False,
+    )
+    (output_dir / "phase_classifier.log").write_text(completed.stdout or "", encoding="utf-8")
+    summary["nsys_summary_dir"] = str(output_dir)
+    phase_json = output_dir / "phase_summary.json"
+    if completed.returncode != 0 or not phase_json.exists():
+        summary["nsys_status"] = "phase_summary_failed"
+        return summary
+
+    try:
+        payload = json.loads(phase_json.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        payload = {}
+    phases = payload.get("phases", [])
+    if isinstance(phases, list) and phases:
+        top = phases[0]
+        if isinstance(top, dict):
+            summary["nsys_top_phase"] = str(top.get("phase", ""))
+            summary["nsys_top_phase_pct"] = str(top.get("time_pct", ""))
+        for phase in phases:
+            if not isinstance(phase, dict):
+                continue
+            name = str(phase.get("phase", "")).strip()
+            if name in {"communication", "dispatch_permute", "attention", "expert_gemm", "te_gemm", "optimizer"}:
+                summary[f"nsys_phase_{name}_pct"] = str(phase.get("time_pct", ""))
+    recommendations = payload.get("recommendations", [])
+    if isinstance(recommendations, list):
+        summary["nsys_recommendations"] = " | ".join(str(item) for item in recommendations[:3])
+    summary["nsys_status"] = "ok"
+    return summary
+
+
 def _summarize(row: ProbeRow, row_root: Path, *, peak_tflops_per_gpu: float) -> dict[str, str]:
     out_csv = row_root / "throughput.csv"
     cmd = [
@@ -1046,10 +1206,12 @@ def _summarize(row: ProbeRow, row_root: Path, *, peak_tflops_per_gpu: float) -> 
     ]
     subprocess.run(cmd, check=False, cwd=REPO_ROOT)
     if not out_csv.exists():
-        return {}
+        return _summarize_nsys(row, row_root)
     with out_csv.open(newline="", encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
-    return rows[0] if rows else {}
+    metrics = rows[0] if rows else {}
+    metrics.update(_summarize_nsys(row, row_root))
+    return metrics
 
 
 def _latest_slurm_log(row_root: Path) -> Path | None:
@@ -1176,6 +1338,12 @@ def _write_result(
     except (TypeError, ValueError):
         mfu_pct = 0.0
     result["promotion_status"] = "promote" if result["status"] == "ok" and mfu_pct >= result["mfu_gate_pct"] else "hold"
+    projection_budget = _projection_token_budget_tokens(matrix, row.stage, row.scale_label)
+    result["projection_token_budget_tokens"] = projection_budget or ""
+    if projection_budget > 0 and median_tokens_per_second > 0:
+        wall_hours = projection_budget / median_tokens_per_second / 3600.0
+        result["projected_wall_hours"] = round(wall_hours, 2)
+        result["projected_gpu_hours"] = round(wall_hours * row.num_gpus, 2)
     for budget, key in (
         (5_500_000_000, "estimated_5_5b_gpu_hours"),
         (12_000_000_000, "estimated_12b_gpu_hours"),
@@ -1612,6 +1780,7 @@ def _promoted_selection_plans(
             preflight_cuda=bool(launch_cfg.get("preflight_cuda", source_row.preflight_cuda)),
             srun_args=tuple(str(item) for item in launch_cfg.get("srun_args", source_row.srun_args) if str(item).strip()),
             nsys_profile=bool(launch_cfg.get("nsys_profile", source_row.nsys_profile)),
+            nsys_bin=str(launch_cfg.get("nsys_bin", source_row.nsys_bin)).strip(),
             nsys_output_dir=str(launch_cfg.get("nsys_output_dir", source_row.nsys_output_dir)).strip(),
             nsys_trace=tuple(str(item) for item in _as_list(launch_cfg.get("nsys_trace", source_row.nsys_trace)) if str(item).strip()),
             nsys_extra_args=tuple(str(item) for item in _as_list(launch_cfg.get("nsys_extra_args", source_row.nsys_extra_args)) if str(item).strip()),
@@ -1834,6 +2003,41 @@ def _aggregate(output_root: Path) -> None:
         for row in rows
     ]
     _write_csv(aggregate_root / "training_time_estimates.csv", estimates)
+    profile_rows = [
+        {
+            "run_id": row.get("run_id", ""),
+            "family": row.get("family", ""),
+            "scale_label": row.get("scale_label", ""),
+            "variant_label": row.get("variant_label", ""),
+            "num_experts": row.get("num_experts", ""),
+            "num_gpus": row.get("num_gpus", ""),
+            "global_batch_size": row.get("global_batch_size", ""),
+            "micro_batch_size": row.get("micro_batch_size", ""),
+            "mean_mfu_pct_of_peak": row.get("mean_mfu_pct_of_peak", ""),
+            "median_tokens_per_second": row.get("median_tokens_per_second", ""),
+            "max_reserved_gb": row.get("max_reserved_gb", ""),
+            "projection_token_budget_tokens": row.get("projection_token_budget_tokens", ""),
+            "projected_wall_hours": row.get("projected_wall_hours", ""),
+            "projected_gpu_hours": row.get("projected_gpu_hours", ""),
+            "nsys_status": row.get("nsys_status", ""),
+            "nsys_top_phase": row.get("nsys_top_phase", ""),
+            "nsys_top_phase_pct": row.get("nsys_top_phase_pct", ""),
+            "nsys_phase_communication_pct": row.get("nsys_phase_communication_pct", ""),
+            "nsys_phase_dispatch_permute_pct": row.get("nsys_phase_dispatch_permute_pct", ""),
+            "nsys_phase_attention_pct": row.get("nsys_phase_attention_pct", ""),
+            "nsys_phase_expert_gemm_pct": row.get("nsys_phase_expert_gemm_pct", ""),
+            "nsys_phase_te_gemm_pct": row.get("nsys_phase_te_gemm_pct", ""),
+            "nsys_phase_optimizer_pct": row.get("nsys_phase_optimizer_pct", ""),
+            "nsys_report_path": row.get("nsys_report_path", ""),
+            "nsys_summary_dir": row.get("nsys_summary_dir", ""),
+            "nsys_recommendations": row.get("nsys_recommendations", ""),
+            "status": row.get("status", ""),
+        }
+        for row in rows
+        if str(row.get("nsys_status", "")).strip()
+        or str(row.get("projection_token_budget_tokens", "")).strip()
+    ]
+    _write_csv(aggregate_root / "a40_ab_ladder_profile_summary.csv", profile_rows)
     _write_mfu_rankings(aggregate_root, rows)
     _write_batch_autotune_selection(aggregate_root, rows)
     _write_promotion_report(aggregate_root / "promotion_report.md", rows)

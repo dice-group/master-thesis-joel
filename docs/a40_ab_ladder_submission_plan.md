@@ -85,6 +85,51 @@ The selector prefers the largest stable GBS/MBS pair within 2% of best
 throughput, below `43GB` reserved memory when possible. This preserves about
 10% A40 memory headroom.
 
+## Real-Data Profile50 Sweep
+
+Use this before long production submission when the goal is to measure the
+real K-specific A/B ladder efficiency and collect Nsight bottleneck evidence.
+This stage keeps calibration probes clean, then profiles only the selected
+fixed 50-step run.
+
+Preflight:
+
+```bash
+export NSYS_BIN=/opt/software/opt/openmpi/cuda-12.6/bin/nsys
+"${NSYS_BIN}" --version
+```
+
+The matrix runner fails before submission when `nsys` is not resolvable through
+`launch.nsys_bin`, `NSYS_BIN`, or `PATH`.
+
+Run the real-data profiled sweep:
+
+```bash
+for k in 001 016 050 200
+do
+  PYTHONPATH=src:. python -m multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix \
+    --config configs/pipeline \
+    --base-profile "thesis_fw2_k${k}_a40_ladder_train" \
+    --matrix configs/scaling/thesis_switch_moe_scaling_law_a40.yaml \
+    --output-root "outputs/pipeline_runs/a40_ab_ladder_k${k}_profile50_$(date +%Y%m%d)" \
+    --stage a40_ab_ladder_realdata_calibrated_profile_50 \
+    --max-gpus 2 \
+    --parallelism 2 \
+    --force
+done
+```
+
+Review:
+
+```text
+outputs/pipeline_runs/a40_ab_ladder_k*/analysis/a40_ab_ladder_profile_summary.csv
+outputs/pipeline_runs/a40_ab_ladder_k*/analysis/all_probe_results.csv
+```
+
+The profile summary reports selected GBS/MBS, MFU, tokens/s, memory, estimated
+wall/GPU hours for the configured A/B budgets, Nsight trace paths, kernel phase
+shares, and coarse recommendations.
+
 ## Locked Production
 
 For each K profile, promote the selected A/B hardware rows into production

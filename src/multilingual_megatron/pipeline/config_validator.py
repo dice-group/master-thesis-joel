@@ -173,6 +173,8 @@ def _validate_training_calibration(training: dict[str, Any], path: str, errors: 
         return
     if "enabled" in calibration:
         _check_bool(calibration.get("enabled"), f"{path}.calibration.enabled", errors)
+    if "profile_probes" in calibration:
+        _check_bool(calibration.get("profile_probes"), f"{path}.calibration.profile_probes", errors)
     mode = str(calibration.get("mode", "calibrate_then_train")).strip()
     if mode not in ALLOWED_TRAINING_CALIBRATION_MODES:
         errors.append(

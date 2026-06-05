@@ -238,6 +238,79 @@ class TrainingPipelineTest(unittest.TestCase):
         self.assertIn("tokenizer.tokenizer_type=SentencePieceTokenizer", cmd)
         self.assertIn("model.vocab_size=64000", cmd)
 
+    def test_command_builder_passes_explicit_nsys_binary(self) -> None:
+        from multilingual_megatron.pipeline.stages.training.planner import build_training_cmd
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tokenized_dir = root / "tokenized"
+            _write_tokenized_index(tokenized_dir)
+            cmd, _env = build_training_cmd(
+                repo_root=REPO_ROOT,
+                env={"PYTHON_EXECUTABLE": "/opt/test-python"},
+                output_dir=root / "run",
+                run_cfg={"id": "run_a", "tokenizer_id": "tok_a"},
+                common={
+                    "backend": "megatron_bridge",
+                    "bridge_root": "external/Megatron-Bridge",
+                    "dataset": "llm-pretrain",
+                    "recipe": "test_recipe",
+                    "seq_length": 128,
+                    "train": {"global_batch_size": 8, "micro_batch_size": 2, "train_iters": 3},
+                    "launch": {"nsys_profile": True, "nsys_bin": "/opt/nsight/bin/nsys"},
+                },
+                language_map_path=root / "language_map.json",
+                tokenized_path=tokenized_dir,
+                run_name="run-a",
+            )
+
+        self.assertIn("--nsys-profile", cmd)
+        self.assertEqual(cmd[cmd.index("--nsys-bin") + 1], "/opt/nsight/bin/nsys")
+
+    def test_nsys_wrapper_fails_fast_when_binary_missing(self) -> None:
+        from multilingual_megatron.pipeline.backends.megatron_bridge.run_megatron_bridge_training import _with_nsys_profile
+
+        args = SimpleNamespace(
+            nsys_profile=True,
+            nsys_bin="/definitely/missing/nsys",
+            nsys_output_dir="",
+            nsys_trace="cuda,nvtx",
+            nsys_extra_arg=[],
+        )
+
+        with self.assertRaises(FileNotFoundError):
+            _with_nsys_profile(["python", "-c", "pass"], args, Path(tempfile.gettempdir()))
+
+    def test_training_calibration_probe_disables_profile_by_default(self) -> None:
+        from multilingual_megatron.pipeline.stages.training.calibration import (
+            TrainingCalibrationSettings,
+            build_calibration_probe_plan,
+        )
+        from multilingual_megatron.pipeline.stages.training.planner import build_training_run_plan
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run = {"id": "run_a", "tokenizer_id": "tok_a"}
+            executor = RecordingExecutor()
+            ctx = _ctx(root, runs=[run], dry_run=True, executor=executor)
+            common = dict(ctx.train_cfg)
+            common["launch"] = {"nsys_profile": True, "nsys_bin": "/opt/nsight/bin/nsys"}
+            common["overrides"] = ["profiling.use_nsys_profiler=true"]
+            base_plan = build_training_run_plan(ctx, run=run, common=common)
+            probe = build_calibration_probe_plan(
+                ctx,
+                run_cfg=run,
+                common=common,
+                base_plan=base_plan,
+                settings=TrainingCalibrationSettings(probe_train_iters=8, profile_probes=False),
+                global_batch_size=8,
+                micro_batch_size=2,
+            )
+
+        self.assertNotIn("--nsys-profile", probe.cmd)
+        self.assertIn("profiling.use_nsys_profiler=false", probe.cmd)
+        self.assertIn("profiling.use_pytorch_profiler=false", probe.cmd)
+
     def test_multiple_tokenizers_require_run_tokenizer_id(self) -> None:
         from multilingual_megatron.pipeline.stages.training.planner import build_training_cmd
 

@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import shlex
 import socket
 import subprocess
@@ -53,6 +54,7 @@ _RUNTIME_EXPORT_KEYS = {
     "PYTHONPATH",
     "PYTHON_EXEC",
     "PYTHON_EXECUTABLE",
+    "NSYS_BIN",
     "BRIDGE_TRAIN_PYTHON",
     "CONDA_PREFIX",
     "CONDA_DEFAULT_ENV",
@@ -377,16 +379,25 @@ def _with_runtime_env(inner_cmd: str, env: dict[str, str]) -> str:
 def _with_nsys_profile(cmd: list[str], args: argparse.Namespace, output_dir: Path) -> list[str]:
     if not bool(args.nsys_profile):
         return cmd
+    requested_bin = str(args.nsys_bin or os.environ.get("NSYS_BIN", "")).strip()
+    nsys_bin = requested_bin or shutil.which("nsys")
+    if not nsys_bin:
+        raise FileNotFoundError(
+            "Nsight Systems profiling requested, but no nsys binary was found. "
+            "Set launch.nsys_bin or NSYS_BIN to a working nsys executable on the target node."
+        )
+    if requested_bin and not Path(requested_bin).exists() and shutil.which(requested_bin) is None:
+        raise FileNotFoundError(f"Configured nsys binary does not exist or is not executable in PATH: {requested_bin}")
     nsys_dir = Path(args.nsys_output_dir).resolve() if args.nsys_output_dir else output_dir / "nsys"
     nsys_dir.mkdir(parents=True, exist_ok=True)
     report_base = nsys_dir / "profile"
     nsys_cmd = [
-        "nsys",
+        str(nsys_bin),
         "profile",
         "-s",
         "none",
         "-t",
-        str(args.nsys_trace or "cuda,nvtx,osrt,cublas,cudnn,nccl"),
+        str(args.nsys_trace or "cuda,nvtx,osrt,cublas,cudnn"),
         "--force-overwrite=true",
         "--capture-range=cudaProfilerApi",
         "--capture-range-end=stop",
@@ -588,8 +599,9 @@ def main() -> int:
     parser.add_argument("--srun-arg", action="append", default=[])
     parser.add_argument("--extra-override", action="append", default=[])
     parser.add_argument("--nsys-profile", action="store_true")
+    parser.add_argument("--nsys-bin", default="")
     parser.add_argument("--nsys-output-dir", default="")
-    parser.add_argument("--nsys-trace", default="cuda,nvtx,osrt,cublas,cudnn,nccl")
+    parser.add_argument("--nsys-trace", default="cuda,nvtx,osrt,cublas,cudnn")
     parser.add_argument("--nsys-extra-arg", action="append", default=[])
     args = parser.parse_args()
 
@@ -709,6 +721,7 @@ def main() -> int:
                 "nnodes": nnodes,
                 "nproc_per_node": int(args.nproc_per_node),
                 "nsys_profile": bool(args.nsys_profile),
+                "nsys_bin": str(args.nsys_bin or os.environ.get("NSYS_BIN", "")),
             },
             indent=2,
         )

@@ -23,6 +23,7 @@ from .runtime import (
 from .context import PipelineContext
 from .executor import SlurmExecutor
 from .training import build_training_cmd, describe_training_run, resolve_training_stage_config
+from .stages.training.calibration import calibration_enabled_for_any_run
 from .tokenizer_manifest import resolve_run_tokenizer_id
 
 from .registry import STAGE_ORDER, get_stage, run_stage
@@ -564,6 +565,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
             train_args.attempt_id = _sanitize_slug(f"{chain_attempt_id}-train")
             train_ctx = _build_context(train_args)
             train_cfg_for_stage, _resolved_model_path, runs = resolve_training_stage_config(train_ctx)
+            calibration_enabled = calibration_enabled_for_any_run(train_cfg_for_stage, runs)
 
             for run in runs:
                 run_id, run_name_label, output_dir, log_path = describe_training_run(
@@ -573,16 +575,44 @@ def _submit_chain(args: argparse.Namespace) -> int:
                 )
                 output_dir.mkdir(parents=True, exist_ok=True)
                 slurm_output = chain_slurm_root / f"chain_{stage}.{run_id}.{chain_timestamp}.slurm.log"
-                cmd, run_env = build_training_cmd(
-                    repo_root=train_ctx.repo_root,
-                    env=train_ctx.env,
-                    output_dir=output_dir,
-                    run_cfg=run,
-                    common=train_cfg_for_stage,
-                    language_map_path=train_ctx.language_map_path,
-                    tokenized_path=train_ctx.tokenized_dir,
-                    run_name=run_name_label,
-                )
+                if calibration_enabled:
+                    child_attempt_id = _sanitize_slug(f"{chain_attempt_id}-{stage}-{run_id}")
+                    cmd = [
+                        "python",
+                        "-m",
+                        "multilingual_megatron.pipeline",
+                        "--config",
+                        args.config,
+                        "--profile",
+                        args.profile,
+                        "--start-at",
+                        stage,
+                        "--stop-after",
+                        stage,
+                        "--force-stage",
+                        stage,
+                        "--executor-type",
+                        "local",
+                        "--run-id",
+                        run_id,
+                        "--attempt-id",
+                        child_attempt_id,
+                    ]
+                    if args.dry_run:
+                        cmd.append("--dry-run")
+                    run_env = chain_env
+                    log_path = chain_logs_root / f"chain_{stage}.{run_id}.{chain_timestamp}.log"
+                else:
+                    cmd, run_env = build_training_cmd(
+                        repo_root=train_ctx.repo_root,
+                        env=train_ctx.env,
+                        output_dir=output_dir,
+                        run_cfg=run,
+                        common=train_cfg_for_stage,
+                        language_map_path=train_ctx.language_map_path,
+                        tokenized_path=train_ctx.tokenized_dir,
+                        run_name=run_name_label,
+                    )
                 job_id = executor.submit(
                     cmd,
                     run_env,

@@ -205,6 +205,9 @@ def _bridge_training_cmd(
         nsys_output_dir = str(launch_cfg.get("nsys_output_dir", "")).strip()
         if nsys_output_dir:
             cmd.extend(["--nsys-output-dir", nsys_output_dir])
+        nsys_bin = str(launch_cfg.get("nsys_bin", "")).strip()
+        if nsys_bin:
+            cmd.extend(["--nsys-bin", nsys_bin])
         nsys_trace = launch_cfg.get("nsys_trace", [])
         if isinstance(nsys_trace, list) and nsys_trace:
             cmd.extend(["--nsys-trace", ",".join(str(item) for item in nsys_trace if str(item).strip())])
