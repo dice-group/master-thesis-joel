@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import logging
 import sys
@@ -81,6 +82,7 @@ class CooldownReadoutStageTest(unittest.TestCase):
                 ],
             }
             profile = {
+                "language_map_path": "configs/language_groupings/thesis_fw2_k001.json",
                 "output_root": str(root),
                 "cooldown_readout": {
                     "enabled": True,
@@ -152,6 +154,178 @@ class CooldownReadoutStageTest(unittest.TestCase):
             self.assertIn("checkpoint.load_optim=false", cmd_text)
             self.assertIn("checkpoint.ckpt_step=62500", cmd_text)
             self.assertTrue((root / "cooldown" / FIT_OBSERVATIONS_CSV).exists())
+            with (root / "cooldown" / FIT_OBSERVATIONS_CSV).open(newline="", encoding="utf-8") as handle:
+                observations = list(csv.DictReader(handle))
+            self.assertEqual(observations[0]["K"], "1")
+            self.assertEqual(observations[0]["D_checkpoint"], "5000000")
+            self.assertFalse((root / ".pipeline_state.json").exists())
+
+    def test_save_interval_checkpoint_resolution_uses_saved_step_not_nominal_step(self) -> None:
+        from multilingual_megatron.pipeline.context import PipelineContext
+        from multilingual_megatron.pipeline.executor import LocalExecutor
+        from multilingual_megatron.pipeline.stages.cooldown_readout.cooldown_readout_stage import (
+            stage_cooldown_readout,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tokenized = root / "tokenized"
+            tokenized.mkdir()
+            data_manifest = tokenized / "megatron_data_manifest.json"
+            data_manifest.write_text(json.dumps({"prefixes": [str(tokenized / "dummy")], "weights": [1.0]}), encoding="utf-8")
+            (tokenized / "tokenized_manifests.json").write_text(
+                json.dumps(
+                    {
+                        "tokenizers": {
+                            "thesis_fw2_k200_64k": {
+                                "tokenizer_id": "thesis_fw2_k200_64k",
+                                "tokenizer_type": "SentencePieceTokenizer",
+                                "tokenizer_model": str(root / "tokenizer.model"),
+                                "vocab_size": 64000,
+                                "data_manifest": str(data_manifest),
+                            }
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            train_root = root / "runs"
+            run_id = "thesis_switch_moe_scale_thesis_b_g2_b_e16_locked"
+            train_dir = train_root / run_id
+            (train_dir / "checkpoints" / "iter_0000004").mkdir(parents=True)
+            (train_dir / ".training_complete").write_text("", encoding="utf-8")
+
+            train_cfg = {
+                "backend": "megatron_bridge",
+                "bridge_root": "external/Megatron-Bridge",
+                "output_dir": str(train_root),
+                "seq_length": 7,
+                "nproc_per_node": 1,
+                "nnodes": 1,
+                "train": {
+                    "train_iters": 4,
+                    "global_batch_size": 1,
+                    "micro_batch_size": 1,
+                    "save_interval": 2,
+                    "log_interval": 1,
+                },
+                "eval": {"eval_interval": 4, "eval_iters": 0},
+                "runs": [
+                    {
+                        "id": run_id,
+                        "backend": "megatron_bridge",
+                        "kind": "megatron_bridge",
+                        "recipe": "thesis_switch_moe_scale_thesis_b_pretrain_config",
+                        "tokenizer_id": "thesis_fw2_k200_64k",
+                        "scaling": {
+                            "family": "thesis_switch_moe",
+                            "scale_label": "thesis_b",
+                            "variant_label": "b_e16_locked",
+                            "num_experts": 16,
+                            "num_gpus": 2,
+                            "save_interval": 2,
+                        },
+                    }
+                ],
+            }
+            profile = {
+                "language_map_path": "configs/language_groupings/thesis_fw2_k016.json",
+                "output_root": str(root),
+                "cooldown_readout": {
+                    "enabled": True,
+                    "output_dir": str(root / "cooldown"),
+                    "horizons_tokens_by_scale": {"thesis_b": [10, 20, 30]},
+                    "cooldown_fraction": 0.05,
+                    "cooldown_max_tokens": 256_000_000,
+                    "eval_iters": 3,
+                    "require_training_complete": True,
+                    "require_checkpoint": True,
+                    "run_forks": True,
+                    "strict": True,
+                },
+                "training": train_cfg,
+            }
+            ctx = PipelineContext(
+                args=argparse.Namespace(dry_run=True, run_id=[]),
+                repo_root=REPO_ROOT,
+                profile=profile,
+                force_stages=set(),
+                active_stages=["cooldown_readout"],
+                output_root=root,
+                state_path=root / ".pipeline_state.json",
+                language_map_path=root / "language_map.json",
+                sample_cfg={},
+                tokenizer_cfg={},
+                tokenize_cfg={},
+                audit_cfg={},
+                train_cfg=train_cfg,
+                summary_cfg={},
+                benchmark_cfg={},
+                baseline_eval_cfg={},
+                wandb_cfg={},
+                env={},
+                logger=logging.getLogger("test"),
+                executor=LocalExecutor(),
+                sampled_dir=root / "sampled",
+                sampled_manifest=root / "sampled" / "sampling_manifest.json",
+                shard_subdir="shards",
+                sample_shard_dir=root / "sampled" / "shards",
+                tokenizers_dir=root / "tokenizers",
+                tokenized_dir=tokenized,
+                train_root=train_root,
+                summary_path=root / "summary.csv",
+                gate_path=root / "gate.json",
+                benchmark_root=root / "benchmarks",
+                baseline_cache_root=root / "baseline_cache",
+                lineage_manifest_path=root / "lineage.json",
+                logs_root=root / "logs",
+                run_naming_cfg={},
+                run_timestamp="20260605",
+                naming_languages=[],
+                lang_count=16,
+                model_slug="test",
+                exp_tag="test",
+                base_run_label="test",
+            )
+
+            stage_cooldown_readout(ctx)
+
+            plan = json.loads((root / "cooldown" / "checkpoint_readout_plan.json").read_text(encoding="utf-8"))
+            rows = {row["target_checkpoint_tokens"]: row for row in plan["rows"]}
+            row = rows[20]
+
+        self.assertEqual(row["nominal_checkpoint_step"], 3)
+        self.assertEqual(row["checkpoint_step"], 4)
+        self.assertEqual(row["checkpoint_resolution"], "save_interval")
+        self.assertEqual(row["checkpoint_tokens"], 28)
+        self.assertEqual(row["checkpoint_token_delta"], 8)
+
+    def test_strict_helpers_reject_dry_run_cache_and_nearest_existing_checkpoint(self) -> None:
+        from multilingual_megatron.pipeline.stages.cooldown_readout.cooldown_readout_stage import (
+            _resolve_checkpoint_for_horizon,
+            _strict_failure_rows,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            checkpoint_root = Path(tmp) / "checkpoints"
+            (checkpoint_root / "iter_0000001").mkdir(parents=True)
+
+            resolved = _resolve_checkpoint_for_horizon(
+                checkpoint_root=checkpoint_root,
+                horizon_tokens=20,
+                global_batch_size=1,
+                seq_length=7,
+                save_interval=2,
+                base_interval_tokens=10,
+                base_train_iters=6,
+                final_horizon=False,
+            )
+
+        self.assertEqual(resolved["nominal_checkpoint_step"], 3)
+        self.assertEqual(resolved["checkpoint_step"], 1)
+        self.assertEqual(resolved["checkpoint_resolution"], "nearest_existing")
+        self.assertEqual(_strict_failure_rows([{"status": "dry_run"}], allow_dry_run=True), [])
+        self.assertEqual(_strict_failure_rows([{"status": "dry_run"}], allow_dry_run=False), [{"status": "dry_run"}])
 
 
 if __name__ == "__main__":

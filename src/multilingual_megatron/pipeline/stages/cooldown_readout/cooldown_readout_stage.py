@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,7 @@ class CooldownReadoutConfig:
     require_training_complete: bool
     require_checkpoint: bool
     run_forks: bool
+    strict: bool
 
 
 def _as_bool(value: Any, default: bool = False) -> bool:
@@ -118,6 +120,7 @@ def resolve_cooldown_readout_config(ctx: PipelineContext) -> CooldownReadoutConf
         require_training_complete=_as_bool(raw_cfg.get("require_training_complete", True), default=True),
         require_checkpoint=_as_bool(raw_cfg.get("require_checkpoint", True), default=True),
         run_forks=_as_bool(raw_cfg.get("run_forks", True), default=True),
+        strict=_as_bool(raw_cfg.get("strict", True), default=True),
     )
 
 
@@ -161,20 +164,33 @@ def _actual_batch_from_training_manifest(
     run_cfg: dict[str, Any],
     common: dict[str, Any],
     train_dir: Path,
-) -> tuple[int, int, int, int]:
+) -> tuple[int, int, int, int, int]:
     train_cfg = _deep_merge(common.get("train", {}), run_cfg.get("train", {}))
     seq_length = int(run_cfg.get("seq_length", common.get("seq_length", train_cfg.get("seq_length", 2048))))
     gbs = int(train_cfg.get("global_batch_size", train_cfg.get("global_batch", 1)))
     mbs = int(train_cfg.get("micro_batch_size", train_cfg.get("micro_batch", 1)))
     train_iters = int(train_cfg.get("train_iters", 0) or 0)
+    save_interval = int(train_cfg.get("save_interval", train_cfg.get("save_interval_iters", 0)) or 0)
     manifest = _json_if_exists(train_dir / TRAINING_RUN_MANIFEST_NAME)
+    run_manifest_cfg = manifest.get("run_cfg", {})
+    if isinstance(run_manifest_cfg, dict):
+        manifest_train_cfg = run_manifest_cfg.get("train", {})
+        if isinstance(manifest_train_cfg, dict):
+            gbs = int(manifest_train_cfg.get("global_batch_size", manifest_train_cfg.get("global_batch", gbs)) or gbs)
+            mbs = int(manifest_train_cfg.get("micro_batch_size", manifest_train_cfg.get("micro_batch", mbs)) or mbs)
+            seq_length = int(run_manifest_cfg.get("seq_length", manifest_train_cfg.get("seq_length", seq_length)) or seq_length)
+            train_iters = int(manifest_train_cfg.get("train_iters", train_iters) or train_iters)
+            save_interval = int(
+                manifest_train_cfg.get("save_interval", manifest_train_cfg.get("save_interval_iters", save_interval)) or save_interval
+            )
     metadata = manifest.get("metadata", {})
     if isinstance(metadata, dict):
         gbs = int(metadata.get("global_batch_size", gbs) or gbs)
         mbs = int(metadata.get("micro_batch_size", mbs) or mbs)
         seq_length = int(metadata.get("seq_length", seq_length) or seq_length)
         train_iters = int(metadata.get("train_iters", train_iters) or train_iters)
-    return gbs, mbs, seq_length, train_iters
+        save_interval = int(metadata.get("save_interval", metadata.get("save_interval_iters", save_interval)) or save_interval)
+    return gbs, mbs, seq_length, train_iters, save_interval
 
 
 def _checkpoint_dir_for_step(checkpoint_root: Path, step: int) -> Path:
@@ -189,6 +205,109 @@ def _checkpoint_dir_for_step(checkpoint_root: Path, step: int) -> Path:
     return candidates[0]
 
 
+def _checkpoint_step_from_dir(path: Path) -> int | None:
+    match = re.fullmatch(r"iter_(\d+)", path.name)
+    if not match:
+        return None
+    try:
+        return int(match.group(1))
+    except ValueError:
+        return None
+
+
+def _existing_checkpoint_steps(checkpoint_root: Path) -> list[int]:
+    if not checkpoint_root.exists():
+        return []
+    steps: list[int] = []
+    for child in checkpoint_root.iterdir():
+        if not child.is_dir():
+            continue
+        step = _checkpoint_step_from_dir(child)
+        if step is not None:
+            steps.append(step)
+    return sorted(set(steps))
+
+
+def _resolve_checkpoint_for_horizon(
+    *,
+    checkpoint_root: Path,
+    horizon_tokens: int,
+    global_batch_size: int,
+    seq_length: int,
+    save_interval: int,
+    base_interval_tokens: int,
+    base_train_iters: int,
+    final_horizon: bool,
+) -> dict[str, Any]:
+    tokens_per_step = max(1, int(global_batch_size) * int(seq_length))
+    nominal_step = _steps_for_tokens(horizon_tokens, global_batch_size=global_batch_size, seq_length=seq_length)
+    candidates: list[tuple[str, int]] = []
+    if final_horizon and base_train_iters > 0:
+        candidates.append(("final_train_iters", int(base_train_iters)))
+    if save_interval > 0 and base_interval_tokens > 0:
+        checkpoint_index = max(1, round(int(horizon_tokens) / int(base_interval_tokens)))
+        candidates.append(("save_interval", int(save_interval) * checkpoint_index))
+    candidates.append(("nominal", nominal_step))
+
+    deduped: list[tuple[str, int]] = []
+    seen: set[int] = set()
+    for source, step in candidates:
+        if step <= 0 or step in seen:
+            continue
+        seen.add(step)
+        deduped.append((source, step))
+
+    for source, step in deduped:
+        path = _checkpoint_dir_for_step(checkpoint_root, step)
+        if path.exists():
+            actual_tokens = step * tokens_per_step
+            return {
+                "checkpoint_step": step,
+                "checkpoint_path": path,
+                "checkpoint_resolution": source,
+                "checkpoint_exists": True,
+                "nominal_checkpoint_step": nominal_step,
+                "target_checkpoint_tokens": int(horizon_tokens),
+                "actual_checkpoint_tokens": actual_tokens,
+                "checkpoint_token_delta": actual_tokens - int(horizon_tokens),
+            }
+
+    existing_steps = _existing_checkpoint_steps(checkpoint_root)
+    if existing_steps:
+        best_step = min(
+            existing_steps,
+            key=lambda step: (
+                abs(step * tokens_per_step - int(horizon_tokens)),
+                0 if step * tokens_per_step >= int(horizon_tokens) else 1,
+                step,
+            ),
+        )
+        actual_tokens = best_step * tokens_per_step
+        return {
+            "checkpoint_step": best_step,
+            "checkpoint_path": _checkpoint_dir_for_step(checkpoint_root, best_step),
+            "checkpoint_resolution": "nearest_existing",
+            "checkpoint_exists": True,
+            "nominal_checkpoint_step": nominal_step,
+            "target_checkpoint_tokens": int(horizon_tokens),
+            "actual_checkpoint_tokens": actual_tokens,
+            "checkpoint_token_delta": actual_tokens - int(horizon_tokens),
+        }
+
+    source, step = deduped[0]
+    actual_tokens = step * tokens_per_step
+    return {
+        "checkpoint_step": step,
+        "checkpoint_path": _checkpoint_dir_for_step(checkpoint_root, step),
+        "checkpoint_resolution": f"{source}_planned",
+        "checkpoint_exists": False,
+        "nominal_checkpoint_step": nominal_step,
+        "target_checkpoint_tokens": int(horizon_tokens),
+        "actual_checkpoint_tokens": actual_tokens,
+        "checkpoint_token_delta": actual_tokens - int(horizon_tokens),
+    }
+
+
 def _metric_from_train_results(output_dir: Path) -> tuple[float | None, str]:
     payload = _json_if_exists(output_dir / "train_results.json")
     for key in ("eval_loss", "final_loss", "train_loss"):
@@ -200,6 +319,65 @@ def _metric_from_train_results(output_dir: Path) -> tuple[float | None, str]:
         except (TypeError, ValueError):
             continue
     return None, ""
+
+
+def _infer_language_count(ctx: PipelineContext, cfg: CooldownReadoutConfig) -> int | str:
+    raw_cfg = getattr(ctx, "profile", {}).get("cooldown_readout", {})
+    if isinstance(raw_cfg, dict):
+        explicit = raw_cfg.get("k", raw_cfg.get("language_count", ""))
+        if str(explicit).strip():
+            try:
+                return int(explicit)
+            except (TypeError, ValueError):
+                return str(explicit)
+    candidates = [
+        str(getattr(ctx, "output_root", "")),
+        str(cfg.output_dir),
+        str(getattr(ctx, "profile", {}).get("language_map_path", "")),
+    ]
+    for candidate in candidates:
+        match = re.search(r"k(\d{3})", candidate)
+        if match:
+            return int(match.group(1))
+    return ""
+
+
+def _strict_failure_rows(rows: list[dict[str, Any]], *, allow_dry_run: bool) -> list[dict[str, Any]]:
+    allowed = {"complete"}
+    if allow_dry_run:
+        allowed.add("dry_run")
+    return [
+        row for row in rows
+        if str(row.get("status", "")).strip() not in allowed
+    ]
+
+
+def _raise_for_strict_failures(
+    *,
+    cfg: CooldownReadoutConfig,
+    rows: list[dict[str, Any]],
+    dry_run: bool,
+    manifest_path: Path,
+) -> None:
+    if not cfg.strict or dry_run:
+        return
+    bad = _strict_failure_rows(rows, allow_dry_run=dry_run)
+    if not bad:
+        return
+    preview = [
+        "{run}/{target}: {status} {reason}".format(
+            run=row.get("base_run_id", ""),
+            target=row.get("target_checkpoint_tokens", row.get("checkpoint_tokens", "")),
+            status=row.get("status", ""),
+            reason=row.get("failure_reason", ""),
+        )
+        for row in bad[:8]
+    ]
+    more = "" if len(bad) <= 8 else f"\n- ... +{len(bad) - 8} more"
+    raise SystemExit(
+        "cooldown_readout strict validation failed; readout rows are not complete. "
+        f"manifest={manifest_path}\n- " + "\n- ".join(preview) + more
+    )
 
 
 def _build_readout_rows(
@@ -225,26 +403,45 @@ def _build_readout_rows(
                 }
             )
             continue
-        gbs, mbs, seq_length, base_train_iters = _actual_batch_from_training_manifest(
+        gbs, mbs, seq_length, base_train_iters, manifest_save_interval = _actual_batch_from_training_manifest(
             run_cfg=run_cfg,
             common=common,
             train_dir=train_dir,
         )
+        save_interval = int(scaling.get("save_interval", manifest_save_interval) or manifest_save_interval)
         checkpoint_root = train_dir / "checkpoints"
         training_complete = (train_dir / ".training_complete").exists()
+        base_interval_tokens = min(horizons) if horizons else 0
+        final_target_tokens = max(horizons) if horizons else 0
         for horizon_tokens in horizons:
-            checkpoint_step = _steps_for_tokens(horizon_tokens, global_batch_size=gbs, seq_length=seq_length)
             cooldown_tokens = min(int(horizon_tokens * cfg.cooldown_fraction), cfg.cooldown_max_tokens)
             cooldown_iters = _steps_for_tokens(cooldown_tokens, global_batch_size=gbs, seq_length=seq_length)
             label = _token_label(horizon_tokens)
             readout_run_id = f"{base_run_id}_cooldown_{label}"
             readout_output_dir = cfg.output_dir / base_run_id / label
-            checkpoint_path = _checkpoint_dir_for_step(checkpoint_root, checkpoint_step)
+            checkpoint = _resolve_checkpoint_for_horizon(
+                checkpoint_root=checkpoint_root,
+                horizon_tokens=horizon_tokens,
+                global_batch_size=gbs,
+                seq_length=seq_length,
+                save_interval=save_interval,
+                base_interval_tokens=base_interval_tokens,
+                base_train_iters=base_train_iters,
+                final_horizon=int(horizon_tokens) == int(final_target_tokens),
+            )
+            checkpoint_step = int(checkpoint["checkpoint_step"])
+            checkpoint_path = Path(checkpoint["checkpoint_path"])
             status = "planned"
             failure_reason = ""
             if cfg.require_training_complete and not training_complete and not ctx.args.dry_run:
                 status = "blocked"
                 failure_reason = f"training is not complete: {train_dir / '.training_complete'}"
+            elif cfg.strict and checkpoint["checkpoint_resolution"] == "nearest_existing" and not ctx.args.dry_run:
+                status = "blocked"
+                failure_reason = (
+                    "planned checkpoint is missing and nearest_existing fallback is not accepted in strict mode: "
+                    f"{checkpoint_path}"
+                )
             elif cfg.require_checkpoint and not checkpoint_path.exists() and not ctx.args.dry_run:
                 status = "blocked"
                 failure_reason = f"checkpoint is missing: {checkpoint_path}"
@@ -259,16 +456,21 @@ def _build_readout_rows(
                     "variant_label": scaling.get("variant_label", ""),
                     "num_experts": scaling.get("num_experts", ""),
                     "num_gpus": scaling.get("num_gpus", ""),
-                    "checkpoint_tokens": horizon_tokens,
+                    "target_checkpoint_tokens": checkpoint["target_checkpoint_tokens"],
+                    "checkpoint_tokens": checkpoint["actual_checkpoint_tokens"],
+                    "checkpoint_token_delta": checkpoint["checkpoint_token_delta"],
                     "checkpoint_step": checkpoint_step,
+                    "nominal_checkpoint_step": checkpoint["nominal_checkpoint_step"],
+                    "checkpoint_resolution": checkpoint["checkpoint_resolution"],
                     "checkpoint_path": str(checkpoint_path),
-                    "checkpoint_exists": checkpoint_path.exists(),
+                    "checkpoint_exists": checkpoint["checkpoint_exists"],
                     "cooldown_tokens": cooldown_tokens,
                     "cooldown_iters": cooldown_iters,
                     "global_batch_size": gbs,
                     "micro_batch_size": mbs,
                     "seq_length": seq_length,
                     "base_train_iters": base_train_iters,
+                    "save_interval": save_interval,
                     "output_dir": str(readout_output_dir),
                     "log_path": str(ctx.logs_root / "cooldown_readout" / base_run_id / f"{label}.log"),
                 }
@@ -346,6 +548,15 @@ def stage_cooldown_readout(ctx: PipelineContext) -> None:
         force_stages=ctx.force_stages,
         dry_run=ctx.args.dry_run,
     ):
+        cached = _json_if_exists(manifest_path)
+        cached_rows = cached.get("rows", [])
+        if isinstance(cached_rows, list):
+            _raise_for_strict_failures(
+                cfg=cfg,
+                rows=[row for row in cached_rows if isinstance(row, dict)],
+                dry_run=ctx.args.dry_run,
+                manifest_path=manifest_path,
+            )
         ctx.logger.info("[SKIP] cooldown_readout stage (cache hit)")
         return
 
@@ -405,12 +616,16 @@ def stage_cooldown_readout(ctx: PipelineContext) -> None:
     _write_csv(cfg.output_dir / COOLDOWN_MANIFEST_CSV, rows)
     observation_rows = [
         {
-            "K": "",
+            "K": _infer_language_count(ctx, cfg),
             "E": row.get("num_experts", ""),
             "ladder": "A" if row.get("scale_label") == "thesis_a" else ("B" if row.get("scale_label") == "thesis_b" else ""),
             "family": row.get("family", ""),
             "scale_label": row.get("scale_label", ""),
             "D_checkpoint": row.get("checkpoint_tokens", ""),
+            "D_checkpoint_target": row.get("target_checkpoint_tokens", ""),
+            "checkpoint_step": row.get("checkpoint_step", ""),
+            "checkpoint_resolution": row.get("checkpoint_resolution", ""),
+            "checkpoint_token_delta": row.get("checkpoint_token_delta", ""),
             "cooldown_tokens": row.get("cooldown_tokens", ""),
             "loss": row.get("loss", ""),
             "loss_source": row.get("loss_source", ""),
@@ -423,7 +638,9 @@ def stage_cooldown_readout(ctx: PipelineContext) -> None:
         for row in rows
     ]
     _write_csv(observations_path, observation_rows)
-    _save_stage_state(ctx.state_path, "cooldown_readout", signature, [str(path) for path in expected])
+    _raise_for_strict_failures(cfg=cfg, rows=rows, dry_run=ctx.args.dry_run, manifest_path=manifest_path)
+    if not ctx.args.dry_run:
+        _save_stage_state(ctx.state_path, "cooldown_readout", signature, [str(path) for path in expected])
     ctx.logger.info("[OK] cooldown_readout=%s", manifest_path)
 
 

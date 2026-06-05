@@ -1697,7 +1697,7 @@ def _selection_is_promotable(
     require_target: bool,
     require_promotion: bool,
 ) -> bool:
-    if str(selection.get("selected_status", "")).strip() != "ok":
+    if str(selection.get("selected_status", "")).strip() not in {"ok", "selectable"}:
         return False
     if _truthy_text(selection.get("selected_memory_risky", "")):
         return False

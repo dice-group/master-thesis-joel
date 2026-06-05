@@ -1808,6 +1808,7 @@ stages:
         require_training_complete: true
         require_checkpoint: true
         run_forks: true
+        strict: true
       checkpoint_conversion:
         enabled: true
         mode: manifest

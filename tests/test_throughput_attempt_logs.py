@@ -252,7 +252,7 @@ class ThroughputAttemptLogTest(unittest.TestCase):
                     "selected_variant_label": "e4_g1_auto_gbs128_mbs4_batch",
                     "selected_global_batch_size": "128",
                     "selected_micro_batch_size": "4",
-                    "selected_status": "ok",
+                    "selected_status": "selectable",
                     "selected_memory_risky": "false",
                     "selected_meets_target": "true",
                     "selected_meets_promotion": "false",
@@ -947,6 +947,7 @@ class ThroughputAttemptLogTest(unittest.TestCase):
                         "variant_label": "b_e1_dense_g2_profile50",
                         "num_experts": 1,
                         "num_gpus": 2,
+                        "dp": 2,
                         "status": "ok",
                     }
                 ),
@@ -956,7 +957,7 @@ class ThroughputAttemptLogTest(unittest.TestCase):
                 json.dumps(
                     {
                         "selected_candidate": {
-                            "status": "ok",
+                            "status": "selectable",
                             "global_batch_size": 176,
                             "micro_batch_size": 22,
                             "mean_mfu_pct_of_peak": 36.0,
@@ -976,7 +977,135 @@ class ThroughputAttemptLogTest(unittest.TestCase):
         self.assertEqual(rows[0]["stage"], SOURCE_STAGE)
         self.assertEqual(rows[0]["batch_autotune_group"], "b_e1_dense_g2_auto")
         self.assertEqual(rows[0]["selected_variant_label"], "b_e1_dense_g2_auto_gbs176_mbs22_batch")
-        self.assertEqual(rows[0]["selected_status"], "ok")
+        self.assertEqual(rows[0]["selected_status"], "selectable")
+        self.assertEqual(rows[0]["selected_gradient_accumulation"], "4")
+
+    def test_a40_profile50_strict_selection_requires_all_expected_rows(self) -> None:
+        import json
+        from types import SimpleNamespace
+
+        from multilingual_megatron.experiments.throughput.run_a40_ab_ladder_pipeline import (
+            _write_profile_calibration_selection,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "profile"
+            row_root = root / "a40_ab_ladder_realdata_calibrated_profile_50" / "thesis_dense" / "thesis_a" / "g1" / "a_e1_dense_g1_profile50"
+            run_id = "thesis_dense_scale_thesis_a_g1_a_e1_dense_g1_profile50"
+            (row_root / "runs" / run_id).mkdir(parents=True)
+            (row_root / "probe_result.json").write_text(
+                json.dumps(
+                    {
+                        "row_root": str(row_root),
+                        "run_id": run_id,
+                        "family": "thesis_dense",
+                        "scale_label": "thesis_a",
+                        "variant_label": "a_e1_dense_g1_profile50",
+                        "num_experts": 1,
+                        "num_gpus": 1,
+                        "dp": 1,
+                        "status": "ok",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (row_root / "runs" / run_id / "training_calibration.json").write_text(
+                json.dumps(
+                    {
+                        "selected_candidate": {
+                            "status": "ok",
+                            "global_batch_size": 128,
+                            "micro_batch_size": 32,
+                            "mean_mfu_pct_of_peak": 32.0,
+                            "max_reserved_gb": 33.0,
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            expected_rows = [
+                SimpleNamespace(
+                    family="thesis_dense",
+                    scale_label="thesis_a",
+                    variant_label="a_e1_dense_g1_profile50",
+                    data_parallel=1,
+                    nsys_profile=False,
+                ),
+                SimpleNamespace(
+                    family="thesis_switch_moe",
+                    scale_label="thesis_a",
+                    variant_label="a_e4_ep1_g1_profile50",
+                    data_parallel=1,
+                    nsys_profile=False,
+                ),
+            ]
+
+            with self.assertRaisesRegex(SystemExit, "missing profile result rows"):
+                _write_profile_calibration_selection(root, expected_rows=expected_rows, strict=True)
+
+    def test_a40_profile50_strict_selection_requires_valid_nsys_status(self) -> None:
+        import json
+        from types import SimpleNamespace
+
+        from multilingual_megatron.experiments.throughput.run_a40_ab_ladder_pipeline import (
+            _write_profile_calibration_selection,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "profile"
+            row_root = root / "a40_ab_ladder_realdata_calibrated_profile_50" / "thesis_dense" / "thesis_a" / "g1" / "a_e1_dense_g1_profile50"
+            run_id = "thesis_dense_scale_thesis_a_g1_a_e1_dense_g1_profile50"
+            nsys_dir = row_root / "analysis" / "nsys"
+            (row_root / "runs" / run_id).mkdir(parents=True)
+            nsys_dir.mkdir(parents=True)
+            (row_root / "nsys").mkdir()
+            (row_root / "nsys" / "profile.nsys-rep").write_text("placeholder", encoding="utf-8")
+            (nsys_dir / "phase_summary.json").write_text(json.dumps({"phases": [{"phase": "te_gemm"}]}), encoding="utf-8")
+            (row_root / "probe_result.json").write_text(
+                json.dumps(
+                    {
+                        "row_root": str(row_root),
+                        "run_id": run_id,
+                        "family": "thesis_dense",
+                        "scale_label": "thesis_a",
+                        "variant_label": "a_e1_dense_g1_profile50",
+                        "num_experts": 1,
+                        "num_gpus": 1,
+                        "dp": 1,
+                        "status": "ok",
+                        "nsys_status": "failed",
+                        "nsys_report_path": str(row_root / "nsys" / "profile.nsys-rep"),
+                        "nsys_summary_dir": str(nsys_dir),
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (row_root / "runs" / run_id / "training_calibration.json").write_text(
+                json.dumps(
+                    {
+                        "selected_candidate": {
+                            "status": "ok",
+                            "global_batch_size": 128,
+                            "micro_batch_size": 32,
+                            "mean_mfu_pct_of_peak": 32.0,
+                            "max_reserved_gb": 33.0,
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            expected_rows = [
+                SimpleNamespace(
+                    family="thesis_dense",
+                    scale_label="thesis_a",
+                    variant_label="a_e1_dense_g1_profile50",
+                    data_parallel=1,
+                    nsys_profile=True,
+                ),
+            ]
+
+            with self.assertRaisesRegex(SystemExit, "missing valid Nsight profiler evidence"):
+                _write_profile_calibration_selection(root, expected_rows=expected_rows, strict=True)
 
 
 if __name__ == "__main__":
