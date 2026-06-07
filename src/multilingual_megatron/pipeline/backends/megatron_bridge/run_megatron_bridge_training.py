@@ -324,15 +324,134 @@ def _resolve_master_addr() -> str:
 
 
 def _blend_value(manifest: dict) -> list[object]:
+    blend = _optional_blend_value(manifest)
+    if blend is None:
+        raise SystemExit("Megatron data manifest has no prefixes.")
+    return blend
+
+
+def _optional_blend_value(manifest: dict | None) -> list[object] | None:
+    if not isinstance(manifest, dict):
+        return None
     prefixes = [str(item) for item in manifest.get("prefixes", []) if str(item).strip()]
     if not prefixes:
-        raise SystemExit("Megatron data manifest has no prefixes.")
+        return None
     if len(prefixes) == 1:
         return [prefixes, None]
     weights = manifest.get("weights")
     if isinstance(weights, list) and weights:
         return [prefixes, [float(item) for item in weights]]
     return [prefixes, None]
+
+
+def _manifest_blend_per_split(
+    manifest: dict,
+    *,
+    include_validation: bool,
+    include_test: bool,
+) -> list[object | None] | None:
+    splits = manifest.get("splits", {})
+    if not isinstance(splits, dict):
+        return None
+    train_blend = _optional_blend_value(splits.get("train"))
+    if train_blend is None:
+        return None
+    return [
+        train_blend,
+        _optional_blend_value(splits.get("validation")) if include_validation else None,
+        _optional_blend_value(splits.get("test")) if include_test else None,
+    ]
+
+
+def _doc_counts(payload: dict) -> dict[str, int]:
+    raw = payload.get("documents_per_language", {})
+    if not isinstance(raw, dict):
+        return {}
+    counts: dict[str, int] = {}
+    for language, value in raw.items():
+        try:
+            counts[str(language)] = int(value)
+        except (TypeError, ValueError):
+            counts[str(language)] = 0
+    return counts
+
+
+def _write_validation_coverage(output_dir: Path, manifest_path: Path, manifest: dict) -> Path:
+    splits = manifest.get("splits", {})
+    splits = splits if isinstance(splits, dict) else {}
+    train_split = splits.get("train") if isinstance(splits.get("train"), dict) else manifest
+    valid_split = splits.get("validation") if isinstance(splits.get("validation"), dict) else {}
+    train_docs = _doc_counts(train_split)
+    valid_docs = _doc_counts(valid_split)
+    languages = sorted(set(train_docs) | set(valid_docs) | set(manifest.get("languages", [])))
+    coverage = {
+        language: {
+            "train_docs": int(train_docs.get(language, 0)),
+            "validation_docs": int(valid_docs.get(language, 0)),
+        }
+        for language in languages
+    }
+    skipped = [
+        language
+        for language, row in coverage.items()
+        if row["train_docs"] > 0 and row["validation_docs"] == 0
+    ]
+
+    payload = {
+        "schema_version": 1,
+        "kind": "validation_coverage",
+        "source_manifest": str(manifest_path),
+        "train_prefixes": len(train_split.get("prefixes", [])),
+        "validation_prefixes": len(valid_split.get("prefixes", [])),
+        "skipped_validation_languages": skipped,
+        "languages": coverage,
+    }
+    path = output_dir / "validation_coverage.json"
+    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return path
+
+
+def _dataset_overrides_for_manifest(
+    manifest_path: Path,
+    manifest: dict,
+    output_dir: Path,
+    *,
+    eval_iters: int,
+) -> tuple[dict[str, object], bool]:
+    validation_requested = int(eval_iters) > 0
+    test_requested = int(eval_iters) > 0
+    blend_per_split = _manifest_blend_per_split(
+        manifest,
+        include_validation=validation_requested,
+        include_test=test_requested,
+    )
+    if validation_requested and blend_per_split is not None and blend_per_split[1] is None:
+        raise SystemExit(
+            "Validation was requested, but the Megatron data manifest has no usable "
+            f"physical validation prefixes: {manifest_path}"
+        )
+    if blend_per_split is not None:
+        json_overrides: dict[str, object] = {
+            "dataset.blend": None,
+            "dataset.blend_per_split": blend_per_split,
+            "dataset.split": None,
+            "dataset.path_to_cache": str(output_dir / "dataset_cache"),
+        }
+        uses_physical_splits = True
+    else:
+        json_overrides = {
+            "dataset.blend": _blend_value(manifest),
+            "dataset.path_to_cache": str(output_dir / "dataset_cache"),
+        }
+        uses_physical_splits = False
+
+    tokenizer_type = str(manifest.get("tokenizer_type", "")).strip()
+    tokenizer_model = str(manifest.get("tokenizer_model", "")).strip()
+    if tokenizer_type:
+        json_overrides["tokenizer.tokenizer_type"] = tokenizer_type
+    if tokenizer_model:
+        json_overrides["tokenizer.tokenizer_model"] = tokenizer_model
+    return json_overrides, uses_physical_splits
 
 
 def _node_rank_arg() -> str:
@@ -664,16 +783,14 @@ def main() -> int:
     if args.dataset == "llm-pretrain":
         manifest_path = Path(args.data_manifest).resolve() if args.data_manifest else output_dir / "missing_manifest.json"
         manifest = _load_manifest(manifest_path)
-        json_overrides = {
-            "dataset.blend": _blend_value(manifest),
-            "dataset.path_to_cache": str(output_dir / "dataset_cache"),
-        }
-        tokenizer_type = str(manifest.get("tokenizer_type", "")).strip()
-        tokenizer_model = str(manifest.get("tokenizer_model", "")).strip()
-        if tokenizer_type:
-            json_overrides["tokenizer.tokenizer_type"] = tokenizer_type
-        if tokenizer_model:
-            json_overrides["tokenizer.tokenizer_model"] = tokenizer_model
+        json_overrides, uses_physical_splits = _dataset_overrides_for_manifest(
+            manifest_path,
+            manifest,
+            output_dir,
+            eval_iters=int(args.eval_iters),
+        )
+        if uses_physical_splits:
+            _write_validation_coverage(output_dir, manifest_path, manifest)
         overrides_path = output_dir / "bridge_overrides.json"
         overrides_path.write_text(json.dumps(json_overrides, indent=2) + "\n", encoding="utf-8")
         cmd.extend(["--overrides-json", str(overrides_path)])

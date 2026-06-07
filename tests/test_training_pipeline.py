@@ -370,6 +370,20 @@ class TrainingPipelineTest(unittest.TestCase):
                         "weights": [1.0, 2.0, 3.0],
                         "prefixes_by_language": {"lang_a": ["a", "b"], "lang_b": ["c"]},
                         "documents_per_language": {"lang_a": 2, "lang_b": 1},
+                        "splits": {
+                            "train": {
+                                "prefixes": ["a", "b", "c"],
+                                "weights": [1.0, 2.0, 3.0],
+                                "prefixes_by_language": {"lang_a": ["a", "b"], "lang_b": ["c"]},
+                                "documents_per_language": {"lang_a": 2, "lang_b": 1},
+                            },
+                            "validation": {
+                                "prefixes": ["va", "vb"],
+                                "weights": [1.0, 2.0],
+                                "prefixes_by_language": {"lang_a": ["va"], "lang_b": ["vb"]},
+                                "documents_per_language": {"lang_a": 1, "lang_b": 1},
+                            },
+                        },
                     }
                 ),
                 encoding="utf-8",
@@ -392,6 +406,12 @@ class TrainingPipelineTest(unittest.TestCase):
             self.assertIsNone(subset["weights"])
             self.assertEqual(subset["languages"], ["lang_a"])
             self.assertEqual(subset["bounded_max_prefixes"], 1)
+            self.assertEqual(subset["splits"]["train"]["prefixes"], ["a"])
+            self.assertEqual(subset["splits"]["train"]["languages"], ["lang_a"])
+            self.assertIsNone(subset["splits"]["train"]["weights"])
+            self.assertEqual(subset["splits"]["validation"]["prefixes"], ["va"])
+            self.assertEqual(subset["splits"]["validation"]["languages"], ["lang_a"])
+            self.assertIsNone(subset["splits"]["validation"]["weights"])
 
     def test_data_manifest_single_prefix_prefers_combined_partition_prefix(self) -> None:
         from multilingual_megatron.pipeline.stages.training.planner import build_training_cmd
@@ -581,6 +601,81 @@ class TrainingPipelineTest(unittest.TestCase):
         )
 
         self.assertEqual(_blend_value({"prefixes": ["a"], "weights": [1.0]}), [["a"], None])
+
+    def test_bridge_physical_split_blend_skips_zero_validation_language(self) -> None:
+        from multilingual_megatron.pipeline.backends.megatron_bridge.run_megatron_bridge_training import (
+            _dataset_overrides_for_manifest,
+            _manifest_blend_per_split,
+            _write_validation_coverage,
+        )
+
+        manifest = {
+            "format": "megatron_gpt",
+            "languages": ["eng_Latn", "zsm_Arab"],
+            "prefixes": ["train/eng_0", "train/zsm_0"],
+            "weights": [100.0, 3.0],
+            "documents_per_language": {"eng_Latn": 100, "zsm_Arab": 3},
+            "prefixes_by_language": {
+                "eng_Latn": ["train/eng_0"],
+                "zsm_Arab": ["train/zsm_0"],
+            },
+            "splits": {
+                "train": {
+                    "prefixes": ["train/eng_0", "train/zsm_0"],
+                    "weights": [100.0, 3.0],
+                    "documents_per_language": {"eng_Latn": 100, "zsm_Arab": 3},
+                    "prefixes_by_language": {
+                        "eng_Latn": ["train/eng_0"],
+                        "zsm_Arab": ["train/zsm_0"],
+                    },
+                },
+                "validation": {
+                    "prefixes": ["validation/eng_0"],
+                    "weights": [10.0],
+                    "documents_per_language": {"eng_Latn": 10},
+                    "prefixes_by_language": {"eng_Latn": ["validation/eng_0"]},
+                },
+            },
+        }
+
+        blend_per_split = _manifest_blend_per_split(
+            manifest,
+            include_validation=True,
+            include_test=False,
+        )
+
+        self.assertIsNotNone(blend_per_split)
+        assert blend_per_split is not None
+        self.assertEqual(blend_per_split[0], [["train/eng_0", "train/zsm_0"], [100.0, 3.0]])
+        self.assertEqual(blend_per_split[1], [["validation/eng_0"], None])
+        self.assertIsNone(blend_per_split[2])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            coverage_path = _write_validation_coverage(
+                root,
+                root / "megatron_data_manifest.json",
+                manifest,
+            )
+            coverage = json.loads(coverage_path.read_text(encoding="utf-8"))
+
+        overrides, uses_physical_splits = _dataset_overrides_for_manifest(
+            Path("megatron_data_manifest.json"),
+            manifest,
+            Path("/tmp/run"),
+            eval_iters=1,
+        )
+
+        self.assertEqual(coverage["languages"]["zsm_Arab"]["train_docs"], 3)
+        self.assertEqual(coverage["languages"]["zsm_Arab"]["validation_docs"], 0)
+        self.assertEqual(coverage["skipped_validation_languages"], ["zsm_Arab"])
+        self.assertEqual(coverage["train_prefixes"], 2)
+        self.assertEqual(coverage["validation_prefixes"], 1)
+        self.assertTrue(uses_physical_splits)
+        self.assertIsNone(overrides["dataset.blend"])
+        self.assertEqual(overrides["dataset.blend_per_split"], blend_per_split)
+        self.assertIsNone(overrides["dataset.split"])
+        self.assertEqual(overrides["dataset.path_to_cache"], "/tmp/run/dataset_cache")
 
 
 if __name__ == "__main__":

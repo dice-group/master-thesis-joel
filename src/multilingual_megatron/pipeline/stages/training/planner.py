@@ -33,28 +33,23 @@ def _combined_prefix_for_partition(prefix: str) -> str | None:
     return None
 
 
-def _write_bounded_megatron_manifest(data_manifest: Path, output_dir: Path, max_prefixes: int | None) -> Path:
-    if max_prefixes is None or max_prefixes <= 0 or not data_manifest.exists():
-        return data_manifest
-
-    payload = json.loads(data_manifest.read_text(encoding="utf-8"))
+def _bounded_megatron_payload(payload: dict[str, Any], max_prefixes: int) -> tuple[dict[str, Any], bool]:
     prefixes = [str(item) for item in payload.get("prefixes", []) if str(item).strip()]
-    single_combined = (
-        _combined_prefix_for_partition(prefixes[0])
-        if max_prefixes == 1 and len(prefixes) == 1
-        else None
-    )
-    if len(prefixes) <= max_prefixes and not single_combined:
-        return data_manifest
+    if not prefixes:
+        return dict(payload), False
 
     raw_keep = prefixes[:max_prefixes]
     keep = list(raw_keep)
     combined_by_partition: dict[str, str] = {}
     if max_prefixes == 1:
-        combined = single_combined or _combined_prefix_for_partition(keep[0])
+        combined = _combined_prefix_for_partition(keep[0])
         if combined:
             combined_by_partition[keep[0]] = combined
             keep = [combined]
+
+    if keep == prefixes:
+        return dict(payload), False
+
     keep_set = set(keep)
     bounded = dict(payload)
     bounded["prefixes"] = keep
@@ -79,6 +74,30 @@ def _write_bounded_megatron_manifest(data_manifest: Path, output_dir: Path, max_
         docs = payload.get("documents_per_language")
         if isinstance(docs, dict):
             bounded["documents_per_language"] = {language: docs.get(language, 0) for language in filtered}
+    return bounded, True
+
+
+def _write_bounded_megatron_manifest(data_manifest: Path, output_dir: Path, max_prefixes: int | None) -> Path:
+    if max_prefixes is None or max_prefixes <= 0 or not data_manifest.exists():
+        return data_manifest
+
+    payload = json.loads(data_manifest.read_text(encoding="utf-8"))
+    bounded, changed = _bounded_megatron_payload(payload, max_prefixes)
+    splits = payload.get("splits")
+    if isinstance(splits, dict):
+        bounded_splits: dict[str, Any] = {}
+        for split_name, split_payload in splits.items():
+            if isinstance(split_payload, dict):
+                bounded_split, split_changed = _bounded_megatron_payload(split_payload, max_prefixes)
+                bounded_splits[str(split_name)] = bounded_split
+                changed = changed or split_changed
+            else:
+                bounded_splits[str(split_name)] = split_payload
+        if changed:
+            bounded["splits"] = bounded_splits
+    if not changed:
+        return data_manifest
+
     bounded["source_data_manifest"] = str(data_manifest.resolve())
     bounded["bounded_max_prefixes"] = int(max_prefixes)
 
