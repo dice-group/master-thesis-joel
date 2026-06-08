@@ -72,6 +72,7 @@
       "languages": [
         "arb_Arab",
         "ces_Latn",
+        "cmn_Hani",
         "dan_Latn",
         "deu_Latn",
         "ell_Grek",
@@ -283,20 +284,24 @@
       "category": "post_training_multilingual_instruction",
       "notes": "Use only for Stage 4/post-training; decontaminate task/eval overlaps.",
       "coverage_mode": "discover_per_language"
-    }
-  ],
-  "known_non_l200_sources": [
+    },
     {
       "source_id": "baai_cci3_hq",
-      "reason": "Chinese source; the current L200 language map has no Chinese language-script ID."
+      "priority": 18,
+      "category": "native_hq_chinese_web",
+      "notes": "L201 Chinese capability-extension source; keep separate from strict L200 runs.",
+      "languages": [
+        "cmn_Hani"
+      ]
     },
     {
       "source_id": "opencsg_fineweb_edu_chinese_v2_2",
-      "reason": "Chinese source; the current L200 language map has no Chinese language-script ID."
-    },
-    {
-      "source_id": "map_matrix",
-      "reason": "English/Chinese source; useful as global capability/reference data, but Chinese is absent from the current L200 set."
+      "priority": 20,
+      "category": "native_chinese_educational_web",
+      "notes": "L201 Chinese educational/HQ web source. License terms must be checked before materialized training use.",
+      "languages": [
+        "cmn_Hani"
+      ]
     }
   ],
   "required_gates_before_training": [
@@ -308,5 +313,11 @@
     "benchmark contamination exclusions applied",
     "per-language token and document counts frozen",
     "FineWeb2 fallback shortfalls reported explicitly"
+  ],
+  "known_non_l201_sources": [
+    {
+      "source_id": "map_matrix",
+      "reason": "English/Chinese source; useful as global capability/reference data, but it remains a research candidate rather than an accepted L201 source."
+    }
   ]
 }

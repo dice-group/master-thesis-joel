@@ -1,0 +1,121 @@
+{
+  "thesis_fw2_k001_a40_ladder_train": {
+    "extends": "bridge_arch_fair_t15_a40_scaling_probe_fixture",
+    "output_root": "outputs/pipeline_runs/thesis_fw2_k001_a40_ladder_train",
+    "logs_dir": "outputs/pipeline_runs/thesis_fw2_k001_a40_ladder_train/logs",
+    "language_map_path": "configs/language_groupings/thesis_fw2_k001.json",
+    "run_naming": {
+      "experiment_tag": "thesis-fw2-k001-a40-ab-ladder",
+      "language_count_hint": 1
+    },
+    "sample": {
+      "enabled": false,
+      "output_dir": "outputs/pipeline_runs/thesis_fw2_k001_sample_tokenize/sampled"
+    },
+    "tokenizer_training": {
+      "enabled": false,
+      "output_dir": "outputs/pipeline_runs/thesis_fw2_k200_tokenizer_64k_manifest/tokenizers"
+    },
+    "tokenization": {
+      "enabled": false,
+      "output_dir": "outputs/pipeline_runs/thesis_fw2_k001_sample_tokenize/tokenized_megatron",
+      "model_name": "outputs/pipeline_runs/thesis_fw2_k200_tokenizer_64k_manifest/tokenizers/thesis_fw2_k200_64k/tokenizer.model",
+      "tokenizer_type": "SentencePieceTokenizer"
+    },
+    "audit": {
+      "enabled": false
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/thesis_fw2_k001_a40_ladder_train/runs"
+    },
+    "benchmark": {
+      "enabled": false,
+      "output_dir": "outputs/pipeline_runs/thesis_fw2_k001_a40_ladder_train/benchmarks"
+    },
+    "baseline_eval": {
+      "enabled": false
+    },
+    "summary": {
+      "summary_csv": "outputs/pipeline_runs/thesis_fw2_k001_a40_ladder_train/summary.csv",
+      "gate_json": "outputs/pipeline_runs/thesis_fw2_k001_a40_ladder_train/gate.json"
+    }
+  },
+  "thesis_fw2_k016_a40_ladder_train": {
+    "extends": "thesis_fw2_k001_a40_ladder_train",
+    "output_root": "outputs/pipeline_runs/thesis_fw2_k016_a40_ladder_train",
+    "logs_dir": "outputs/pipeline_runs/thesis_fw2_k016_a40_ladder_train/logs",
+    "language_map_path": "configs/language_groupings/thesis_fw2_k016.json",
+    "run_naming": {
+      "experiment_tag": "thesis-fw2-k016-a40-ab-ladder",
+      "language_count_hint": 16
+    },
+    "sample": {
+      "output_dir": "outputs/pipeline_runs/thesis_fw2_k016_sample_tokenize/sampled"
+    },
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/thesis_fw2_k016_sample_tokenize/tokenized_megatron"
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/thesis_fw2_k016_a40_ladder_train/runs"
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/thesis_fw2_k016_a40_ladder_train/benchmarks"
+    },
+    "summary": {
+      "summary_csv": "outputs/pipeline_runs/thesis_fw2_k016_a40_ladder_train/summary.csv",
+      "gate_json": "outputs/pipeline_runs/thesis_fw2_k016_a40_ladder_train/gate.json"
+    }
+  },
+  "thesis_fw2_k050_a40_ladder_train": {
+    "extends": "thesis_fw2_k001_a40_ladder_train",
+    "output_root": "outputs/pipeline_runs/thesis_fw2_k050_a40_ladder_train",
+    "logs_dir": "outputs/pipeline_runs/thesis_fw2_k050_a40_ladder_train/logs",
+    "language_map_path": "configs/language_groupings/thesis_fw2_k050.json",
+    "run_naming": {
+      "experiment_tag": "thesis-fw2-k050-a40-ab-ladder",
+      "language_count_hint": 50
+    },
+    "sample": {
+      "output_dir": "outputs/pipeline_runs/thesis_fw2_k050_sample_tokenize/sampled"
+    },
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/thesis_fw2_k050_sample_tokenize/tokenized_megatron"
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/thesis_fw2_k050_a40_ladder_train/runs"
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/thesis_fw2_k050_a40_ladder_train/benchmarks"
+    },
+    "summary": {
+      "summary_csv": "outputs/pipeline_runs/thesis_fw2_k050_a40_ladder_train/summary.csv",
+      "gate_json": "outputs/pipeline_runs/thesis_fw2_k050_a40_ladder_train/gate.json"
+    }
+  },
+  "thesis_fw2_k200_a40_ladder_train": {
+    "extends": "thesis_fw2_k001_a40_ladder_train",
+    "output_root": "outputs/pipeline_runs/thesis_fw2_k200_a40_ladder_train",
+    "logs_dir": "outputs/pipeline_runs/thesis_fw2_k200_a40_ladder_train/logs",
+    "language_map_path": "configs/language_groupings/thesis_fw2_k200.json",
+    "run_naming": {
+      "experiment_tag": "thesis-fw2-k200-a40-ab-ladder",
+      "language_count_hint": 200
+    },
+    "sample": {
+      "output_dir": "outputs/pipeline_runs/thesis_fw2_k200_sample_tokenize/sampled"
+    },
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/thesis_fw2_k200_sample_tokenize/tokenized_megatron"
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/thesis_fw2_k200_a40_ladder_train/runs"
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/thesis_fw2_k200_a40_ladder_train/benchmarks"
+    },
+    "summary": {
+      "summary_csv": "outputs/pipeline_runs/thesis_fw2_k200_a40_ladder_train/summary.csv",
+      "gate_json": "outputs/pipeline_runs/thesis_fw2_k200_a40_ladder_train/gate.json"
+    }
+  }
+}

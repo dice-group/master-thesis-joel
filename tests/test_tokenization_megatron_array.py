@@ -58,6 +58,63 @@ class MegatronTokenizationArrayTest(unittest.TestCase):
                 output_dir=Path("out"),
             )
 
+    def test_worker_command_resolves_repo_local_sentencepiece_model(self) -> None:
+        from multilingual_megatron.pipeline.stages.tokenization.config import resolve_megatron_tokenization_config
+        from multilingual_megatron.pipeline.stages.tokenization.tokenize_stage import _megatron_worker_cmd
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            model = repo_root / "outputs" / "tokenizers" / "tok" / "tokenizer.model"
+            model.parent.mkdir(parents=True)
+            model.write_bytes(b"spm")
+            cfg = resolve_megatron_tokenization_config(
+                {
+                    "backend": "megatron_gpt",
+                    "model_name": "outputs/tokenizers/tok/tokenizer.model",
+                    "tokenizer_type": "SentencePieceTokenizer",
+                    "megatron_slurm_array_enabled": True,
+                },
+                output_dir=Path("out"),
+            )
+
+            cmd = _megatron_worker_cmd(
+                SimpleNamespace(repo_root=repo_root),
+                cfg=cfg,
+                plan_dir=repo_root / "plan",
+                ranks_dir=repo_root / "ranks",
+                include_rank_arg=True,
+                rank=0,
+            )
+
+            model_index = cmd.index("--tokenizer-model") + 1
+            self.assertEqual(cmd[model_index], str(model.resolve()))
+
+    def test_missing_repo_local_sentencepiece_model_fails_early(self) -> None:
+        from multilingual_megatron.pipeline.stages.tokenization.config import resolve_megatron_tokenization_config
+        from multilingual_megatron.pipeline.stages.tokenization.tokenize_stage import _megatron_worker_cmd
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            cfg = resolve_megatron_tokenization_config(
+                {
+                    "backend": "megatron_gpt",
+                    "model_name": "outputs/tokenizers/missing/tokenizer.model",
+                    "tokenizer_type": "SentencePieceTokenizer",
+                    "megatron_slurm_array_enabled": True,
+                },
+                output_dir=Path("out"),
+            )
+
+            with self.assertRaises(SystemExit):
+                _megatron_worker_cmd(
+                    SimpleNamespace(repo_root=repo_root),
+                    cfg=cfg,
+                    plan_dir=repo_root / "plan",
+                    ranks_dir=repo_root / "ranks",
+                    include_rank_arg=True,
+                    rank=0,
+                )
+
     def test_plan_balances_sources_across_ranks(self) -> None:
         from multilingual_megatron.pipeline.stages.tokenization.megatron_distributed import _cmd_plan
 

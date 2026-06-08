@@ -28,6 +28,7 @@ ALLOWED_FLORES_MODES = {"both", "into_en", "from_en"}
 ALLOWED_CHECKPOINT_CONVERSION_MODES = {"manifest", "command", "bridge_hf_export"}
 ALLOWED_BENCHMARK_BACKENDS = {"", "bridge_artifacts", "training_artifacts", "bridge_hf_lm_eval", "external"}
 ALLOWED_PROFILE_EXTRA_KEYS = {"run_naming", "logs_dir", "runtime", "execution", "extends", "stage_executors"}
+ALLOWED_TRAINING_CALIBRATION_MODES = {"calibrate_then_train", "calibrate_only"}
 
 
 def _deep_merge(base: Any, override: Any) -> Any:
@@ -158,7 +159,55 @@ def _validate_training_runs(training: dict[str, Any], path: str, errors: list[st
             errors.append(
                 f"{run_path}.kind must be one of {sorted(ALLOWED_RUN_KINDS)} (got '{kind_value}')"
             )
+        if "calibration" in run:
+            _validate_training_calibration(run, run_path, errors)
     return run_ids
+
+
+def _validate_training_calibration(training: dict[str, Any], path: str, errors: list[str]) -> None:
+    calibration = training.get("calibration", {})
+    if calibration is None:
+        return
+    calibration = _check_dict(calibration, f"{path}.calibration", errors)
+    if not calibration:
+        return
+    if "enabled" in calibration:
+        _check_bool(calibration.get("enabled"), f"{path}.calibration.enabled", errors)
+    if "profile_probes" in calibration:
+        _check_bool(calibration.get("profile_probes"), f"{path}.calibration.profile_probes", errors)
+    mode = str(calibration.get("mode", "calibrate_then_train")).strip()
+    if mode not in ALLOWED_TRAINING_CALIBRATION_MODES:
+        errors.append(
+            f"{path}.calibration.mode must be one of {sorted(ALLOWED_TRAINING_CALIBRATION_MODES)} "
+            f"(got '{mode}')"
+        )
+    candidates = calibration.get("candidate_micro_batch_sizes", [])
+    if candidates is not None:
+        candidates = _check_list(candidates, f"{path}.calibration.candidate_micro_batch_sizes", errors)
+        for index, value in enumerate(candidates):
+            if not _is_int(value) or int(value) <= 0:
+                errors.append(f"{path}.calibration.candidate_micro_batch_sizes[{index}] must be a positive integer")
+    for key in ("max_micro_batch_size", "probe_train_iters", "gpu_monitor_interval_seconds"):
+        value = calibration.get(key)
+        if value is not None and (not _is_int(value) or int(value) <= 0):
+            errors.append(f"{path}.calibration.{key} must be a positive integer")
+    warmup_iters = calibration.get("warmup_iters")
+    if warmup_iters is not None and (not _is_int(warmup_iters) or int(warmup_iters) < 0):
+        errors.append(f"{path}.calibration.warmup_iters must be a non-negative integer")
+    probe_train_iters = calibration.get("probe_train_iters")
+    if _is_int(warmup_iters) and _is_int(probe_train_iters) and int(warmup_iters) >= int(probe_train_iters):
+        errors.append(f"{path}.calibration.warmup_iters must be smaller than probe_train_iters")
+    for key in ("memory_headroom_fraction", "throughput_drop_threshold"):
+        value = calibration.get(key)
+        if value is not None and (not _is_number(value) or float(value) < 0.0 or float(value) >= 1.0):
+            errors.append(f"{path}.calibration.{key} must be a number in [0.0, 1.0)")
+    for key in ("gpu_memory_total_gb", "peak_tflops_per_gpu"):
+        value = calibration.get(key)
+        if value is not None and (not _is_number(value) or float(value) < 0.0):
+            errors.append(f"{path}.calibration.{key} must be a non-negative number")
+    for key in ("require_global_batch_divisibility", "stop_after_first_oom"):
+        if key in calibration:
+            _check_bool(calibration.get(key), f"{path}.calibration.{key}", errors)
 
 
 def _validate_profile(profile_name: str, merged_profile: dict[str, Any], errors: list[str]):
@@ -293,6 +342,7 @@ def _validate_profile(profile_name: str, merged_profile: dict[str, Any], errors:
     _check_non_empty_string(training.get("bridge_root"), f"{prefix}.training.bridge_root", errors)
     _check_non_empty_string(training.get("recipe"), f"{prefix}.training.recipe", errors)
     run_ids = _validate_training_runs(training, f"{prefix}.training", errors)
+    _validate_training_calibration(training, f"{prefix}.training", errors)
 
     _check_non_empty_string(summary.get("summary_csv"), f"{prefix}.summary.summary_csv", errors)
     _check_non_empty_string(summary.get("gate_json"), f"{prefix}.summary.gate_json", errors)

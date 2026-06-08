@@ -179,7 +179,7 @@
       "reported_scale": "high-quality 500GB subset of CCI3.0",
       "intended_stage": "stage1_multilingual_foundation",
       "status": "planned",
-      "notes": "Not currently mapped to L200 because the active 200-language set does not include a Chinese language-script ID."
+      "notes": "Mapped only to the explicit L201 cmn_Hani extension; gated access must be accepted before materialized sampling."
     },
     "opencsg_fineweb_edu_chinese_v2_2": {
       "type": "hf_dataset",
@@ -192,7 +192,7 @@
       "reported_scale": "2.44TB repository size",
       "intended_stage": "stage1_capability_anchor",
       "status": "planned",
-      "notes": "License requires commercial-use reporting/permission per dataset card; not currently mapped to L200 because Chinese is absent from the active L200 set."
+      "notes": "L201 Chinese educational/HQ web source. License terms must be checked before materialized training use."
     },
     "map_matrix": {
       "type": "hf_dataset",
