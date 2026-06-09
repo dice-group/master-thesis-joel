@@ -3452,3 +3452,324 @@ stages:
         micro_batch_size: 16
         overrides: *e4_ep1_allgather_overrides
         parallelism: *single_gpu_ep1
+
+  h100_single_gpu_ep1_e4_sync_fastpath_probe:
+    families: [thesis_switch_moe]
+    scales: [thesis_a, thesis_b]
+    gpus: [1]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 20
+    global_batch_size: 128
+    micro_batch_size: 1
+    time: "02:00:00"
+    variant_ordered: true
+    env:
+      BRIDGE_MOE_TOKEN_DROP_METRICS: "0"
+      BRIDGE_PREFER_VENV_CUDA_LIBS: "1"
+      PROOF_APPEND_LD_LIBRARY_PATH: "0"
+      PROOF_PREFER_PYTHON_ENV_CUDA_LIBS: "1"
+      CUDA_DEVICE_MAX_CONNECTIONS: "1"
+      NCCL_IB_DISABLE: "1"
+      NCCL_NET: "Socket"
+      FI_PROVIDER: "tcp"
+      LD_LIBRARY_PATH: "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/cuda_runtime/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/cuda_cupti/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/cuda_nvrtc/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/cublas/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/cudnn/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/nccl/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/cusparselt/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/cusparse/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/cufft/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/curand/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/cusolver/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/cufile/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/nvjitlink/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/nvshmem/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/nvtx/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/transformer_engine/wheel_lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/torch/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib"
+    tokenizer_id_by_family:
+      thesis_switch_moe: thesis_fw2_k200_64k
+    profile_overrides: &mcore_r018_fused_profile_overrides
+      tokenization:
+        output_dir: "/scratch/hpc-prf-merlin/joel/megatron_bridge/multilingual-moe-scaling-a40/multilingual-megatron-study/outputs/pipeline_runs/thesis_fw2_k200_sample_tokenize/tokenized_megatron"
+        model_name: "/scratch/hpc-prf-merlin/joel/megatron_bridge/multilingual-moe-scaling-a40/multilingual-megatron-study/outputs/pipeline_runs/thesis_fw2_k200_tokenizer_64k_manifest/tokenizers/thesis_fw2_k200_64k/tokenizer.model"
+        tokenizer_type: "SentencePieceTokenizer"
+      tokenizer_training:
+        output_dir: "/scratch/hpc-prf-merlin/joel/megatron_bridge/multilingual-moe-scaling-a40/multilingual-megatron-study/outputs/pipeline_runs/thesis_fw2_k200_tokenizer_64k_manifest/tokenizers"
+    overrides: &mcore_r018_fused_overrides
+      - model.gradient_accumulation_fusion=true
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.apply_rope_fusion=true
+      - model.bias_dropout_fusion=true
+      - model.persist_layer_norm=true
+      - model.masked_softmax_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_router_dtype=fp32
+      - model.moe_expert_capacity_factor=null
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_shared_expert_overlap=false
+      - model.moe_per_layer_logging=false
+      - profiling.use_pytorch_profiler=false
+      - profiling.use_nsys_profiler=false
+      - profiling.record_memory_history=false
+    variants:
+      - label: a_e4_mbs64_metrics_minimal
+        family: thesis_switch_moe
+        scale: thesis_a
+        gpus: [1]
+        global_batch_size: 128
+        micro_batch_size: 64
+        overrides: *e4_ep1_allgather_overrides
+        parallelism: *single_gpu_ep1
+      - label: a_e4_mbs64_ep1_fastpath
+        family: thesis_switch_moe
+        scale: thesis_a
+        gpus: [1]
+        global_batch_size: 128
+        micro_batch_size: 64
+        env:
+          PROOF_ENABLE_MOE_EP1_TOPK1_FASTPATH: "1"
+          PROOF_MOE_EP1_TOPK1_FASTPATH_VERBOSE: "1"
+        overrides: *e4_ep1_allgather_overrides
+        parallelism: *single_gpu_ep1
+      - label: b_e4_mbs32_metrics_minimal
+        family: thesis_switch_moe
+        scale: thesis_b
+        gpus: [1]
+        global_batch_size: 128
+        micro_batch_size: 32
+        overrides: *e4_ep1_allgather_overrides
+        parallelism: *single_gpu_ep1
+      - label: b_e4_mbs32_ep1_fastpath
+        family: thesis_switch_moe
+        scale: thesis_b
+        gpus: [1]
+        global_batch_size: 128
+        micro_batch_size: 32
+        env:
+          PROOF_ENABLE_MOE_EP1_TOPK1_FASTPATH: "1"
+          PROOF_MOE_EP1_TOPK1_FASTPATH_VERBOSE: "1"
+        overrides: *e4_ep1_allgather_overrides
+        parallelism: *single_gpu_ep1
+
+  h100_single_gpu_ep1_e4_mcore_r018_fused_probe:
+    families: [thesis_switch_moe]
+    scales: [thesis_a, thesis_b, thesis_c, thesis_d]
+    gpus: [1]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 20
+    global_batch_size: 128
+    micro_batch_size: 1
+    time: "02:00:00"
+    variant_ordered: true
+    env: &mcore_r018_fused_env
+      BRIDGE_MOE_TOKEN_DROP_METRICS: "0"
+      BRIDGE_PREFER_VENV_CUDA_LIBS: "1"
+      PROOF_APPEND_LD_LIBRARY_PATH: "0"
+      PROOF_PREFER_PYTHON_ENV_CUDA_LIBS: "1"
+      PROOF_INSPECT_TE_GROUPED_MLP: "1"
+      PROOF_REQUIRE_TE_GROUPED_MLP_FUSED: "1"
+      PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS: "1"
+      CUDA_DEVICE_MAX_CONNECTIONS: "1"
+      NCCL_IB_DISABLE: "1"
+      NCCL_NET: "Socket"
+      FI_PROVIDER: "tcp"
+      LD_LIBRARY_PATH: "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/cuda_runtime/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/cuda_cupti/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/cuda_nvrtc/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/cublas/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/cudnn/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/nccl/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/cusparselt/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/cusparse/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/cufft/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/curand/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/cusolver/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/cufile/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/nvjitlink/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/nvshmem/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/nvidia/nvtx/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/transformer_engine/wheel_lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/python3.12/site-packages/torch/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib"
+    tokenizer_id_by_family:
+      thesis_switch_moe: thesis_fw2_k200_64k
+    profile_overrides:
+      tokenization:
+        output_dir: "/scratch/hpc-prf-merlin/joel/megatron_bridge/multilingual-moe-scaling-a40/multilingual-megatron-study/outputs/pipeline_runs/thesis_fw2_k200_sample_tokenize/tokenized_megatron"
+        model_name: "/scratch/hpc-prf-merlin/joel/megatron_bridge/multilingual-moe-scaling-a40/multilingual-megatron-study/outputs/pipeline_runs/thesis_fw2_k200_tokenizer_64k_manifest/tokenizers/thesis_fw2_k200_64k/tokenizer.model"
+        tokenizer_type: "SentencePieceTokenizer"
+      tokenizer_training:
+        output_dir: "/scratch/hpc-prf-merlin/joel/megatron_bridge/multilingual-moe-scaling-a40/multilingual-megatron-study/outputs/pipeline_runs/thesis_fw2_k200_tokenizer_64k_manifest/tokenizers"
+    overrides: &mcore_r018_fused_full_overrides
+      - model.gradient_accumulation_fusion=true
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.apply_rope_fusion=true
+      - model.bias_dropout_fusion=true
+      - model.persist_layer_norm=true
+      - model.masked_softmax_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_router_dtype=fp32
+      - model.moe_expert_capacity_factor=null
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_shared_expert_overlap=false
+      - model.moe_per_layer_logging=false
+      - model.use_transformer_engine_op_fuser=true
+      - model.use_te_activation_func=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.use_nsys_profiler=false
+      - profiling.record_memory_history=false
+    variants:
+      - label: a_e4_mbs64_mcore_r018_tegroupedmlp_fused
+        family: thesis_switch_moe
+        scale: thesis_a
+        gpus: [1]
+        global_batch_size: 128
+        micro_batch_size: 64
+        overrides: *e4_ep1_allgather_overrides
+        parallelism: *single_gpu_ep1
+      - label: b_e4_mbs32_mcore_r018_tegroupedmlp_fused
+        family: thesis_switch_moe
+        scale: thesis_b
+        gpus: [1]
+        global_batch_size: 128
+        micro_batch_size: 32
+        overrides: *e4_ep1_allgather_overrides
+        parallelism: *single_gpu_ep1
+      - label: c_e4_mbs32_mcore_r018_tegroupedmlp_fused
+        family: thesis_switch_moe
+        scale: thesis_c
+        gpus: [1]
+        global_batch_size: 128
+        micro_batch_size: 32
+        overrides: *e4_ep1_allgather_overrides
+        parallelism: *single_gpu_ep1
+      - label: d_e4_mbs16_mcore_r018_tegroupedmlp_fused
+        family: thesis_switch_moe
+        scale: thesis_d
+        gpus: [1]
+        global_batch_size: 128
+        micro_batch_size: 16
+        overrides: *e4_ep1_allgather_overrides
+        parallelism: *single_gpu_ep1
+
+  h100_single_gpu_ep1_e4_mcore_r018_fused_stability_1000:
+    families: [thesis_switch_moe]
+    scales: [thesis_a, thesis_b, thesis_c, thesis_d]
+    gpus: [1]
+    train_iters: 1000
+    warmup_iters: 100
+    log_interval: 100
+    global_batch_size: 128
+    micro_batch_size: 1
+    time: "06:00:00"
+    variant_ordered: true
+    env: *mcore_r018_fused_env
+    tokenizer_id_by_family:
+      thesis_switch_moe: thesis_fw2_k200_64k
+    profile_overrides: *mcore_r018_fused_profile_overrides
+    overrides: *mcore_r018_fused_full_overrides
+    variants:
+      - label: a_e4_mbs64_mcore_r018_tegroupedmlp_fused_long1000
+        family: thesis_switch_moe
+        scale: thesis_a
+        gpus: [1]
+        global_batch_size: 128
+        micro_batch_size: 64
+        overrides: *e4_ep1_allgather_overrides
+        parallelism: *single_gpu_ep1
+      - label: b_e4_mbs32_mcore_r018_tegroupedmlp_fused_long1000
+        family: thesis_switch_moe
+        scale: thesis_b
+        gpus: [1]
+        global_batch_size: 128
+        micro_batch_size: 32
+        overrides: *e4_ep1_allgather_overrides
+        parallelism: *single_gpu_ep1
+      - label: c_e4_mbs32_mcore_r018_tegroupedmlp_fused_long1000
+        family: thesis_switch_moe
+        scale: thesis_c
+        gpus: [1]
+        global_batch_size: 128
+        micro_batch_size: 32
+        overrides: *e4_ep1_allgather_overrides
+        parallelism: *single_gpu_ep1
+      - label: d_e4_mbs16_mcore_r018_tegroupedmlp_fused_long1000
+        family: thesis_switch_moe
+        scale: thesis_d
+        gpus: [1]
+        global_batch_size: 128
+        micro_batch_size: 16
+        overrides: *e4_ep1_allgather_overrides
+        parallelism: *single_gpu_ep1
+
+  h100_single_gpu_ep1_e4_mcore_r018_fused_b_mbs48_probe:
+    families: [thesis_switch_moe]
+    scales: [thesis_b]
+    gpus: [1]
+    train_iters: 100
+    warmup_iters: 20
+    log_interval: 20
+    global_batch_size: 192
+    micro_batch_size: 48
+    time: "02:00:00"
+    variant_ordered: true
+    env: *mcore_r018_fused_env
+    tokenizer_id_by_family:
+      thesis_switch_moe: thesis_fw2_k200_64k
+    profile_overrides: *mcore_r018_fused_profile_overrides
+    overrides: *mcore_r018_fused_full_overrides
+    variants:
+      - label: b_e4_mbs48_gbs192_mcore_r018_tegroupedmlp_fused
+        family: thesis_switch_moe
+        scale: thesis_b
+        gpus: [1]
+        global_batch_size: 192
+        micro_batch_size: 48
+        overrides: *e4_ep1_allgather_overrides
+        parallelism: *single_gpu_ep1
+
+  h100_single_gpu_ep1_e4_mcore_r018_fused_nsys_profile:
+    families: [thesis_switch_moe]
+    scales: [thesis_a, thesis_b]
+    gpus: [1]
+    train_iters: 40
+    warmup_iters: 12
+    log_interval: 4
+    global_batch_size: 128
+    micro_batch_size: 1
+    time: "02:00:00"
+    variant_ordered: true
+    env: *mcore_r018_fused_env
+    launch:
+      nsys_profile: true
+      nsys_bin: /opt/software/opt/openmpi/cuda-12.6/bin/nsys
+      nsys_output_dir: "{row_root}/nsys"
+      nsys_trace: [cuda, nvtx, osrt, cublas, cudnn]
+    tokenizer_id_by_family:
+      thesis_switch_moe: thesis_fw2_k200_64k
+    profile_overrides: *mcore_r018_fused_profile_overrides
+    overrides:
+      - model.gradient_accumulation_fusion=true
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.apply_rope_fusion=true
+      - model.bias_dropout_fusion=true
+      - model.persist_layer_norm=true
+      - model.masked_softmax_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_router_dtype=fp32
+      - model.moe_expert_capacity_factor=null
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_shared_expert_overlap=false
+      - model.moe_per_layer_logging=false
+      - model.use_transformer_engine_op_fuser=true
+      - model.use_te_activation_func=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.use_nsys_profiler=true
+      - profiling.profile_step_start=24
+      - profiling.profile_step_end=32
+      - profiling.profile_ranks=[0]
+      - profiling.record_memory_history=false
+    variants:
+      - label: a_e4_mbs64_mcore_r018_tegroupedmlp_fused_nsys
+        family: thesis_switch_moe
+        scale: thesis_a
+        gpus: [1]
+        global_batch_size: 128
+        micro_batch_size: 64
+        overrides: *e4_ep1_allgather_overrides
+        parallelism: *single_gpu_ep1
+      - label: b_e4_mbs32_mcore_r018_tegroupedmlp_fused_nsys
+        family: thesis_switch_moe
+        scale: thesis_b
+        gpus: [1]
+        global_batch_size: 128
+        micro_batch_size: 32
+        overrides: *e4_ep1_allgather_overrides
+        parallelism: *single_gpu_ep1
