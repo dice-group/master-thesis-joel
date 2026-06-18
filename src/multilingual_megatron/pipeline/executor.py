@@ -433,6 +433,8 @@ class SlurmExecutor:
             "FI_",
             "STRAGGLER_",
             "NCCL_",
+            "DEEP_EP_",
+            "NVSHMEM_",
             "NVTE_",
             "TOKENIZERS_",
             "TRANSFORMERS_",
@@ -442,7 +444,14 @@ class SlurmExecutor:
             # Only export vars the pipeline explicitly sets and Bridge/runtime
             # knobs that must survive the sbatch boundary.
             if key in export_keys or key.startswith(export_prefixes):
-                env_exports.append(f'export {key}="{env[key]}"')
+                if key == "LD_LIBRARY_PATH":
+                    append_ld = str(env.get("PROOF_APPEND_LD_LIBRARY_PATH", "1")).strip().lower()
+                    if append_ld in {"0", "false", "no"}:
+                        env_exports.append(f'export {key}="{env[key]}"')
+                    else:
+                        env_exports.append(f'export {key}="{env[key]}:${{{key}:-}}"')
+                else:
+                    env_exports.append(f'export {key}="{env[key]}"')
 
         cmd_str = " ".join(_shell_quote(c) for c in cmd)
         # Wrap in a new session so signal forwarding can target the whole subtree reliably.

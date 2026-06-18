@@ -32,11 +32,14 @@ from pathlib import Path
 from multilingual_megatron.repo import find_repo_root
 
 _REPO_ROOT = find_repo_root(Path(__file__))
+_MCORE_OVERRIDE_PATH = os.environ.get("PROOF_MCORE_OVERRIDE_PATH")
 _PATH_BOOTSTRAP = [
     _REPO_ROOT,
     _REPO_ROOT / "external" / "Megatron-Bridge" / "src",
-    _REPO_ROOT / "external" / "Megatron-Bridge" / "3rdparty" / "Megatron-LM",
 ]
+if _MCORE_OVERRIDE_PATH:
+    _PATH_BOOTSTRAP.append(Path(_MCORE_OVERRIDE_PATH).expanduser().resolve())
+_PATH_BOOTSTRAP.append(_REPO_ROOT / "external" / "Megatron-Bridge" / "3rdparty" / "Megatron-LM")
 for _path in reversed(_PATH_BOOTSTRAP):
     if _path.exists() and str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
@@ -48,6 +51,11 @@ from .megatron_training_import_shim import (
     install_bridge_pretraining_dataset_import_shims,
     install_megatron_training_config_import_shim,
     install_mcore_cuda_graphs_import_shim,
+)
+from .runtime_patches import (
+    install_bridge_cp_rank_compat_patch,
+    install_moe_allgather_ep1_topk1_fastpath,
+    install_te_grouped_mlp_inspector,
 )
 
 if not hasattr(typing, "override"):
@@ -153,6 +161,7 @@ if _ENABLE_OPTIONAL_DEP_SHIMS:
 
 if _ENABLE_OPTIONAL_DEP_SHIMS and "nvidia_resiliency_ext.inprocess" not in sys.modules:
     nvrx_module = types.ModuleType("nvidia_resiliency_ext")
+    nvrx_module.__version__ = "0.0.0"
     nvrx_inprocess_module = types.ModuleType("nvidia_resiliency_ext.inprocess")
 
     class _UnavailableCallWrapper:
@@ -188,6 +197,9 @@ _trace_import("install startup shims done")
 _trace_import("import megatron.bridge.training.config begin")
 from megatron.bridge.training.config import ConfigContainer, GPTDatasetConfig, MockGPTDatasetConfig
 _trace_import("import megatron.bridge.training.config done")
+_trace_import("import megatron.bridge.training.mixed_precision begin")
+from megatron.bridge.training.mixed_precision import get_mixed_precision_config
+_trace_import("import megatron.bridge.training.mixed_precision done")
 _trace_import("import megatron.bridge.training.gpt_step begin")
 from megatron.bridge.training.gpt_step import forward_step as gpt_forward_step
 _trace_import("import megatron.bridge.training.gpt_step done")
@@ -402,6 +414,8 @@ def _set_nested_attr(config: ConfigContainer, key: str, value) -> None:
         if isinstance(target, dict):
             target = target[field]
         else:
+            if field == "mixed_precision" and isinstance(getattr(target, field, None), str):
+                setattr(target, field, get_mixed_precision_config(getattr(target, field)))
             target = getattr(target, field)
     leaf = fields[-1]
     if isinstance(target, dict):
@@ -492,6 +506,9 @@ def main() -> None:
         if hasattr(config.dataset, "seq_length") and config.model.seq_length != config.dataset.seq_length:
             config.model.seq_length = config.dataset.seq_length
     _patch_cuda_bool_argsort()
+    install_bridge_cp_rank_compat_patch()
+    install_moe_allgather_ep1_topk1_fastpath()
+    install_te_grouped_mlp_inspector()
     pretrain(config=config, forward_step_func=STEP_FUNCTIONS[args.step_func])
 
 

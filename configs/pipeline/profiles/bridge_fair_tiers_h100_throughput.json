@@ -50,5 +50,43 @@
       "summary_csv": "outputs/pipeline_runs/bridge_arch_fair_t15_h100_scaling_probe_fixture/summary.csv",
       "gate_json": "outputs/pipeline_runs/bridge_arch_fair_t15_h100_scaling_probe_fixture/gate.json"
     }
+  },
+  "h100_thesis_fw2_k200_32b_sp64k_train_base": {
+    "extends": "bridge_arch_fair_t15_h100_scaling_probe_fixture",
+    "output_root": "outputs/pipeline_runs/h100_thesis_fw2_k200_ab_single_gpu_moe_efficiency/base_profile",
+    "logs_dir": "outputs/pipeline_runs/h100_thesis_fw2_k200_ab_single_gpu_moe_efficiency/base_profile/logs",
+    "language_map_path": "configs/language_groupings/thesis_fw2_k200.json",
+    "run_naming": {
+      "experiment_tag": "h100-thesis-fw2-k200-ab-single-gpu-moe",
+      "language_count_hint": 200,
+      "job_name_prefix": "h100"
+    },
+    "tokenizer_training": {
+      "output_dir": "outputs/pipeline_runs/h100_thesis_fw2_k200_32b_sp64k_data/tokenizers",
+      "python_executable": "python",
+      "parallel_slurm_jobs": true
+    },
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/h100_thesis_fw2_k200_32b_sp64k_data/tokenized_megatron",
+      "model_name": "outputs/pipeline_runs/h100_thesis_fw2_k200_32b_sp64k_data/tokenizers/thesis_fw2_k200_64k/tokenizer.model",
+      "tokenizer_type": "SentencePieceTokenizer",
+      "python_executable": "python",
+      "parallel_slurm_jobs": true
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/h100_thesis_fw2_k200_ab_single_gpu_moe_efficiency/base_profile/runs",
+      "launcher": "python",
+      "python_executable": "python"
+    },
+    "benchmark": {
+      "enabled": false
+    },
+    "baseline_eval": {
+      "enabled": false
+    },
+    "summary": {
+      "summary_csv": "outputs/pipeline_runs/h100_thesis_fw2_k200_ab_single_gpu_moe_efficiency/base_profile/summary.csv",
+      "gate_json": "outputs/pipeline_runs/h100_thesis_fw2_k200_ab_single_gpu_moe_efficiency/base_profile/gate.json"
+    }
   }
 }

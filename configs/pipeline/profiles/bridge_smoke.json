@@ -14,9 +14,9 @@
         "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
         "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
         "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
-        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/huggingface",
-        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/datasets",
-        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/hub"
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/datasets",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/hub"
       }
     },
     "sample": {
@@ -171,9 +171,9 @@
         "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
         "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
         "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
-        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/huggingface",
-        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/datasets",
-        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/hub"
+        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/datasets",
+        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/hub"
       }
     },
     "sample": {

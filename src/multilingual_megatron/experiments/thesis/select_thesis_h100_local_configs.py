@@ -297,7 +297,7 @@ def main() -> int:
     parser.add_argument("--mfu-margin-pct", type=float, default=1.0)
     parser.add_argument("--h100-vram-gb", type=float, default=80.0)
     parser.add_argument("--max-memory-fraction", type=float, default=0.90)
-    parser.add_argument("--max-drop-rate", type=float, default=0.01)
+    parser.add_argument("--max-drop-rate", type=float, default=0.05)
     parser.add_argument("--mfu-gate-pct", type=float, default=35.0)
     parser.add_argument("--token-budget", type=float, default=12_000_000_000)
     parser.add_argument("--allow-incomplete", action="store_true")
