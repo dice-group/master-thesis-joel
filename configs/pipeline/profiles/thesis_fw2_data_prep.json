@@ -374,5 +374,64 @@
       "summary_csv": "outputs/pipeline_runs/thesis_fw2_k200_sample_tokenize/summary.csv",
       "gate_json": "outputs/pipeline_runs/thesis_fw2_k200_sample_tokenize/gate.json"
     }
+  },
+  "h100_thesis_fw2_k200_32b_sp64k_data": {
+    "extends": "thesis_fw2_data_prep_base_noctua2",
+    "output_root": "outputs/pipeline_runs/h100_thesis_fw2_k200_32b_sp64k_data",
+    "logs_dir": "outputs/pipeline_runs/h100_thesis_fw2_k200_32b_sp64k_data/logs",
+    "language_map_path": "configs/language_groupings/thesis_fw2_k200.json",
+    "executor": {
+      "extra_sbatch_flags": [
+        "--signal=USR1@300"
+      ]
+    },
+    "run_naming": {
+      "experiment_tag": "h100-thesis-fw2-k200-32b-sp64k-data",
+      "language_count_hint": 200,
+      "job_name_prefix": "h100"
+    },
+    "sample": {
+      "language_set_id": "k200",
+      "output_dir": "outputs/pipeline_runs/h100_thesis_fw2_k200_32b_sp64k_data/sampled",
+      "target_train_tokens": 32000000000,
+      "target_total_tokens": 35555555556,
+      "alpha": 0.3,
+      "datatrove_manifest_enabled": true,
+      "datatrove_global_array_concurrency": 24,
+      "datatrove_slurm_time": "02:00:00",
+      "require_hf_auth": true,
+      "seed": 42
+    },
+    "tokenizer_training": {
+      "enabled": true,
+      "output_dir": "outputs/pipeline_runs/h100_thesis_fw2_k200_32b_sp64k_data/tokenizers",
+      "vocab_size": 64000,
+      "num_threads": 64,
+      "tokenizers": [
+        {
+          "id": "thesis_fw2_k200_64k",
+          "mode": "train_unigram",
+          "vocab_size": 64000,
+          "normalizer": "nfkc",
+          "pre_tokenizer": "metaspace",
+          "tokenizer_type": "SentencePieceTokenizer",
+          "max_sample_fraction": 0.1
+        }
+      ]
+    },
+    "tokenization": {
+      "language_set_id": "k200",
+      "output_dir": "outputs/pipeline_runs/h100_thesis_fw2_k200_32b_sp64k_data/tokenized_megatron",
+      "model_name": "outputs/pipeline_runs/h100_thesis_fw2_k200_32b_sp64k_data/tokenizers/thesis_fw2_k200_64k/tokenizer.model",
+      "tokenizer_type": "SentencePieceTokenizer",
+      "workers": 16,
+      "workers_per_language": 8,
+      "language_jobs": 2,
+      "megatron_slurm_array_ranks": 256
+    },
+    "summary": {
+      "summary_csv": "outputs/pipeline_runs/h100_thesis_fw2_k200_32b_sp64k_data/summary.csv",
+      "gate_json": "outputs/pipeline_runs/h100_thesis_fw2_k200_32b_sp64k_data/gate.json"
+    }
   }
 }

@@ -524,6 +524,10 @@ def _submit_chain(args: argparse.Namespace) -> int:
         else int(run_naming_cfg.get("language_count_hint", len(sample_cfg.get("languages", [])) or 0) or 0)
     )
     lang_tag = f"{max(1, lang_count)}l" if lang_count else "xl"
+    job_name_prefix = _sanitize_slug(str(run_naming_cfg.get("job_name_prefix", "")).strip()) if run_naming_cfg else ""
+
+    def _prefixed_job_name(name: str) -> str:
+        return f"{job_name_prefix}_{name}" if job_name_prefix else name
 
     stage_short = {
         "sample": "samp",
@@ -621,7 +625,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
                     args.dry_run,
                     log_path,
                     dependency=dependency,
-                    job_name=f"{stage_tag}{lang_tag}_{run_id}",
+                    job_name=_prefixed_job_name(f"{stage_tag}{lang_tag}_{run_id}"),
                     script_dir=chain_sbatch_root,
                     slurm_output=slurm_output,
                 )
@@ -662,7 +666,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
                     cmd.append("--dry-run")
                 log_path = chain_logs_root / f"chain_{stage}.{run_id}.{chain_timestamp}.log"
                 slurm_output = chain_slurm_root / f"chain_{stage}.{run_id}.{chain_timestamp}.slurm.log"
-                job_name = f"{stage_tag}{lang_tag}_{run_id}"
+                job_name = _prefixed_job_name(f"{stage_tag}{lang_tag}_{run_id}")
                 job_dependency = dependency
                 if stage == "benchmark":
                     prior_job = last_stage_job_ids_by_run.get(run_id)
@@ -723,7 +727,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
                     approach = "all"
             else:
                 approach = "all"
-            job_name = f"{stage_tag}{lang_tag}_{approach}"
+            job_name = _prefixed_job_name(f"{stage_tag}{lang_tag}_{approach}")
             job_id = executor.submit(
                 cmd,
                 chain_env,

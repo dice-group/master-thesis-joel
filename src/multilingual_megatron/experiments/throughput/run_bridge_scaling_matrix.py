@@ -301,7 +301,12 @@ def _batch_autotune_variants(
     throughput_tolerance = float(cfg.get("throughput_tolerance_pct", 2.0))
     group = str(variant.get("batch_autotune_group", base_label)).strip() or base_label
 
-    raw_candidates = _scale_cfg_value(cfg, "candidate_micro_batch_sizes", scale_label)
+    raw_candidates = variant.get(
+        "batch_autotune_micro_batch_sizes",
+        variant.get("candidate_micro_batch_sizes"),
+    )
+    if raw_candidates is None:
+        raw_candidates = _scale_cfg_value(cfg, "candidate_micro_batch_sizes", scale_label)
     raw_candidates_configured = raw_candidates is not None
     if raw_candidates is None:
         maximum = int(_scale_cfg_value(cfg, "max_micro_batch_size", scale_label, base_gbs))
@@ -982,6 +987,11 @@ def _materialize_config(
     )
     if calibration_cfg:
         training_cfg["calibration"] = calibration_cfg
+    for key in ("data_manifest", "megatron_data_manifest", "data_manifest_max_prefixes", "max_data_manifest_prefixes"):
+        value = stage_cfg.get(key, defaults.get(key))
+        if value is None or str(value).strip() == "":
+            continue
+        training_cfg[key] = _render_row_template(str(value), row_root=row_root)
     if training_python:
         training_cfg["python_executable"] = training_python
 

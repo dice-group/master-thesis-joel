@@ -84,7 +84,7 @@ BATCH_RAMP = (
     {"until_tokens": 1_000_000_000, "tokens_per_step": 131_072, "global_batch_size": 64},
     {"until_tokens": None, "tokens_per_step": 262_144, "global_batch_size": 128},
 )
-H100_PEAK_TFLOPS = 756.0
+H100_PEAK_TFLOPS = 989.5
 
 
 def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:

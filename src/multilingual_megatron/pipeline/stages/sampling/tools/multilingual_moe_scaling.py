@@ -25,7 +25,9 @@ SEQ_LENGTH = 2_048
 E_CORE = (1, 4, 16, 32)
 K_CORE = (1, 16, 50, 200)
 MOE_MULTIPLIERS = {1: 1.00, 4: 1.10, 16: 1.25, 32: 1.35}
-H100_PEAK_TFLOPS_PER_GPU = 756.0
+# H100 SXM BF16 Tensor Core peak without sparsity. Keep historical 756 TFLOP/s
+# figures in old run notes only; current H100 planning uses the SXM denominator.
+H100_PEAK_TFLOPS_PER_GPU = 989.5
 H100_ASSUMED_MFU = 0.35
 H100_EFFECTIVE_FLOPS_PER_GPU_HOUR = H100_PEAK_TFLOPS_PER_GPU * 1e12 * H100_ASSUMED_MFU * 3600
 ROUTING_GATE = {
