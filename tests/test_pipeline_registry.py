@@ -25,6 +25,7 @@ class PipelineRegistryTest(unittest.TestCase):
                 "tokenize",
                 "audit",
                 "train",
+                "cooldown_readout",
                 "checkpoint_conversion",
                 "final_loss",
                 "benchmark",
@@ -39,14 +40,17 @@ class PipelineRegistryTest(unittest.TestCase):
         self.assertEqual(get_stage("sample").name, "sample")
         self.assertEqual(get_stage("tokenize").name, "tokenize")
         self.assertEqual(get_stage("train").name, "train")
+        self.assertEqual(get_stage("cooldown_readout").name, "cooldown_readout")
         self.assertEqual(get_stage("summary").name, "summary")
 
     def test_architecture_slots_are_disabled_by_default(self) -> None:
         from multilingual_megatron.pipeline.registry import get_stage
 
         checkpoint_plan = get_stage("checkpoint_conversion").plan(object())
+        cooldown_plan = get_stage("cooldown_readout").plan(object())
         final_loss_plan = get_stage("final_loss").plan(object())
 
+        self.assertFalse(cooldown_plan.enabled)
         self.assertFalse(checkpoint_plan.enabled)
         self.assertFalse(final_loss_plan.enabled)
 

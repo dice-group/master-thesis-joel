@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -13,29 +14,59 @@ from .config import as_positive_int, is_bridge_backend, resolve_train_iters, res
 
 TRAINING_MANIFEST_NAME = "training_manifest.json"
 TRAINING_RUN_MANIFEST_NAME = "training_run_manifest.json"
+TRAINING_CALIBRATION_NAME = "training_calibration.json"
+TRAINING_CALIBRATION_TSV_NAME = "training_calibration.tsv"
+TRAINING_CALIBRATIONS_NAME = "training_calibrations.json"
 
 
-def _write_bounded_megatron_manifest(data_manifest: Path, output_dir: Path, max_prefixes: int | None) -> Path:
-    if max_prefixes is None or max_prefixes <= 0 or not data_manifest.exists():
-        return data_manifest
+def _combined_prefix_for_partition(prefix: str) -> str | None:
+    marker = "_text_document"
+    if not prefix.endswith(marker):
+        return None
+    stem = prefix[: -len(marker)]
+    base, separator, partition = stem.rpartition("_")
+    if not separator or not partition.isdigit():
+        return None
+    combined = f"{base}{marker}"
+    if Path(f"{combined}.bin").exists() and Path(f"{combined}.idx").exists():
+        return combined
+    return None
 
-    payload = json.loads(data_manifest.read_text(encoding="utf-8"))
+
+def _bounded_megatron_payload(payload: dict[str, Any], max_prefixes: int) -> tuple[dict[str, Any], bool]:
     prefixes = [str(item) for item in payload.get("prefixes", []) if str(item).strip()]
-    if len(prefixes) <= max_prefixes:
-        return data_manifest
+    if not prefixes:
+        return dict(payload), False
 
-    keep = prefixes[:max_prefixes]
+    raw_keep = prefixes[:max_prefixes]
+    keep = list(raw_keep)
+    combined_by_partition: dict[str, str] = {}
+    if max_prefixes == 1:
+        combined = _combined_prefix_for_partition(keep[0])
+        if combined:
+            combined_by_partition[keep[0]] = combined
+            keep = [combined]
+
+    if keep == prefixes:
+        return dict(payload), False
+
     keep_set = set(keep)
     bounded = dict(payload)
     bounded["prefixes"] = keep
     weights = payload.get("weights")
     if isinstance(weights, list):
-        bounded["weights"] = [float(item) for item in weights[:max_prefixes]]
+        bounded["weights"] = None if len(keep) == 1 else [float(item) for item in weights[:max_prefixes]]
     prefixes_by_language = payload.get("prefixes_by_language")
     if isinstance(prefixes_by_language, dict):
         filtered: dict[str, list[str]] = {}
         for language, values in prefixes_by_language.items():
-            kept_values = [str(item) for item in values if str(item) in keep_set]
+            kept_values = []
+            for item in values:
+                value = str(item)
+                if value in keep_set:
+                    kept_values.append(value)
+                elif value in combined_by_partition:
+                    kept_values.append(combined_by_partition[value])
             if kept_values:
                 filtered[str(language)] = kept_values
         bounded["prefixes_by_language"] = filtered
@@ -43,6 +74,30 @@ def _write_bounded_megatron_manifest(data_manifest: Path, output_dir: Path, max_
         docs = payload.get("documents_per_language")
         if isinstance(docs, dict):
             bounded["documents_per_language"] = {language: docs.get(language, 0) for language in filtered}
+    return bounded, True
+
+
+def _write_bounded_megatron_manifest(data_manifest: Path, output_dir: Path, max_prefixes: int | None) -> Path:
+    if max_prefixes is None or max_prefixes <= 0 or not data_manifest.exists():
+        return data_manifest
+
+    payload = json.loads(data_manifest.read_text(encoding="utf-8"))
+    bounded, changed = _bounded_megatron_payload(payload, max_prefixes)
+    splits = payload.get("splits")
+    if isinstance(splits, dict):
+        bounded_splits: dict[str, Any] = {}
+        for split_name, split_payload in splits.items():
+            if isinstance(split_payload, dict):
+                bounded_split, split_changed = _bounded_megatron_payload(split_payload, max_prefixes)
+                bounded_splits[str(split_name)] = bounded_split
+                changed = changed or split_changed
+            else:
+                bounded_splits[str(split_name)] = split_payload
+        if changed:
+            bounded["splits"] = bounded_splits
+    if not changed:
+        return data_manifest
+
     bounded["source_data_manifest"] = str(data_manifest.resolve())
     bounded["bounded_max_prefixes"] = int(max_prefixes)
 
@@ -105,13 +160,17 @@ def _bridge_training_cmd(
     eval_iters = int(eval_cfg.get("eval_iters", 1))
     log_interval = int(train.get("log_interval", train.get("logging_steps", 1)))
     expected_tokens = int(train_iters) * int(global_batch_size) * int(seq_length)
-    python_executable = str(run_cfg.get("python_executable", common.get("python_executable", "python"))).strip() or "python"
+    pipeline_python = str(env.get("PYTHON_EXECUTABLE", sys.executable)).strip() or sys.executable
+    python_executable_value = run_cfg.get("python_executable", common.get("python_executable"))
+    python_executable = str(python_executable_value).strip() if python_executable_value is not None else pipeline_python
+    if not python_executable:
+        python_executable = pipeline_python
     python_executable_path = Path(python_executable)
     if not python_executable_path.is_absolute() and (repo_root / python_executable_path).exists():
         python_executable = str(repo_root / python_executable_path)
 
     cmd = [
-        "python",
+        pipeline_python,
         "-m",
         "multilingual_megatron.pipeline.backends.megatron_bridge.run_megatron_bridge_training",
         "--bridge-root",
@@ -165,11 +224,20 @@ def _bridge_training_cmd(
         nsys_output_dir = str(launch_cfg.get("nsys_output_dir", "")).strip()
         if nsys_output_dir:
             cmd.extend(["--nsys-output-dir", nsys_output_dir])
+        nsys_bin = str(launch_cfg.get("nsys_bin", "")).strip()
+        if nsys_bin:
+            cmd.extend(["--nsys-bin", nsys_bin])
         nsys_trace = launch_cfg.get("nsys_trace", [])
         if isinstance(nsys_trace, list) and nsys_trace:
             cmd.extend(["--nsys-trace", ",".join(str(item) for item in nsys_trace if str(item).strip())])
         elif str(nsys_trace).strip():
             cmd.extend(["--nsys-trace", str(nsys_trace).strip()])
+        nsys_capture_range = str(launch_cfg.get("nsys_capture_range", "")).strip()
+        if nsys_capture_range:
+            cmd.extend(["--nsys-capture-range", nsys_capture_range])
+        nsys_capture_range_end = str(launch_cfg.get("nsys_capture_range_end", "")).strip()
+        if nsys_capture_range_end:
+            cmd.extend(["--nsys-capture-range-end", nsys_capture_range_end])
         nsys_extra_args = launch_cfg.get("nsys_extra_args", [])
         if isinstance(nsys_extra_args, list):
             for item in nsys_extra_args:
@@ -263,6 +331,9 @@ def _bridge_training_cmd(
         "data_manifest_max_prefixes": max_manifest_prefixes if data_manifest is not None else None,
         "tokenizer": tokenizer_metadata,
     }
+    calibration_selection = run_cfg.get("calibration_selection")
+    if isinstance(calibration_selection, dict):
+        metadata["calibration_selection"] = calibration_selection
     return cmd, env, metadata
 
 
@@ -327,8 +398,12 @@ def build_training_run_plan(
     *,
     run: dict[str, Any],
     common: dict[str, Any],
+    output_dir: Path | None = None,
+    log_path: Path | None = None,
 ) -> TrainingRunPlan:
-    run_id, run_name, output_dir, log_path = describe_training_run(ctx, run=run, train_cfg_for_stage=common)
+    run_id, run_name, default_output_dir, default_log_path = describe_training_run(ctx, run=run, train_cfg_for_stage=common)
+    output_dir = output_dir or default_output_dir
+    log_path = log_path or default_log_path
     cmd, run_env, metadata = _bridge_training_cmd(
         repo_root=ctx.repo_root,
         env=ctx.env,
@@ -410,6 +485,12 @@ def write_training_run_manifest(
         "model_tokenizer_lineage": str((plan.output_dir / "model_tokenizer_lineage.json").resolve()),
         "command_plan": str((plan.output_dir / "training_command_plan.json").resolve()),
     }
+    calibration_path = plan.output_dir / TRAINING_CALIBRATION_NAME
+    calibration_tsv_path = plan.output_dir / TRAINING_CALIBRATION_TSV_NAME
+    if calibration_path.exists():
+        artifacts["calibration"] = str(calibration_path.resolve())
+    if calibration_tsv_path.exists():
+        artifacts["calibration_tsv"] = str(calibration_tsv_path.resolve())
     payload = {
         "schema_version": 1,
         "stage": "train",
@@ -451,6 +532,9 @@ def write_training_manifest(*, train_root: Path, plans: list[TrainingRunPlan]) -
             "trainer_state": str((plan.output_dir / "trainer_state.json").resolve()),
             "training_complete": str((plan.output_dir / ".training_complete").resolve()),
         }
+        calibration_path = plan.output_dir / TRAINING_CALIBRATION_NAME
+        if calibration_path.exists():
+            runs[plan.run_id]["calibration"] = str(calibration_path.resolve())
     _dump_json(
         path,
         {

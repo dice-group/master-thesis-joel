@@ -169,6 +169,9 @@ def _install_lightweight_training_utils_module() -> None:
         except (ImportError, ValueError):
             return False
 
+    def has_nvrx_checkpointing_async_support() -> bool:
+        return False
+
     def print_rank_0(*args, **kwargs) -> None:
         if str(os.environ.get("RANK", "0")).strip() in {"", "0"}:
             print(*args, **kwargs)
@@ -180,10 +183,17 @@ def _install_lightweight_training_utils_module() -> None:
         return str(os.environ.get("RANK", "0")).strip() in {"", "0"}
 
     utils_module.has_nvrx_installed = has_nvrx_installed
+    utils_module.has_nvrx_checkpointing_async_support = has_nvrx_checkpointing_async_support
     utils_module.print_rank_0 = print_rank_0
     utils_module.print_rank_last = print_rank_last
     utils_module.is_last_rank = is_last_rank
-    utils_module.__all__ = ["has_nvrx_installed", "print_rank_0", "print_rank_last", "is_last_rank"]
+    utils_module.__all__ = [
+        "has_nvrx_installed",
+        "has_nvrx_checkpointing_async_support",
+        "print_rank_0",
+        "print_rank_last",
+        "is_last_rank",
+    ]
     sys.modules[module_name] = utils_module
     sys.modules["megatron.training"].utils = utils_module  # type: ignore[attr-defined]
 

@@ -23,6 +23,7 @@ from .runtime import (
 from .context import PipelineContext
 from .executor import SlurmExecutor
 from .training import build_training_cmd, describe_training_run, resolve_training_stage_config
+from .stages.training.calibration import calibration_enabled_for_any_run
 from .tokenizer_manifest import resolve_run_tokenizer_id
 
 from .registry import STAGE_ORDER, get_stage, run_stage
@@ -101,6 +102,7 @@ def _stage_profile_cfg(profile: dict[str, Any], stage: str) -> dict[str, Any]:
         "tokenize": "tokenization",
         "audit": "audit",
         "train": "training",
+        "cooldown_readout": "cooldown_readout",
         "checkpoint_conversion": "checkpoint_conversion",
         "final_loss": "final_loss",
         "benchmark": "benchmark",
@@ -134,7 +136,7 @@ def _resolve_stage_cfg(profile: dict[str, Any], stage: str) -> dict[str, Any]:
 
 
 def _is_unconfigured_architecture_slot(profile: dict[str, Any], stage: str) -> bool:
-    return stage in {"checkpoint_conversion", "final_loss"} and not _stage_profile_cfg(profile, stage)
+    return stage in {"cooldown_readout", "checkpoint_conversion", "final_loss"} and not _stage_profile_cfg(profile, stage)
 
 
 def _build_language_map_from_csv(
@@ -522,6 +524,10 @@ def _submit_chain(args: argparse.Namespace) -> int:
         else int(run_naming_cfg.get("language_count_hint", len(sample_cfg.get("languages", [])) or 0) or 0)
     )
     lang_tag = f"{max(1, lang_count)}l" if lang_count else "xl"
+    job_name_prefix = _sanitize_slug(str(run_naming_cfg.get("job_name_prefix", "")).strip()) if run_naming_cfg else ""
+
+    def _prefixed_job_name(name: str) -> str:
+        return f"{job_name_prefix}_{name}" if job_name_prefix else name
 
     stage_short = {
         "sample": "samp",
@@ -530,6 +536,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
         "audit": "audit",
         "summary": "sum",
         "train": "train",
+        "cooldown_readout": "cool",
         "checkpoint_conversion": "ckpt",
         "final_loss": "floss",
         "benchmark": "bench",
@@ -545,7 +552,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
         stage_cfg = _resolve_stage_cfg(profile, stage)
         if isinstance(stage_cfg, dict) and stage_cfg.get("enabled") is False:
             continue
-        if stage in {"checkpoint_conversion", "final_loss"} and not stage_cfg:
+        if stage in {"cooldown_readout", "checkpoint_conversion", "final_loss"} and not stage_cfg:
             continue
         executor = build_executor(profile, stage_cfg)
         if not isinstance(executor, SlurmExecutor):
@@ -564,6 +571,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
             train_args.attempt_id = _sanitize_slug(f"{chain_attempt_id}-train")
             train_ctx = _build_context(train_args)
             train_cfg_for_stage, _resolved_model_path, runs = resolve_training_stage_config(train_ctx)
+            calibration_enabled = calibration_enabled_for_any_run(train_cfg_for_stage, runs)
 
             for run in runs:
                 run_id, run_name_label, output_dir, log_path = describe_training_run(
@@ -573,23 +581,51 @@ def _submit_chain(args: argparse.Namespace) -> int:
                 )
                 output_dir.mkdir(parents=True, exist_ok=True)
                 slurm_output = chain_slurm_root / f"chain_{stage}.{run_id}.{chain_timestamp}.slurm.log"
-                cmd, run_env = build_training_cmd(
-                    repo_root=train_ctx.repo_root,
-                    env=train_ctx.env,
-                    output_dir=output_dir,
-                    run_cfg=run,
-                    common=train_cfg_for_stage,
-                    language_map_path=train_ctx.language_map_path,
-                    tokenized_path=train_ctx.tokenized_dir,
-                    run_name=run_name_label,
-                )
+                if calibration_enabled:
+                    child_attempt_id = _sanitize_slug(f"{chain_attempt_id}-{stage}-{run_id}")
+                    cmd = [
+                        "python",
+                        "-m",
+                        "multilingual_megatron.pipeline",
+                        "--config",
+                        args.config,
+                        "--profile",
+                        args.profile,
+                        "--start-at",
+                        stage,
+                        "--stop-after",
+                        stage,
+                        "--force-stage",
+                        stage,
+                        "--executor-type",
+                        "local",
+                        "--run-id",
+                        run_id,
+                        "--attempt-id",
+                        child_attempt_id,
+                    ]
+                    if args.dry_run:
+                        cmd.append("--dry-run")
+                    run_env = chain_env
+                    log_path = chain_logs_root / f"chain_{stage}.{run_id}.{chain_timestamp}.log"
+                else:
+                    cmd, run_env = build_training_cmd(
+                        repo_root=train_ctx.repo_root,
+                        env=train_ctx.env,
+                        output_dir=output_dir,
+                        run_cfg=run,
+                        common=train_cfg_for_stage,
+                        language_map_path=train_ctx.language_map_path,
+                        tokenized_path=train_ctx.tokenized_dir,
+                        run_name=run_name_label,
+                    )
                 job_id = executor.submit(
                     cmd,
                     run_env,
                     args.dry_run,
                     log_path,
                     dependency=dependency,
-                    job_name=f"{stage_tag}{lang_tag}_{run_id}",
+                    job_name=_prefixed_job_name(f"{stage_tag}{lang_tag}_{run_id}"),
                     script_dir=chain_sbatch_root,
                     slurm_output=slurm_output,
                 )
@@ -630,7 +666,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
                     cmd.append("--dry-run")
                 log_path = chain_logs_root / f"chain_{stage}.{run_id}.{chain_timestamp}.log"
                 slurm_output = chain_slurm_root / f"chain_{stage}.{run_id}.{chain_timestamp}.slurm.log"
-                job_name = f"{stage_tag}{lang_tag}_{run_id}"
+                job_name = _prefixed_job_name(f"{stage_tag}{lang_tag}_{run_id}")
                 job_dependency = dependency
                 if stage == "benchmark":
                     prior_job = last_stage_job_ids_by_run.get(run_id)
@@ -691,7 +727,7 @@ def _submit_chain(args: argparse.Namespace) -> int:
                     approach = "all"
             else:
                 approach = "all"
-            job_name = f"{stage_tag}{lang_tag}_{approach}"
+            job_name = _prefixed_job_name(f"{stage_tag}{lang_tag}_{approach}")
             job_id = executor.submit(
                 cmd,
                 chain_env,

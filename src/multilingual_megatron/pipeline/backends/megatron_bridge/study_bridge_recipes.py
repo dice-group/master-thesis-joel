@@ -1442,10 +1442,19 @@ def qwen3_600m_pretrain_config() -> ConfigContainer:
 
 def _pilot_local_layer_spec(config, vp_stage=None):
     if str(getattr(config, "transformer_impl", "")).strip() == "transformer_engine":
+        signature = inspect.signature(get_gpt_layer_with_transformer_engine_spec).parameters
+        kwargs = {}
+        if "use_te_op_fuser" in signature:
+            kwargs["use_te_op_fuser"] = getattr(config, "use_transformer_engine_op_fuser", False)
+        if "use_te_activation_func" in signature:
+            kwargs["use_te_activation_func"] = getattr(config, "use_te_activation_func", False)
+        if "dense_grouped_gemm" in signature:
+            kwargs["dense_grouped_gemm"] = getattr(config, "dense_grouped_gemm", False)
         return get_gpt_layer_with_transformer_engine_spec(
             num_experts=getattr(config, "num_moe_experts", None),
             moe_grouped_gemm=getattr(config, "moe_grouped_gemm", False),
             qk_layernorm=getattr(config, "qk_layernorm", False),
+            **kwargs,
         )
     return get_gpt_layer_local_spec(
         num_experts=getattr(config, "num_moe_experts", None),

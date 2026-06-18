@@ -1228,7 +1228,8 @@
     "runtime": {
       "env": {
         "PROOF_GPU_MONITOR_INTERVAL_SECONDS": "10",
-        "LD_LIBRARY_PATH": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/gcc/x86_64-conda-linux-gnu/13.4.0:${PROOF_PIPELINE_REPO_ROOT}/external/Megatron-Bridge/.venv/lib/python3.12/site-packages/transformer_engine/wheel_lib:${PROOF_PIPELINE_REPO_ROOT}/external/Megatron-Bridge/.venv/lib/python3.12/site-packages/nvidia/cu13/lib:${PROOF_PIPELINE_REPO_ROOT}/external/Megatron-Bridge/.venv/lib/python3.12/site-packages/nvidia/cudnn/lib:${PROOF_PIPELINE_REPO_ROOT}/external/Megatron-Bridge/.venv/lib/python3.12/site-packages/nvidia/nccl/lib:${PROOF_PIPELINE_REPO_ROOT}/external/Megatron-Bridge/.venv/lib/python3.12/site-packages/nvidia/cusparselt/lib:${LD_LIBRARY_PATH}"
+        "LD_LIBRARY_PATH": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/lib/gcc/x86_64-conda-linux-gnu/13.4.0:/opt/software/pc2/EB-SW/software/CUDA/13.0.0/targets/x86_64-linux/lib:/opt/software/slurm/25.11.5-1-upstream/lib",
+        "PROOF_APPEND_LD_LIBRARY_PATH": "0"
       }
     },
     "stage_executors": {

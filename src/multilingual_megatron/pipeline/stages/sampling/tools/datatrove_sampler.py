@@ -6,6 +6,8 @@
 import argparse
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 import os
+import subprocess
+import time
 import pandas as pd
 from datatrove.pipeline.readers import ParquetReader
 from datatrove.pipeline.writers import JsonlWriter
@@ -109,7 +111,9 @@ def get_spe_instance(subset: str, sample_size: int, logging_dir_base: str | None
         partition="normal", # Cluster specific, remains same for PC²
         cpus_per_task=8,
         mem_per_cpu_gb=5,
+        sbatch_args={"ntasks-per-node": 1},
         randomize_start_duration=RANDOM_DELAY_LIMIT,
+        with_srun=False,
     )
     return pipeline_exec
 
@@ -138,6 +142,84 @@ def _run_local_subset(args: tuple[str, int, str | None]) -> None:
     get_lpe_instance(subset, sample_size, logging_dir).run()
 
 
+def _chunks(items: list[str], size: int) -> list[list[str]]:
+    return [items[index : index + size] for index in range(0, len(items), size)]
+
+
+def _base_slurm_job_id(raw_job_id: str) -> str:
+    return raw_job_id.split(".", 1)[0].split("_", 1)[0]
+
+
+def _query_active_slurm_jobs(job_ids: list[str]) -> set[str]:
+    active: set[str] = set()
+    for chunk in _chunks(job_ids, 100):
+        result = subprocess.run(
+            ["squeue", "-h", "-j", ",".join(chunk), "-o", "%A|%T"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            stderr = result.stderr.strip()
+            raise RuntimeError(f"squeue failed while waiting for DataTrove jobs: {stderr}")
+        for line in result.stdout.splitlines():
+            parts = line.strip().split("|", 1)
+            if not parts or not parts[0]:
+                continue
+            active.add(_base_slurm_job_id(parts[0]))
+    return active
+
+
+def _query_failed_slurm_jobs(job_ids: list[str]) -> list[str]:
+    failures: list[str] = []
+    terminal_ok = {"COMPLETED"}
+    for chunk in _chunks(job_ids, 100):
+        result = subprocess.run(
+            ["sacct", "-X", "-n", "-P", "-j", ",".join(chunk), "--format=JobIDRaw,State,ExitCode"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            print(f"[WARN] sacct failed while checking DataTrove jobs: {result.stderr.strip()}", flush=True)
+            continue
+        for line in result.stdout.splitlines():
+            fields = line.strip().split("|")
+            if len(fields) < 2:
+                continue
+            base_job_id = _base_slurm_job_id(fields[0])
+            if base_job_id not in job_ids:
+                continue
+            state = fields[1].split()[0]
+            exit_code = fields[2] if len(fields) > 2 else ""
+            if state not in terminal_ok:
+                failures.append(f"{fields[0]}:{state}:{exit_code}")
+    return failures
+
+
+def _wait_for_slurm_jobs(job_ids: list[str]) -> None:
+    if not job_ids:
+        return
+    poll_seconds = int(os.getenv("DATATROVE_SLURM_POLL_INTERVAL_SECONDS", "30"))
+    max_wait_seconds = int(os.getenv("DATATROVE_SLURM_MAX_WAIT_SECONDS", "0"))
+    started = time.monotonic()
+    print(f"[DATATROVE_WAIT] waiting_for_jobs={len(job_ids)} poll_seconds={poll_seconds}", flush=True)
+    while True:
+        active = _query_active_slurm_jobs(job_ids)
+        elapsed = time.monotonic() - started
+        if not active:
+            break
+        print(f"[DATATROVE_WAIT] active_jobs={len(active)} elapsed_seconds={int(elapsed)}", flush=True)
+        if max_wait_seconds > 0 and elapsed > max_wait_seconds:
+            raise TimeoutError(f"Timed out waiting for DataTrove Slurm jobs after {int(elapsed)}s: {sorted(active)[:10]}")
+        time.sleep(max(1, poll_seconds))
+    failures = _query_failed_slurm_jobs(job_ids)
+    if failures:
+        preview = ", ".join(failures[:20])
+        raise RuntimeError(f"DataTrove Slurm jobs did not all complete successfully: {preview}")
+    print(f"[DATATROVE_WAIT] all_jobs_finished={len(job_ids)}", flush=True)
+
+
 def _run_plan_mode(plan_csv: str, output_dir: str, num_proc: int, logging_dir: str | None = None) -> None:
     global OUTPUT_DIR
     OUTPUT_DIR = output_dir
@@ -164,8 +246,13 @@ def _run_plan_mode(plan_csv: str, output_dir: str, num_proc: int, logging_dir: s
         return
     slurm_active = os.getenv("SLURM_ACTIVE", "false").lower() == "true"
     if slurm_active:
+        job_ids: list[str] = []
         for subset, sample_size, task_logging_dir in subset_tasks:
-            get_spe_instance(subset, sample_size, task_logging_dir).run()
+            executor = get_spe_instance(subset, sample_size, task_logging_dir)
+            executor.run()
+            if executor.job_id and executor.job_id != -1:
+                job_ids.append(str(executor.job_id))
+        _wait_for_slurm_jobs(job_ids)
         return
     if num_proc <= 1:
         for task in subset_tasks:
