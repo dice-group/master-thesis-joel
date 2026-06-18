@@ -12,22 +12,83 @@ comparisons.
 
 This repo combines:
 
-- multilingual sampling/tokenization/evaluation scaffolding from `moe-study`
+- a modular multilingual sampling, tokenization, training, export, evaluation,
+  and summary pipeline
 - Megatron Bridge as the training engine
-- first-class profiles for local H100 smoke runs and later cluster runs
+- maintained smoke profiles for local and Slurm/H100 validation
 
 ## Layout
 
 ```text
 external/Megatron-Bridge/          # submodule: training framework
-data_prep/merlin_data_prep/        # submodule: scalable tokenization helpers
-scripts/eval/latest_checkpoint/lm-evaluation-harness/
+external/lm-evaluation-harness/
+external/research/research-vault/  # submodule: durable research notes
 configs/pipeline/                  # pipeline defaults and profiles
-pipeline/                          # orchestration
-pipeline_tools/                    # stage helpers and wrappers
-sample_data/fixtures/              # tiny multilingual smoke data
+src/multilingual_megatron/pipeline/ # stage implementations, tokenization, and registry
+outputs/sample_data/fixtures/      # tiny multilingual smoke data
 envs/                              # environment specs
 ```
+
+## Pipeline Overview
+
+The pipeline is a profile-driven sequence. Profiles in `configs/pipeline/`
+select data sources, tokenizer settings, Bridge recipes, executors, benchmark
+tasks, and output locations. Each stage writes explicit artifacts under
+`outputs/pipeline_runs/<profile>/` so later stages can consume manifests rather
+than infer state from loose files.
+
+![Pipeline overview](docs/assets/pipeline-overview.svg)
+
+| Stage | Role | Main artifacts |
+| --- | --- | --- |
+| `sample` | Materializes reproducible multilingual JSONL shards from fixture, corpus-blend, or FineWeb2-style source configs. | sampled shards, sample manifests, corpus/source audit files |
+| `tokenizer_train` | Optionally trains or resolves tokenizer artifacts for one or more tokenizer variants. | tokenizer directories, `tokenizer_manifest.json` |
+| `tokenize` | Converts sampled shards into Megatron GPT `bin/idx` prefixes owned by the in-repo tokenization stage. | `megatron_data_manifest.json`, `dataset_info.json`, `state.json` |
+| `audit` | Checks tokenized manifests, language coverage, and tokenization health before training. | `audit/tokenization_audit.json` |
+| `train` | Launches one or more Megatron Bridge pretraining recipes from the tokenized data manifest. | per-run checkpoints, logs, `train_results.json` |
+| `checkpoint_conversion` | Optionally exports Bridge checkpoints to downstream formats such as Hugging Face. | per-run export manifests, `checkpoint_exports.json` |
+| `final_loss` | Extracts comparable final-loss values from training artifacts. | final-loss metrics and summaries |
+| `benchmark` | Runs cheap artifact summaries or real lm-eval jobs against exported checkpoints. | per-run benchmark metrics, `benchmark_summary.json` |
+| `baseline_eval` | Optionally records or plans baseline model evaluations for comparison. | baseline cache and baseline result manifests |
+| `summary` | Aggregates training, loss, benchmark, baseline, and lineage information into the final run report. | `summary.csv`, `gate.json`, lineage artifacts |
+
+## Outputs and Logs
+
+Each profile owns one `output_root`, usually
+`outputs/pipeline_runs/<profile>/`. Stage artifacts stay directly under that
+root so later stages can consume stable manifests:
+
+```text
+<output_root>/
+  sampled/
+  tokenizers/
+  tokenized_megatron/
+  audit/
+  runs/<run_id>/
+  checkpoint_exports/<run_id>/
+  final_loss/<run_id>/
+  benchmarks/<run_id>/
+  summary.csv
+  gate.json
+  lineage/
+  state/
+```
+
+Logs are invocation-scoped. Every CLI run writes to a unique attempt directory:
+
+```text
+<output_root>/logs/attempts/<attempt_id>/
+  pipeline.log
+  pipeline.jsonl
+  summary.json
+  stages/<stage>/
+  stages/train/<run_id>/
+```
+
+Use unique `output_root` values for independent experiments, and unique
+`training.runs[*].id` values for model variants launched in parallel. The
+optional `--attempt-id` flag can label logs for a known run attempt, but it does
+not isolate artifacts.
 
 ## First Smoke
 
@@ -40,7 +101,7 @@ git submodule update --init --recursive
 Run a dry-run:
 
 ```bash
-python -m pipeline.run \
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
   --config configs/pipeline \
   --profile bridge_smoke_local \
   --start-at tokenize \
@@ -48,31 +109,46 @@ python -m pipeline.run \
   --dry-run
 ```
 
-Run the local H100 smoke:
+Run the local fixture smoke:
 
 ```bash
-python -m pipeline.run \
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
   --config configs/pipeline \
   --profile bridge_smoke_local \
   --start-at tokenize \
   --stop-after summary
 ```
 
-On this workstation, `uv run` inside `external/Megatron-Bridge` currently fails
-while building `nvidia-resiliency-ext` if CUPTI headers/libraries are not on the
-system path. The tokenization stage has already been validated with the active
-Python environment; the training stage should be run from a CUDA/NeMo/cluster
-environment where Bridge dependencies can build or are preinstalled.
+Run the maintained H100 train-checkpoint-export-eval smoke when a real
+end-to-end proof is needed:
+
+```bash
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
+  --config configs/pipeline \
+  --profile bridge_h100_2step_checkpoint_eval_smoke \
+  --start-at tokenize \
+  --stop-after summary
+```
+
+See `docs/pipeline_smoke_runbook.md` for the merge-readiness checklist and
+expected artifacts.
+
+After editable installation, the same CLI is available as:
+
+```bash
+mms-pipeline --config configs/pipeline --profile bridge_smoke_local --dry-run
+```
 
 ## Current Status
 
-This is a first integration pass. The copied pipeline is intentionally broader
-than the currently validated Megatron Bridge path. The active new path is:
+The maintained refactor path is stage-complete for the smoke pipeline:
 
 ```text
-fixture JSONL -> Megatron GPT bin/idx -> Bridge recipe training -> summary
+sample -> tokenizer_train -> tokenize -> audit -> train -> checkpoint_conversion
+-> final_loss -> benchmark -> baseline_eval -> summary
 ```
 
-Next refinements should focus on real FineWeb2 sampling, tokenization audits for
-Megatron prefixes, cluster Slurm profiles, and multilingual benchmark execution
-against exported checkpoints.
+The H100 smoke has verified Bridge training, checkpoint export to Hugging Face,
+lm-eval benchmarking, final-loss extraction, and summary/gate generation. Next
+cleanup work should remove or archive older experiment scaffolding and keep the
+active repo surface centered on this modular pipeline.

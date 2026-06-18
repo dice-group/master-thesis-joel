@@ -16,6 +16,12 @@ are checked in the live environment.
 For the concrete implementation sequence, read
 `docs/dataset_construction_plan.md`.
 
+For the SOTA data-technique synthesis from Qwen, NVIDIA Nemotron, and DeepSeek,
+read `docs/data_sota_techniques_qwen_nemotron_deepseek_2026-05-29.md`.
+
+For the fixed 200-language HQ-first collection policy and generated source
+priority report, read `docs/l200_hq_data_collection_plan_2026-05-29.md`.
+
 ## Recommendation
 
 Use a capability-anchored blend: start from the best available high-quality

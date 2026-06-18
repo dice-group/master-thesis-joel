@@ -16,13 +16,14 @@ NGC_OUTPUT_ROOT="${H100_NGC_OUTPUT_ROOT:-outputs/pipeline_runs/h100_mfu_ngc_prob
 
 export CUDA_VISIBLE_DEVICES="${GPU_DEVICE}"
 export H100_NGC_IMAGE="${IMAGE}"
+export PYTHONPATH="${REPO_ROOT}/src:${REPO_ROOT}:${PYTHONPATH:-}"
 
 run_host_sweep() {
-  "${CONDA}" run -n "${CONDA_ENV}" python pipeline_tools/check_h100_runtime.py \
+  "${CONDA}" run -n "${CONDA_ENV}" python -m multilingual_megatron.experiments.throughput.check_h100_runtime \
     --output-csv reports/h100_runtime_gate.csv \
     --output-md reports/h100_attention_backend_audit.md
 
-  CUDA_VISIBLE_DEVICES="${GPU_DEVICE}" "${CONDA}" run -n "${CONDA_ENV}" python pipeline_tools/run_h100_arch_sweep.py \
+  CUDA_VISIBLE_DEVICES="${GPU_DEVICE}" "${CONDA}" run -n "${CONDA_ENV}" python -m multilingual_megatron.experiments.throughput.run_h100_arch_sweep \
     --tier t1 \
     --runs dense_gpt_fair_t1 generic_moe_fair_t1 \
     --candidates h100_seq2048_gbs64_mbs32 grad_accum_fusion fusions_on h100_moe_fusions_seq2048_mbs32 \
@@ -59,7 +60,7 @@ run_container_sweep() {
   "${CONTAINER}" bash -lc '
   set -euo pipefail
   cd /local/joeldag/repos/multilingual-megatron-study
-  python pipeline_tools/check_h100_runtime.py \
+  python -m multilingual_megatron.experiments.throughput.check_h100_runtime \
     --output-csv reports/h100_runtime_gate.csv \
     --output-md reports/h100_attention_backend_audit.md
   '
@@ -69,7 +70,7 @@ run_container_sweep() {
   cd /local/joeldag/repos/multilingual-megatron-study
   export BRIDGE_RUNTIME_MODE=container
   export BRIDGE_TRAIN_PYTHON=\$(command -v python)
-  python pipeline_tools/run_h100_arch_sweep.py \
+  python -m multilingual_megatron.experiments.throughput.run_h100_arch_sweep \
     --tier t1 \
     --runs dense_gpt_fair_t1 generic_moe_fair_t1 \
     --candidates h100_attn_fused_clean_env h100_attn_auto_clean_env h100_seq2048_gbs64_mbs32 h100_moe_fusions_seq2048_mbs32 \

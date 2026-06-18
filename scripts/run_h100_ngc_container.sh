@@ -29,7 +29,7 @@ exec docker run --rm "${TTY_ARGS[@]}" \
   --volume "${REPO_ROOT}:${REPO_ROOT}" \
   --volume "${HF_HOME_HOST}:/hf-cache" \
   --volume "${TMP_HOST}:${TMP_HOST}" \
-  --env PYTHONPATH="${REPO_ROOT}:${REPO_ROOT}/external/Megatron-Bridge/src:${REPO_ROOT}/external/Megatron-Bridge/3rdparty/Megatron-LM:${REPO_ROOT}/data_prep/merlin_data_prep" \
+  --env PYTHONPATH="${REPO_ROOT}:${REPO_ROOT}/external/Megatron-Bridge/src:${REPO_ROOT}/external/Megatron-Bridge/3rdparty/Megatron-LM" \
   --env BRIDGE_RUNTIME_MODE=container \
   --env BRIDGE_TRAIN_PYTHON=/usr/bin/python \
   --env BRIDGE_PREFER_VENV_CUDA_LIBS=0 \

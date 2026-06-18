@@ -3,8 +3,13 @@ __pycache__/
 .venv/
 .mypy_cache/
 .pytest_cache/
-outputs/
+outputs/*
+!outputs/sample_data/
+!outputs/sample_data/**
 logs/
+nemo_experiments/
 *.log
 _temp_eval_script.py
 configs/generated/
+.idea/
+lm_eval

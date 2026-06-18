@@ -1,0 +1,323 @@
+{
+  "schema_version": 1,
+  "policy_id": "l200_hq_first_reasoning_stem_2026_05_29",
+  "description": "HQ-first source-selection policy for the fixed 200-language training tier. For each language, prefer native/high-quality sources and use FineWeb2 as the guaranteed fallback coverage floor.",
+  "language_map_path": "configs/language_groupings/200_languages_grouping.json",
+  "source_inventory": "configs/data_sources/source_inventory.json",
+  "fallback_source_id": "fineweb2",
+  "fallback_rule": "If a language has no accepted native/high-quality source after access, license, deduplication, and contamination gates, select available FineWeb2 train data for that language.",
+  "global_capability_sources": [
+    {
+      "source_id": "nemotron_cc_v2_1",
+      "stage": "stage1_capability_anchor",
+      "reason": "high-quality English web capability anchor"
+    },
+    {
+      "source_id": "fineweb_edu",
+      "stage": "stage1_capability_anchor",
+      "reason": "English educational web anchor"
+    },
+    {
+      "source_id": "the_stack_v2",
+      "stage": "stage2_reasoning_code_math",
+      "reason": "license-filterable code source"
+    },
+    {
+      "source_id": "nemotron_cc_code_v1",
+      "stage": "stage2_reasoning_code_math",
+      "reason": "high-quality code/web tutorial data"
+    },
+    {
+      "source_id": "nemotron_pretraining_code_v2",
+      "stage": "stage2_reasoning_code_math",
+      "reason": "code and synthetic code transformations"
+    },
+    {
+      "source_id": "nemotron_cc_math_v1",
+      "stage": "stage2_reasoning_code_math",
+      "reason": "math/STEM extraction"
+    },
+    {
+      "source_id": "nemotron_pretraining_specialized_v1",
+      "stage": "stage2_reasoning_code_math",
+      "reason": "specialized STEM/reasoning/scientific-coding synthetic data"
+    },
+    {
+      "source_id": "swallow_math_v2",
+      "stage": "stage2_reasoning_code_math",
+      "reason": "Apache-2.0 math reasoning corpus"
+    },
+    {
+      "source_id": "swallow_code_v2",
+      "stage": "stage2_reasoning_code_math",
+      "reason": "Apache-2.0 code corpus"
+    },
+    {
+      "source_id": "finemath",
+      "stage": "stage2_reasoning_code_math",
+      "reason": "open math source"
+    },
+    {
+      "source_id": "openwebmath",
+      "stage": "stage2_reasoning_code_math",
+      "reason": "open math source"
+    }
+  ],
+  "per_language_hq_sources": [
+    {
+      "source_id": "fineweb2_hq",
+      "priority": 10,
+      "category": "native_hq_web",
+      "notes": "Language-level FineWeb2-HQ mapping to current L200 IDs; Chinese and Persian are not present in this L200 set.",
+      "languages": [
+        "arb_Arab",
+        "ces_Latn",
+        "cmn_Hani",
+        "dan_Latn",
+        "deu_Latn",
+        "ell_Grek",
+        "fra_Latn",
+        "hun_Latn",
+        "ind_Latn",
+        "ita_Latn",
+        "jpn_Jpan",
+        "nld_Latn",
+        "pol_Latn",
+        "por_Latn",
+        "rus_Cyrl",
+        "spa_Latn",
+        "swe_Latn",
+        "tur_Latn",
+        "vie_Latn"
+      ]
+    },
+    {
+      "source_id": "occiglot_fineweb_v1",
+      "priority": 15,
+      "category": "native_hq_web",
+      "notes": "European HQ web supplement; deduplicate against FineWeb2/FineWeb2-HQ.",
+      "languages": [
+        "ces_Latn",
+        "deu_Latn",
+        "ell_Grek",
+        "fra_Latn",
+        "ita_Latn",
+        "nld_Latn",
+        "pol_Latn",
+        "por_Latn",
+        "slk_Latn",
+        "spa_Latn"
+      ]
+    },
+    {
+      "source_id": "arabicweb24",
+      "priority": 15,
+      "category": "native_hq_web",
+      "notes": "Conservative initial mapping to standard Arabic only; dialect IDs need LID/script audit before assignment.",
+      "languages": [
+        "arb_Arab"
+      ],
+      "candidate_related_languages": [
+        "acm_Arab",
+        "aeb_Arab",
+        "apc_Arab",
+        "ars_Arab",
+        "ary_Arab",
+        "arz_Arab"
+      ]
+    },
+    {
+      "source_id": "fineweb_edu",
+      "priority": 15,
+      "category": "native_hq_educational_web",
+      "notes": "English educational web anchor.",
+      "languages": [
+        "eng_Latn"
+      ]
+    },
+    {
+      "source_id": "nemotron_cc_v2",
+      "priority": 16,
+      "category": "native_hq_web",
+      "notes": "English HQ web anchor; gated NVIDIA terms.",
+      "languages": [
+        "eng_Latn"
+      ]
+    },
+    {
+      "source_id": "nemotron_cc_v2_1",
+      "priority": 17,
+      "category": "native_hq_web",
+      "notes": "English HQ web/synthetic/translated-to-English anchor; gated NVIDIA terms.",
+      "languages": [
+        "eng_Latn"
+      ]
+    },
+    {
+      "source_id": "dolma",
+      "priority": 25,
+      "category": "native_transparent_reference",
+      "notes": "Transparent English reference mixture.",
+      "languages": [
+        "eng_Latn"
+      ]
+    },
+    {
+      "source_id": "dclm",
+      "priority": 25,
+      "category": "native_filtered_reference",
+      "notes": "English filtering/data-selection reference source.",
+      "languages": [
+        "eng_Latn"
+      ]
+    },
+    {
+      "source_id": "swallow_math_v2",
+      "priority": 35,
+      "category": "native_math_reasoning",
+      "notes": "English math reasoning corpus; Stage 2 source.",
+      "languages": [
+        "eng_Latn"
+      ]
+    },
+    {
+      "source_id": "finemath",
+      "priority": 35,
+      "category": "native_math_reasoning",
+      "notes": "Math reasoning corpus; verify exact language metadata before assuming all samples are English.",
+      "languages": [
+        "eng_Latn"
+      ]
+    },
+    {
+      "source_id": "openwebmath",
+      "priority": 35,
+      "category": "native_math_reasoning",
+      "notes": "Open math web corpus; Stage 2 source.",
+      "languages": [
+        "eng_Latn"
+      ]
+    },
+    {
+      "source_id": "nemotron_cc_math_v1",
+      "priority": 35,
+      "category": "native_math_stem",
+      "notes": "English-heavy math/STEM source; gated NVIDIA terms.",
+      "languages": [
+        "eng_Latn"
+      ]
+    },
+    {
+      "source_id": "nemotron_pretraining_specialized_v1",
+      "priority": 35,
+      "category": "native_specialized_reasoning_stem",
+      "notes": "English-heavy specialized STEM/reasoning/scientific-coding source; gated NVIDIA terms.",
+      "languages": [
+        "eng_Latn"
+      ]
+    },
+    {
+      "source_id": "wikimedia_reference",
+      "priority": 30,
+      "category": "curated_reference_floor",
+      "notes": "Use Wikipedia/Wikibooks/Wikisource dumps when language edition size and license checks pass. Availability must be discovered per language.",
+      "coverage_mode": "discover_per_language"
+    },
+    {
+      "source_id": "hplt",
+      "priority": 40,
+      "category": "hq_multilingual_web_discovery",
+      "notes": "Use top quality bins first and keep HPLT metadata. Availability must be discovered per language.",
+      "coverage_mode": "discover_per_language"
+    },
+    {
+      "source_id": "culturax",
+      "priority": 50,
+      "category": "cleaned_multilingual_web_discovery",
+      "notes": "Supplement/cross-check for covered languages; deduplicate against FineWeb2 and HPLT.",
+      "coverage_mode": "discover_per_language"
+    },
+    {
+      "source_id": "madlad_400",
+      "priority": 60,
+      "category": "coverage_rescue_discovery",
+      "notes": "Use only after quality, license, and dedup checks.",
+      "coverage_mode": "discover_per_language"
+    },
+    {
+      "source_id": "glotcc",
+      "priority": 70,
+      "category": "coverage_rescue_discovery",
+      "notes": "Useful for L200 languages with weak FineWeb2 counts; needs GlotLID to L200 mapping.",
+      "coverage_mode": "discover_per_language"
+    },
+    {
+      "source_id": "dcad_2000",
+      "priority": 80,
+      "category": "coverage_rescue_discovery",
+      "notes": "Research candidate for weak/low-resource languages.",
+      "coverage_mode": "discover_per_language"
+    },
+    {
+      "source_id": "nemotron_sft_multilingual_v1",
+      "priority": 90,
+      "category": "post_training_multilingual_stem_math_code",
+      "notes": "Use only for Stage 4/post-training. It should not enter base pretraining.",
+      "languages": [
+        "deu_Latn",
+        "fra_Latn",
+        "ita_Latn",
+        "jpn_Jpan",
+        "spa_Latn"
+      ]
+    },
+    {
+      "source_id": "aya_collection",
+      "priority": 100,
+      "category": "post_training_multilingual_instruction",
+      "notes": "Use only for Stage 4/post-training; discover exact L200 overlap from dataset metadata.",
+      "coverage_mode": "discover_per_language"
+    },
+    {
+      "source_id": "xp3",
+      "priority": 110,
+      "category": "post_training_multilingual_instruction",
+      "notes": "Use only for Stage 4/post-training; decontaminate task/eval overlaps.",
+      "coverage_mode": "discover_per_language"
+    },
+    {
+      "source_id": "baai_cci3_hq",
+      "priority": 18,
+      "category": "native_hq_chinese_web",
+      "notes": "L201 Chinese capability-extension source; keep separate from strict L200 runs.",
+      "languages": [
+        "cmn_Hani"
+      ]
+    },
+    {
+      "source_id": "opencsg_fineweb_edu_chinese_v2_2",
+      "priority": 20,
+      "category": "native_chinese_educational_web",
+      "notes": "L201 Chinese educational/HQ web source. License terms must be checked before materialized training use.",
+      "languages": [
+        "cmn_Hani"
+      ]
+    }
+  ],
+  "required_gates_before_training": [
+    "source access and license accepted",
+    "language-script mapping verified",
+    "sample-level manual audit for low-resource languages",
+    "source-local quality metadata preserved",
+    "cross-source exact/fuzzy deduplication planned or completed",
+    "benchmark contamination exclusions applied",
+    "per-language token and document counts frozen",
+    "FineWeb2 fallback shortfalls reported explicitly"
+  ],
+  "known_non_l201_sources": [
+    {
+      "source_id": "map_matrix",
+      "reason": "English/Chinese source; useful as global capability/reference data, but it remains a research candidate rather than an accepted L201 source."
+    }
+  ]
+}

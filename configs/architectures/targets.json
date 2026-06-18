@@ -10,6 +10,16 @@
       "notes": "From-scratch Qwen3-0.6B dense architecture using the Qwen3 tokenizer."
     },
     {
+      "id": "glm_dense_proxy",
+      "family": "glm_dense",
+      "status": "planned_proxy",
+      "profile": "bridge_arch_smoke_local",
+      "run_id": "glm_dense_proxy",
+      "recipe": "glm_dense_scale_100m_pretrain_config",
+      "inspired_by": "GLM dense language-model conventions",
+      "notes": "First GLM bring-up target for the scaling harness. This is a dense GLM-style proxy with RMSNorm, SwiGLU, QK layernorm, untied output embeddings, and GLM vocabulary sizing; GLM MoE/DSA variants should be added only after dense smoke passes."
+    },
+    {
       "id": "qwen3_30b_a3b_moe_proxy",
       "family": "qwen3_moe",
       "status": "smoke_enabled_proxy",

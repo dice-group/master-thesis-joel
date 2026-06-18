@@ -20,8 +20,9 @@ It intentionally keeps experiment code separate from the upstream-oriented
 Megatron Bridge fork:
 
 - `external/Megatron-Bridge/` is the training engine submodule.
-- `data_prep/merlin_data_prep/` is the scalable tokenization helper submodule.
-- `pipeline/` and `pipeline_tools/` are copied/adapted from `moe-study`.
+- `src/multilingual_megatron/pipeline/` contains the packaged pipeline and
+  stage-owned sampling, tokenization, training, evaluation, and summary
+  helpers copied/adapted from `moe-study`.
 
 ## Research Intent
 
@@ -84,24 +85,46 @@ bin/idx prefixes -> Megatron Bridge pretraining recipe -> training artifacts
 - Patch Bridge only when a change genuinely belongs in the reusable training
   framework.
 - Keep cluster/account/local paths in profiles, not hard-coded in Python.
-- Run `python -m pipeline.run`, not `python pipeline/run.py`.
+- Run `PYTHONPATH=src:. python -m multilingual_megatron.pipeline`, or
+  `mms-pipeline` after editable installation.
 - Keep study-specific recipes, profile wiring, and comparison logic in this
   orchestration repo when possible.
 - Do not add LLaMA-Factory or PEFT/LoRA assumptions back into the default path.
+- Follow `docs/engineering_contract.md` when deciding whether a change belongs
+  in core pipeline code, a stage package, or the experiment layer.
+
+## Review guidelines
+
+Codex PR reviews should focus on modularity, maintainability, cleanliness, and
+agent-friendly engineering. CI/CD owns deterministic correctness checks; reviews
+should catch design and hygiene issues that make the pipeline harder to evolve.
+
+- Flag unclear stage ownership, duplicated orchestration logic, or behavior
+  hidden in generic helpers when it belongs in a stage-owned module.
+- Flag obsolete pipeline artifacts, root-level clutter, generated outputs,
+  stale adapter/LoRA assumptions, or unnecessary tool/script sprawl.
+- Flag hard-coded cluster paths, accounts, local directories, or runtime
+  assumptions that should live in profiles or documented environment settings.
+- Flag changes that weaken manifest-based handoff, artifact lineage,
+  multilingual sampling/tokenization auditability, or repo minimality.
+- Flag unexpected changes under `external/`, submodules, `outputs/`, caches, or
+  generated assets unless the PR clearly explains why they are versioned.
+- For pipeline behavior, config, stage-contract, or smoke-run changes, flag
+  missing relevant test, dry-run, or CI evidence.
 
 ## Current Smoke Profile
 
 The first local smoke profile is:
 
 ```bash
-python -m pipeline.run \
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
   --config configs/pipeline \
   --profile bridge_smoke_local \
   --start-at tokenize \
   --stop-after summary
 ```
 
-It uses the four-language fixture under `sample_data/fixtures/`, converts it to
+It uses the four-language fixture under `outputs/sample_data/fixtures/`, converts it to
 Megatron GPT `bin/idx` prefixes, and launches a tiny
 `vanilla_gpt_pretrain_config` Bridge run.
 
@@ -110,9 +133,8 @@ Megatron GPT `bin/idx` prefixes, and launches a tiny
 - `tokenization.backend = "megatron_gpt"` writes
   `megatron_data_manifest.json`; the Bridge train wrapper consumes this file as
   `dataset.blend`.
-- `training.backend = "megatron_bridge"` calls
-  `pipeline_tools/run_megatron_bridge_training.py`, which executes
-  `external/Megatron-Bridge/scripts/training/run_recipe.py`.
+- `training.backend = "megatron_bridge"` calls the packaged
+  `multilingual_megatron.pipeline.backends.megatron_bridge` training runner.
 - Legacy LLaMA-Factory adapter-training profiles and checks are intentionally
   removed from the orchestration layer.
 
@@ -122,14 +144,14 @@ Use the cross-project research vault for durable notes that should survive
 individual agent sessions:
 
 ```text
-/local/joeldag/repos/research-vault
+external/research/research-vault
 ```
 
 After meaningful research, corpus-planning, debugging, experiment-design, or
 run-analysis work, write a compact session summary to:
 
 ```text
-/local/joeldag/repos/research-vault/000 Inbox/Agent Sessions/
+external/research/research-vault/000 Inbox/Agent Sessions/
 ```
 
 Prefer summaries over full transcripts. Include the repo path, task, decisions,

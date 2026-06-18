@@ -3,7 +3,7 @@
     "extends": "bridge_arch_fair_t1_tokenizer_2b_fineweb200_h100_local",
     "output_root": "outputs/pipeline_runs/bridge_arch_fair_t15_tokenizer_12b_fineweb200_otus",
     "logs_dir": "outputs/pipeline_runs/bridge_arch_fair_t15_tokenizer_12b_fineweb200_otus/logs",
-    "language_map_path": "configs/pg_language_groupings/200_languages_grouping.json",
+    "language_map_path": "configs/language_groupings/200_languages_grouping.json",
     "run_naming": {
       "experiment_tag": "bridge-fair-t15-fineweb200-12b-otus",
       "language_count_hint": 200
@@ -101,7 +101,7 @@
       "enabled": true,
       "output_dir": "outputs/pipeline_runs/bridge_arch_fair_t15_tokenizer_12b_fineweb200_otus/sampled",
       "source_type": "fineweb_datatrove",
-      "availability_csv": "data_prep/base_data/fineweb2-language-distribution.csv",
+      "availability_csv": "configs/data_sources/fineweb2-language-distribution.csv",
       "languages": [],
       "max_languages": 0,
       "target_docs_per_language": 100000,
@@ -175,6 +175,20 @@
             "<|endoftext|>",
             "<|im_start|>",
             "<|im_end|>"
+          ]
+        },
+        {
+          "id": "glm_dense_bpe_t15",
+          "family": "glm_like_byte_bpe",
+          "mode": "train_bpe",
+          "pre_tokenizer": "byte_level",
+          "vocab_size": 128000,
+          "model_vocab_size": 128000,
+          "special_tokens": [
+            "<|endoftext|>",
+            "<|system|>",
+            "<|user|>",
+            "<|assistant|>"
           ]
         },
         {
@@ -321,6 +335,16 @@
           }
         },
         {
+          "id": "glm_dense_fair_t15",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "glm_dense_fair_t15_pretrain_config",
+          "tokenizer_id": "glm_dense_bpe_t15",
+          "train": {
+            "micro_batch_size": 2
+          }
+        },
+        {
           "id": "qwen3_30b_a3b_moe_fair_t15",
           "kind": "megatron_bridge",
           "backend": "megatron_bridge",
@@ -366,6 +390,13 @@
           "kind": "megatron_bridge",
           "backend": "megatron_bridge",
           "recipe": "deepseek_v3_mla_moe_mtp_fair_t15_pretrain_config",
+          "tokenizer_id": "deepseek_v3_bpe_t15"
+        },
+        {
+          "id": "deepseek_v3_mla_moe_fair_t15",
+          "kind": "megatron_bridge",
+          "backend": "megatron_bridge",
+          "recipe": "deepseek_v3_mla_moe_fair_t15_pretrain_config",
           "tokenizer_id": "deepseek_v3_bpe_t15"
         }
       ]
@@ -432,6 +463,12 @@
           }
         },
         {
+          "id": "glm_dense_fair_t15",
+          "train": {
+            "micro_batch_size": 1
+          }
+        },
+        {
           "id": "qwen3_30b_a3b_moe_fair_t15",
           "train": {
             "micro_batch_size": 1
@@ -463,6 +500,12 @@
         },
         {
           "id": "deepseek_v3_mla_moe_mtp_fair_t15",
+          "train": {
+            "micro_batch_size": 1
+          }
+        },
+        {
+          "id": "deepseek_v3_mla_moe_fair_t15",
           "train": {
             "micro_batch_size": 1
           }
