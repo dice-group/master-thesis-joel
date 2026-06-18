@@ -159,6 +159,15 @@ def _blend_value(manifest: dict) -> list[object]:
     return [prefixes, None]
 
 
+def _extra_override_value(overrides: list[str], key: str) -> str | None:
+    prefix = f"{key}="
+    for item in reversed(overrides):
+        text = str(item).strip()
+        if text.startswith(prefix):
+            return text[len(prefix) :].strip()
+    return None
+
+
 def _node_rank_arg() -> str:
     return "${SLURM_NODEID:-${SLURM_PROCID:-0}}"
 
@@ -447,6 +456,9 @@ def main() -> int:
             "dataset.blend": _blend_value(manifest),
             "dataset.path_to_cache": str(output_dir / "dataset_cache"),
         }
+        cache_override = _extra_override_value(args.extra_override, "dataset.path_to_cache")
+        if cache_override:
+            json_overrides["dataset.path_to_cache"] = cache_override
         tokenizer_type = str(manifest.get("tokenizer_type", "")).strip()
         tokenizer_model = str(manifest.get("tokenizer_model", "")).strip()
         if tokenizer_type:

@@ -74,6 +74,7 @@ from megatron.core.transformer.enums import AttnMaskType
 from megatron.core.transformer.identity_op import IdentityOp
 from megatron.core.transformer.mlp import MLP, MLPSubmodules
 from megatron.core.transformer.multi_latent_attention import (
+    FusedMLASelfAttention,
     MLASelfAttention,
     MLASelfAttentionSubmodules,
 )
@@ -92,6 +93,7 @@ from megatron.bridge.models.mla_provider import MLAModelProvider
 from megatron.bridge.models import gpt_provider as bridge_gpt_provider
 from megatron.bridge.recipes.gpt.vanilla_gpt import vanilla_gpt_pretrain_config
 from megatron.bridge.training.config import ConfigContainer
+from megatron.bridge.training.mixed_precision import bf16_mixed, get_mixed_precision_config, register
 
 from .scaling_registry import (
     ARCHITECTURE_FAMILIES,
@@ -99,6 +101,29 @@ from .scaling_registry import (
     recipe_name as _scaling_recipe_name,
     scale_spec as _scaling_scale_spec,
 )
+
+
+@register
+def study_bf16_mixed_bf16_grad_reduce():
+    cfg = bf16_mixed()
+    cfg.grad_reduce_in_fp32 = False
+    return cfg
+
+
+@register
+def study_bf16_with_fp8_current_scaling_bf16_grad_reduce_mixed():
+    cfg = get_mixed_precision_config("bf16_with_fp8_current_scaling_mixed")
+    cfg.grad_reduce_in_fp32 = False
+    cfg.fp8_param_gather = True
+    return cfg
+
+
+@register
+def study_nemotron_h_bf16_with_fp8_current_scaling_bf16_grad_reduce_mixed():
+    cfg = get_mixed_precision_config("nemotron_h_bf16_with_fp8_current_scaling_mixed")
+    cfg.grad_reduce_in_fp32 = False
+    cfg.fp8_param_gather = True
+    return cfg
 
 
 FAIR_TIER_SPECS = {
@@ -920,6 +945,38 @@ def _mla_layer_spec_for_backend(config: ConfigContainer, backend) -> ModuleSpec:
         num_experts=config.num_moe_experts,
         moe_grouped_gemm=config.moe_grouped_gemm,
     )
+    if getattr(config, "mla_down_proj_fusion", False):
+        fuse_input_layernorm = backend.column_parallel_layer_norm_linear() is not None
+        input_layernorm = IdentityOp if fuse_input_layernorm else layer_norm
+        down_proj_linear = (
+            backend.column_parallel_layer_norm_linear()
+            if fuse_input_layernorm
+            else backend.column_parallel_linear()
+        )
+        return ModuleSpec(
+            module=TransformerLayer,
+            submodules=TransformerLayerSubmodules(
+                input_layernorm=input_layernorm,
+                self_attention=ModuleSpec(
+                    module=FusedMLASelfAttention,
+                    params={"attn_mask_type": AttnMaskType.causal},
+                    submodules=MLASelfAttentionSubmodules(
+                        linear_q_proj=backend.column_parallel_linear(),
+                        linear_qkv_down_proj=down_proj_linear,
+                        linear_q_up_proj=backend.column_parallel_linear(),
+                        linear_kv_up_proj=backend.column_parallel_linear(),
+                        core_attention=backend.core_attention(),
+                        linear_proj=backend.row_parallel_linear(),
+                        q_layernorm=IdentityOp,
+                        kv_layernorm=IdentityOp,
+                    ),
+                ),
+                self_attn_bda=get_bias_dropout_add,
+                pre_mlp_layernorm=layer_norm,
+                mlp=mlp,
+                mlp_bda=get_bias_dropout_add,
+            ),
+        )
     return ModuleSpec(
         module=TransformerLayer,
         submodules=TransformerLayerSubmodules(

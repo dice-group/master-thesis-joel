@@ -43,7 +43,7 @@ def _pipeline_env() -> dict[str, str]:
 
 
 FAILURE_PATTERNS = [
-    ("cuda_launch", re.compile(r"Megatron requires CUDA|cuda_available[\"']?\s*:\s*false|cuda_device_count[\"']?\s*:\s*0", re.IGNORECASE)),
+    ("cuda_launch", re.compile(r"Megatron requires CUDA|cuda_available[\"']?\s*:\s*false|cuda_device_count[\"']?\s*:\s*0|Driver/library version mismatch", re.IGNORECASE)),
     ("invalid_parallelism", re.compile(r"num_moe_experts.*must be divisible|expert.*parallel.*size.*not.*divide|experts.*not divisible by.*ranks|expert_model_parallel_size.*invalid|virtual_pipeline_model_parallel_size must be specified", re.IGNORECASE)),
     ("triton_cache", re.compile(r"FileNotFoundError.*(?:\.triton/cache|triton_cache)|_permute_kernel\.json|TRITON_CACHE_DIR", re.IGNORECASE)),
     ("nccl", re.compile(r"NCCL error|NCCL WARN|DistBackendError|NCCL_ERROR|ncclInternalError|ncclInvalidArgument", re.IGNORECASE)),
@@ -78,13 +78,16 @@ class ProbeRow:
     global_batch_size: int
     micro_batch_size: int
     train_iters: int
+    token_budget_tokens: int
     warmup_iters: int
     log_interval: int
+    save_interval: int
     eval_interval: int
     eval_iters: int
     seq_length: int
     time_limit: str
     run_id: str
+    tokenizer_id: str
     extra_overrides: tuple[str, ...]
     extra_env: tuple[tuple[str, str | None], ...]
     extra_sbatch_flags: tuple[str, ...]
@@ -93,6 +96,8 @@ class ProbeRow:
     nsys_profile: bool
     nsys_output_dir: str
     nsys_trace: tuple[str, ...]
+    nsys_capture_range: str
+    nsys_capture_range_end: str
     nsys_extra_args: tuple[str, ...]
     batch_autotune_group: str = ""
     batch_autotune_kind: str = ""
@@ -432,17 +437,39 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                                 f"Invalid expert parallelism for {family} {scale_label} on {num_gpus} GPUs: "
                                 f"num_experts={num_experts} is not divisible by ep={parallel['ep']}"
                             )
-                        train_iters = int(variant.get("train_iters", stage_cfg.get("train_iters", defaults.get("train_iters", 50))))
-                        warmup_iters = int(variant.get("warmup_iters", stage_cfg.get("warmup_iters", defaults.get("warmup_iters", 10))))
-                        log_interval = int(variant.get("log_interval", stage_cfg.get("log_interval", defaults.get("log_interval", 5))))
-                        eval_interval = int(variant.get("eval_interval", stage_cfg.get("eval_interval", train_iters)))
-                        eval_iters = int(variant.get("eval_iters", stage_cfg.get("eval_iters", 0)))
                         seq_length = int(variant.get("seq_length", stage_cfg.get("seq_length", defaults.get("seq_length", 4096))))
                         global_batch_size = int(variant.get("global_batch_size", stage_cfg.get("global_batch_size", defaults.get("global_batch_size", 32))))
                         micro_batch_size = int(variant.get("micro_batch_size", _micro_batch(matrix, family, scale_label, num_gpus, stage_cfg)))
+                        token_budget_tokens = int(
+                            variant.get(
+                                "token_budget_tokens",
+                                stage_cfg.get("token_budget_tokens", defaults.get("token_budget_tokens", 0)),
+                            )
+                            or 0
+                        )
+                        if token_budget_tokens > 0:
+                            train_iters = max(1, math.ceil(token_budget_tokens / max(1, global_batch_size * seq_length)))
+                        else:
+                            train_iters = int(variant.get("train_iters", stage_cfg.get("train_iters", defaults.get("train_iters", 50))))
+                        warmup_iters = int(variant.get("warmup_iters", stage_cfg.get("warmup_iters", defaults.get("warmup_iters", 10))))
+                        log_interval = int(variant.get("log_interval", stage_cfg.get("log_interval", defaults.get("log_interval", 5))))
+                        save_interval = int(variant.get("save_interval", stage_cfg.get("save_interval", defaults.get("save_interval", 0))))
+                        eval_interval = int(variant.get("eval_interval", stage_cfg.get("eval_interval", train_iters)))
+                        eval_iters = int(variant.get("eval_iters", stage_cfg.get("eval_iters", 0)))
                         row_run_id = scaling_run_id(family, scale_label, num_gpus)
                         if label:
                             row_run_id = f"{row_run_id}_{label}"
+                        tokenizer_by_family: dict[str, Any] = {}
+                        if isinstance(matrix.get("tokenizer_id_by_family", {}), dict):
+                            tokenizer_by_family.update(matrix["tokenizer_id_by_family"])
+                        if isinstance(stage_cfg.get("tokenizer_id_by_family", {}), dict):
+                            tokenizer_by_family.update(stage_cfg["tokenizer_id_by_family"])
+                        tokenizer_id = str(
+                            variant.get(
+                                "tokenizer_id",
+                                tokenizer_by_family.get(family, ARCHITECTURE_FAMILIES[family]["tokenizer_id"]),
+                            )
+                        ).strip()
                         launch_cfg = {}
                         for source in (defaults.get("launch", {}), stage_cfg.get("launch", {}), variant.get("launch", {})):
                             if isinstance(source, dict):
@@ -479,13 +506,16 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                                 global_batch_size=global_batch_size,
                                 micro_batch_size=max(1, micro_batch_size),
                                 train_iters=train_iters,
+                                token_budget_tokens=token_budget_tokens,
                                 warmup_iters=warmup_iters,
                                 log_interval=log_interval,
+                                save_interval=save_interval,
                                 eval_interval=eval_interval,
                                 eval_iters=eval_iters,
                                 seq_length=seq_length,
                                 time_limit=str(variant.get("time", stage_cfg.get("time", defaults.get("time", "01:00:00")))),
                                 run_id=row_run_id,
+                                tokenizer_id=tokenizer_id,
                                 extra_overrides=tuple(str(item) for item in variant.get("overrides", []) if str(item).strip()),
                                 extra_env=tuple(env_items.items()),
                                 extra_sbatch_flags=tuple(extra_sbatch_flags),
@@ -494,6 +524,8 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                                 nsys_profile=bool(launch_cfg.get("nsys_profile", False)),
                                 nsys_output_dir=str(launch_cfg.get("nsys_output_dir", "")).strip(),
                                 nsys_trace=tuple(str(item) for item in _as_list(launch_cfg.get("nsys_trace", [])) if str(item).strip()),
+                                nsys_capture_range=str(launch_cfg.get("nsys_capture_range", "")).strip(),
+                                nsys_capture_range_end=str(launch_cfg.get("nsys_capture_range_end", "")).strip(),
                                 nsys_extra_args=tuple(str(item) for item in _as_list(launch_cfg.get("nsys_extra_args", [])) if str(item).strip()),
                                 batch_autotune_group=str(variant.get("_batch_autotune_group", "")).strip(),
                                 batch_autotune_kind=str(variant.get("_batch_autotune_kind", "")).strip(),
@@ -517,6 +549,20 @@ def _stage_output_dir(profile: dict[str, Any], key: str, fallback: str) -> str:
     if isinstance(value, dict) and str(value.get("output_dir", "")).strip():
         return str(value["output_dir"])
     return fallback
+
+
+def _external_artifacts(matrix: dict[str, Any], stage_cfg: dict[str, Any] | None = None) -> dict[str, str]:
+    raw = matrix.get("external_artifacts", {})
+    artifacts = {str(key): str(value) for key, value in raw.items() if str(value).strip()} if isinstance(raw, dict) else {}
+    if stage_cfg is not None:
+        stage_raw = stage_cfg.get("external_artifacts", {})
+        if isinstance(stage_raw, dict):
+            artifacts.update({str(key): str(value) for key, value in stage_raw.items() if str(value).strip()})
+    return artifacts
+
+
+def _matrix_output_dir(matrix: dict[str, Any], key: str, stage_cfg: dict[str, Any] | None = None) -> str:
+    return _external_artifacts(matrix, stage_cfg).get(key, "").strip()
 
 
 def _base_training_overrides(profile: dict[str, Any]) -> list[str]:
@@ -600,10 +646,7 @@ def _materialize_config(
     profile_name = f"scaling_{row.stage}_{row.family}_{row.scale_label}_g{row.num_gpus}"
     metadata = _metadata_with_row_experts(as_metadata_row(row.family, row.scale_label), row.num_experts)
     family_cfg = ARCHITECTURE_FAMILIES[row.family]
-    tokenizer_by_family = matrix.get("tokenizer_id_by_family", {})
-    tokenizer_id = str(family_cfg["tokenizer_id"])
-    if isinstance(tokenizer_by_family, dict):
-        tokenizer_id = str(tokenizer_by_family.get(row.family, tokenizer_id))
+    tokenizer_id = row.tokenizer_id or str(family_cfg["tokenizer_id"])
     runtime_env = {}
     defaults = matrix.get("defaults", {}) if isinstance(matrix.get("defaults", {}), dict) else {}
     _apply_env_overrides(runtime_env, defaults.get("env", {}))
@@ -643,6 +686,8 @@ def _materialize_config(
     ) and not _has_override_key(training_overrides, "model.sequence_parallel"):
         parallel_overrides.append("model.sequence_parallel=true")
     training_overrides.extend(parallel_overrides)
+    if row.save_interval <= 0 and not _has_override_key(training_overrides, "checkpoint.save_interval"):
+        training_overrides.append("checkpoint.save_interval=0")
 
     run_cfg = {
         "id": row.run_id,
@@ -660,13 +705,16 @@ def _materialize_config(
         "executor": _resource_override(base_profile, row),
         "runtime": {"env": runtime_env},
         "sample": {
-            "output_dir": _stage_output_dir(base_profile, "sample", str(row_root / "sampled")),
+            "output_dir": _matrix_output_dir(matrix, "sample_output_dir", stage_cfg)
+            or _stage_output_dir(base_profile, "sample", str(row_root / "sampled")),
         },
         "tokenizer_training": {
-            "output_dir": _stage_output_dir(base_profile, "tokenizer_training", str(row_root / "tokenizers")),
+            "output_dir": _matrix_output_dir(matrix, "tokenizer_training_output_dir", stage_cfg)
+            or _stage_output_dir(base_profile, "tokenizer_training", str(row_root / "tokenizers")),
         },
         "tokenization": {
-            "output_dir": _stage_output_dir(base_profile, "tokenization", str(row_root / "tokenized_megatron")),
+            "output_dir": _matrix_output_dir(matrix, "tokenization_output_dir", stage_cfg)
+            or _stage_output_dir(base_profile, "tokenization", str(row_root / "tokenized_megatron")),
         },
         "training": {
             "output_dir": str(row_root / "runs"),
@@ -678,7 +726,7 @@ def _materialize_config(
                 "global_batch_size": row.global_batch_size,
                 "micro_batch_size": row.micro_batch_size,
                 "log_interval": row.log_interval,
-                "token_budget_tokens": "",
+                "token_budget_tokens": row.token_budget_tokens or "",
             },
             "eval": {
                 "eval_interval": row.eval_interval,
@@ -691,6 +739,8 @@ def _materialize_config(
                 "nsys_profile": row.nsys_profile,
                 "nsys_output_dir": _render_row_template(row.nsys_output_dir, row_root=row_root),
                 "nsys_trace": list(row.nsys_trace),
+                "nsys_capture_range": row.nsys_capture_range,
+                "nsys_capture_range_end": row.nsys_capture_range_end,
                 "nsys_extra_args": list(row.nsys_extra_args),
             },
             "runs": [run_cfg],
@@ -816,8 +866,6 @@ def _summarize(row: ProbeRow, row_root: Path, matrix: dict[str, Any]) -> dict[st
 
 
 def _classify_failure(row_root: Path, exit_code: int, metrics: dict[str, str]) -> str:
-    if exit_code == 0 and metrics:
-        return "ok"
     text_parts: list[str] = []
     for path in row_root.glob("**/*.log"):
         try:
@@ -833,6 +881,8 @@ def _classify_failure(row_root: Path, exit_code: int, metrics: dict[str, str]) -
     for label, pattern in FAILURE_PATTERNS:
         if pattern.search(text):
             return label
+    if exit_code == 0 and metrics:
+        return "ok"
     if exit_code == 0:
         return "no_metrics"
     return "failed"
@@ -853,6 +903,7 @@ def _write_result(
     result: dict[str, Any] = {
         **metadata,
         "run_id": row.run_id,
+        "tokenizer_id": row.tokenizer_id,
         "hardware": _hardware_label(matrix),
         "peak_tflops_per_gpu": _peak_tflops_per_gpu(matrix),
         "stage": row.stage,
@@ -872,7 +923,9 @@ def _write_result(
         "global_batch_size": row.global_batch_size,
         "micro_batch_size": row.micro_batch_size,
         "train_iters": row.train_iters,
+        "token_budget_tokens": row.token_budget_tokens,
         "warmup_iters": row.warmup_iters,
+        "save_interval": row.save_interval,
         "seq_length": row.seq_length,
         "batch_autotune_group": row.batch_autotune_group,
         "batch_autotune_kind": row.batch_autotune_kind,
