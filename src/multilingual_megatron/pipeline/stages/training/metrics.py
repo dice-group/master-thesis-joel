@@ -18,6 +18,12 @@ MEM_RE = re.compile(
 )
 MFU_RE = re.compile(r"GPU utilization:\s*(?P<mfu>[0-9.]+)MODEL_TFLOP/s/GPU")
 ITER_MFU_RE = re.compile(r"throughput per GPU \(TFLOP/s/GPU\):\s*(?P<mfu>[0-9.]+)")
+DROP_LINE_RE = re.compile(
+    r"\[moe_token_drop\].*?"
+    r"dropped_assignment_rate:\s*(?P<drop_rate>[0-9.]+).*?"
+    r"tokens_with_zero_kept_experts:\s*(?P<zero_kept>[0-9.]+)",
+    re.IGNORECASE,
+)
 
 
 def gpu_csv_for_log(path: Path) -> Path:
@@ -66,12 +72,26 @@ def gpu_metrics_for_log(path: Path) -> dict[str, float | str]:
     return metrics
 
 
+def _percentile(values: list[float], percentile: float) -> float:
+    if not values:
+        return 0.0
+    if len(values) == 1:
+        return values[0]
+    ordered = sorted(values)
+    rank = (len(ordered) - 1) * percentile
+    lower = int(rank)
+    upper = min(lower + 1, len(ordered) - 1)
+    weight = rank - lower
+    return ordered[lower] * (1.0 - weight) + ordered[upper] * weight
+
+
 def parse_training_log_metrics(
     path: Path,
     *,
     seq_length: int,
     warmup_iters: int,
     peak_tflops_per_gpu: float = 0.0,
+    window_size: int = 0,
 ) -> dict[str, Any]:
     values: list[float] = []
     batch_sizes: list[int] = []
@@ -80,11 +100,19 @@ def parse_training_log_metrics(
     mfu_values: list[float] = []
     iteration = 0
     pending_mfu: float | None = None
+    max_drop_rate = 0.0
+    max_zero_kept = 0.0
+    drop_line_count = 0
 
     if not path.exists():
         return {}
 
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        drop_match = DROP_LINE_RE.search(line)
+        if drop_match:
+            drop_line_count += 1
+            max_drop_rate = max(max_drop_rate, float(drop_match.group("drop_rate")))
+            max_zero_kept = max(max_zero_kept, float(drop_match.group("zero_kept")))
         mfu_match = MFU_RE.search(line)
         if mfu_match:
             pending_mfu = float(mfu_match.group("mfu"))
@@ -112,9 +140,18 @@ def parse_training_log_metrics(
             )
 
     metrics: dict[str, Any] = {}
+    if window_size > 0 and len(values) > window_size:
+        values = values[-window_size:]
+        batch_sizes = batch_sizes[-window_size:]
+        if mfu_values:
+            mfu_values = mfu_values[-window_size:]
     if values:
         mean_ms = statistics.mean(values)
         median_ms = statistics.median(values)
+        p90_ms = _percentile(values, 0.90)
+        p99_ms = _percentile(values, 0.99)
+        step_std_ms = statistics.pstdev(values) if len(values) > 1 else 0.0
+        step_cv_pct = (100.0 * step_std_ms / mean_ms) if mean_ms > 0 else 0.0
         global_batch_size = batch_sizes[-1]
         mean_tokens_per_second = global_batch_size * seq_length / (mean_ms / 1000.0)
         median_tokens_per_second = global_batch_size * seq_length / (median_ms / 1000.0)
@@ -131,6 +168,10 @@ def parse_training_log_metrics(
                 "global_batch_size": int(global_batch_size),
                 "mean_step_ms": round(mean_ms, 3),
                 "median_step_ms": round(median_ms, 3),
+                "p90_step_ms": round(p90_ms, 3),
+                "p99_step_ms": round(p99_ms, 3),
+                "step_std_ms": round(step_std_ms, 3),
+                "step_time_cv_pct": round(step_cv_pct, 3),
                 "mean_tokens_per_second": round(mean_tokens_per_second, 2),
                 "median_tokens_per_second": round(median_tokens_per_second, 2),
                 "mean_model_tflops_per_gpu": round(mean_mfu, 2) if mean_mfu is not None else "",
@@ -141,5 +182,9 @@ def parse_training_log_metrics(
         metrics["max_allocated_gb"] = round(max_allocated_gb, 3)
     if max_reserved_gb is not None:
         metrics["max_reserved_gb"] = round(max_reserved_gb, 3)
+    if drop_line_count:
+        metrics["drop_metric_lines"] = drop_line_count
+        metrics["max_dropped_assignment_rate"] = round(max_drop_rate, 6)
+        metrics["max_tokens_with_zero_kept_experts"] = round(max_zero_kept, 3)
     metrics.update(gpu_metrics_for_log(path))
     return metrics

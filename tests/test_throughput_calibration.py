@@ -30,6 +30,8 @@ class ThroughputCalibrationTest(unittest.TestCase):
                         "mem-max-allocated-gigabytes: 3.5 | mem-max-reserved-gigabytes: 4.5",
                         "iteration 2/ 2 | elapsed time per iteration (ms): 2000.0 | "
                         "throughput per GPU (TFLOP/s/GPU): 24.0 | global batch size: 4",
+                        "[moe_token_drop] iteration: 2 | dropped_assignment_rate: 0.000000 | "
+                        "tokens_with_zero_kept_experts: 0 | routed_tokens: 8192",
                     ]
                 ),
                 encoding="utf-8",
@@ -54,9 +56,45 @@ class ThroughputCalibrationTest(unittest.TestCase):
 
         self.assertEqual(metrics["steps_counted"], 2)
         self.assertEqual(metrics["median_step_ms"], 1500.0)
+        self.assertEqual(metrics["p90_step_ms"], 1900.0)
+        self.assertEqual(metrics["p99_step_ms"], 1990.0)
+        self.assertEqual(metrics["step_time_cv_pct"], 33.333)
         self.assertEqual(metrics["mean_model_tflops_per_gpu"], 18.0)
         self.assertEqual(metrics["max_reserved_gb"], 4.5)
         self.assertEqual(metrics["max_vram_used_pct"], 50.0)
+        self.assertEqual(metrics["drop_metric_lines"], 1)
+        self.assertEqual(metrics["max_dropped_assignment_rate"], 0.0)
+        self.assertEqual(metrics["max_tokens_with_zero_kept_experts"], 0.0)
+
+    def test_training_metrics_can_use_final_window(self) -> None:
+        from multilingual_megatron.pipeline.stages.training.metrics import parse_training_log_metrics
+
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = Path(tmp) / "train.slurm.log"
+            log_path.write_text(
+                "\n".join(
+                    [
+                        "iteration 1/ 4 | elapsed time per iteration (ms): 4000.0 | throughput per GPU (TFLOP/s/GPU): 10.0 | global batch size: 4",
+                        "iteration 2/ 4 | elapsed time per iteration (ms): 3000.0 | throughput per GPU (TFLOP/s/GPU): 20.0 | global batch size: 4",
+                        "iteration 3/ 4 | elapsed time per iteration (ms): 1000.0 | throughput per GPU (TFLOP/s/GPU): 30.0 | global batch size: 4",
+                        "iteration 4/ 4 | elapsed time per iteration (ms): 1000.0 | throughput per GPU (TFLOP/s/GPU): 30.0 | global batch size: 4",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            metrics = parse_training_log_metrics(
+                log_path,
+                seq_length=2048,
+                warmup_iters=0,
+                peak_tflops_per_gpu=100.0,
+                window_size=2,
+            )
+
+        self.assertEqual(metrics["steps_counted"], 2)
+        self.assertEqual(metrics["median_step_ms"], 1000.0)
+        self.assertEqual(metrics["step_time_cv_pct"], 0.0)
+        self.assertEqual(metrics["mean_mfu_pct_of_peak"], 30.0)
 
     def test_batch_autotune_selection_prefers_largest_near_best_mbs(self) -> None:
         from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import (

@@ -56,6 +56,7 @@ FAILURE_PATTERNS = [
     ("attention_backend", re.compile(r"No dot product attention backend is available", re.IGNORECASE)),
     ("config_error", re.compile(r"ConfigAttributeError|ValidationError|ValueError|KeyError", re.IGNORECASE)),
     ("timeout", re.compile(r"TIMEOUT|DUE TO TIME LIMIT", re.IGNORECASE)),
+    ("cancelled", re.compile(r"\bCANCELLED\b|\[SLURM_SIGNAL\]|SignalException: Process .* got signal", re.IGNORECASE)),
 ]
 SLURM_END_RE = re.compile(r"\[SLURM_END\].*?exit_code=(?P<exit>\d+)")
 
@@ -100,6 +101,7 @@ class ProbeRow:
     nsys_output_dir: str
     nsys_trace: tuple[str, ...]
     nsys_extra_args: tuple[str, ...]
+    throughput_window_size: int = 0
     batch_autotune_group: str = ""
     batch_autotune_kind: str = ""
     batch_autotune_target_mfu_pct: float = 0.0
@@ -647,6 +649,13 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                         for source in (variant.get("env", {}),):
                             if isinstance(source, dict):
                                 env_items.update({str(k): None if v is None else str(v) for k, v in source.items()})
+                        throughput_window_size = 0
+                        for source in (defaults.get("env", {}), stage_cfg.get("env", {}), variant.get("env", {})):
+                            if isinstance(source, dict) and source.get("BRIDGE_THROUGHPUT_WINDOW_SIZE") not in (None, ""):
+                                try:
+                                    throughput_window_size = int(str(source.get("BRIDGE_THROUGHPUT_WINDOW_SIZE")).strip())
+                                except ValueError:
+                                    throughput_window_size = 0
                         extra_sbatch_flags: list[str] = []
                         for source in (
                             defaults.get("extra_sbatch_flags", []),
@@ -698,6 +707,7 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                                 nsys_output_dir=str(launch_cfg.get("nsys_output_dir", "")).strip(),
                                 nsys_trace=tuple(str(item) for item in _as_list(launch_cfg.get("nsys_trace", [])) if str(item).strip()),
                                 nsys_extra_args=tuple(str(item) for item in _as_list(launch_cfg.get("nsys_extra_args", [])) if str(item).strip()),
+                                throughput_window_size=throughput_window_size,
                                 batch_autotune_group=str(variant.get("_batch_autotune_group", "")).strip(),
                                 batch_autotune_kind=str(variant.get("_batch_autotune_kind", "")).strip(),
                                 batch_autotune_target_mfu_pct=float(variant.get("_batch_autotune_target_mfu_pct", 0.0) or 0.0),
@@ -871,8 +881,8 @@ def _materialize_config(
     tokenizer_id = str(tokenizer_by_family.get(row.family, tokenizer_id))
     runtime_env = {}
     defaults = matrix.get("defaults", {}) if isinstance(matrix.get("defaults", {}), dict) else {}
-    _apply_env_overrides(runtime_env, defaults.get("env", {}))
-    _apply_env_overrides(runtime_env, stage_cfg.get("env", {}))
+    _apply_env_overrides(runtime_env, defaults.get("env", {}), row_root=row_root)
+    _apply_env_overrides(runtime_env, stage_cfg.get("env", {}), row_root=row_root)
     _apply_env_overrides(runtime_env, dict(row.extra_env), row_root=row_root)
     training_python = str(runtime_env.get("BRIDGE_TRAIN_PYTHON") or runtime_env.get("PYTHON_EXEC") or "").strip()
     executor_cfg = _resource_override(base_profile, row)
@@ -1027,8 +1037,8 @@ def _materialize_config(
     resolved_profile = _deep_merge(base_profile, profile_override)
     resolved_runtime = resolved_profile.setdefault("runtime", {}).setdefault("env", {})
     if isinstance(resolved_runtime, dict):
-        _apply_env_overrides(resolved_runtime, defaults.get("env", {}))
-        _apply_env_overrides(resolved_runtime, stage_cfg.get("env", {}))
+        _apply_env_overrides(resolved_runtime, defaults.get("env", {}), row_root=row_root)
+        _apply_env_overrides(resolved_runtime, stage_cfg.get("env", {}), row_root=row_root)
         _apply_env_overrides(resolved_runtime, dict(row.extra_env), row_root=row_root)
     resolved_profile["training"]["runs"] = [run_cfg]
     sweep_config = {
@@ -1187,6 +1197,7 @@ def _nsys_stats_outputs(output_dir: Path, report_name: str) -> list[Path]:
 def _run_nsys_stats(nsys_bin: str, report: Path, output_dir: Path, report_name: str) -> Path | None:
     output_dir.mkdir(parents=True, exist_ok=True)
     output_base = output_dir / report_name
+    timeout_seconds = int(os.environ.get("BRIDGE_NSYS_STATS_TIMEOUT_SECONDS", "180") or "180")
     cmd = [
         nsys_bin,
         "stats",
@@ -1199,7 +1210,23 @@ def _run_nsys_stats(nsys_bin: str, report: Path, output_dir: Path, report_name: 
         str(output_base),
         str(report),
     ]
-    completed = subprocess.run(cmd, cwd=REPO_ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+    try:
+        completed = subprocess.run(
+            cmd,
+            cwd=REPO_ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            check=False,
+            timeout=timeout_seconds,
+        )
+    except subprocess.TimeoutExpired as exc:
+        timeout_output = "\n".join(str(part or "") for part in (exc.stdout, exc.stderr) if part)
+        (output_dir / f"{report_name}.log").write_text(
+            timeout_output + f"\n[TIMEOUT] nsys stats exceeded {timeout_seconds}s for {report}\n",
+            encoding="utf-8",
+        )
+        return None
     (output_dir / f"{report_name}.log").write_text(completed.stdout or "", encoding="utf-8")
     if completed.returncode != 0:
         return None
@@ -1242,14 +1269,26 @@ def _summarize_nsys(row: ProbeRow, row_root: Path) -> dict[str, str]:
         "--output-dir",
         str(output_dir),
     ]
-    completed = subprocess.run(
-        summarize_cmd,
-        cwd=REPO_ROOT,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        check=False,
-    )
+    phase_timeout_seconds = int(os.environ.get("BRIDGE_NSYS_PHASE_TIMEOUT_SECONDS", "120") or "120")
+    try:
+        completed = subprocess.run(
+            summarize_cmd,
+            cwd=REPO_ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            check=False,
+            timeout=phase_timeout_seconds,
+        )
+    except subprocess.TimeoutExpired as exc:
+        timeout_output = "\n".join(str(part or "") for part in (exc.stdout, exc.stderr) if part)
+        (output_dir / "phase_classifier.log").write_text(
+            timeout_output + f"\n[TIMEOUT] phase classifier exceeded {phase_timeout_seconds}s\n",
+            encoding="utf-8",
+        )
+        summary["nsys_status"] = "phase_summary_timeout"
+        summary["nsys_summary_dir"] = str(output_dir)
+        return summary
     (output_dir / "phase_classifier.log").write_text(completed.stdout or "", encoding="utf-8")
     summary["nsys_summary_dir"] = str(output_dir)
     phase_json = output_dir / "phase_summary.json"
@@ -1294,6 +1333,8 @@ def _summarize(row: ProbeRow, row_root: Path, *, peak_tflops_per_gpu: float) -> 
         str(row.warmup_iters),
         "--peak-tflops-per-gpu",
         str(peak_tflops_per_gpu),
+        "--window-size",
+        str(row.throughput_window_size),
         "--output-csv",
         str(out_csv),
     ]
@@ -1339,8 +1380,6 @@ def _slurm_exit_code(row_root: Path) -> int | None:
 def _classify_failure(row_root: Path, exit_code: int, metrics: dict[str, str]) -> str:
     if metrics.get("submission_mode") == "submit_only" and exit_code == 0:
         return "submitted"
-    if exit_code == 0 and metrics:
-        return "ok"
     text_parts: list[str] = []
     for path in row_root.glob("**/*.log"):
         try:
@@ -1356,6 +1395,8 @@ def _classify_failure(row_root: Path, exit_code: int, metrics: dict[str, str]) -
     for label, pattern in FAILURE_PATTERNS:
         if pattern.search(text):
             return label
+    if exit_code == 0 and metrics:
+        return "ok"
     if exit_code == 0:
         return "no_metrics"
     return "failed"
@@ -1400,6 +1441,7 @@ def _write_result(
         "token_budget_tokens": row.token_budget_tokens,
         "save_interval": row.save_interval,
         "warmup_iters": row.warmup_iters,
+        "throughput_window_size": row.throughput_window_size,
         "seq_length": row.seq_length,
         "token_budget_tokens": row.token_budget_tokens,
         "save_interval": row.save_interval,

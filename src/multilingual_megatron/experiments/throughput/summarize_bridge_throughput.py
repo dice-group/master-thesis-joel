@@ -47,6 +47,7 @@ def _rows(
     seq_length: int,
     warmup_iters: int,
     peak_tflops_per_gpu: float,
+    window_size: int = 0,
 ) -> list[dict[str, str | float | int]]:
     rows: list[dict[str, str | float | int]] = []
     for run_id, path in sorted(_latest_train_logs(logs_root).items()):
@@ -55,6 +56,7 @@ def _rows(
             seq_length=seq_length,
             warmup_iters=warmup_iters,
             peak_tflops_per_gpu=peak_tflops_per_gpu,
+            window_size=window_size,
         )
         if not metrics.get("steps_counted"):
             continue
@@ -65,6 +67,10 @@ def _rows(
             "global_batch_size": metrics.get("global_batch_size", ""),
             "mean_step_ms": metrics.get("mean_step_ms", ""),
             "median_step_ms": metrics.get("median_step_ms", ""),
+            "p90_step_ms": metrics.get("p90_step_ms", ""),
+            "p99_step_ms": metrics.get("p99_step_ms", ""),
+            "step_std_ms": metrics.get("step_std_ms", ""),
+            "step_time_cv_pct": metrics.get("step_time_cv_pct", ""),
             "mean_tokens_per_second": metrics.get("mean_tokens_per_second", ""),
             "median_tokens_per_second": metrics.get("median_tokens_per_second", ""),
             "max_allocated_gb": metrics.get("max_allocated_gb", ""),
@@ -81,6 +87,9 @@ def _rows(
             "max_vram_used_pct",
             "mean_power_w",
             "max_power_w",
+            "drop_metric_lines",
+            "max_dropped_assignment_rate",
+            "max_tokens_with_zero_kept_experts",
         ):
             if key in metrics:
                 row[key] = metrics[key]
@@ -94,10 +103,11 @@ def main() -> int:
     parser.add_argument("--seq-length", required=True, type=int)
     parser.add_argument("--warmup-iters", type=int, default=5)
     parser.add_argument("--peak-tflops-per-gpu", type=float, default=312.0)
+    parser.add_argument("--window-size", type=int, default=0)
     parser.add_argument("--output-csv", type=Path, default=None)
     args = parser.parse_args()
 
-    rows = _rows(args.logs_root, args.seq_length, args.warmup_iters, args.peak_tflops_per_gpu)
+    rows = _rows(args.logs_root, args.seq_length, args.warmup_iters, args.peak_tflops_per_gpu, window_size=args.window_size)
     if args.output_csv:
         args.output_csv.parent.mkdir(parents=True, exist_ok=True)
         with args.output_csv.open("w", encoding="utf-8", newline="") as handle:

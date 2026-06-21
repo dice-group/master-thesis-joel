@@ -19,6 +19,8 @@ from multilingual_megatron.pipeline.stages.sampling.tools.multilingual_moe_scali
     MOE_MULTIPLIERS,
 )
 
+STEP_TIME_CV_LIMIT_PCT = 5.0
+
 
 def _float(value: Any, default: float = 0.0) -> float:
     try:
@@ -58,10 +60,16 @@ def _ladder_from_scale(scale_label: str) -> str:
     return value.upper()
 
 
-def _logical_gpu_hours(*, tokens: int, tps_per_gpu: float, logical_gpus: int) -> float:
+def _gpu_hours_from_tps_per_gpu(*, tokens: int, tps_per_gpu: float) -> float:
     if tokens <= 0 or tps_per_gpu <= 0:
         return 0.0
-    return float(tokens) * max(1, logical_gpus) / (tps_per_gpu * 3600.0)
+    return float(tokens) / (tps_per_gpu * 3600.0)
+
+
+def _wall_hours_from_tps_per_gpu(*, tokens: int, tps_per_gpu: float, logical_gpus: int) -> float:
+    if tokens <= 0 or tps_per_gpu <= 0 or logical_gpus <= 0:
+        return 0.0
+    return float(tokens) / (tps_per_gpu * float(logical_gpus) * 3600.0)
 
 
 def _fallback_tps_per_gpu(*, n_act: int, experts: int) -> float:
@@ -69,15 +77,46 @@ def _fallback_tps_per_gpu(*, n_act: int, experts: int) -> float:
     return effective_flops / (6.0 * float(n_act) * float(MOE_MULTIPLIERS[int(experts)]))
 
 
-def _select_measured(rows: list[dict[str, str]], *, memory_gate_gb: float) -> dict[tuple[str, int], dict[str, Any]]:
+def _measured_tps_per_gpu(row: dict[str, str], *, logical_gpus: int) -> float:
+    per_gpu = _float(row.get("median_tokens_per_second_per_gpu"))
+    if per_gpu > 0:
+        return per_gpu
+    aggregate = _float(row.get("median_tokens_per_second"))
+    if aggregate <= 0:
+        return 0.0
+    return aggregate / float(max(1, logical_gpus))
+
+
+def _is_diagnostic_row(row: dict[str, str]) -> bool:
+    stage = str(row.get("stage", "")).lower()
+    variant = str(row.get("variant_label", "")).lower()
+    if "nsys" in stage or "nsys" in variant:
+        return True
+    return bool(str(row.get("nsys_status", "")).strip())
+
+
+def _stability_gate_status(row: dict[str, str]) -> str:
+    if row.get("step_time_cv_pct") in (None, ""):
+        return "pass"
+    if _float(row.get("step_time_cv_pct")) >= STEP_TIME_CV_LIMIT_PCT:
+        return "unstable_cv"
+    return "pass"
+
+
+def _select_measured(
+    rows: list[dict[str, str]],
+    *,
+    memory_gate_gb: float,
+    allow_memory_gated: bool = False,
+) -> dict[tuple[str, int], dict[str, Any]]:
     by_shape: dict[tuple[str, int], list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
         if row.get("status") != "ok":
             continue
-        logical_gpus = _int(row.get("num_gpus"), 1)
-        if logical_gpus != 1:
+        if _is_diagnostic_row(row):
             continue
-        tps = _float(row.get("median_tokens_per_second_per_gpu") or row.get("median_tokens_per_second"))
+        logical_gpus = _int(row.get("num_gpus"), 1)
+        tps = _measured_tps_per_gpu(row, logical_gpus=logical_gpus)
         if tps <= 0:
             continue
         ladder = _ladder_from_scale(row.get("scale_label", ""))
@@ -85,6 +124,7 @@ def _select_measured(rows: list[dict[str, str]], *, memory_gate_gb: float) -> di
         if ladder not in {"A", "B", "C", "D"} or experts <= 0:
             continue
         max_reserved_gb = _float(row.get("max_reserved_gb"))
+        stability_gate_status = _stability_gate_status(row)
         by_shape[(ladder, experts)].append(
             {
                 "ladder": ladder,
@@ -96,16 +136,23 @@ def _select_measured(rows: list[dict[str, str]], *, memory_gate_gb: float) -> di
                 "median_tokens_per_second_per_gpu": tps,
                 "logical_gpus": logical_gpus,
                 "max_reserved_gb": max_reserved_gb,
+                "step_time_cv_pct": _float(row.get("step_time_cv_pct")),
                 "proposal_mfu_pct_of_peak": _float(row.get("proposal_mfu_pct_of_peak")),
                 "megatron_mfu_pct_of_peak": _float(row.get("megatron_mfu_pct_of_peak")),
                 "memory_gate_status": "pass" if max_reserved_gb <= memory_gate_gb else "over_gate",
+                "stability_gate_status": stability_gate_status,
             }
         )
 
     selected: dict[tuple[str, int], dict[str, Any]] = {}
     for shape, candidates in by_shape.items():
-        passing = [item for item in candidates if item["memory_gate_status"] == "pass"]
-        pool = passing or candidates
+        stable = [item for item in candidates if item["stability_gate_status"] == "pass"]
+        passing = [item for item in stable if item["memory_gate_status"] == "pass"]
+        if not passing and not allow_memory_gated:
+            continue
+        if not passing and not stable:
+            continue
+        pool = passing or stable
         winner = max(pool, key=lambda item: item["median_tokens_per_second_per_gpu"])
         if not passing:
             winner = dict(winner)
@@ -127,7 +174,13 @@ def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
         writer.writerows(rows)
 
 
-def _summary(rows: list[dict[str, Any]], winners: list[dict[str, Any]], *, memory_gate_gb: float) -> dict[str, Any]:
+def _summary(
+    rows: list[dict[str, Any]],
+    winners: list[dict[str, Any]],
+    *,
+    memory_gate_gb: float,
+    allow_memory_gated: bool,
+) -> dict[str, Any]:
     total_gpu_hours = sum(float(row["estimated_gpu_hours"]) for row in rows)
     by_ladder: dict[str, float] = defaultdict(float)
     by_experts: dict[str, float] = defaultdict(float)
@@ -142,7 +195,7 @@ def _summary(rows: list[dict[str, Any]], winners: list[dict[str, Any]], *, memor
         "assumed_h100_mfu": H100_ASSUMED_MFU,
         "fallback_moe_multipliers": {str(key): value for key, value in MOE_MULTIPLIERS.items()},
         "memory_gate_gb": memory_gate_gb,
-        "logical_training_gpus_per_row": 1,
+        "allow_memory_gated_winners": allow_memory_gated,
         "trajectory_count": len(rows),
         "total_estimated_gpu_hours": round(total_gpu_hours, 3),
         "estimated_gpu_hours_by_ladder": {key: round(value, 3) for key, value in sorted(by_ladder.items())},
@@ -150,10 +203,14 @@ def _summary(rows: list[dict[str, Any]], winners: list[dict[str, Any]], *, memor
         "estimated_gpu_hours_by_source": {key: round(value, 3) for key, value in sorted(by_source.items())},
         "measured_winners": winners,
         "notes": [
-            "Measured rows use median tokens/sec/GPU from clean or optimization CSVs and one logical training GPU.",
+            "Measured rows use median tokens/sec/GPU from clean non-profiled rows.",
+            "Diagnostic Nsys rows are excluded from measured winner selection.",
+            "Rows above the memory gate are excluded unless --allow-memory-gated-winners is set.",
+            f"Measured winners with step-time CV >= {STEP_TIME_CV_LIMIT_PCT:.1f}% are excluded from budget selection.",
+            "For multi-GPU EP rows, GPU-hours are tokens divided by tok/s/GPU; wall-hours are GPU-hours divided by the selected GPU count.",
             "Fallback rows use 35% H100 SXM BF16 non-sparse peak and the proposal MoE wall-clock multipliers.",
             "K variants reuse the same systems shape because corpus content is not expected to materially change model-step throughput.",
-            "Exclusive Slurm allocations are measurement hygiene, not the logical training GPU count used in this budget.",
+            "Exclusive Slurm allocations are measurement hygiene; this budget counts logical training GPU-hours.",
         ],
     }
 
@@ -170,13 +227,14 @@ def _write_report(path: Path, summary: dict[str, Any], trajectory_rows: list[dic
         "",
         "## Measured Winners",
         "",
-        "| ladder | E | variant | tok/s/GPU | active MFU % | max reserved GB | gate |",
-        "| --- | ---: | --- | ---: | ---: | ---: | --- |",
+        "| ladder | E | GPUs | variant | tok/s/GPU | active MFU % | max reserved GB | step CV % | gate |",
+        "| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | --- |",
     ]
     for item in summary["measured_winners"]:
         lines.append(
-            "| {ladder} | {experts} | {variant_label} | {median_tokens_per_second_per_gpu:.2f} | "
-            "{proposal_mfu_pct_of_peak:.2f} | {max_reserved_gb:.3f} | {memory_gate_status} |".format(**item)
+            "| {ladder} | {experts} | {logical_gpus} | {variant_label} | {median_tokens_per_second_per_gpu:.2f} | "
+            "{proposal_mfu_pct_of_peak:.2f} | {max_reserved_gb:.3f} | {step_time_cv_pct:.3f} | "
+            "{memory_gate_status}/{stability_gate_status} |".format(**item)
         )
     lines.extend(
         [
@@ -191,18 +249,36 @@ def _write_report(path: Path, summary: dict[str, Any], trajectory_rows: list[dic
         lines.append(f"| ladder {key} | {value:.3f} |")
     for key, value in summary["estimated_gpu_hours_by_experts"].items():
         lines.append(f"| E={key} | {value:.3f} |")
-    lines.extend(["", "## Trajectory Rows", "", "| ladder | E | K | source | tok/s/GPU | D_max | GPU-h |", "| --- | ---: | ---: | --- | ---: | ---: | ---: |"])
+    lines.extend(
+        [
+            "",
+            "## Trajectory Rows",
+            "",
+            "| ladder | E | K | source | GPUs | tok/s/GPU | D_max | GPU-h | wall-h |",
+            "| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: |",
+        ]
+    )
     for row in trajectory_rows:
         lines.append(
-            "| {ladder} | {E} | {K} | {throughput_source} | {tokens_per_second_per_gpu:.2f} | "
-            "{D_max} | {estimated_gpu_hours:.3f} |".format(**row)
+            "| {ladder} | {E} | {K} | {throughput_source} | {logical_training_gpus} | "
+            "{tokens_per_second_per_gpu:.2f} | {D_max} | {estimated_gpu_hours:.3f} | "
+            "{estimated_wall_hours:.3f} |".format(**row)
         )
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def build_budget_rows(measured_rows: list[dict[str, str]], *, memory_gate_gb: float) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    selected = _select_measured(measured_rows, memory_gate_gb=memory_gate_gb)
+def build_budget_rows(
+    measured_rows: list[dict[str, str]],
+    *,
+    memory_gate_gb: float,
+    allow_memory_gated: bool = False,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    selected = _select_measured(
+        measured_rows,
+        memory_gate_gb=memory_gate_gb,
+        allow_memory_gated=allow_memory_gated,
+    )
     trajectory_rows: list[dict[str, Any]] = []
     winners = [dict(value) for _, value in sorted(selected.items())]
     ladder_by_label = {ladder.label: ladder for ladder in LADDERS}
@@ -216,6 +292,8 @@ def build_budget_rows(measured_rows: list[dict[str, str]], *, memory_gate_gb: fl
                 mfu = measured["proposal_mfu_pct_of_peak"]
                 max_reserved = measured["max_reserved_gb"]
                 memory_status = measured["memory_gate_status"]
+                stability_status = measured["stability_gate_status"]
+                logical_gpus = int(measured["logical_gpus"])
             else:
                 tps = _fallback_tps_per_gpu(n_act=ladder.n_act, experts=int(experts))
                 source = "fallback_35pct_sxm"
@@ -223,8 +301,15 @@ def build_budget_rows(measured_rows: list[dict[str, str]], *, memory_gate_gb: fl
                 mfu = H100_ASSUMED_MFU * 100.0 / float(MOE_MULTIPLIERS[int(experts)])
                 max_reserved = ""
                 memory_status = "unmeasured"
+                stability_status = "unmeasured"
+                logical_gpus = 1
             for k in K_CORE:
-                hours = _logical_gpu_hours(tokens=ladder.token_checkpoints[-1], tps_per_gpu=tps, logical_gpus=1)
+                gpu_hours = _gpu_hours_from_tps_per_gpu(tokens=ladder.token_checkpoints[-1], tps_per_gpu=tps)
+                wall_hours = _wall_hours_from_tps_per_gpu(
+                    tokens=ladder.token_checkpoints[-1],
+                    tps_per_gpu=tps,
+                    logical_gpus=logical_gpus,
+                )
                 trajectory_rows.append(
                     {
                         "ladder": ladder.label,
@@ -234,13 +319,15 @@ def build_budget_rows(measured_rows: list[dict[str, str]], *, memory_gate_gb: fl
                         "N_total": ladder_by_label[ladder.label].n_total(int(experts)),
                         "D_max": ladder.token_checkpoints[-1],
                         "tokens_per_second_per_gpu": round(tps, 2),
-                        "logical_training_gpus": 1,
-                        "estimated_gpu_hours": round(hours, 3),
+                        "logical_training_gpus": logical_gpus,
+                        "estimated_gpu_hours": round(gpu_hours, 3),
+                        "estimated_wall_hours": round(wall_hours, 3),
                         "throughput_source": source,
                         "variant_label": variant,
                         "proposal_mfu_pct_of_peak": round(float(mfu), 3),
                         "max_reserved_gb": max_reserved,
                         "memory_gate_status": memory_status,
+                        "stability_gate_status": stability_status,
                     }
                 )
     return trajectory_rows, winners
@@ -251,12 +338,26 @@ def main() -> int:
     parser.add_argument("--results-csv", action="append", default=[], help="Throughput result CSV. May be passed multiple times.")
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--memory-gate-gb", type=float, default=84.0)
+    parser.add_argument(
+        "--allow-memory-gated-winners",
+        action="store_true",
+        help="Allow measured rows above the memory gate to replace fallback throughput when no memory-passing candidate exists.",
+    )
     args = parser.parse_args()
 
     result_paths = [Path(value) for value in args.results_csv]
     measured_rows = _read_rows(result_paths)
-    trajectory_rows, winners = build_budget_rows(measured_rows, memory_gate_gb=float(args.memory_gate_gb))
-    summary = _summary(trajectory_rows, winners, memory_gate_gb=float(args.memory_gate_gb))
+    trajectory_rows, winners = build_budget_rows(
+        measured_rows,
+        memory_gate_gb=float(args.memory_gate_gb),
+        allow_memory_gated=bool(args.allow_memory_gated_winners),
+    )
+    summary = _summary(
+        trajectory_rows,
+        winners,
+        memory_gate_gb=float(args.memory_gate_gb),
+        allow_memory_gated=bool(args.allow_memory_gated_winners),
+    )
 
     output_dir = Path(args.output_dir)
     _write_csv(output_dir / "h100_scaling_law_gpu_hour_budget.csv", trajectory_rows)
