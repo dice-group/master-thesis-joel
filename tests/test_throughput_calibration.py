@@ -212,6 +212,15 @@ class ThroughputCalibrationTest(unittest.TestCase):
         self.assertEqual(rows[0].num_nodes, 2)
         self.assertEqual(rows[0].gpus_per_node, 2)
 
+    def test_slurm_gres_count_is_replaced_by_row_gpu_count(self) -> None:
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _gres_with_count
+
+        self.assertEqual(_gres_with_count("gpu:h100:4", 1), "gpu:h100:1")
+        self.assertEqual(_gres_with_count("gpu:h100:4", 2), "gpu:h100:2")
+        self.assertEqual(_gres_with_count("gpu:h100", 2), "gpu:h100:2")
+        self.assertEqual(_gres_with_count("gpu", 1), "gpu:1")
+        self.assertEqual(_gres_with_count("none", 1), "none")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -178,6 +178,96 @@ class RecomputeH100ScalingBudgetTest(unittest.TestCase):
         self.assertEqual(d_e32_winner["variant_label"], "phase3e_stable_recompute")
         self.assertEqual(d_e32_winner["stability_gate_status"], "pass")
 
+    def test_excluded_stage_is_not_selected_as_budget_winner(self) -> None:
+        from multilingual_megatron.experiments.throughput.recompute_h100_scaling_budget import build_budget_rows
+
+        measured = [
+            {
+                "status": "ok",
+                "family": "thesis_switch_moe",
+                "scale_label": "thesis_b",
+                "num_experts": "16",
+                "num_gpus": "1",
+                "variant_label": "phase5c_b_e16_lock",
+                "run_id": "b_e16_lock",
+                "stage": "h100_k200_ad_phase5c_e16_local_memory_edge",
+                "median_tokens_per_second_per_gpu": "238486.17",
+                "proposal_mfu_pct_of_peak": "27.52",
+                "max_reserved_gb": "75.611",
+                "step_time_cv_pct": "1.9",
+            },
+            {
+                "status": "ok",
+                "family": "thesis_switch_moe",
+                "scale_label": "thesis_b",
+                "num_experts": "16",
+                "num_gpus": "1",
+                "variant_label": "phase19_b_e16_fastpath",
+                "run_id": "b_e16_fastpath",
+                "stage": "h100_k200_ad_phase19_ep1_topk1_fastpath_probe",
+                "median_tokens_per_second_per_gpu": "239130.12",
+                "proposal_mfu_pct_of_peak": "27.60",
+                "max_reserved_gb": "75.611",
+                "step_time_cv_pct": "0.898",
+            },
+        ]
+
+        rows, winners = build_budget_rows(
+            measured,
+            memory_gate_gb=84.0,
+            exclude_stages={"h100_k200_ad_phase19_ep1_topk1_fastpath_probe"},
+        )
+        b_e16_k200 = next(row for row in rows if row["ladder"] == "B" and row["E"] == 16 and row["K"] == 200)
+        b_e16_winner = next(winner for winner in winners if winner["ladder"] == "B" and winner["experts"] == 16)
+
+        self.assertEqual(b_e16_k200["tokens_per_second_per_gpu"], 238_486.17)
+        self.assertEqual(b_e16_winner["variant_label"], "phase5c_b_e16_lock")
+
+    def test_excluded_variant_is_not_selected_as_budget_winner(self) -> None:
+        from multilingual_megatron.experiments.throughput.recompute_h100_scaling_budget import build_budget_rows
+
+        measured = [
+            {
+                "status": "ok",
+                "family": "thesis_switch_moe",
+                "scale_label": "thesis_d",
+                "num_experts": "16",
+                "num_gpus": "2",
+                "variant_label": "phase3_d_e16_ep2_a2a_mbs8_gbs256_precision",
+                "run_id": "d_e16_lock",
+                "stage": "h100_k200_ad_phase3_followup",
+                "median_tokens_per_second_per_gpu": "70255.40",
+                "proposal_mfu_pct_of_peak": "25.13",
+                "max_reserved_gb": "79.369",
+                "step_time_cv_pct": "1.305",
+            },
+            {
+                "status": "ok",
+                "family": "thesis_switch_moe",
+                "scale_label": "thesis_d",
+                "num_experts": "16",
+                "num_gpus": "2",
+                "variant_label": "phase40_d_e16_ep2_a2a_mbs8_gbs256_precision_te_op_fuser",
+                "run_id": "d_e16_phase40_rejected",
+                "stage": "h100_k200_ad_phase40_e16_te_op_fuser_probe",
+                "median_tokens_per_second_per_gpu": "71066.77",
+                "proposal_mfu_pct_of_peak": "25.42",
+                "max_reserved_gb": "60.125",
+                "step_time_cv_pct": "3.153",
+            },
+        ]
+
+        rows, winners = build_budget_rows(
+            measured,
+            memory_gate_gb=84.0,
+            exclude_variants={"phase40_d_e16_ep2_a2a_mbs8_gbs256_precision_te_op_fuser"},
+        )
+        d_e16_k200 = next(row for row in rows if row["ladder"] == "D" and row["E"] == 16 and row["K"] == 200)
+        d_e16_winner = next(winner for winner in winners if winner["ladder"] == "D" and winner["experts"] == 16)
+
+        self.assertEqual(d_e16_k200["tokens_per_second_per_gpu"], 70_255.40)
+        self.assertEqual(d_e16_winner["variant_label"], "phase3_d_e16_ep2_a2a_mbs8_gbs256_precision")
+
 
 if __name__ == "__main__":
     unittest.main()

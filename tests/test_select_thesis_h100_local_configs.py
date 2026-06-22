@@ -124,6 +124,24 @@ class SelectThesisH100LocalConfigsTest(unittest.TestCase):
         self.assertFalse(record["h100_local_stable"])
         self.assertIn("missing_moe_drop_metrics", record["rejection_reasons"])
 
+    def test_stage_exclusion_matches_exact_stage_name(self) -> None:
+        from multilingual_megatron.experiments.thesis.select_thesis_h100_local_configs import _stage_is_excluded
+
+        row = {"stage": "h100_k200_ad_phase19_ep1_topk1_fastpath_probe"}
+
+        self.assertTrue(_stage_is_excluded(row, {"h100_k200_ad_phase19_ep1_topk1_fastpath_probe"}))
+        self.assertFalse(_stage_is_excluded(row, {"h100_k200_ad_phase18_e32_allgather_dispatcher_probe"}))
+        self.assertFalse(_stage_is_excluded(row, set()))
+
+    def test_variant_exclusion_matches_exact_variant_label(self) -> None:
+        from multilingual_megatron.experiments.thesis.select_thesis_h100_local_configs import _variant_is_excluded
+
+        row = {"variant_label": "phase40_d_e16_ep2_a2a_mbs8_gbs256_precision_te_op_fuser"}
+
+        self.assertTrue(_variant_is_excluded(row, {"phase40_d_e16_ep2_a2a_mbs8_gbs256_precision_te_op_fuser"}))
+        self.assertFalse(_variant_is_excluded(row, {"phase40_b_e16_ep1_ag_mbs40_gbs160_te_op_fuser"}))
+        self.assertFalse(_variant_is_excluded(row, set()))
+
 
 if __name__ == "__main__":
     unittest.main()

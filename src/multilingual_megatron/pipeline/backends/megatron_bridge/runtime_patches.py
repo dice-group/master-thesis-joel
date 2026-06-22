@@ -153,6 +153,196 @@ def install_moe_allgather_ep1_topk1_fastpath() -> bool:
     return True
 
 
+def install_moe_alltoall_sync_profiler() -> bool:
+    """Install an opt-in profiler for MoE all-to-all DtoH synchronization.
+
+    This is diagnostic only. It times the study-relevant Python wall-clock cost
+    of the dispatcher metadata synchronization points without editing the
+    Megatron-LM submodule. Keep it opt-in because it adds lightweight Python
+    timing work to every MoE all-to-all dispatcher call.
+    """
+
+    if str(os.environ.get("PROOF_PROFILE_MOE_A2A_SYNC", "")).strip() != "1":
+        return False
+
+    try:
+        import atexit
+        import json
+        import time
+        from collections import defaultdict
+
+        from megatron.core.transformer.moe import token_dispatcher
+    except Exception as exc:  # pragma: no cover - depends on Bridge runtime.
+        print(f"[study_moe_a2a_sync] could not install profiler: {exc}", flush=True)
+        return False
+
+    dispatcher_cls = token_dispatcher.MoEAlltoAllTokenDispatcher
+    current = dispatcher_cls._maybe_dtoh_and_synchronize
+    if getattr(current, "_study_a2a_sync_profiler", False):
+        return True
+
+    original_maybe_dtoh = current
+    raw_points = str(os.environ.get("PROOF_PROFILE_MOE_A2A_SYNC_POINTS", "")).strip()
+    profile_points = {item.strip() for item in raw_points.split(",") if item.strip()}
+    stats: dict[tuple[str, str, str, int, int, int], dict[str, float]] = defaultdict(
+        lambda: {"calls": 0.0, "total_ms": 0.0, "max_ms": 0.0}
+    )
+
+    def _rank() -> int:
+        for name in ("RANK", "SLURM_PROCID", "LOCAL_RANK"):
+            raw = os.environ.get(name)
+            if raw is not None:
+                try:
+                    return int(raw)
+                except ValueError:
+                    continue
+        return -1
+
+    def _profiled_maybe_dtoh(self: Any, point: str, tokens_per_expert: Any = None):
+        dtoh_point = str(getattr(self, "cuda_dtoh_point", ""))
+        sync_point = str(getattr(self, "cuda_sync_point", ""))
+        ep_size = int(getattr(self, "ep_size", 0) or 0)
+        tp_size = int(getattr(self, "tp_size", 0) or 0)
+        num_local_experts = int(getattr(self, "num_local_experts", 0) or 0)
+        measure = point == dtoh_point or point == sync_point
+        if profile_points and point not in profile_points:
+            measure = False
+        if not measure:
+            return original_maybe_dtoh(self, point, tokens_per_expert)
+
+        start = time.perf_counter()
+        result = original_maybe_dtoh(self, point, tokens_per_expert)
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
+        key = (str(point), dtoh_point, sync_point, ep_size, tp_size, num_local_experts)
+        bucket = stats[key]
+        bucket["calls"] += 1.0
+        bucket["total_ms"] += elapsed_ms
+        bucket["max_ms"] = max(bucket["max_ms"], elapsed_ms)
+        return result
+
+    def _emit_summary() -> None:
+        rank = _rank()
+        for (point, dtoh_point, sync_point, ep_size, tp_size, num_local_experts), bucket in sorted(
+            stats.items()
+        ):
+            calls = int(bucket["calls"])
+            if calls <= 0:
+                continue
+            total_ms = float(bucket["total_ms"])
+            payload = {
+                "rank": rank,
+                "point": point,
+                "cuda_dtoh_point": dtoh_point,
+                "cuda_sync_point": sync_point,
+                "ep_size": ep_size,
+                "tp_size": tp_size,
+                "num_local_experts": num_local_experts,
+                "calls": calls,
+                "total_ms": round(total_ms, 3),
+                "mean_ms": round(total_ms / calls, 6),
+                "max_ms": round(float(bucket["max_ms"]), 6),
+            }
+            print(f"[study_moe_a2a_sync] {json.dumps(payload, sort_keys=True)}", flush=True)
+
+    _profiled_maybe_dtoh._study_a2a_sync_profiler = True  # type: ignore[attr-defined]
+    _profiled_maybe_dtoh._study_original = original_maybe_dtoh  # type: ignore[attr-defined]
+    dispatcher_cls._maybe_dtoh_and_synchronize = _profiled_maybe_dtoh
+    atexit.register(_emit_summary)
+    point_note = ",".join(sorted(profile_points)) if profile_points else "dtoh_or_sync_points"
+    print(f"[study_moe_a2a_sync] installed MoE alltoall sync profiler points={point_note}", flush=True)
+    return True
+
+
+def install_moe_alltoall_nccl_stream_patch() -> bool:
+    """Force the standard MoE all-to-all dispatcher onto its async NCCL path.
+
+    This is an opt-in systems probe. It only toggles the dispatcher's existing
+    ``use_nccl_stream`` flag after construction; it does not alter routing,
+    capacity, token dropping, or padding semantics.
+    """
+
+    if str(os.environ.get("PROOF_ENABLE_MOE_A2A_NCCL_STREAM", "")).strip() != "1":
+        return False
+
+    try:
+        from megatron.core.transformer.moe import token_dispatcher
+    except Exception as exc:  # pragma: no cover - depends on Bridge runtime.
+        print(f"[study_moe_a2a_nccl_stream] could not import token_dispatcher: {exc}", flush=True)
+        return False
+
+    dispatcher_cls = token_dispatcher.MoEAlltoAllTokenDispatcher
+    current = dispatcher_cls.__init__
+    if getattr(current, "_study_a2a_nccl_stream_patch", False):
+        return True
+
+    original_init = current
+
+    def _init_with_nccl_stream(self: Any, *args: Any, **kwargs: Any) -> None:
+        original_init(self, *args, **kwargs)
+        self.use_nccl_stream = True
+
+    _init_with_nccl_stream._study_a2a_nccl_stream_patch = True  # type: ignore[attr-defined]
+    _init_with_nccl_stream._study_original = original_init  # type: ignore[attr-defined]
+    dispatcher_cls.__init__ = _init_with_nccl_stream
+    print("[study_moe_a2a_nccl_stream] forcing MoE alltoall use_nccl_stream=True", flush=True)
+    return True
+
+
+def install_moe_alltoall_cpu_split_list_patch() -> bool:
+    """Convert MoE all-to-all CPU split metadata to Python lists.
+
+    The standard dropless all-to-all path copies dynamic split tensors to CPU
+    before calling ``torch.distributed.all_to_all_single``. This opt-in probe
+    keeps the same synchronization and routing semantics, but normalizes the
+    small CPU split arrays to plain integer lists before the collective.
+    """
+
+    if str(os.environ.get("PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS", "")).strip() != "1":
+        return False
+
+    try:
+        from megatron.core.transformer.moe import token_dispatcher
+    except Exception as exc:  # pragma: no cover - depends on Bridge runtime.
+        print(f"[study_moe_a2a_split_lists] could not import token_dispatcher: {exc}", flush=True)
+        return False
+
+    dispatcher_cls = token_dispatcher.MoEAlltoAllTokenDispatcher
+    current = dispatcher_cls._maybe_dtoh_and_synchronize
+    if getattr(current, "_study_a2a_cpu_split_list_patch", False):
+        return True
+
+    original_maybe_dtoh = current
+
+    def _to_int_list(value: Any) -> Any:
+        if value is None:
+            return None
+        if isinstance(value, list):
+            return [int(item) for item in value]
+        if isinstance(value, tuple):
+            return [int(item) for item in value]
+        tolist = getattr(value, "tolist", None)
+        if callable(tolist):
+            listed = tolist()
+            if isinstance(listed, list):
+                return [int(item) for item in listed]
+            return int(listed)
+        return value
+
+    def _maybe_dtoh_with_split_lists(self: Any, point: str, tokens_per_expert: Any = None):
+        result = original_maybe_dtoh(self, point, tokens_per_expert)
+        if point == getattr(self, "cuda_sync_point", ""):
+            self.input_splits = _to_int_list(getattr(self, "input_splits", None))
+            self.output_splits = _to_int_list(getattr(self, "output_splits", None))
+            self.output_splits_tp = _to_int_list(getattr(self, "output_splits_tp", None))
+        return result
+
+    _maybe_dtoh_with_split_lists._study_a2a_cpu_split_list_patch = True  # type: ignore[attr-defined]
+    _maybe_dtoh_with_split_lists._study_original = original_maybe_dtoh  # type: ignore[attr-defined]
+    dispatcher_cls._maybe_dtoh_and_synchronize = _maybe_dtoh_with_split_lists
+    print("[study_moe_a2a_split_lists] converting MoE alltoall CPU splits to lists", flush=True)
+    return True
+
+
 def install_te_grouped_mlp_inspector() -> bool:
     """Install an opt-in model-construction inspector for TEGroupedMLP modules."""
 

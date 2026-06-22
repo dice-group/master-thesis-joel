@@ -95,6 +95,18 @@ def _is_diagnostic_row(row: dict[str, str]) -> bool:
     return bool(str(row.get("nsys_status", "")).strip())
 
 
+def _stage_is_excluded(row: dict[str, str], exclude_stages: set[str]) -> bool:
+    if not exclude_stages:
+        return False
+    return str(row.get("stage", "")).strip() in exclude_stages
+
+
+def _variant_is_excluded(row: dict[str, str], exclude_variants: set[str]) -> bool:
+    if not exclude_variants:
+        return False
+    return str(row.get("variant_label", "")).strip() in exclude_variants
+
+
 def _stability_gate_status(row: dict[str, str]) -> str:
     if row.get("step_time_cv_pct") in (None, ""):
         return "pass"
@@ -108,9 +120,17 @@ def _select_measured(
     *,
     memory_gate_gb: float,
     allow_memory_gated: bool = False,
+    exclude_stages: set[str] | None = None,
+    exclude_variants: set[str] | None = None,
 ) -> dict[tuple[str, int], dict[str, Any]]:
+    excluded = exclude_stages or set()
+    excluded_variants = exclude_variants or set()
     by_shape: dict[tuple[str, int], list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
+        if _stage_is_excluded(row, excluded):
+            continue
+        if _variant_is_excluded(row, excluded_variants):
+            continue
         if row.get("status") != "ok":
             continue
         if _is_diagnostic_row(row):
@@ -273,11 +293,15 @@ def build_budget_rows(
     *,
     memory_gate_gb: float,
     allow_memory_gated: bool = False,
+    exclude_stages: set[str] | None = None,
+    exclude_variants: set[str] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     selected = _select_measured(
         measured_rows,
         memory_gate_gb=memory_gate_gb,
         allow_memory_gated=allow_memory_gated,
+        exclude_stages=exclude_stages,
+        exclude_variants=exclude_variants,
     )
     trajectory_rows: list[dict[str, Any]] = []
     winners = [dict(value) for _, value in sorted(selected.items())]
@@ -343,14 +367,30 @@ def main() -> int:
         action="store_true",
         help="Allow measured rows above the memory gate to replace fallback throughput when no memory-passing candidate exists.",
     )
+    parser.add_argument(
+        "--exclude-stage",
+        action="append",
+        default=[],
+        help="Exclude a measured probe stage from budget winner selection while keeping it in the evidence CSV.",
+    )
+    parser.add_argument(
+        "--exclude-variant",
+        action="append",
+        default=[],
+        help="Exclude a specific variant_label from budget winner selection while keeping it in the evidence CSV.",
+    )
     args = parser.parse_args()
 
     result_paths = [Path(value) for value in args.results_csv]
     measured_rows = _read_rows(result_paths)
+    exclude_stages = {str(stage).strip() for stage in args.exclude_stage if str(stage).strip()}
+    exclude_variants = {str(variant).strip() for variant in args.exclude_variant if str(variant).strip()}
     trajectory_rows, winners = build_budget_rows(
         measured_rows,
         memory_gate_gb=float(args.memory_gate_gb),
         allow_memory_gated=bool(args.allow_memory_gated_winners),
+        exclude_stages=exclude_stages,
+        exclude_variants=exclude_variants,
     )
     summary = _summary(
         trajectory_rows,

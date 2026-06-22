@@ -815,6 +815,8 @@ def _matrix_training_calibration_cfg(
 
 
 def _gres_with_count(base_gres: str, gpus_per_node: int) -> str:
+    if base_gres.strip() == "gpu":
+        return f"gpu:{gpus_per_node}"
     parts = base_gres.split(":")
     if len(parts) >= 3 and parts[0] == "gpu":
         return ":".join([*parts[:-1], str(gpus_per_node)])

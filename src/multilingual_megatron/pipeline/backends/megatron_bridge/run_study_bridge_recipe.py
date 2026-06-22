@@ -44,6 +44,7 @@ for _path in reversed(_PATH_BOOTSTRAP):
     if _path.exists() and str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
+from .cpu_affinity import maybe_bind_local_rank_cpus
 from .megatron_training_import_shim import (
     install_bridge_mamba_model_import_shim,
     install_bridge_mimo_model_import_shim,
@@ -55,6 +56,9 @@ from .megatron_training_import_shim import (
 from .runtime_patches import (
     install_bridge_cp_rank_compat_patch,
     install_moe_allgather_ep1_topk1_fastpath,
+    install_moe_alltoall_cpu_split_list_patch,
+    install_moe_alltoall_nccl_stream_patch,
+    install_moe_alltoall_sync_profiler,
     install_te_grouped_mlp_inspector,
 )
 
@@ -84,6 +88,8 @@ def _cancel_import_trace_timer() -> None:
 if _TRACE_IMPORTS:
     faulthandler.enable()
     faulthandler.dump_traceback_later(30, repeat=True)
+
+maybe_bind_local_rank_cpus()
 
 if _ENABLE_OPTIONAL_DEP_SHIMS and "modelopt.torch.distill" not in sys.modules:
     modelopt_module = types.ModuleType("modelopt")
@@ -508,6 +514,9 @@ def main() -> None:
     _patch_cuda_bool_argsort()
     install_bridge_cp_rank_compat_patch()
     install_moe_allgather_ep1_topk1_fastpath()
+    install_moe_alltoall_nccl_stream_patch()
+    install_moe_alltoall_cpu_split_list_patch()
+    install_moe_alltoall_sync_profiler()
     install_te_grouped_mlp_inspector()
     pretrain(config=config, forward_step_func=STEP_FUNCTIONS[args.step_func])
 

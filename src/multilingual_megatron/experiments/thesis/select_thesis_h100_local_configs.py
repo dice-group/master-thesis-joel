@@ -221,6 +221,18 @@ def _token_budget_for_scale(scale: str, explicit_token_budget: float | None) -> 
     return float(LADDER_TOKEN_BUDGETS.get(scale, 0.0))
 
 
+def _stage_is_excluded(row: dict[str, Any], exclude_stages: set[str]) -> bool:
+    if not exclude_stages:
+        return False
+    return str(row.get("stage", "")).strip() in exclude_stages
+
+
+def _variant_is_excluded(row: dict[str, Any], exclude_variants: set[str]) -> bool:
+    if not exclude_variants:
+        return False
+    return str(row.get("variant_label", "")).strip() in exclude_variants
+
+
 def _mfu_gate_pct(scale: str, experts: int, *, gate_profile: str, global_gate_pct: float | None) -> float:
     if global_gate_pct is not None:
         return float(global_gate_pct)
@@ -412,6 +424,18 @@ def main() -> int:
     parser.add_argument("--mfu-gate-profile", choices=["planning", "near-term", "none"], default="planning")
     parser.add_argument("--mfu-gate-pct", type=float)
     parser.add_argument("--token-budget", type=float)
+    parser.add_argument(
+        "--exclude-stage",
+        action="append",
+        default=[],
+        help="Exclude a probe stage from lock selection while keeping its results in the evidence CSV.",
+    )
+    parser.add_argument(
+        "--exclude-variant",
+        action="append",
+        default=[],
+        help="Exclude a specific variant_label from lock selection while keeping its result in the evidence CSV.",
+    )
     parser.add_argument("--allow-incomplete", action="store_true")
     args = parser.parse_args()
 
@@ -424,6 +448,8 @@ def main() -> int:
         if args.max_memory_fraction is not None
         else float(args.memory_limit_gb)
     )
+    exclude_stages = {str(stage).strip() for stage in args.exclude_stage if str(stage).strip()}
+    exclude_variants = {str(variant).strip() for variant in args.exclude_variant if str(variant).strip()}
     candidates = [
         _candidate_record(
             row,
@@ -436,6 +462,8 @@ def main() -> int:
         )
         for row in raw_rows
         if _core_key(row) is not None
+        and not _stage_is_excluded(row, exclude_stages)
+        and not _variant_is_excluded(row, exclude_variants)
     ]
     winners, rejected, missing = _select_winners(candidates, mfu_margin_pct=float(args.mfu_margin_pct))
     if missing and not args.allow_incomplete:

@@ -13,3 +13,13 @@ _temp_eval_script.py
 configs/generated/
 .idea/
 lm_eval
+
+# Local experiment dry-runs and generated calibration artifacts.
+tmp/
+
+# Local external checkouts used during H100/DeepEP diagnostics.
+data_prep/merlin_data_prep/
+scripts/eval/latest_checkpoint/lm-evaluation-harness/
+
+# One-off dated launch wrappers with local absolute paths.
+scripts/launch_h100_*_calibration_*.sh
