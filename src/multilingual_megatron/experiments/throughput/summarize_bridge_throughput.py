@@ -65,12 +65,16 @@ def _rows(
             "global_batch_size": metrics.get("global_batch_size", ""),
             "mean_step_ms": metrics.get("mean_step_ms", ""),
             "median_step_ms": metrics.get("median_step_ms", ""),
+            "step_time_p50_ms": metrics.get("step_time_p50_ms", metrics.get("median_step_ms", "")),
+            "step_time_p95_ms": metrics.get("step_time_p95_ms", ""),
             "mean_tokens_per_second": metrics.get("mean_tokens_per_second", ""),
             "median_tokens_per_second": metrics.get("median_tokens_per_second", ""),
             "max_allocated_gb": metrics.get("max_allocated_gb", ""),
             "max_reserved_gb": metrics.get("max_reserved_gb", ""),
             "mean_model_tflops_per_gpu": metrics.get("mean_model_tflops_per_gpu", ""),
             "mean_mfu_pct_of_peak": metrics.get("mean_mfu_pct_of_peak", ""),
+            "loss_finite": metrics.get("loss_finite", ""),
+            "latest_loss": metrics.get("latest_loss", ""),
             "log_path": str(path),
         }
         for key in (

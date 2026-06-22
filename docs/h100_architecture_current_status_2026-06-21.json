@@ -1,0 +1,84 @@
+{
+  "date": "2026-06-21",
+  "hardware": {
+    "accelerator_label": "H100 94GB 700W BF16 dense Tensor Core",
+    "peak_tflops_per_gpu": 989.5,
+    "peak_tflops_basis": "non_sparse_bf16_tensor_core",
+    "sparsity_enabled": false
+  },
+  "fairness_scope": {
+    "precision": "bf16_mixed",
+    "single_gpu": true,
+    "expert_parallelism": 1,
+    "tensor_parallelism": 1,
+    "sequence_length": 4096,
+    "systems_fixture": "T15 fixture tokenizers/data",
+    "fp8_baseline": false
+  },
+  "architectures": [
+    {
+      "architecture": "Qwen3 MoE",
+      "status": "promoted_35pct",
+      "best_variant": "qwen_mbs12_gbs480_gaf_tece_stability20m",
+      "headline_run_root": "outputs/pipeline_runs/h100_arch_ep1_qwen_te_ce_target_stability_20m_20260621",
+      "profile_run_root": "outputs/pipeline_runs/h100_arch_ep1_qwen_te_ce_target_nsys_20260621",
+      "tokens_per_gpu_per_second": 118838.38,
+      "tflops_per_gpu": 375.16,
+      "mfu_pct": 37.91,
+      "stability_mfu_pct": 37.91,
+      "max_allocated_gb": 64.168,
+      "max_reserved_gb": 67.769,
+      "top_profile_phase": "te_gemm",
+      "top_profile_phase_pct": 44.52,
+      "next_action": "Keep as current 35pct baseline."
+    },
+    {
+      "architecture": "Switch MoE",
+      "status": "promoted_35pct",
+      "best_variant": "switch_mbs8_gbs128_ropefusion_workspace_attn_gaf_tece_stability20m",
+      "headline_run_root": "outputs/pipeline_runs/h100_arch_ep1_switch_workspace_attn_gaf_te_ce_20260621_stability_20m",
+      "profile_run_root": "outputs/pipeline_runs/h100_arch_ep1_switch_workspace_attn_gaf_te_ce_20260621_nsys",
+      "tokens_per_gpu_per_second": 89082.82,
+      "tflops_per_gpu": 360.22,
+      "mfu_pct": 36.4,
+      "stability_mfu_pct": 36.4,
+      "max_allocated_gb": 85.344,
+      "max_reserved_gb": 92.17,
+      "top_profile_phase": "te_gemm",
+      "top_profile_phase_pct": 31.39,
+      "next_action": "Promoted for active 35pct gate; memory remains tight at about 95.6pct VRAM so do not increase MBS."
+    },
+    {
+      "architecture": "DeepSeek MLA MoE",
+      "status": "promoted_35pct_shape_density",
+      "best_variant": "deepseek_mla_bf16_shape_h1536_l16_e1024_h16_gbs480_gaf_tece_stability20m",
+      "headline_run_root": "outputs/pipeline_runs/h100_arch_ep1_deepseek_mla_shape_density_gbs480_gaf_te_ce_20260621_stability_20m",
+      "profile_run_root": "outputs/pipeline_runs/h100_arch_ep1_deepseek_mla_shape_density_gbs480_gaf_te_ce_20260621_nsys",
+      "tokens_per_gpu_per_second": 116872.05,
+      "tflops_per_gpu": 353.2,
+      "mfu_pct": 35.69,
+      "stability_mfu_pct": 35.69,
+      "max_allocated_gb": 51.766,
+      "max_reserved_gb": 58.427,
+      "top_profile_phase": "te_gemm",
+      "top_profile_phase_pct": 46.11,
+      "next_action": "Promoted for the active 35pct systems gate. This is a wider/shallower shape-density MLA variant; the train log reports 2.97B total parameters, so reconcile parameter/fairness metadata before final long runs."
+    },
+    {
+      "architecture": "DeepSeek GQA Control",
+      "status": "control",
+      "best_variant": "deepseek_gqa_bf16_mbs12_gbs120_gaf_tece_stamp",
+      "headline_run_root": "outputs/pipeline_runs/h100_arch_ep1_deepseek_gqa_gaf_te_ce_mbs_sweep_20260621_stamp",
+      "profile_run_root": "outputs/pipeline_runs/h100_arch_ep1_deepseek_gqa_mbs8_te_ce_20260621_nsys",
+      "tokens_per_gpu_per_second": 69787.45,
+      "tflops_per_gpu": 283.43,
+      "mfu_pct": 28.64,
+      "stability_mfu_pct": null,
+      "max_allocated_gb": 86.422,
+      "max_reserved_gb": 88.796,
+      "top_profile_phase": "torch_elementwise",
+      "top_profile_phase_pct": 35.69,
+      "next_action": "Use as matched control; current control is also far below 35pct so MLA is not the only bottleneck."
+    }
+  ]
+}

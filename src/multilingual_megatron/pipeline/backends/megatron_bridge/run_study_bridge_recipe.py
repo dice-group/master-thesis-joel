@@ -51,6 +51,7 @@ from .megatron_training_import_shim import (
     install_bridge_pretraining_dataset_import_shims,
     install_megatron_training_config_import_shim,
     install_mcore_cuda_graphs_import_shim,
+    install_nvrx_optional_dependency_shim,
 )
 from .runtime_patches import (
     install_bridge_cp_rank_compat_patch,
@@ -159,18 +160,8 @@ if _ENABLE_OPTIONAL_DEP_SHIMS:
         sys.modules.setdefault("torch.utils.tensorboard", tensorboard_module)
         sys.modules.setdefault("torch.utils.tensorboard.writer", tensorboard_writer_module)
 
-if _ENABLE_OPTIONAL_DEP_SHIMS and "nvidia_resiliency_ext.inprocess" not in sys.modules:
-    nvrx_module = types.ModuleType("nvidia_resiliency_ext")
-    nvrx_module.__version__ = "0.0.0"
-    nvrx_inprocess_module = types.ModuleType("nvidia_resiliency_ext.inprocess")
-
-    class _UnavailableCallWrapper:
-        iteration = 0
-
-    nvrx_inprocess_module.CallWrapper = _UnavailableCallWrapper
-    nvrx_module.inprocess = nvrx_inprocess_module
-    sys.modules.setdefault("nvidia_resiliency_ext", nvrx_module)
-    sys.modules.setdefault("nvidia_resiliency_ext.inprocess", nvrx_inprocess_module)
+if _ENABLE_OPTIONAL_DEP_SHIMS:
+    install_nvrx_optional_dependency_shim()
 
 if str(os.environ.get("PROOF_DISABLE_MEGATRON_JIT_FUSER", "")).strip() == "1":
     import torch
@@ -424,6 +415,20 @@ def _set_nested_attr(config: ConfigContainer, key: str, value) -> None:
         setattr(target, leaf, value)
 
 
+def _should_skip_missing_optional_override(config: ConfigContainer, key: str, value) -> bool:
+    if not key.startswith("comm_overlap.") or value is not False:
+        return False
+    target = config
+    for field in key.lstrip("+").split(".")[:-1]:
+        if isinstance(target, dict):
+            target = target.get(field)
+        else:
+            target = getattr(target, field, None)
+        if target is None:
+            return True
+    return False
+
+
 def _apply_cli_overrides(config: ConfigContainer, cli_overrides: list[str] | None) -> ConfigContainer:
     if not cli_overrides:
         return config
@@ -432,7 +437,10 @@ def _apply_cli_overrides(config: ConfigContainer, cli_overrides: list[str] | Non
             raise ValueError(f"Unsupported override without '=': {override}")
         key, raw_value = override.split("=", 1)
         key = key.strip()
-        _set_nested_attr(config, key, _parse_override_value(key, raw_value.strip()))
+        value = _parse_override_value(key, raw_value.strip())
+        if _should_skip_missing_optional_override(config, key, value):
+            continue
+        _set_nested_attr(config, key, value)
     return config
 
 

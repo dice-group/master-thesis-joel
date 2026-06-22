@@ -8,6 +8,7 @@ cheap dataclass import into a heavyweight startup path.
 
 from __future__ import annotations
 
+import importlib
 import importlib.util
 import os
 import sys
@@ -15,6 +16,55 @@ import types
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+
+
+_NVRX_METADATA_FALLBACK_VERSION = "0.6.0"
+
+
+def install_nvrx_optional_dependency_shim() -> None:
+    """Keep optional NVRx imports from aborting when the cluster package is partial.
+
+    Some cluster images expose ``nvidia_resiliency_ext`` but omit package
+    metadata such as ``__version__``. Megatron Core checks that metadata
+    against its minimum supported version while importing checkpointing helpers,
+    even when the run disables checkpoint saving. Normalize the module
+    in-process and provide a minimal inprocess fallback only when the optional
+    package/submodule is unavailable.
+    """
+
+    try:
+        import nvidia_resiliency_ext as nvrx_module  # type: ignore[import-not-found]
+    except (ImportError, ModuleNotFoundError):
+        nvrx_module = types.ModuleType("nvidia_resiliency_ext")
+        sys.modules.setdefault("nvidia_resiliency_ext", nvrx_module)
+
+    if not hasattr(nvrx_module, "__version__"):
+        nvrx_module.__version__ = _NVRX_METADATA_FALLBACK_VERSION  # type: ignore[attr-defined]
+
+    if "nvidia_resiliency_ext.inprocess" in sys.modules:
+        inprocess_module = sys.modules["nvidia_resiliency_ext.inprocess"]
+    else:
+        try:
+            inprocess_module = __import__(
+                "nvidia_resiliency_ext.inprocess",
+                fromlist=["CallWrapper"],
+            )
+        except (ImportError, ModuleNotFoundError):
+            inprocess_module = types.ModuleType("nvidia_resiliency_ext.inprocess")
+
+            class _UnavailableCallWrapper:
+                iteration = 0
+
+            inprocess_module.CallWrapper = _UnavailableCallWrapper  # type: ignore[attr-defined]
+            sys.modules.setdefault("nvidia_resiliency_ext.inprocess", inprocess_module)
+
+    if not hasattr(inprocess_module, "CallWrapper"):
+        class _UnavailableCallWrapper:
+            iteration = 0
+
+        inprocess_module.CallWrapper = _UnavailableCallWrapper  # type: ignore[attr-defined]
+
+    nvrx_module.inprocess = inprocess_module  # type: ignore[attr-defined]
 
 
 def install_megatron_training_config_import_shim() -> None:
@@ -33,6 +83,8 @@ def install_megatron_training_config_import_shim() -> None:
     training_paths = _find_megatron_training_paths()
     if not training_paths:
         return
+
+    install_nvrx_optional_dependency_shim()
 
     import megatron
 
@@ -353,6 +405,9 @@ def install_bridge_mamba_model_import_shim() -> None:
     if package_path is None:
         return
 
+    if _real_bridge_mamba_provider_available(provider_name):
+        return
+
     package = types.ModuleType(package_name)
     package.__file__ = str(package_path / "__init__.py")
     package.__package__ = package_name
@@ -385,6 +440,18 @@ def install_bridge_mamba_model_import_shim() -> None:
     sys.modules[builder_name] = builder
     sys.modules[provider_name] = provider
     setattr(models_package, "mamba", package)
+
+
+def _real_bridge_mamba_provider_available(provider_name: str) -> bool:
+    """Prefer the real Mamba provider when this environment can import it."""
+
+    try:
+        install_nvrx_optional_dependency_shim()
+        provider_module = importlib.import_module(provider_name)
+    except Exception:
+        return False
+
+    return hasattr(provider_module, "MambaModelProvider")
 
 
 def install_bridge_mimo_model_import_shim() -> None:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import math
 import re
 import statistics
 from pathlib import Path
@@ -18,6 +19,19 @@ MEM_RE = re.compile(
 )
 MFU_RE = re.compile(r"GPU utilization:\s*(?P<mfu>[0-9.]+)MODEL_TFLOP/s/GPU")
 ITER_MFU_RE = re.compile(r"throughput per GPU \(TFLOP/s/GPU\):\s*(?P<mfu>[0-9.]+)")
+LOSS_RE = re.compile(
+    r"\b(?:lm loss|train loss|loss)\s*[:=]\s*"
+    r"(?P<loss>nan|[-+]?inf|[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)",
+    re.IGNORECASE,
+)
+
+
+def _percentile(values: list[float], percentile: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    index = max(0, min(len(ordered) - 1, math.ceil(percentile * len(ordered)) - 1))
+    return ordered[index]
 
 
 def gpu_csv_for_log(path: Path) -> Path:
@@ -78,13 +92,26 @@ def parse_training_log_metrics(
     max_allocated_gb: float | None = None
     max_reserved_gb: float | None = None
     mfu_values: list[float] = []
+    loss_values: list[float] = []
     iteration = 0
     pending_mfu: float | None = None
+    nonfinite_loss_seen = False
 
     if not path.exists():
         return {}
 
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        loss_match = LOSS_RE.search(line)
+        if loss_match:
+            raw_loss = loss_match.group("loss").lower()
+            try:
+                loss_value = float(raw_loss)
+            except ValueError:
+                loss_value = float("nan")
+            if math.isfinite(loss_value):
+                loss_values.append(loss_value)
+            else:
+                nonfinite_loss_seen = True
         mfu_match = MFU_RE.search(line)
         if mfu_match:
             pending_mfu = float(mfu_match.group("mfu"))
@@ -115,6 +142,7 @@ def parse_training_log_metrics(
     if values:
         mean_ms = statistics.mean(values)
         median_ms = statistics.median(values)
+        p95_ms = _percentile(values, 0.95)
         global_batch_size = batch_sizes[-1]
         mean_tokens_per_second = global_batch_size * seq_length / (mean_ms / 1000.0)
         median_tokens_per_second = global_batch_size * seq_length / (median_ms / 1000.0)
@@ -131,6 +159,8 @@ def parse_training_log_metrics(
                 "global_batch_size": int(global_batch_size),
                 "mean_step_ms": round(mean_ms, 3),
                 "median_step_ms": round(median_ms, 3),
+                "step_time_p50_ms": round(median_ms, 3),
+                "step_time_p95_ms": round(p95_ms, 3),
                 "mean_tokens_per_second": round(mean_tokens_per_second, 2),
                 "median_tokens_per_second": round(median_tokens_per_second, 2),
                 "mean_model_tflops_per_gpu": round(mean_mfu, 2) if mean_mfu is not None else "",
@@ -141,5 +171,12 @@ def parse_training_log_metrics(
         metrics["max_allocated_gb"] = round(max_allocated_gb, 3)
     if max_reserved_gb is not None:
         metrics["max_reserved_gb"] = round(max_reserved_gb, 3)
+    if nonfinite_loss_seen:
+        metrics["loss_finite"] = False
+    elif loss_values:
+        metrics["loss_finite"] = True
+        metrics["latest_loss"] = round(loss_values[-1], 6)
+    else:
+        metrics["loss_finite"] = "unknown"
     metrics.update(gpu_metrics_for_log(path))
     return metrics

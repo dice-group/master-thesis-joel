@@ -19,6 +19,7 @@ from .planner import (
 
 
 CALIBRATION_MODES = {"calibrate_then_train", "calibrate_only"}
+CALIBRATION_SELECTION_STRATEGIES = {"largest_stable", "throughput", "mfu"}
 OOM_MARKERS = (
     "out of memory",
     "out_of_memory",
@@ -41,6 +42,7 @@ class TrainingCalibrationSettings:
     warmup_iters: int = 10
     memory_headroom_fraction: float = 0.10
     throughput_drop_threshold: float = 0.03
+    selection_strategy: str = "largest_stable"
     gpu_memory_total_gb: float = 0.0
     peak_tflops_per_gpu: float = 0.0
     require_global_batch_divisibility: bool = True
@@ -126,6 +128,28 @@ def _positive_int_pair_tuple(value: Any) -> tuple[tuple[int, int], ...]:
     return tuple(out)
 
 
+def _selection_strategy(value: Any) -> str:
+    raw = str(value or "largest_stable").strip().lower().replace("-", "_")
+    aliases = {
+        "largest": "largest_stable",
+        "stable": "largest_stable",
+        "largest_stable": "largest_stable",
+        "tokens": "throughput",
+        "tok_s": "throughput",
+        "tokens_per_second": "throughput",
+        "throughput": "throughput",
+        "mfu": "mfu",
+        "mean_mfu_pct_of_peak": "mfu",
+    }
+    strategy = aliases.get(raw, raw)
+    if strategy not in CALIBRATION_SELECTION_STRATEGIES:
+        raise SystemExit(
+            "training.calibration.selection_strategy must be one of "
+            f"{sorted(CALIBRATION_SELECTION_STRATEGIES)}"
+        )
+    return strategy
+
+
 def resolve_training_calibration_settings(
     *,
     common: dict[str, Any],
@@ -151,6 +175,7 @@ def resolve_training_calibration_settings(
         warmup_iters=warmup_iters,
         memory_headroom_fraction=max(0.0, min(0.95, _as_float(raw.get("memory_headroom_fraction", 0.10), 0.10))),
         throughput_drop_threshold=max(0.0, min(0.95, _as_float(raw.get("throughput_drop_threshold", 0.03), 0.03))),
+        selection_strategy=_selection_strategy(raw.get("selection_strategy", raw.get("selection_metric", "largest_stable"))),
         gpu_memory_total_gb=max(0.0, _as_float(raw.get("gpu_memory_total_gb", 0.0), 0.0)),
         peak_tflops_per_gpu=max(0.0, _as_float(raw.get("peak_tflops_per_gpu", 0.0), 0.0)),
         require_global_batch_divisibility=_as_bool(raw.get("require_global_batch_divisibility", True), True),
@@ -425,32 +450,60 @@ def select_calibration_candidate(
     candidates: list[dict[str, Any]],
     *,
     throughput_drop_threshold: float,
+    selection_strategy: str = "largest_stable",
 ) -> dict[str, Any] | None:
     selectable = [row for row in candidates if row.get("selectable")]
     if not selectable:
         return None
-    metric_name = (
-        "mean_mfu_pct_of_peak"
-        if all(_float_or_none(row.get("mean_mfu_pct_of_peak")) is not None for row in selectable)
-        else "median_tokens_per_second"
-    )
+    selection_strategy = _selection_strategy(selection_strategy)
+    if selection_strategy == "throughput":
+        metric_name = (
+            "median_tokens_per_second"
+            if any(_float_or_none(row.get("median_tokens_per_second")) is not None for row in selectable)
+            else "mean_mfu_pct_of_peak"
+        )
+    elif selection_strategy == "mfu":
+        metric_name = (
+            "mean_mfu_pct_of_peak"
+            if any(_float_or_none(row.get("mean_mfu_pct_of_peak")) is not None for row in selectable)
+            else "median_tokens_per_second"
+        )
+    else:
+        metric_name = (
+            "mean_mfu_pct_of_peak"
+            if all(_float_or_none(row.get("mean_mfu_pct_of_peak")) is not None for row in selectable)
+            else "median_tokens_per_second"
+        )
     for row in selectable:
         row["selection_metric_name"] = metric_name
         row["selection_metric_value"] = _float_or_none(row.get(metric_name)) or 0.0
 
     largest = max(selectable, key=lambda row: int(row.get("micro_batch_size", 0) or 0))
-    best = max(selectable, key=lambda row: float(row.get("selection_metric_value", 0.0) or 0.0))
+    best = max(
+        selectable,
+        key=lambda row: (
+            float(row.get("selection_metric_value", 0.0) or 0.0),
+            int(row.get("micro_batch_size", 0) or 0),
+        ),
+    )
     largest_metric = float(largest.get("selection_metric_value", 0.0) or 0.0)
     best_metric = float(best.get("selection_metric_value", 0.0) or 0.0)
-    selected = largest
-    rationale = "largest_stable"
-    if (
-        int(best.get("micro_batch_size", 0) or 0) < int(largest.get("micro_batch_size", 0) or 0)
-        and largest_metric > 0
-        and best_metric >= largest_metric * (1.0 + float(throughput_drop_threshold))
-    ):
+    if selection_strategy == "throughput":
         selected = best
-        rationale = "smaller_faster_by_threshold"
+        rationale = "highest_throughput"
+    elif selection_strategy == "mfu":
+        selected = best
+        rationale = "highest_mfu"
+    else:
+        selected = largest
+        rationale = "largest_stable"
+        if (
+            int(best.get("micro_batch_size", 0) or 0) < int(largest.get("micro_batch_size", 0) or 0)
+            and largest_metric > 0
+            and best_metric >= largest_metric * (1.0 + float(throughput_drop_threshold))
+        ):
+            selected = best
+            rationale = "smaller_faster_by_threshold"
     out = dict(selected)
     out["selection_rationale"] = rationale
     return out
@@ -536,6 +589,7 @@ def _write_run_calibration_manifest(
                 "warmup_iters": settings.warmup_iters,
                 "memory_headroom_fraction": settings.memory_headroom_fraction,
                 "throughput_drop_threshold": settings.throughput_drop_threshold,
+                "selection_strategy": settings.selection_strategy,
                 "gpu_memory_total_gb": settings.gpu_memory_total_gb,
                 "peak_tflops_per_gpu": settings.peak_tflops_per_gpu,
                 "profile_probes": settings.profile_probes,
@@ -599,6 +653,7 @@ def run_training_calibration(
     selected = None if ctx.args.dry_run else select_calibration_candidate(
         records,
         throughput_drop_threshold=settings.throughput_drop_threshold,
+        selection_strategy=settings.selection_strategy,
     )
     manifest_path, tsv_path = _write_run_calibration_manifest(
         base_plan=base_plan,

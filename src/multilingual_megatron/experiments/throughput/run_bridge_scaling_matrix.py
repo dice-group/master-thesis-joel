@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -103,6 +104,7 @@ class ProbeRow:
     nsys_capture_range: str
     nsys_capture_range_end: str
     nsys_extra_args: tuple[str, ...]
+    training_calibration: dict[str, Any] | None = None
     batch_autotune_group: str = ""
     batch_autotune_kind: str = ""
     batch_autotune_target_mfu_pct: float = 0.0
@@ -660,6 +662,9 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                         for source in (variant.get("env", {}),):
                             if isinstance(source, dict):
                                 env_items.update({str(k): None if v is None else str(v) for k, v in source.items()})
+                        variant_calibration = variant.get("training_calibration", {})
+                        if variant_calibration and not isinstance(variant_calibration, dict):
+                            raise SystemExit(f"Variant training_calibration must be a mapping: {stage}/{label}")
                         extra_sbatch_flags: list[str] = []
                         for source in (
                             defaults.get("extra_sbatch_flags", []),
@@ -714,6 +719,7 @@ def _build_rows(matrix: dict[str, Any], stage: str, max_gpus: int) -> list[Probe
                                 nsys_capture_range=str(launch_cfg.get("nsys_capture_range", "")).strip(),
                                 nsys_capture_range_end=str(launch_cfg.get("nsys_capture_range_end", "")).strip(),
                                 nsys_extra_args=tuple(str(item) for item in _as_list(launch_cfg.get("nsys_extra_args", [])) if str(item).strip()),
+                                training_calibration=_deep_merge({}, variant_calibration) if isinstance(variant_calibration, dict) else {},
                                 batch_autotune_group=str(variant.get("_batch_autotune_group", "")).strip(),
                                 batch_autotune_kind=str(variant.get("_batch_autotune_kind", "")).strip(),
                                 batch_autotune_target_mfu_pct=float(variant.get("_batch_autotune_target_mfu_pct", 0.0) or 0.0),
@@ -816,11 +822,16 @@ def _matrix_training_calibration_cfg(
     *,
     defaults: dict[str, Any],
     stage_cfg: dict[str, Any],
+    row_calibration: dict[str, Any] | None = None,
     scale_label: str,
     peak_tflops_per_gpu: float,
 ) -> dict[str, Any]:
     calibration: dict[str, Any] = {}
-    for source in (defaults.get("training_calibration", {}), stage_cfg.get("training_calibration", {})):
+    for source in (
+        defaults.get("training_calibration", {}),
+        stage_cfg.get("training_calibration", {}),
+        row_calibration or {},
+    ):
         if isinstance(source, dict):
             calibration = _deep_merge(calibration, source)
     if not calibration:
@@ -905,6 +916,8 @@ def _materialize_config(
     _apply_env_overrides(runtime_env, defaults.get("env", {}))
     _apply_env_overrides(runtime_env, stage_cfg.get("env", {}))
     _apply_env_overrides(runtime_env, dict(row.extra_env), row_root=row_root)
+    runtime_env.setdefault("PROOF_HARDWARE_DIR", str(row_root / "hardware"))
+    runtime_env.setdefault("PROOF_RUN_PROFILE_MODE", "nsys" if row.nsys_profile else "none")
     training_python = str(runtime_env.get("BRIDGE_TRAIN_PYTHON") or runtime_env.get("PYTHON_EXEC") or "").strip()
     executor_cfg = _resource_override(base_profile, row)
     conda_env = str(runtime_env.get("CONDA_PREFIX") or runtime_env.get("CONDA_DEFAULT_ENV") or "").strip()
@@ -1015,11 +1028,18 @@ def _materialize_config(
     calibration_cfg = _matrix_training_calibration_cfg(
         defaults=defaults,
         stage_cfg=stage_cfg,
+        row_calibration=row.training_calibration,
         scale_label=row.scale_label,
         peak_tflops_per_gpu=_peak_tflops_per_gpu(matrix, row.stage),
     )
     if calibration_cfg:
         training_cfg["calibration"] = calibration_cfg
+    measurement_metadata = _hardware_metadata(matrix, row.stage)
+    training_cfg["measurement"] = {
+        **measurement_metadata,
+        "profile_mode": "nsys" if row.nsys_profile else "none",
+        "hardware_dir": str(row_root / "hardware"),
+    }
     for key in ("data_manifest", "megatron_data_manifest", "data_manifest_max_prefixes", "max_data_manifest_prefixes"):
         value = stage_cfg.get(key, defaults.get(key))
         if value is None or str(value).strip() == "":
@@ -1074,11 +1094,12 @@ def _materialize_config(
     }
     row_root.mkdir(parents=True, exist_ok=True)
     (row_root / "probe_metadata.json").write_text(
-        json.dumps({"row": row.__dict__, "model": metadata}, indent=2) + "\n",
+        json.dumps({"row": row.__dict__, "model": metadata, "measurement": measurement_metadata}, indent=2) + "\n",
         encoding="utf-8",
     )
     config_out = row_root / "scaling_config.json"
     config_out.write_text(json.dumps(sweep_config, indent=2) + "\n", encoding="utf-8")
+    _write_config_diff_artifact(row_root)
     return config_out, profile_name, row_root
 
 
@@ -1141,7 +1162,147 @@ def _hardware_label(matrix: dict[str, Any]) -> str:
     if value:
         return value
     defaults = matrix.get("defaults", {}) if isinstance(matrix.get("defaults", {}), dict) else {}
-    return str(defaults.get("hardware", "")).strip()
+    return str(defaults.get("accelerator_label", defaults.get("hardware", ""))).strip()
+
+
+def _stage_defaults(matrix: dict[str, Any], stage: str | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+    defaults = matrix.get("defaults", {}) if isinstance(matrix.get("defaults", {}), dict) else {}
+    stage_cfg = _stage_config(matrix, stage) if stage else {}
+    return defaults, stage_cfg
+
+
+def _stage_metadata_value(matrix: dict[str, Any], stage: str | None, key: str, default: Any = "") -> Any:
+    defaults, stage_cfg = _stage_defaults(matrix, stage)
+    if key in stage_cfg:
+        return stage_cfg[key]
+    return defaults.get(key, matrix.get(key, default))
+
+
+def _hardware_metadata(matrix: dict[str, Any], stage: str | None = None) -> dict[str, Any]:
+    return {
+        "accelerator_label": str(
+            _stage_metadata_value(matrix, stage, "accelerator_label", _hardware_label(matrix))
+        ).strip(),
+        "peak_tflops_per_gpu": _peak_tflops_per_gpu(matrix, stage),
+        "peak_tflops_basis": str(
+            _stage_metadata_value(matrix, stage, "peak_tflops_basis", "unknown")
+        ).strip(),
+        "sparsity_enabled": bool(_stage_metadata_value(matrix, stage, "sparsity_enabled", False)),
+    }
+
+
+def _sha256_text(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _hash_file(path: Path) -> str:
+    if not path.exists():
+        return ""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _git_sha() -> str:
+    completed = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=REPO_ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        check=False,
+    )
+    return completed.stdout.strip() if completed.returncode == 0 else ""
+
+
+def _git_dirty_state() -> str:
+    completed = subprocess.run(
+        ["git", "status", "--short"],
+        cwd=REPO_ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        return "unknown"
+    return "dirty" if completed.stdout.strip() else "clean"
+
+
+def _override_value_or_default(overrides: list[str], key: str, default: str = "") -> str:
+    prefix = f"{key}="
+    for item in reversed(overrides):
+        text = str(item).strip()
+        if text.startswith(prefix):
+            return text.split("=", 1)[1].strip()
+    return default
+
+
+def _write_config_diff_artifact(row_root: Path) -> None:
+    config_path = row_root / "scaling_config.json"
+    if not config_path.exists():
+        return
+    analysis_dir = row_root / "analysis"
+    analysis_dir.mkdir(parents=True, exist_ok=True)
+    completed = subprocess.run(
+        ["git", "diff", "--no-index", "--", "/dev/null", str(config_path)],
+        cwd=REPO_ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        check=False,
+    )
+    (analysis_dir / "config_diff.patch").write_text(completed.stdout or "", encoding="utf-8")
+
+
+def _write_row_run_summary(row_root: Path, result: dict[str, Any]) -> None:
+    analysis_dir = row_root / "analysis"
+    analysis_dir.mkdir(parents=True, exist_ok=True)
+    summary_keys = [
+        "run_id",
+        "family",
+        "scale_label",
+        "variant_label",
+        "status",
+        "profile_mode",
+        "accelerator_label",
+        "peak_tflops_per_gpu",
+        "peak_tflops_basis",
+        "sparsity_enabled",
+        "global_batch_size",
+        "micro_batch_size",
+        "grad_accum_steps",
+        "effective_global_batch_size",
+        "effective_micro_batch_size",
+        "effective_grad_accum_steps",
+        "median_tokens_per_second_per_gpu",
+        "megatron_model_tflops_per_gpu",
+        "megatron_mfu_pct_of_peak",
+        "proposal_model_tflops_per_gpu",
+        "proposal_mfu_pct_of_peak",
+        "step_time_p50_ms",
+        "step_time_p95_ms",
+        "max_allocated_gb",
+        "max_reserved_gb",
+        "mean_power_w",
+        "mean_gpu_util_pct",
+        "loss_finite",
+        "latest_loss",
+        "config_hash",
+        "flags_hash",
+        "data_fixture_hash",
+        "tokenizer_hash",
+        "fairness_hash",
+        "hardware_probe_status",
+        "nvidia_smi_q",
+        "nvidia_smi_topo",
+        "row_root",
+    ]
+    payload = {key: result.get(key, "") for key in summary_keys}
+    payload["full_result_path"] = str(row_root / "probe_result.json")
+    (analysis_dir / "run_summary.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
 def _peak_tflops_per_gpu(matrix: dict[str, Any], stage: str | None = None) -> float:
     defaults = matrix.get("defaults", {}) if isinstance(matrix.get("defaults", {}), dict) else {}
@@ -1198,7 +1359,16 @@ def _row_nsys_bin(row: ProbeRow) -> str:
     return shutil.which("nsys") or ""
 
 
-def _latest_nsys_report(row_root: Path) -> Path | None:
+def _latest_nsys_report(row_root: Path, *, run_id: str = "") -> Path | None:
+    if run_id:
+        run_root = row_root / "runs" / run_id
+        final_reports = [
+            path
+            for path in run_root.glob("**/*.nsys-rep")
+            if "calibration" not in path.relative_to(run_root).parts
+        ] if run_root.exists() else []
+        if final_reports:
+            return max(final_reports, key=lambda path: path.stat().st_mtime)
     reports = list(row_root.glob("**/*.nsys-rep"))
     if not reports:
         return None
@@ -1247,7 +1417,7 @@ def _summarize_nsys(row: ProbeRow, row_root: Path) -> dict[str, str]:
     if not row.nsys_profile:
         return {}
     summary: dict[str, str] = {"nsys_status": "missing_report"}
-    report = _latest_nsys_report(row_root)
+    report = _latest_nsys_report(row_root, run_id=row.run_id)
     if report is None:
         return summary
     summary["nsys_report_path"] = str(report)
@@ -1397,6 +1567,57 @@ def _classify_failure(row_root: Path, exit_code: int, metrics: dict[str, str]) -
     return "failed"
 
 
+def _read_training_calibration_summary(row: ProbeRow, row_root: Path) -> dict[str, Any]:
+    run_root = row_root / "runs" / row.run_id
+    manifest_path = run_root / "training_calibration.json"
+    if not manifest_path.exists():
+        return {}
+    try:
+        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return {
+            "training_calibration_manifest": str(manifest_path),
+            "training_calibration_status": "invalid_json",
+        }
+    settings = payload.get("settings", {}) if isinstance(payload.get("settings", {}), dict) else {}
+    candidates = payload.get("candidates", []) if isinstance(payload.get("candidates", []), list) else []
+    selected = payload.get("selected_candidate", {}) if isinstance(payload.get("selected_candidate", {}), dict) else {}
+    selectable = [item for item in candidates if isinstance(item, dict) and item.get("selectable")]
+    out: dict[str, Any] = {
+        "training_calibration_manifest": str(manifest_path),
+        "training_calibration_tsv": str(run_root / "training_calibration.tsv"),
+        "training_calibration_status": "selected" if selected else "no_selection",
+        "calibration_selection_strategy": settings.get("selection_strategy", ""),
+        "calibration_profile_probes": settings.get("profile_probes", ""),
+        "calibration_probe_train_iters": settings.get("probe_train_iters", ""),
+        "calibration_warmup_iters": settings.get("warmup_iters", ""),
+        "calibration_memory_headroom_fraction": settings.get("memory_headroom_fraction", ""),
+        "calibration_candidate_count": len(candidates),
+        "calibration_selectable_count": len(selectable),
+        "calibration_oom_count": sum(1 for item in candidates if isinstance(item, dict) and item.get("status") == "oom"),
+        "calibration_failed_count": sum(1 for item in candidates if isinstance(item, dict) and item.get("status") == "failed"),
+    }
+    if selected:
+        out.update(
+            {
+                "selected_candidate_id": selected.get("candidate_id", ""),
+                "selected_global_batch_size": selected.get("global_batch_size", ""),
+                "selected_micro_batch_size": selected.get("micro_batch_size", ""),
+                "calibration_selection_metric_name": selected.get("selection_metric_name", selected.get("metric_name", "")),
+                "calibration_selection_metric_value": selected.get("selection_metric_value", selected.get("metric_value", "")),
+                "calibration_selection_rationale": selected.get("selection_rationale", ""),
+                "calibration_selected_median_tokens_per_second": selected.get("median_tokens_per_second", ""),
+                "calibration_selected_mean_mfu_pct_of_peak": selected.get("mean_mfu_pct_of_peak", ""),
+                "calibration_selected_max_allocated_gb": selected.get("max_allocated_gb", ""),
+                "calibration_selected_max_reserved_gb": selected.get("max_reserved_gb", ""),
+                "calibration_selected_memory_headroom_fraction": selected.get("memory_headroom_fraction", ""),
+                "calibration_selected_output_dir": selected.get("output_dir", ""),
+                "calibration_selected_log_path": selected.get("log_path", ""),
+            }
+        )
+    return out
+
+
 def _write_result(
     row: ProbeRow,
     row_root: Path,
@@ -1408,6 +1629,28 @@ def _write_result(
 ) -> dict[str, Any]:
     metadata = as_metadata_row(row.family, row.scale_label)
     metadata = _metadata_with_row_experts(metadata, row.num_experts)
+    rendered_config_path = row_root / "scaling_config.json"
+    rendered_config: dict[str, Any] = {}
+    if rendered_config_path.exists():
+        try:
+            rendered_config = json.loads(rendered_config_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            rendered_config = {}
+    rendered_profile: dict[str, Any] = {}
+    profiles = rendered_config.get("profiles", {}) if isinstance(rendered_config, dict) else {}
+    if isinstance(profiles, dict) and profiles:
+        first_profile = next(iter(profiles.values()))
+        rendered_profile = first_profile if isinstance(first_profile, dict) else {}
+    rendered_training = rendered_profile.get("training", {}) if isinstance(rendered_profile.get("training", {}), dict) else {}
+    rendered_runtime = rendered_profile.get("runtime", {}) if isinstance(rendered_profile.get("runtime", {}), dict) else {}
+    rendered_env = rendered_runtime.get("env", {}) if isinstance(rendered_runtime.get("env", {}), dict) else {}
+    rendered_launch = rendered_training.get("launch", {}) if isinstance(rendered_training.get("launch", {}), dict) else {}
+    rendered_overrides = [
+        str(item)
+        for item in rendered_training.get("overrides", [])
+        if str(item).strip()
+    ] if isinstance(rendered_training.get("overrides", []), list) else []
+    hardware_meta = _hardware_metadata(matrix, row.stage)
     raw_status = _classify_failure(row_root, exit_code, metrics)
     if row.num_experts > 0 and row.expert_parallel > 1 and row.num_experts % row.expert_parallel != 0:
         raw_status = "invalid_parallelism"
@@ -1415,8 +1658,11 @@ def _write_result(
         **metadata,
         "run_id": row.run_id,
         "tokenizer_id": row.tokenizer_id,
-        "hardware": _hardware_label(matrix),
+        "hardware": hardware_meta["accelerator_label"],
+        "accelerator_label": hardware_meta["accelerator_label"],
         "peak_tflops_per_gpu": peak_tflops_per_gpu,
+        "peak_tflops_basis": hardware_meta["peak_tflops_basis"],
+        "sparsity_enabled": hardware_meta["sparsity_enabled"],
         "stage": row.stage,
         "variant_label": row.variant_label,
         "num_experts": row.num_experts,
@@ -1441,6 +1687,7 @@ def _write_result(
         "token_budget_tokens": row.token_budget_tokens,
         "save_interval": row.save_interval,
         "mfu_peak_tflops_per_gpu": peak_tflops_per_gpu,
+        "profile_mode": "nsys" if row.nsys_profile else "none",
         "batch_autotune_group": row.batch_autotune_group,
         "batch_autotune_kind": row.batch_autotune_kind,
         "batch_autotune_target_mfu_pct": row.batch_autotune_target_mfu_pct,
@@ -1452,6 +1699,29 @@ def _write_result(
         "row_root": str(row_root),
     }
     result.update(metrics)
+    result["step_time_p50_ms"] = result.get("step_time_p50_ms", result.get("median_step_ms", ""))
+    result["step_time_p95_ms"] = result.get("step_time_p95_ms", "")
+    result["tokens_per_gpu_per_second"] = result.get("median_tokens_per_second_per_gpu", "")
+    result["tflops_per_gpu"] = result.get("mean_model_tflops_per_gpu", "")
+    result["mfu"] = result.get("mean_mfu_pct_of_peak", "")
+    calibration_summary = _read_training_calibration_summary(row, row_root)
+    result.update(calibration_summary)
+    result["effective_global_batch_size"] = result.get("selected_global_batch_size") or row.global_batch_size
+    result["effective_micro_batch_size"] = result.get("selected_micro_batch_size") or row.micro_batch_size
+    configured_divisor = max(1, row.micro_batch_size * row.data_parallel)
+    result["grad_accum_steps"] = row.global_batch_size // configured_divisor if row.global_batch_size % configured_divisor == 0 else ""
+    try:
+        effective_gbs = int(result.get("effective_global_batch_size", 0) or 0)
+        effective_mbs = int(result.get("effective_micro_batch_size", 0) or 0)
+    except (TypeError, ValueError):
+        effective_gbs = 0
+        effective_mbs = 0
+    effective_divisor = max(1, effective_mbs * row.data_parallel)
+    result["effective_grad_accum_steps"] = (
+        effective_gbs // effective_divisor
+        if effective_gbs > 0 and effective_mbs > 0 and effective_gbs % effective_divisor == 0
+        else ""
+    )
     try:
         median_tokens_per_second = float(result.get("median_tokens_per_second", "") or 0)
     except (TypeError, ValueError):
@@ -1459,6 +1729,7 @@ def _write_result(
     result["median_tokens_per_second_per_gpu"] = (
         round(median_tokens_per_second / row.num_gpus, 2) if median_tokens_per_second > 0 else ""
     )
+    result["tokens_per_gpu_per_second"] = result["median_tokens_per_second_per_gpu"]
     result["mfu_gate_pct"] = _mfu_gate_pct(matrix, row.stage)
     active_params = int(metadata.get("estimated_active_params", 0) or 0)
     median_tokens_per_second_per_gpu = (
@@ -1488,6 +1759,8 @@ def _write_result(
         result["proposal_mfu_gap_to_gate_factor"] = ""
     result["megatron_model_tflops_per_gpu"] = result.get("mean_model_tflops_per_gpu", "")
     result["megatron_mfu_pct_of_peak"] = result.get("mean_mfu_pct_of_peak", "")
+    result["tflops_per_gpu"] = result.get("megatron_model_tflops_per_gpu", result.get("tflops_per_gpu", ""))
+    result["mfu"] = result.get("megatron_mfu_pct_of_peak", result.get("mfu", ""))
     result["promotion_mfu_pct_of_peak"] = result.get("proposal_mfu_pct_of_peak", result.get("mean_mfu_pct_of_peak", ""))
     try:
         mfu_pct = float(result.get("promotion_mfu_pct_of_peak", "") or 0.0)
@@ -1512,7 +1785,67 @@ def _write_result(
         result[key] = round((budget / tok_s) * row.num_gpus / 3600.0, 3) if tok_s > 0 else ""
         if key == "estimated_5_5b_gpu_hours":
             result["estimated_5_5b_wall_hours"] = round((budget / tok_s) / 3600.0, 3) if tok_s > 0 else ""
+    artifact_basis = {
+        "sample_output_dir": rendered_profile.get("sample", {}).get("output_dir", "") if isinstance(rendered_profile.get("sample", {}), dict) else "",
+        "tokenizer_training_output_dir": (
+            rendered_profile.get("tokenizer_training", {}).get("output_dir", "")
+            if isinstance(rendered_profile.get("tokenizer_training", {}), dict)
+            else ""
+        ),
+        "tokenization_output_dir": (
+            rendered_profile.get("tokenization", {}).get("output_dir", "")
+            if isinstance(rendered_profile.get("tokenization", {}), dict)
+            else ""
+        ),
+        "data_manifest": rendered_training.get("data_manifest", rendered_training.get("megatron_data_manifest", "")),
+    }
+    precision = _override_value_or_default(rendered_overrides, "mixed_precision", "unknown")
+    fairness_metadata = {
+        "architecture": row.family,
+        "scale_label": row.scale_label,
+        "tokenizer_id": row.tokenizer_id,
+        "seq_length": row.seq_length,
+        "active_parameter_target": metadata.get("estimated_active_params", ""),
+        "total_parameter_estimate": metadata.get("estimated_total_params", ""),
+        "precision": precision,
+        "num_gpus": row.num_gpus,
+        "tp": row.tensor_parallel,
+        "pp": row.pipeline_parallel,
+        "cp": row.context_parallel,
+        "ep": row.expert_parallel,
+        "etp": row.expert_tensor_parallel,
+        "dp": row.data_parallel,
+        "profile_mode": result.get("profile_mode", ""),
+        "data_artifact_basis": artifact_basis,
+    }
+    hardware_dir = row_root / "hardware"
+    nvidia_smi_q = hardware_dir / "nvidia_smi_q.txt"
+    nvidia_smi_topo = hardware_dir / "nvidia_smi_topo.txt"
+    result.update(
+        {
+            "config_git_sha": _git_sha(),
+            "git_dirty_state": _git_dirty_state(),
+            "config_path": str(rendered_config_path),
+            "config_hash": _hash_file(rendered_config_path),
+            "flags_hash": _sha256_text(json.dumps({"overrides": rendered_overrides, "env": rendered_env, "launch": rendered_launch}, sort_keys=True)),
+            "data_fixture_hash": _sha256_text(json.dumps(artifact_basis, sort_keys=True)),
+            "data_fixture_hash_basis": "sample/tokenizer/tokenization/data_manifest paths",
+            "tokenizer_hash": _sha256_text(str(row.tokenizer_id)),
+            "tokenizer_hash_basis": "tokenizer_id",
+            "fairness_hash": _sha256_text(json.dumps(fairness_metadata, sort_keys=True)),
+            "fairness_metadata_json": json.dumps(fairness_metadata, sort_keys=True),
+            "precision": precision,
+            "active_parameter_target": metadata.get("estimated_active_params", ""),
+            "hardware_dir": str(hardware_dir),
+            "nvidia_smi_query": str(hardware_dir / "nvidia_smi_query.csv"),
+            "nvidia_smi_q": str(nvidia_smi_q),
+            "nvidia_smi_topo": str(nvidia_smi_topo),
+            "torch_cuda_properties": str(hardware_dir / "torch_cuda_properties.txt"),
+            "hardware_probe_status": "captured" if nvidia_smi_q.exists() and nvidia_smi_topo.exists() else "missing",
+        }
+    )
     (row_root / "probe_result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    _write_row_run_summary(row_root, result)
     return result
 
 
@@ -1598,6 +1931,131 @@ def _write_mfu_rankings(aggregate_root: Path, rows: list[dict[str, Any]]) -> Non
             )
         )
     _write_csv(aggregate_root / "best_by_family_scale.csv", best_by_family_scale)
+
+
+def _architecture_calibration_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        if not str(row.get("training_calibration_manifest", "")).strip():
+            continue
+        out.append(
+            {
+                "run_id": row.get("run_id", ""),
+                "family": row.get("family", ""),
+                "scale_label": row.get("scale_label", ""),
+                "variant_label": row.get("variant_label", ""),
+                "status": row.get("status", ""),
+                "num_gpus": row.get("num_gpus", ""),
+                "tp": row.get("tp", ""),
+                "pp": row.get("pp", ""),
+                "cp": row.get("cp", ""),
+                "ep": row.get("ep", ""),
+                "etp": row.get("etp", ""),
+                "configured_global_batch_size": row.get("global_batch_size", ""),
+                "configured_micro_batch_size": row.get("micro_batch_size", ""),
+                "selected_global_batch_size": row.get("selected_global_batch_size", ""),
+                "selected_micro_batch_size": row.get("selected_micro_batch_size", ""),
+                "effective_global_batch_size": row.get("effective_global_batch_size", ""),
+                "effective_micro_batch_size": row.get("effective_micro_batch_size", ""),
+                "calibration_selection_strategy": row.get("calibration_selection_strategy", ""),
+                "calibration_selection_metric_name": row.get("calibration_selection_metric_name", ""),
+                "calibration_selection_metric_value": row.get("calibration_selection_metric_value", ""),
+                "calibration_selection_rationale": row.get("calibration_selection_rationale", ""),
+                "calibration_candidate_count": row.get("calibration_candidate_count", ""),
+                "calibration_selectable_count": row.get("calibration_selectable_count", ""),
+                "calibration_oom_count": row.get("calibration_oom_count", ""),
+                "calibration_failed_count": row.get("calibration_failed_count", ""),
+                "calibration_selected_median_tokens_per_second": row.get("calibration_selected_median_tokens_per_second", ""),
+                "calibration_selected_mean_mfu_pct_of_peak": row.get("calibration_selected_mean_mfu_pct_of_peak", ""),
+                "calibration_selected_max_allocated_gb": row.get("calibration_selected_max_allocated_gb", ""),
+                "calibration_selected_max_reserved_gb": row.get("calibration_selected_max_reserved_gb", ""),
+                "median_tokens_per_second": row.get("median_tokens_per_second", ""),
+                "median_tokens_per_second_per_gpu": row.get("median_tokens_per_second_per_gpu", ""),
+                "mean_model_tflops_per_gpu": row.get("mean_model_tflops_per_gpu", ""),
+                "mean_mfu_pct_of_peak": row.get("mean_mfu_pct_of_peak", ""),
+                "proposal_model_tflops_per_gpu": row.get("proposal_model_tflops_per_gpu", ""),
+                "proposal_mfu_pct_of_peak": row.get("proposal_mfu_pct_of_peak", ""),
+                "max_allocated_gb": row.get("max_allocated_gb", ""),
+                "max_reserved_gb": row.get("max_reserved_gb", ""),
+                "calibration_memory_headroom_fraction": row.get("calibration_memory_headroom_fraction", ""),
+                "nsys_status": row.get("nsys_status", ""),
+                "nsys_top_phase": row.get("nsys_top_phase", ""),
+                "nsys_top_phase_pct": row.get("nsys_top_phase_pct", ""),
+                "nsys_phase_communication_pct": row.get("nsys_phase_communication_pct", ""),
+                "nsys_phase_dispatch_permute_pct": row.get("nsys_phase_dispatch_permute_pct", ""),
+                "nsys_phase_attention_pct": row.get("nsys_phase_attention_pct", ""),
+                "nsys_phase_expert_gemm_pct": row.get("nsys_phase_expert_gemm_pct", ""),
+                "nsys_phase_te_gemm_pct": row.get("nsys_phase_te_gemm_pct", ""),
+                "nsys_phase_optimizer_pct": row.get("nsys_phase_optimizer_pct", ""),
+                "nsys_report_path": row.get("nsys_report_path", ""),
+                "nsys_summary_dir": row.get("nsys_summary_dir", ""),
+                "nsys_recommendations": row.get("nsys_recommendations", ""),
+                "training_calibration_manifest": row.get("training_calibration_manifest", ""),
+                "training_calibration_tsv": row.get("training_calibration_tsv", ""),
+                "calibration_selected_output_dir": row.get("calibration_selected_output_dir", ""),
+                "row_root": row.get("row_root", ""),
+            }
+        )
+    out.sort(
+        key=lambda row: (
+            str(row.get("family", "")),
+            -_float_value(row, "median_tokens_per_second_per_gpu"),
+            -_float_value(row, "mean_mfu_pct_of_peak"),
+        )
+    )
+    return out
+
+
+def _write_architecture_calibration_summary(aggregate_root: Path, rows: list[dict[str, Any]]) -> None:
+    summary_rows = _architecture_calibration_rows(rows)
+    if not summary_rows:
+        return
+    _write_csv(aggregate_root / "architecture_calibration_summary.csv", summary_rows)
+    (aggregate_root / "architecture_calibration_summary.json").write_text(
+        json.dumps(summary_rows, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    best_rows: dict[str, dict[str, Any]] = {}
+    for row in summary_rows:
+        if row.get("status") != "ok":
+            continue
+        family = str(row.get("family", ""))
+        current = best_rows.get(family)
+        if current is None or (
+            _float_value(row, "median_tokens_per_second_per_gpu"),
+            _float_value(row, "mean_mfu_pct_of_peak"),
+        ) > (
+            _float_value(current, "median_tokens_per_second_per_gpu"),
+            _float_value(current, "mean_mfu_pct_of_peak"),
+        ):
+            best_rows[family] = row
+    lines = [
+        "# Architecture Calibration Summary",
+        "",
+        "| family | selected GBS/MBS | tok/s/GPU | MFU % | top Nsight phase | top phase % | status |",
+        "| --- | ---: | ---: | ---: | --- | ---: | --- |",
+    ]
+    for family in sorted(best_rows):
+        row = best_rows[family]
+        lines.append(
+            "| {family} | {gbs}/{mbs} | {tok} | {mfu} | {phase} | {phase_pct} | {status} |".format(
+                family=family,
+                gbs=row.get("selected_global_batch_size", row.get("effective_global_batch_size", "")),
+                mbs=row.get("selected_micro_batch_size", row.get("effective_micro_batch_size", "")),
+                tok=row.get("median_tokens_per_second_per_gpu", ""),
+                mfu=row.get("mean_mfu_pct_of_peak", row.get("proposal_mfu_pct_of_peak", "")),
+                phase=row.get("nsys_top_phase", ""),
+                phase_pct=row.get("nsys_top_phase_pct", ""),
+                status=row.get("status", ""),
+            )
+        )
+    lines.extend(
+        [
+            "",
+            "Full candidate, manifest, and profiler paths are in `architecture_calibration_summary.csv`.",
+        ]
+    )
+    (aggregate_root / "architecture_calibration_summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def _row_float(row: dict[str, Any], key: str) -> float:
@@ -2225,6 +2683,7 @@ def _aggregate(output_root: Path) -> None:
     ]
     _write_csv(aggregate_root / "a40_ab_ladder_profile_summary.csv", profile_rows)
     _write_mfu_rankings(aggregate_root, rows)
+    _write_architecture_calibration_summary(aggregate_root, rows)
     _write_batch_autotune_selection(aggregate_root, rows)
     _write_promotion_report(aggregate_root / "promotion_report.md", rows)
     _write_charts(aggregate_root, rows)

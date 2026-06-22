@@ -519,6 +519,7 @@ def _with_nsys_profile(cmd: list[str], args: argparse.Namespace, output_dir: Pat
     nsys_dir = Path(args.nsys_output_dir).resolve() if args.nsys_output_dir else output_dir / "nsys"
     nsys_dir.mkdir(parents=True, exist_ok=True)
     report_base = nsys_dir / "profile"
+    capture_range = str(args.nsys_capture_range or "cudaProfilerApi")
     nsys_cmd = [
         str(nsys_bin),
         "profile",
@@ -527,11 +528,12 @@ def _with_nsys_profile(cmd: list[str], args: argparse.Namespace, output_dir: Pat
         "-t",
         str(args.nsys_trace or "cuda,nvtx,osrt,cublas,cudnn"),
         "--force-overwrite=true",
-        f"--capture-range={str(args.nsys_capture_range or 'cudaProfilerApi')}",
-        f"--capture-range-end={str(args.nsys_capture_range_end or 'stop')}",
+        f"--capture-range={capture_range}",
         "-o",
         str(report_base),
     ]
+    if capture_range.strip().lower() != "none":
+        nsys_cmd.append(f"--capture-range-end={str(args.nsys_capture_range_end or 'stop')}")
     nsys_cmd.extend(str(item) for item in args.nsys_extra_arg if str(item).strip())
     return nsys_cmd + cmd
 

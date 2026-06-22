@@ -199,6 +199,38 @@ class TrainingPipelineTest(unittest.TestCase):
         self.assertEqual(selected["micro_batch_size"], 2)
         self.assertEqual(selected["selection_rationale"], "smaller_faster_by_threshold")
 
+    def test_calibration_selector_can_select_highest_throughput(self) -> None:
+        from multilingual_megatron.pipeline.stages.training.calibration import select_calibration_candidate
+
+        selected = select_calibration_candidate(
+            [
+                {"selectable": True, "micro_batch_size": 4, "median_tokens_per_second": 1000.0},
+                {"selectable": True, "micro_batch_size": 6, "median_tokens_per_second": 970.0},
+            ],
+            throughput_drop_threshold=0.03,
+            selection_strategy="throughput",
+        )
+
+        self.assertIsNotNone(selected)
+        self.assertEqual(selected["micro_batch_size"], 4)
+        self.assertEqual(selected["selection_metric_name"], "median_tokens_per_second")
+        self.assertEqual(selected["selection_rationale"], "highest_throughput")
+
+    def test_calibration_settings_validate_selection_strategy(self) -> None:
+        from multilingual_megatron.pipeline.stages.training.calibration import resolve_training_calibration_settings
+
+        settings = resolve_training_calibration_settings(
+            common={"calibration": {"enabled": True, "selection_strategy": "tokens_per_second"}},
+            run_cfg={},
+        )
+        self.assertEqual(settings.selection_strategy, "throughput")
+
+        with self.assertRaises(SystemExit):
+            resolve_training_calibration_settings(
+                common={"calibration": {"enabled": True, "selection_strategy": "unknown"}},
+                run_cfg={},
+            )
+
     def test_calibration_oom_detector_matches_torch_out_of_memory_error(self) -> None:
         from multilingual_megatron.pipeline.stages.training.calibration import _is_oom
 
@@ -280,6 +312,24 @@ class TrainingPipelineTest(unittest.TestCase):
 
         with self.assertRaises(FileNotFoundError):
             _with_nsys_profile(["python", "-c", "pass"], args, Path(tempfile.gettempdir()))
+
+    def test_nsys_wrapper_omits_capture_range_end_for_full_process_capture(self) -> None:
+        from multilingual_megatron.pipeline.backends.megatron_bridge.run_megatron_bridge_training import _with_nsys_profile
+
+        args = SimpleNamespace(
+            nsys_profile=True,
+            nsys_bin=sys.executable,
+            nsys_output_dir="",
+            nsys_trace="cuda,nvtx",
+            nsys_capture_range="none",
+            nsys_capture_range_end="none",
+            nsys_extra_arg=[],
+        )
+
+        cmd = _with_nsys_profile(["python", "-c", "pass"], args, Path(tempfile.gettempdir()))
+
+        self.assertIn("--capture-range=none", cmd)
+        self.assertNotIn("--capture-range-end=none", cmd)
 
     def test_training_calibration_probe_disables_profile_by_default(self) -> None:
         from multilingual_megatron.pipeline.stages.training.calibration import (

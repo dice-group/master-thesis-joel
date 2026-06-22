@@ -53,6 +53,9 @@ class ThroughputAttemptLogTest(unittest.TestCase):
         self.assertEqual(rows[0]["run_id"], "run_a")
         self.assertEqual(rows[0]["steps_counted"], 2)
         self.assertEqual(rows[0]["median_step_ms"], 1500.0)
+        self.assertEqual(rows[0]["step_time_p50_ms"], 1500.0)
+        self.assertEqual(rows[0]["step_time_p95_ms"], 2000.0)
+        self.assertEqual(rows[0]["loss_finite"], "unknown")
         self.assertEqual(rows[0]["mean_model_tflops_per_gpu"], 18.0)
         self.assertEqual(rows[0]["mean_mfu_pct_of_peak"], 12.02)
         self.assertEqual(rows[0]["max_vram_used_pct"], 50.0)
@@ -831,6 +834,150 @@ class ThroughputAttemptLogTest(unittest.TestCase):
 
         self.assertEqual(exit_code, 2)
         self.assertIn("[NSYS_PREFLIGHT_FAIL]", log_text)
+
+    def test_variant_training_calibration_materializes_into_row_profile(self) -> None:
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows, _materialize_config
+
+        matrix = {
+            "defaults": {
+                "peak_tflops_per_gpu": 756.0,
+                "max_gpus_per_node": 4,
+                "launch": {
+                    "nsys_profile": True,
+                    "nsys_output_dir": "{row_root}/runs/nsys",
+                    "nsys_trace": ["cuda", "nvtx"],
+                },
+                "training_calibration": {
+                    "enabled": True,
+                    "mode": "calibrate_then_train",
+                    "memory_headroom_fraction": 0.10,
+                    "candidate_micro_batch_sizes": [1, 2],
+                },
+            },
+            "stages": {
+                "autocal": {
+                    "families": ["generic_moe"],
+                    "scales": ["600m_active"],
+                    "gpus": [1],
+                    "train_iters": 30,
+                    "warmup_iters": 5,
+                    "global_batch_size": 128,
+                    "micro_batch_size": 4,
+                    "launch": {"nsys_output_dir": ""},
+                    "training_calibration": {
+                        "selection_strategy": "throughput",
+                        "profile_probes": True,
+                        "memory_headroom_fraction": 0.05,
+                    },
+                    "variants": [
+                        {
+                            "label": "switch_autocal",
+                            "family": "generic_moe",
+                            "parallelism": {"tp": 1, "pp": 1, "cp": 1, "ep": 1, "etp": 1},
+                            "training_calibration": {
+                                "candidate_batch_pairs": [
+                                    {"global_batch_size": 128, "micro_batch_size": 4},
+                                    {"global_batch_size": 126, "micro_batch_size": 6},
+                                ],
+                            },
+                        }
+                    ],
+                }
+            },
+        }
+
+        row = _build_rows(matrix, "autocal", max_gpus=1)[0]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config_path, _profile_name, _row_root = _materialize_config(
+                config_path=REPO_ROOT / "configs" / "pipeline",
+                base_profile_name="bridge_smoke_local",
+                output_root=Path(tmp),
+                matrix=matrix,
+                row=row,
+            )
+            config = json.loads(config_path.read_text(encoding="utf-8"))
+            profile = next(iter(config["profiles"].values()))
+            training = profile["training"]
+
+        self.assertTrue(training["calibration"]["enabled"])
+        self.assertEqual(training["calibration"]["selection_strategy"], "throughput")
+        self.assertTrue(training["calibration"]["profile_probes"])
+        self.assertEqual(training["calibration"]["memory_headroom_fraction"], 0.05)
+        self.assertEqual(
+            training["calibration"]["candidate_batch_pairs"],
+            [
+                {"global_batch_size": 128, "micro_batch_size": 4},
+                {"global_batch_size": 126, "micro_batch_size": 6},
+            ],
+        )
+        self.assertEqual(training["launch"]["nsys_output_dir"], "")
+
+    def test_h100_phase0_records_live_denominator_and_run_metadata(self) -> None:
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import (
+            _build_rows,
+            _load_yaml,
+            _materialize_config,
+            _write_result,
+        )
+
+        matrix = _load_yaml(REPO_ROOT / "configs" / "scaling" / "h100_thesis_arch_nsys_matrix.yaml")
+        rows = _build_rows(matrix, "h100_arch_ep1_phase0_stamp", max_gpus=1)
+        self.assertEqual(len(rows), 4)
+        self.assertTrue(all(row.time_limit == "00:20:00" for row in rows))
+        row = next(item for item in rows if item.variant_label == "qwen_phase0_stamp")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config_path, profile_name, row_root = _materialize_config(
+                config_path=REPO_ROOT / "configs" / "pipeline",
+                base_profile_name="bridge_smoke_local",
+                output_root=Path(tmp),
+                matrix=matrix,
+                row=row,
+            )
+            config = json.loads(config_path.read_text(encoding="utf-8"))
+            profile = config["profiles"][profile_name]
+            training = profile["training"]
+            hardware_dir = row_root / "hardware"
+            hardware_dir.mkdir(parents=True)
+            (hardware_dir / "nvidia_smi_q.txt").write_text("Product Name : NVIDIA H100\n", encoding="utf-8")
+            (hardware_dir / "nvidia_smi_topo.txt").write_text("GPU0 CPU Affinity\n", encoding="utf-8")
+
+            result = _write_result(
+                row,
+                row_root,
+                0,
+                {
+                    "steps_counted": "3",
+                    "median_tokens_per_second": "1000",
+                    "mean_model_tflops_per_gpu": "300",
+                    "mean_mfu_pct_of_peak": "30.32",
+                    "step_time_p50_ms": "10",
+                    "step_time_p95_ms": "12",
+                    "loss_finite": True,
+                },
+                matrix,
+                peak_tflops_per_gpu=989.5,
+            )
+            run_summary_exists = (row_root / "analysis" / "run_summary.json").exists()
+            config_diff_exists = (row_root / "analysis" / "config_diff.patch").exists()
+
+        self.assertEqual(training["measurement"]["accelerator_label"], "H100 94GB 700W BF16 dense Tensor Core")
+        self.assertEqual(training["measurement"]["peak_tflops_per_gpu"], 989.5)
+        self.assertEqual(training["measurement"]["peak_tflops_basis"], "non_sparse_bf16_tensor_core")
+        self.assertFalse(training["measurement"]["sparsity_enabled"])
+        self.assertIn("PROOF_HARDWARE_DIR", profile["runtime"]["env"])
+        self.assertEqual(result["profile_mode"], "none")
+        self.assertEqual(result["accelerator_label"], "H100 94GB 700W BF16 dense Tensor Core")
+        self.assertEqual(result["peak_tflops_per_gpu"], 989.5)
+        self.assertEqual(result["peak_tflops_basis"], "non_sparse_bf16_tensor_core")
+        self.assertEqual(result["hardware_probe_status"], "captured")
+        self.assertEqual(result["effective_grad_accum_steps"], 21)
+        self.assertTrue(result["config_hash"])
+        self.assertTrue(result["flags_hash"])
+        self.assertTrue(result["fairness_hash"])
+        self.assertTrue(run_summary_exists)
+        self.assertTrue(config_diff_exists)
 
     def test_a40_ab_ladder_promotion_materializes_token_budget_and_training_calibration(self) -> None:
         import csv
