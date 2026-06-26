@@ -5114,6 +5114,140 @@ stages:
           - optimizer.exp_avg_sq_dtype=bf16
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
 
+  h100_k200_ad_phase79_c_e32_phase64_lock_windowed_nsys: &h100_phase79_c_e32_lock_nsys_common
+    <<: *h100_phase0_clean_common
+    families: [thesis_switch_moe]
+    scales: [thesis_c]
+    gpus: [2]
+    train_iters: 96
+    warmup_iters: 32
+    log_interval: 8
+    eval_interval: 96
+    eval_iters: 0
+    time: "00:20:00"
+    env:
+      BRIDGE_THROUGHPUT_WINDOW_SIZE: "8"
+      CUDA_DEVICE_MAX_CONNECTIONS: "8"
+      NCCL_IB_DISABLE:
+      NCCL_NET:
+      NCCL_NET_PLUGIN:
+      NCCL_P2P_DISABLE:
+      NCCL_P2P_LEVEL:
+      FI_PROVIDER:
+      NCCL_DEBUG:
+      NCCL_DEBUG_SUBSYS:
+      NCCL_DEBUG_FILE:
+      OMP_NUM_THREADS: "1"
+      PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+      PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS: "1"
+      PROOF_INSPECT_TE_GROUPED_MLP: "1"
+      PROOF_REQUIRE_TE_GROUPED_MLP_FUSED: "1"
+      PROOF_DISABLE_MCORE_CUDA_GRAPHS_IMPORT_SHIM: "1"
+    overrides:
+      - model.sequence_parallel=false
+      - model.tensor_model_parallel_size=1
+      - model.pipeline_model_parallel_size=1
+      - model.context_parallel_size=1
+      - model.expert_tensor_parallel_size=1
+      - model.virtual_pipeline_model_parallel_size=null
+      - model.gradient_accumulation_fusion=true
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.apply_rope_fusion=true
+      - model.bias_dropout_fusion=true
+      - model.persist_layer_norm=true
+      - model.masked_softmax_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_router_dtype=fp32
+      - model.moe_aux_loss_coeff=0.01
+      - model.moe_expert_capacity_factor=null
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_shared_expert_overlap=false
+      - model.use_transformer_engine_op_fuser=true
+      - model.use_te_activation_func=true
+      - model.use_te_rng_tracker=true
+      - rng.te_rng_tracker=true
+      - model.cuda_graph_impl=transformer_engine
+      - model.cuda_graph_scope=attn
+      - model.cuda_graph_warmup_steps=5
+      - dataset.num_dataset_builder_threads=2
+      - dataset.num_workers=2
+      - dataset.persistent_workers=true
+      - dataset.pin_memory=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.use_nsys_profiler=false
+      - profiling.record_memory_history=false
+      - checkpoint.save=null
+      - checkpoint.save_interval=0
+      - checkpoint.async_save=false
+      - validation.eval_iters=0
+    launch:
+      nsys_profile: true
+      nsys_bin: /opt/software/pc2/EB-SW/software/CUDA/12.6.0/bin/nsys
+      nsys_output_dir: "{row_root}/nsys"
+      nsys_trace: [cuda, nvtx]
+    variants:
+      - label: phase79_c_e32_ep2_a2a_mbs11_gbs440_precision_overlap_cuda_graph_attn_te_op_fuser_cpu_socket_sync_point_windowed_nsys
+        family: thesis_switch_moe
+        scale: thesis_c
+        gpus: [2]
+        global_batch_size: 440
+        micro_batch_size: 11
+        env:
+          PROOF_BIND_LOCAL_RANK_CPUS: "socket"
+          NCCL_GRAPH_REGISTER: "0"
+          PROOF_PROFILE_MOE_A2A_SYNC: "1"
+          PROOF_PROFILE_MOE_A2A_SYNC_POINTS: "before_ep_alltoall"
+        overrides:
+          - model.num_moe_experts=32
+          - model.moe_token_dispatcher_type=alltoall
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_precision_aware_optimizer=true
+          - optimizer.exp_avg_dtype=bf16
+          - optimizer.exp_avg_sq_dtype=bf16
+          - profiling.use_nsys_profiler=true
+          - profiling.profile_step_start=64
+          - profiling.profile_step_end=72
+          - profiling.profile_ranks=[0]
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+
+  h100_k200_ad_phase80_c_e32_phase64_mbs12_lock_windowed_nsys:
+    <<: *h100_phase79_c_e32_lock_nsys_common
+    variants:
+      - label: phase80_c_e32_ep2_a2a_mbs12_gbs480_precision_overlap_cuda_graph_attn_te_op_fuser_cpu_socket_sync_point_windowed_nsys
+        family: thesis_switch_moe
+        scale: thesis_c
+        gpus: [2]
+        global_batch_size: 480
+        micro_batch_size: 12
+        env:
+          PROOF_BIND_LOCAL_RANK_CPUS: "socket"
+          NCCL_GRAPH_REGISTER: "0"
+          PROOF_PROFILE_MOE_A2A_SYNC: "1"
+          PROOF_PROFILE_MOE_A2A_SYNC_POINTS: "before_ep_alltoall"
+        overrides:
+          - model.num_moe_experts=32
+          - model.moe_token_dispatcher_type=alltoall
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_precision_aware_optimizer=true
+          - optimizer.exp_avg_dtype=bf16
+          - optimizer.exp_avg_sq_dtype=bf16
+          - profiling.use_nsys_profiler=true
+          - profiling.profile_step_start=64
+          - profiling.profile_step_end=72
+          - profiling.profile_ranks=[0]
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+
   h100_k200_ad_phase3_d_e32_comm_layout:
     <<: *h100_phase2_ep_overlap_common
     scales: [thesis_d]
@@ -10444,6 +10578,144 @@ stages:
           - model.use_te_activation_func=true
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
 
+  h100_k200_ad_phase81_d_e16_phase57_lock_windowed_nsys:
+    <<: *h100_phase0_clean_common
+    families: [thesis_switch_moe]
+    scales: [thesis_d]
+    gpus: [2]
+    train_iters: 96
+    warmup_iters: 32
+    log_interval: 4
+    eval_interval: 96
+    eval_iters: 0
+    time: "00:20:00"
+    env:
+      BRIDGE_THROUGHPUT_WINDOW_SIZE: "8"
+      CUDA_DEVICE_MAX_CONNECTIONS: "8"
+      NCCL_IB_DISABLE:
+      NCCL_NET:
+      NCCL_NET_PLUGIN:
+      NCCL_P2P_DISABLE:
+      NCCL_P2P_LEVEL:
+      FI_PROVIDER:
+      NCCL_DEBUG:
+      NCCL_DEBUG_SUBSYS:
+      NCCL_DEBUG_FILE:
+      OMP_NUM_THREADS: "1"
+      PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+      PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS: "1"
+      PROOF_BIND_LOCAL_RANK_CPUS: "socket"
+      NCCL_GRAPH_REGISTER: "0"
+    launch:
+      nsys_profile: true
+      nsys_bin: /opt/software/pc2/EB-SW/software/CUDA/12.6.0/bin/nsys
+      nsys_output_dir: "{row_root}/nsys"
+      nsys_trace: [cuda, nvtx]
+    variants:
+      - label: phase81_d_e16_ep2_a2a_mbs8_gbs384_precision_cuda_graph_attn_te_op_fuser_cpu_split_lists_overlap_cpu_socket_graph_register_windowed_nsys
+        family: thesis_switch_moe
+        scale: thesis_d
+        gpus: [2]
+        global_batch_size: 384
+        micro_batch_size: 8
+        env:
+          PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS: "1"
+          PROOF_INSPECT_TE_GROUPED_MLP: "1"
+          PROOF_REQUIRE_TE_GROUPED_MLP_FUSED: "1"
+          PROOF_DISABLE_MCORE_CUDA_GRAPHS_IMPORT_SHIM: "1"
+        overrides:
+          - model.num_moe_experts=16
+          - model.moe_token_dispatcher_type=alltoall
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_precision_aware_optimizer=true
+          - optimizer.exp_avg_dtype=bf16
+          - optimizer.exp_avg_sq_dtype=bf16
+          - model.use_te_rng_tracker=true
+          - rng.te_rng_tracker=true
+          - model.cuda_graph_impl=transformer_engine
+          - model.cuda_graph_scope=attn
+          - model.cuda_graph_warmup_steps=5
+          - model.use_transformer_engine_op_fuser=true
+          - model.use_te_activation_func=true
+          - profiling.use_nsys_profiler=true
+          - profiling.profile_step_start=64
+          - profiling.profile_step_end=72
+          - profiling.profile_ranks=[0]
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+
+  h100_k200_ad_phase82_d_e16_phase57_lock_node_graph_nsys:
+    <<: *h100_phase0_clean_common
+    families: [thesis_switch_moe]
+    scales: [thesis_d]
+    gpus: [2]
+    train_iters: 88
+    warmup_iters: 32
+    log_interval: 4
+    eval_interval: 88
+    eval_iters: 0
+    time: "00:20:00"
+    env:
+      BRIDGE_THROUGHPUT_WINDOW_SIZE: "8"
+      CUDA_DEVICE_MAX_CONNECTIONS: "8"
+      NCCL_IB_DISABLE:
+      NCCL_NET:
+      NCCL_NET_PLUGIN:
+      NCCL_P2P_DISABLE:
+      NCCL_P2P_LEVEL:
+      FI_PROVIDER:
+      NCCL_DEBUG:
+      NCCL_DEBUG_SUBSYS:
+      NCCL_DEBUG_FILE:
+      OMP_NUM_THREADS: "1"
+      PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+      PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS: "1"
+      PROOF_BIND_LOCAL_RANK_CPUS: "socket"
+      NCCL_GRAPH_REGISTER: "0"
+    launch:
+      nsys_profile: true
+      nsys_bin: /opt/software/pc2/EB-SW/software/CUDA/12.6.0/bin/nsys
+      nsys_output_dir: "{row_root}/nsys"
+      nsys_trace: [cuda, nvtx]
+      nsys_extra_args:
+        - "--cuda-graph-trace=node"
+    variants:
+      - label: phase82_d_e16_ep2_a2a_mbs8_gbs384_precision_cuda_graph_attn_te_op_fuser_cpu_split_lists_overlap_cpu_socket_graph_register_node_graph_nsys
+        family: thesis_switch_moe
+        scale: thesis_d
+        gpus: [2]
+        global_batch_size: 384
+        micro_batch_size: 8
+        env:
+          PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS: "1"
+          PROOF_INSPECT_TE_GROUPED_MLP: "1"
+          PROOF_REQUIRE_TE_GROUPED_MLP_FUSED: "1"
+          PROOF_DISABLE_MCORE_CUDA_GRAPHS_IMPORT_SHIM: "1"
+        overrides:
+          - model.num_moe_experts=16
+          - model.moe_token_dispatcher_type=alltoall
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_precision_aware_optimizer=true
+          - optimizer.exp_avg_dtype=bf16
+          - optimizer.exp_avg_sq_dtype=bf16
+          - model.use_te_rng_tracker=true
+          - rng.te_rng_tracker=true
+          - model.cuda_graph_impl=transformer_engine
+          - model.cuda_graph_scope=attn
+          - model.cuda_graph_warmup_steps=5
+          - model.use_transformer_engine_op_fuser=true
+          - model.use_te_activation_func=true
+          - profiling.use_nsys_profiler=true
+          - profiling.profile_step_start=64
+          - profiling.profile_step_end=68
+          - profiling.profile_ranks=[0]
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+
   h100_k200_ad_phase58_e32_local_gbs_amortization_probe:
     <<: *h100_phase0_clean_common
     families: [thesis_switch_moe]
@@ -11357,6 +11629,953 @@ stages:
           - profiling.profile_ranks=[0]
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 4, etp: 1}
 
+  h100_k200_ad_phase69_d_e32_mbs11_memory_edge:
+    <<: *h100_phase0_clean_common
+    families: [thesis_switch_moe]
+    scales: [thesis_d]
+    gpus: [4]
+    train_iters: 360
+    warmup_iters: 184
+    log_interval: 8
+    eval_interval: 360
+    eval_iters: 0
+    time: "00:20:00"
+    env:
+      BRIDGE_THROUGHPUT_WINDOW_SIZE: "12"
+      CUDA_DEVICE_MAX_CONNECTIONS: "8"
+      NCCL_IB_DISABLE:
+      NCCL_NET:
+      NCCL_NET_PLUGIN:
+      NCCL_P2P_DISABLE:
+      NCCL_P2P_LEVEL:
+      FI_PROVIDER:
+      NCCL_DEBUG:
+      NCCL_DEBUG_SUBSYS:
+      NCCL_DEBUG_FILE:
+      OMP_NUM_THREADS: "1"
+      PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+      PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS: "1"
+      PROOF_INSPECT_TE_GROUPED_MLP: "1"
+      PROOF_REQUIRE_TE_GROUPED_MLP_FUSED: "1"
+      PROOF_DISABLE_MCORE_CUDA_GRAPHS_IMPORT_SHIM: "1"
+      PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS: "1"
+      PROOF_BIND_LOCAL_RANK_CPUS: "socket"
+      NCCL_GRAPH_REGISTER: "0"
+    overrides:
+      - model.sequence_parallel=false
+      - model.tensor_model_parallel_size=1
+      - model.pipeline_model_parallel_size=1
+      - model.context_parallel_size=1
+      - model.expert_tensor_parallel_size=1
+      - model.virtual_pipeline_model_parallel_size=null
+      - model.gradient_accumulation_fusion=true
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.apply_rope_fusion=true
+      - model.bias_dropout_fusion=true
+      - model.persist_layer_norm=true
+      - model.masked_softmax_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_router_dtype=fp32
+      - model.moe_aux_loss_coeff=0.01
+      - model.moe_expert_capacity_factor=null
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_shared_expert_overlap=false
+      - model.use_transformer_engine_op_fuser=true
+      - model.use_te_activation_func=true
+      - model.use_te_rng_tracker=true
+      - rng.te_rng_tracker=true
+      - dataset.num_dataset_builder_threads=2
+      - dataset.num_workers=2
+      - dataset.persistent_workers=true
+      - dataset.pin_memory=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.use_nsys_profiler=false
+      - profiling.record_memory_history=false
+      - checkpoint.save=null
+      - checkpoint.save_interval=0
+      - checkpoint.async_save=false
+      - validation.eval_iters=0
+    variants:
+      - label: phase69_d_e32_ep4_a2a_mbs11_gbs176_precision_aware_cpu_split_lists_socket_graph_register_te_op_fuser
+        family: thesis_switch_moe
+        scale: thesis_d
+        gpus: [4]
+        global_batch_size: 176
+        micro_batch_size: 11
+        overrides:
+          - model.num_moe_experts=32
+          - model.moe_token_dispatcher_type=alltoall
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+          - optimizer.use_distributed_optimizer=true
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_precision_aware_optimizer=true
+          - optimizer.exp_avg_dtype=bf16
+          - optimizer.exp_avg_sq_dtype=bf16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4, etp: 1}
+
+  h100_k200_ad_phase70_d_e32_phase67_winner_windowed_nsys:
+    <<: *h100_phase0_clean_common
+    families: [thesis_switch_moe]
+    scales: [thesis_d]
+    gpus: [4]
+    train_iters: 96
+    warmup_iters: 32
+    log_interval: 8
+    eval_interval: 96
+    eval_iters: 0
+    time: "00:20:00"
+    env:
+      BRIDGE_THROUGHPUT_WINDOW_SIZE: "8"
+      CUDA_DEVICE_MAX_CONNECTIONS: "8"
+      NCCL_IB_DISABLE:
+      NCCL_NET:
+      NCCL_NET_PLUGIN:
+      NCCL_P2P_DISABLE:
+      NCCL_P2P_LEVEL:
+      FI_PROVIDER:
+      NCCL_DEBUG:
+      NCCL_DEBUG_SUBSYS:
+      NCCL_DEBUG_FILE:
+      OMP_NUM_THREADS: "1"
+      PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+      PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS: "1"
+      PROOF_INSPECT_TE_GROUPED_MLP: "1"
+      PROOF_REQUIRE_TE_GROUPED_MLP_FUSED: "1"
+      PROOF_DISABLE_MCORE_CUDA_GRAPHS_IMPORT_SHIM: "1"
+      PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS: "1"
+      PROOF_BIND_LOCAL_RANK_CPUS: "socket"
+      NCCL_GRAPH_REGISTER: "0"
+    overrides:
+      - model.sequence_parallel=false
+      - model.tensor_model_parallel_size=1
+      - model.pipeline_model_parallel_size=1
+      - model.context_parallel_size=1
+      - model.expert_tensor_parallel_size=1
+      - model.virtual_pipeline_model_parallel_size=null
+      - model.gradient_accumulation_fusion=true
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.apply_rope_fusion=true
+      - model.bias_dropout_fusion=true
+      - model.persist_layer_norm=true
+      - model.masked_softmax_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_router_dtype=fp32
+      - model.moe_aux_loss_coeff=0.01
+      - model.moe_expert_capacity_factor=null
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_shared_expert_overlap=false
+      - model.use_transformer_engine_op_fuser=true
+      - model.use_te_activation_func=true
+      - model.use_te_rng_tracker=true
+      - rng.te_rng_tracker=true
+      - dataset.num_dataset_builder_threads=2
+      - dataset.num_workers=2
+      - dataset.persistent_workers=true
+      - dataset.pin_memory=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.use_nsys_profiler=false
+      - profiling.record_memory_history=false
+      - checkpoint.save=null
+      - checkpoint.save_interval=0
+      - checkpoint.async_save=false
+      - validation.eval_iters=0
+    launch:
+      nsys_profile: true
+      nsys_bin: /opt/software/pc2/EB-SW/software/CUDA/12.6.0/bin/nsys
+      nsys_output_dir: "{row_root}/nsys"
+      nsys_trace: [cuda, nvtx]
+    variants:
+      - label: phase70_d_e32_ep4_a2a_mbs10_gbs160_precision_aware_cpu_split_lists_socket_graph_register_te_op_fuser_windowed_nsys
+        family: thesis_switch_moe
+        scale: thesis_d
+        gpus: [4]
+        global_batch_size: 160
+        micro_batch_size: 10
+        overrides:
+          - model.num_moe_experts=32
+          - model.moe_token_dispatcher_type=alltoall
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+          - optimizer.use_distributed_optimizer=true
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_precision_aware_optimizer=true
+          - optimizer.exp_avg_dtype=bf16
+          - optimizer.exp_avg_sq_dtype=bf16
+          - profiling.use_nsys_profiler=true
+          - profiling.profile_step_start=64
+          - profiling.profile_step_end=72
+          - profiling.profile_ranks=[0]
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4, etp: 1}
+
+  h100_k200_ad_phase71_d_e32_current_stack_overlap_probe:
+    <<: *h100_phase0_clean_common
+    families: [thesis_switch_moe]
+    scales: [thesis_d]
+    gpus: [4]
+    train_iters: 360
+    warmup_iters: 184
+    log_interval: 8
+    eval_interval: 360
+    eval_iters: 0
+    time: "00:20:00"
+    env:
+      BRIDGE_THROUGHPUT_WINDOW_SIZE: "12"
+      CUDA_DEVICE_MAX_CONNECTIONS: "8"
+      NCCL_IB_DISABLE:
+      NCCL_NET:
+      NCCL_NET_PLUGIN:
+      NCCL_P2P_DISABLE:
+      NCCL_P2P_LEVEL:
+      FI_PROVIDER:
+      NCCL_DEBUG:
+      NCCL_DEBUG_SUBSYS:
+      NCCL_DEBUG_FILE:
+      OMP_NUM_THREADS: "1"
+      PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+      PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS: "1"
+      PROOF_INSPECT_TE_GROUPED_MLP: "1"
+      PROOF_REQUIRE_TE_GROUPED_MLP_FUSED: "1"
+      PROOF_DISABLE_MCORE_CUDA_GRAPHS_IMPORT_SHIM: "1"
+      PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS: "1"
+      PROOF_BIND_LOCAL_RANK_CPUS: "socket"
+      NCCL_GRAPH_REGISTER: "0"
+    overrides:
+      - model.sequence_parallel=false
+      - model.tensor_model_parallel_size=1
+      - model.pipeline_model_parallel_size=1
+      - model.context_parallel_size=1
+      - model.expert_tensor_parallel_size=1
+      - model.virtual_pipeline_model_parallel_size=null
+      - model.gradient_accumulation_fusion=true
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.apply_rope_fusion=true
+      - model.bias_dropout_fusion=true
+      - model.persist_layer_norm=true
+      - model.masked_softmax_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_router_dtype=fp32
+      - model.moe_aux_loss_coeff=0.01
+      - model.moe_expert_capacity_factor=null
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_shared_expert_overlap=false
+      - model.use_transformer_engine_op_fuser=true
+      - model.use_te_activation_func=true
+      - model.use_te_rng_tracker=true
+      - rng.te_rng_tracker=true
+      - dataset.num_dataset_builder_threads=2
+      - dataset.num_workers=2
+      - dataset.persistent_workers=true
+      - dataset.pin_memory=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.use_nsys_profiler=false
+      - profiling.record_memory_history=false
+      - checkpoint.save=null
+      - checkpoint.save_interval=0
+      - checkpoint.async_save=false
+      - validation.eval_iters=0
+    variants:
+      - label: phase71_d_e32_ep4_a2a_mbs10_gbs160_precision_aware_cpu_split_lists_socket_graph_register_te_op_fuser_overlap
+        family: thesis_switch_moe
+        scale: thesis_d
+        gpus: [4]
+        global_batch_size: 160
+        micro_batch_size: 10
+        overrides:
+          - model.num_moe_experts=32
+          - model.moe_token_dispatcher_type=alltoall
+          - model.overlap_moe_expert_parallel_comm=true
+          - model.delay_wgrad_compute=true
+          - optimizer.use_distributed_optimizer=true
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_precision_aware_optimizer=true
+          - optimizer.exp_avg_dtype=bf16
+          - optimizer.exp_avg_sq_dtype=bf16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4, etp: 1}
+
+  h100_k200_ad_phase72_d_e32_current_stack_nccl_stream_probe:
+    <<: *h100_phase0_clean_common
+    families: [thesis_switch_moe]
+    scales: [thesis_d]
+    gpus: [4]
+    train_iters: 360
+    warmup_iters: 184
+    log_interval: 8
+    eval_interval: 360
+    eval_iters: 0
+    time: "00:20:00"
+    env:
+      BRIDGE_THROUGHPUT_WINDOW_SIZE: "12"
+      CUDA_DEVICE_MAX_CONNECTIONS: "8"
+      NCCL_IB_DISABLE:
+      NCCL_NET:
+      NCCL_NET_PLUGIN:
+      NCCL_P2P_DISABLE:
+      NCCL_P2P_LEVEL:
+      FI_PROVIDER:
+      NCCL_DEBUG:
+      NCCL_DEBUG_SUBSYS:
+      NCCL_DEBUG_FILE:
+      OMP_NUM_THREADS: "1"
+      PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+      PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS: "1"
+      PROOF_INSPECT_TE_GROUPED_MLP: "1"
+      PROOF_REQUIRE_TE_GROUPED_MLP_FUSED: "1"
+      PROOF_DISABLE_MCORE_CUDA_GRAPHS_IMPORT_SHIM: "1"
+      PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS: "1"
+      PROOF_ENABLE_MOE_A2A_NCCL_STREAM: "1"
+      PROOF_BIND_LOCAL_RANK_CPUS: "socket"
+      NCCL_GRAPH_REGISTER: "0"
+    overrides:
+      - model.sequence_parallel=false
+      - model.tensor_model_parallel_size=1
+      - model.pipeline_model_parallel_size=1
+      - model.context_parallel_size=1
+      - model.expert_tensor_parallel_size=1
+      - model.virtual_pipeline_model_parallel_size=null
+      - model.gradient_accumulation_fusion=true
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.apply_rope_fusion=true
+      - model.bias_dropout_fusion=true
+      - model.persist_layer_norm=true
+      - model.masked_softmax_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_router_dtype=fp32
+      - model.moe_aux_loss_coeff=0.01
+      - model.moe_expert_capacity_factor=null
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_shared_expert_overlap=false
+      - model.use_transformer_engine_op_fuser=true
+      - model.use_te_activation_func=true
+      - model.use_te_rng_tracker=true
+      - rng.te_rng_tracker=true
+      - dataset.num_dataset_builder_threads=2
+      - dataset.num_workers=2
+      - dataset.persistent_workers=true
+      - dataset.pin_memory=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.use_nsys_profiler=false
+      - profiling.record_memory_history=false
+      - checkpoint.save=null
+      - checkpoint.save_interval=0
+      - checkpoint.async_save=false
+      - validation.eval_iters=0
+    variants:
+      - label: phase72_d_e32_ep4_a2a_mbs10_gbs160_precision_aware_cpu_split_lists_socket_graph_register_te_op_fuser_nccl_stream
+        family: thesis_switch_moe
+        scale: thesis_d
+        gpus: [4]
+        global_batch_size: 160
+        micro_batch_size: 10
+        overrides:
+          - model.num_moe_experts=32
+          - model.moe_token_dispatcher_type=alltoall
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+          - optimizer.use_distributed_optimizer=true
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_precision_aware_optimizer=true
+          - optimizer.exp_avg_dtype=bf16
+          - optimizer.exp_avg_sq_dtype=bf16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4, etp: 1}
+
+  h100_k200_ad_phase73_d_e32_batched_dispatch_probe:
+    <<: *h100_phase0_clean_common
+    families: [thesis_switch_moe]
+    scales: [thesis_d]
+    gpus: [4]
+    train_iters: 360
+    warmup_iters: 184
+    log_interval: 8
+    eval_interval: 360
+    eval_iters: 0
+    time: "00:20:00"
+    env:
+      BRIDGE_THROUGHPUT_WINDOW_SIZE: "12"
+      CUDA_DEVICE_MAX_CONNECTIONS: "8"
+      NCCL_IB_DISABLE:
+      NCCL_NET:
+      NCCL_NET_PLUGIN:
+      NCCL_P2P_DISABLE:
+      NCCL_P2P_LEVEL:
+      FI_PROVIDER:
+      NCCL_DEBUG:
+      NCCL_DEBUG_SUBSYS:
+      NCCL_DEBUG_FILE:
+      OMP_NUM_THREADS: "1"
+      PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+      PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS: "1"
+      PROOF_INSPECT_TE_GROUPED_MLP: "1"
+      PROOF_REQUIRE_TE_GROUPED_MLP_FUSED: "1"
+      PROOF_DISABLE_MCORE_CUDA_GRAPHS_IMPORT_SHIM: "1"
+      PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS: "1"
+      PROOF_ENABLE_MOE_A2A_BATCHED_DISPATCH: "1"
+      PROOF_BIND_LOCAL_RANK_CPUS: "socket"
+      NCCL_GRAPH_REGISTER: "0"
+    overrides:
+      - model.sequence_parallel=false
+      - model.tensor_model_parallel_size=1
+      - model.pipeline_model_parallel_size=1
+      - model.context_parallel_size=1
+      - model.expert_tensor_parallel_size=1
+      - model.virtual_pipeline_model_parallel_size=null
+      - model.gradient_accumulation_fusion=true
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.apply_rope_fusion=true
+      - model.bias_dropout_fusion=true
+      - model.persist_layer_norm=true
+      - model.masked_softmax_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_router_dtype=fp32
+      - model.moe_aux_loss_coeff=0.01
+      - model.moe_expert_capacity_factor=null
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_shared_expert_overlap=false
+      - model.use_transformer_engine_op_fuser=true
+      - model.use_te_activation_func=true
+      - model.use_te_rng_tracker=true
+      - rng.te_rng_tracker=true
+      - dataset.num_dataset_builder_threads=2
+      - dataset.num_workers=2
+      - dataset.persistent_workers=true
+      - dataset.pin_memory=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.use_nsys_profiler=false
+      - profiling.record_memory_history=false
+      - checkpoint.save=null
+      - checkpoint.save_interval=0
+      - checkpoint.async_save=false
+      - validation.eval_iters=0
+    variants:
+      - label: phase73_d_e32_ep4_a2a_mbs10_gbs160_precision_aware_cpu_split_lists_socket_graph_register_te_op_fuser_batched_dispatch
+        family: thesis_switch_moe
+        scale: thesis_d
+        gpus: [4]
+        global_batch_size: 160
+        micro_batch_size: 10
+        overrides:
+          - model.num_moe_experts=32
+          - model.moe_token_dispatcher_type=alltoall
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+          - optimizer.use_distributed_optimizer=true
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_precision_aware_optimizer=true
+          - optimizer.exp_avg_dtype=bf16
+          - optimizer.exp_avg_sq_dtype=bf16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4, etp: 1}
+
+  h100_k200_ad_phase74_d_e32_current_shape_hybridep_probe:
+    <<: *h100_phase0_clean_common
+    families: [thesis_switch_moe]
+    scales: [thesis_d]
+    gpus: [4]
+    train_iters: 160
+    warmup_iters: 32
+    log_interval: 8
+    eval_interval: 160
+    eval_iters: 0
+    time: "00:20:00"
+    profile_overrides:
+      executor:
+        modules:
+          - toolchain/foss/2024a
+          - system/CUDA/12.6.0
+          - lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0
+    env:
+      BRIDGE_TRAIN_PYTHON: "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-h100-hybridep-cu126/bin/python"
+      PYTHON_EXEC: "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-h100-hybridep-cu126/bin/python"
+      CONDA_PREFIX: "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-h100-hybridep-cu126"
+      PROOF_ENABLE_PYBIND11_SHIM: "1"
+      PROOF_PREFER_PYTHON_ENV_CUDA_LIBS: "1"
+      BRIDGE_THROUGHPUT_WINDOW_SIZE: "12"
+      CUDA_DEVICE_MAX_CONNECTIONS: "8"
+      NCCL_IB_DISABLE:
+      NCCL_NET:
+      NCCL_NET_PLUGIN:
+      NCCL_P2P_DISABLE:
+      NCCL_P2P_LEVEL:
+      FI_PROVIDER:
+      NCCL_DEBUG:
+      NCCL_DEBUG_SUBSYS:
+      NCCL_DEBUG_FILE:
+      OMP_NUM_THREADS: "1"
+      PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+      PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS: "1"
+      PROOF_INSPECT_TE_GROUPED_MLP: "1"
+      PROOF_REQUIRE_TE_GROUPED_MLP_FUSED: "1"
+      PROOF_DISABLE_MCORE_CUDA_GRAPHS_IMPORT_SHIM: "1"
+      PROOF_BIND_LOCAL_RANK_CPUS: "socket"
+      NCCL_GRAPH_REGISTER: "0"
+      LD_LIBRARY_PATH: "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-h100-hybridep-cu126/lib:/opt/software/pc2/EB-SW/software/CUDA/12.6.0/targets/x86_64-linux/lib:/opt/software/pc2/SPACK/spack/opt/spack/linux-zen5/rdma-core-60.1-jwu7afels6flzgdwkeitx7snceha2kcz/lib64:${LD_LIBRARY_PATH}"
+    overrides:
+      - model.sequence_parallel=false
+      - model.tensor_model_parallel_size=1
+      - model.pipeline_model_parallel_size=1
+      - model.context_parallel_size=1
+      - model.expert_tensor_parallel_size=1
+      - model.virtual_pipeline_model_parallel_size=null
+      - model.gradient_accumulation_fusion=true
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.apply_rope_fusion=true
+      - model.bias_dropout_fusion=true
+      - model.persist_layer_norm=true
+      - model.masked_softmax_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_router_dtype=fp32
+      - model.moe_aux_loss_coeff=0.01
+      - model.moe_expert_capacity_factor=null
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_shared_expert_overlap=false
+      - model.use_transformer_engine_op_fuser=true
+      - model.use_te_activation_func=true
+      - model.use_te_rng_tracker=true
+      - rng.te_rng_tracker=true
+      - dataset.num_dataset_builder_threads=2
+      - dataset.num_workers=2
+      - dataset.persistent_workers=true
+      - dataset.pin_memory=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.use_nsys_profiler=false
+      - profiling.record_memory_history=false
+      - checkpoint.save=null
+      - checkpoint.save_interval=0
+      - checkpoint.async_save=false
+      - validation.eval_iters=0
+    variants:
+      - label: phase74_d_e32_ep4_flex_hybridep_cuda126_mbs10_gbs160_precision_te_op_fuser
+        family: thesis_switch_moe
+        scale: thesis_d
+        gpus: [4]
+        global_batch_size: 160
+        micro_batch_size: 10
+        overrides:
+          - model.num_moe_experts=32
+          - model.moe_token_dispatcher_type=flex
+          - model.moe_flex_dispatcher_backend=hybridep
+          - model.moe_hybridep_num_sms=16
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+          - optimizer.use_distributed_optimizer=true
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_precision_aware_optimizer=true
+          - optimizer.exp_avg_dtype=bf16
+          - optimizer.exp_avg_sq_dtype=bf16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4, etp: 1}
+
+  h100_k200_ad_phase75_d_e32_padded_equal_a2a_probe:
+    <<: *h100_phase0_clean_common
+    families: [thesis_switch_moe]
+    scales: [thesis_d]
+    gpus: [4]
+    train_iters: 360
+    warmup_iters: 184
+    log_interval: 8
+    eval_interval: 360
+    eval_iters: 0
+    time: "00:20:00"
+    env:
+      BRIDGE_THROUGHPUT_WINDOW_SIZE: "12"
+      CUDA_DEVICE_MAX_CONNECTIONS: "8"
+      NCCL_IB_DISABLE:
+      NCCL_NET:
+      NCCL_NET_PLUGIN:
+      NCCL_P2P_DISABLE:
+      NCCL_P2P_LEVEL:
+      FI_PROVIDER:
+      NCCL_DEBUG:
+      NCCL_DEBUG_SUBSYS:
+      NCCL_DEBUG_FILE:
+      OMP_NUM_THREADS: "1"
+      PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+      PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS: "1"
+      PROOF_INSPECT_TE_GROUPED_MLP: "1"
+      PROOF_REQUIRE_TE_GROUPED_MLP_FUSED: "1"
+      PROOF_DISABLE_MCORE_CUDA_GRAPHS_IMPORT_SHIM: "1"
+      PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS: "1"
+      PROOF_ENABLE_MOE_A2A_PADDED_EQUAL_SPLITS: "1"
+      PROOF_BIND_LOCAL_RANK_CPUS: "socket"
+      NCCL_GRAPH_REGISTER: "0"
+    overrides:
+      - model.sequence_parallel=false
+      - model.tensor_model_parallel_size=1
+      - model.pipeline_model_parallel_size=1
+      - model.context_parallel_size=1
+      - model.expert_tensor_parallel_size=1
+      - model.virtual_pipeline_model_parallel_size=null
+      - model.gradient_accumulation_fusion=true
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.apply_rope_fusion=true
+      - model.bias_dropout_fusion=true
+      - model.persist_layer_norm=true
+      - model.masked_softmax_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_router_dtype=fp32
+      - model.moe_aux_loss_coeff=0.01
+      - model.moe_expert_capacity_factor=null
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_shared_expert_overlap=false
+      - model.use_transformer_engine_op_fuser=true
+      - model.use_te_activation_func=true
+      - model.use_te_rng_tracker=true
+      - rng.te_rng_tracker=true
+      - dataset.num_dataset_builder_threads=2
+      - dataset.num_workers=2
+      - dataset.persistent_workers=true
+      - dataset.pin_memory=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.use_nsys_profiler=false
+      - profiling.record_memory_history=false
+      - checkpoint.save=null
+      - checkpoint.save_interval=0
+      - checkpoint.async_save=false
+      - validation.eval_iters=0
+    variants:
+      - label: phase75_d_e32_ep4_a2a_mbs10_gbs160_precision_aware_cpu_split_lists_socket_graph_register_te_op_fuser_padded_equal
+        family: thesis_switch_moe
+        scale: thesis_d
+        gpus: [4]
+        global_batch_size: 160
+        micro_batch_size: 10
+        overrides:
+          - model.num_moe_experts=32
+          - model.moe_token_dispatcher_type=alltoall
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+          - optimizer.use_distributed_optimizer=true
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_precision_aware_optimizer=true
+          - optimizer.exp_avg_dtype=bf16
+          - optimizer.exp_avg_sq_dtype=bf16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4, etp: 1}
+
+  h100_k200_ad_phase76_d_e32_current_shape_deepep_probe:
+    <<: *h100_phase0_clean_common
+    families: [thesis_switch_moe]
+    scales: [thesis_d]
+    gpus: [4]
+    train_iters: 160
+    warmup_iters: 32
+    log_interval: 8
+    eval_interval: 160
+    eval_iters: 0
+    time: "00:20:00"
+    profile_overrides:
+      executor:
+        modules:
+          - toolchain/foss/2024a
+          - system/CUDA/12.6.0
+          - lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0
+    env:
+      BRIDGE_TRAIN_PYTHON: "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-h100-deepep-cu126/bin/python"
+      PYTHON_EXEC: "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-h100-deepep-cu126/bin/python"
+      CONDA_PREFIX: "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-h100-deepep-cu126"
+      PROOF_ENABLE_PYBIND11_SHIM: "1"
+      PROOF_PREFER_PYTHON_ENV_CUDA_LIBS: "1"
+      BRIDGE_THROUGHPUT_WINDOW_SIZE: "12"
+      CUDA_DEVICE_MAX_CONNECTIONS: "8"
+      NCCL_IB_DISABLE:
+      NCCL_NET:
+      NCCL_NET_PLUGIN:
+      NCCL_P2P_DISABLE:
+      NCCL_P2P_LEVEL:
+      FI_PROVIDER:
+      NCCL_DEBUG:
+      NCCL_DEBUG_SUBSYS:
+      NCCL_DEBUG_FILE:
+      OMP_NUM_THREADS: "1"
+      PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+      PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS: "1"
+      PROOF_INSPECT_TE_GROUPED_MLP: "1"
+      PROOF_REQUIRE_TE_GROUPED_MLP_FUSED: "1"
+      PROOF_DISABLE_MCORE_CUDA_GRAPHS_IMPORT_SHIM: "1"
+      PROOF_BIND_LOCAL_RANK_CPUS: "socket"
+      NCCL_GRAPH_REGISTER: "0"
+      LD_LIBRARY_PATH: "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-h100-deepep-cu126/lib:/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-h100-deepep-cu126/lib/python3.12/site-packages/nvidia/nvshmem/lib:/opt/software/pc2/SPACK/spack/opt/spack/linux-zen5/rdma-core-60.1-jwu7afels6flzgdwkeitx7snceha2kcz/lib64:${LD_LIBRARY_PATH}"
+    overrides:
+      - model.sequence_parallel=false
+      - model.tensor_model_parallel_size=1
+      - model.pipeline_model_parallel_size=1
+      - model.context_parallel_size=1
+      - model.expert_tensor_parallel_size=1
+      - model.virtual_pipeline_model_parallel_size=null
+      - model.gradient_accumulation_fusion=true
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.apply_rope_fusion=true
+      - model.bias_dropout_fusion=true
+      - model.persist_layer_norm=true
+      - model.masked_softmax_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_router_dtype=fp32
+      - model.moe_aux_loss_coeff=0.01
+      - model.moe_expert_capacity_factor=null
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_shared_expert_overlap=false
+      - model.use_transformer_engine_op_fuser=true
+      - model.use_te_activation_func=true
+      - model.use_te_rng_tracker=true
+      - rng.te_rng_tracker=true
+      - dataset.num_dataset_builder_threads=2
+      - dataset.num_workers=2
+      - dataset.persistent_workers=true
+      - dataset.pin_memory=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.use_nsys_profiler=false
+      - profiling.record_memory_history=false
+      - checkpoint.save=null
+      - checkpoint.save_interval=0
+      - checkpoint.async_save=false
+      - validation.eval_iters=0
+    variants:
+      - label: phase76_d_e32_ep4_flex_deepep_cuda126_mbs10_gbs160_precision_te_op_fuser
+        family: thesis_switch_moe
+        scale: thesis_d
+        gpus: [4]
+        global_batch_size: 160
+        micro_batch_size: 10
+        overrides:
+          - model.num_moe_experts=32
+          - model.moe_token_dispatcher_type=flex
+          - model.moe_flex_dispatcher_backend=deepep
+          - model.moe_shared_expert_overlap=false
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+          - optimizer.use_distributed_optimizer=true
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_precision_aware_optimizer=true
+          - optimizer.exp_avg_dtype=bf16
+          - optimizer.exp_avg_sq_dtype=bf16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4, etp: 1}
+
+  h100_k200_ad_phase77_d_e32_mbs12_memory_edge:
+    <<: *h100_phase0_clean_common
+    families: [thesis_switch_moe]
+    scales: [thesis_d]
+    gpus: [4]
+    train_iters: 360
+    warmup_iters: 184
+    log_interval: 8
+    eval_interval: 360
+    eval_iters: 0
+    time: "00:20:00"
+    env:
+      BRIDGE_THROUGHPUT_WINDOW_SIZE: "12"
+      CUDA_DEVICE_MAX_CONNECTIONS: "8"
+      NCCL_IB_DISABLE:
+      NCCL_NET:
+      NCCL_NET_PLUGIN:
+      NCCL_P2P_DISABLE:
+      NCCL_P2P_LEVEL:
+      FI_PROVIDER:
+      NCCL_DEBUG:
+      NCCL_DEBUG_SUBSYS:
+      NCCL_DEBUG_FILE:
+      OMP_NUM_THREADS: "1"
+      PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+      PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS: "1"
+      PROOF_INSPECT_TE_GROUPED_MLP: "1"
+      PROOF_REQUIRE_TE_GROUPED_MLP_FUSED: "1"
+      PROOF_DISABLE_MCORE_CUDA_GRAPHS_IMPORT_SHIM: "1"
+      PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS: "1"
+      PROOF_BIND_LOCAL_RANK_CPUS: "socket"
+      NCCL_GRAPH_REGISTER: "0"
+    overrides:
+      - model.sequence_parallel=false
+      - model.tensor_model_parallel_size=1
+      - model.pipeline_model_parallel_size=1
+      - model.context_parallel_size=1
+      - model.expert_tensor_parallel_size=1
+      - model.virtual_pipeline_model_parallel_size=null
+      - model.gradient_accumulation_fusion=true
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.apply_rope_fusion=true
+      - model.bias_dropout_fusion=true
+      - model.persist_layer_norm=true
+      - model.masked_softmax_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_router_dtype=fp32
+      - model.moe_aux_loss_coeff=0.01
+      - model.moe_expert_capacity_factor=null
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_shared_expert_overlap=false
+      - model.use_transformer_engine_op_fuser=true
+      - model.use_te_activation_func=true
+      - model.use_te_rng_tracker=true
+      - rng.te_rng_tracker=true
+      - dataset.num_dataset_builder_threads=2
+      - dataset.num_workers=2
+      - dataset.persistent_workers=true
+      - dataset.pin_memory=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.use_nsys_profiler=false
+      - profiling.record_memory_history=false
+      - checkpoint.save=null
+      - checkpoint.save_interval=0
+      - checkpoint.async_save=false
+      - validation.eval_iters=0
+    variants:
+      - label: phase77_d_e32_ep4_a2a_mbs12_gbs192_precision_aware_cpu_split_lists_socket_graph_register_te_op_fuser
+        family: thesis_switch_moe
+        scale: thesis_d
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 12
+        overrides:
+          - model.num_moe_experts=32
+          - model.moe_token_dispatcher_type=alltoall
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+          - optimizer.use_distributed_optimizer=true
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_precision_aware_optimizer=true
+          - optimizer.exp_avg_dtype=bf16
+          - optimizer.exp_avg_sq_dtype=bf16
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4, etp: 1}
+
+  h100_k200_ad_phase78_d_e32_phase77_windowed_nsys:
+    <<: *h100_phase0_clean_common
+    families: [thesis_switch_moe]
+    scales: [thesis_d]
+    gpus: [4]
+    train_iters: 216
+    warmup_iters: 184
+    log_interval: 8
+    eval_interval: 216
+    eval_iters: 0
+    time: "00:20:00"
+    env:
+      BRIDGE_THROUGHPUT_WINDOW_SIZE: "8"
+      CUDA_DEVICE_MAX_CONNECTIONS: "8"
+      NCCL_IB_DISABLE:
+      NCCL_NET:
+      NCCL_NET_PLUGIN:
+      NCCL_P2P_DISABLE:
+      NCCL_P2P_LEVEL:
+      FI_PROVIDER:
+      NCCL_DEBUG:
+      NCCL_DEBUG_SUBSYS:
+      NCCL_DEBUG_FILE:
+      OMP_NUM_THREADS: "1"
+      PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+      PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS: "1"
+      PROOF_INSPECT_TE_GROUPED_MLP: "1"
+      PROOF_REQUIRE_TE_GROUPED_MLP_FUSED: "1"
+      PROOF_DISABLE_MCORE_CUDA_GRAPHS_IMPORT_SHIM: "1"
+      PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS: "1"
+      PROOF_BIND_LOCAL_RANK_CPUS: "socket"
+      NCCL_GRAPH_REGISTER: "0"
+    overrides:
+      - model.sequence_parallel=false
+      - model.tensor_model_parallel_size=1
+      - model.pipeline_model_parallel_size=1
+      - model.context_parallel_size=1
+      - model.expert_tensor_parallel_size=1
+      - model.virtual_pipeline_model_parallel_size=null
+      - model.gradient_accumulation_fusion=true
+      - model.cross_entropy_loss_fusion=true
+      - model.cross_entropy_fusion_impl=te
+      - model.apply_rope_fusion=true
+      - model.bias_dropout_fusion=true
+      - model.persist_layer_norm=true
+      - model.masked_softmax_fusion=true
+      - model.moe_grouped_gemm=true
+      - model.moe_permute_fusion=true
+      - model.moe_router_fusion=true
+      - model.moe_router_topk=1
+      - model.moe_router_pre_softmax=true
+      - model.moe_router_dtype=fp32
+      - model.moe_aux_loss_coeff=0.01
+      - model.moe_expert_capacity_factor=null
+      - model.moe_pad_expert_input_to_capacity=false
+      - model.moe_shared_expert_overlap=false
+      - model.use_transformer_engine_op_fuser=true
+      - model.use_te_activation_func=true
+      - model.use_te_rng_tracker=true
+      - rng.te_rng_tracker=true
+      - dataset.num_dataset_builder_threads=2
+      - dataset.num_workers=2
+      - dataset.persistent_workers=true
+      - dataset.pin_memory=true
+      - profiling.use_pytorch_profiler=false
+      - profiling.use_nsys_profiler=false
+      - profiling.record_memory_history=false
+      - checkpoint.save=null
+      - checkpoint.save_interval=0
+      - checkpoint.async_save=false
+      - validation.eval_iters=0
+    launch:
+      nsys_profile: true
+      nsys_bin: /opt/software/pc2/EB-SW/software/CUDA/12.6.0/bin/nsys
+      nsys_output_dir: "{row_root}/nsys"
+      nsys_trace: [cuda, nvtx]
+    variants:
+      - label: phase78_d_e32_ep4_a2a_mbs12_gbs192_precision_aware_cpu_split_lists_socket_graph_register_te_op_fuser_windowed_nsys
+        family: thesis_switch_moe
+        scale: thesis_d
+        gpus: [4]
+        global_batch_size: 192
+        micro_batch_size: 12
+        overrides:
+          - model.num_moe_experts=32
+          - model.moe_token_dispatcher_type=alltoall
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+          - optimizer.use_distributed_optimizer=true
+          - ddp.use_distributed_optimizer=true
+          - optimizer.use_precision_aware_optimizer=true
+          - optimizer.exp_avg_dtype=bf16
+          - optimizer.exp_avg_sq_dtype=bf16
+          - profiling.use_nsys_profiler=true
+          - profiling.profile_step_start=200
+          - profiling.profile_step_end=208
+          - profiling.profile_ranks=[0]
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 4, etp: 1}
+
   h100_k200_ad_phase64_c_e32_precision_mbs_edge_probe:
     <<: *h100_phase0_clean_common
     families: [thesis_switch_moe]
@@ -11473,3 +12692,51 @@ stages:
           - optimizer.exp_avg_dtype=bf16
           - optimizer.exp_avg_sq_dtype=bf16
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 2, etp: 1}
+
+  h100_k200_ad_phase83_b_e4_phase4c_lock_windowed_nsys:
+    <<: *h100_phase0_clean_common
+    families: [thesis_switch_moe]
+    scales: [thesis_b]
+    gpus: [1]
+    train_iters: 48
+    warmup_iters: 12
+    log_interval: 4
+    eval_interval: 48
+    eval_iters: 0
+    time: "00:20:00"
+    env:
+      BRIDGE_THROUGHPUT_WINDOW_SIZE: "8"
+      CUDA_DEVICE_MAX_CONNECTIONS: "8"
+      NCCL_IB_DISABLE:
+      NCCL_NET:
+      NCCL_NET_PLUGIN:
+      NCCL_P2P_DISABLE:
+      NCCL_P2P_LEVEL:
+      FI_PROVIDER:
+      NCCL_DEBUG:
+      NCCL_DEBUG_SUBSYS:
+      NCCL_DEBUG_FILE:
+      OMP_NUM_THREADS: "1"
+      PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+    launch:
+      nsys_profile: true
+      nsys_bin: /opt/software/pc2/EB-SW/software/CUDA/12.6.0/bin/nsys
+      nsys_output_dir: "{row_root}/nsys"
+      nsys_trace: [cuda, nvtx]
+    variants:
+      - label: phase83_b_e4_ep1_ag_mbs48_gbs192_phase4c_lock_windowed_nsys
+        family: thesis_switch_moe
+        scale: thesis_b
+        gpus: [1]
+        global_batch_size: 192
+        micro_batch_size: 48
+        overrides:
+          - model.num_moe_experts=4
+          - model.moe_token_dispatcher_type=allgather
+          - model.overlap_moe_expert_parallel_comm=false
+          - model.delay_wgrad_compute=false
+          - profiling.use_nsys_profiler=true
+          - profiling.profile_step_start=28
+          - profiling.profile_step_end=32
+          - profiling.profile_ranks=[0]
+        parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}

@@ -536,6 +536,504 @@ class H100MoePhase01CheckTest(unittest.TestCase):
         self.assertEqual(rows[0]["a2a_sync_mean_ms_max_rank"], 0.3)
         self.assertEqual(rows[0]["a2a_sync_max_ms_max_rank"], 4.5)
 
+    def test_phase69_d_e32_memory_edge_uses_current_budget_reference(self) -> None:
+        from multilingual_megatron.experiments.throughput.check_h100_moe_phase01 import (
+            PHASE69_D_E32_MBS11_MEMORY_EDGE,
+            check_phase5_e16_30pct,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            output_root = Path(tmp)
+            budget_dir = output_root / "analysis" / "budget"
+            budget_dir.mkdir(parents=True)
+            with (budget_dir / "h100_scaling_law_gpu_hour_budget.csv").open(
+                "w", newline="", encoding="utf-8"
+            ) as handle:
+                writer = csv.DictWriter(
+                    handle,
+                    fieldnames=[
+                        "ladder",
+                        "E",
+                        "tokens_per_second_per_gpu",
+                        "proposal_mfu_pct_of_peak",
+                        "variant_label",
+                    ],
+                )
+                writer.writeheader()
+                writer.writerow(
+                    {
+                        "ladder": "D",
+                        "E": "32",
+                        "tokens_per_second_per_gpu": "73470.85",
+                        "proposal_mfu_pct_of_peak": "26.28",
+                        "variant_label": "phase67_d_e32_ep4_a2a_mbs10_gbs160_precision_aware",
+                    }
+                )
+            planned = {
+                "stage": PHASE69_D_E32_MBS11_MEMORY_EDGE,
+                "family": "thesis_switch_moe",
+                "scale_label": "thesis_d",
+                "variant_label": "phase69_d_e32_ep4_a2a_mbs11_gbs176_precision_aware",
+                "num_experts": "32",
+                "num_gpus": "4",
+            }
+            with (output_root / f"{PHASE69_D_E32_MBS11_MEMORY_EDGE}_planned_rows.csv").open(
+                "w", newline="", encoding="utf-8"
+            ) as handle:
+                writer = csv.DictWriter(handle, fieldnames=list(planned))
+                writer.writeheader()
+                writer.writerow(planned)
+            row_root = (
+                output_root
+                / PHASE69_D_E32_MBS11_MEMORY_EDGE
+                / "thesis_switch_moe"
+                / "thesis_d"
+                / "g4"
+                / planned["variant_label"]
+            )
+            row_root.mkdir(parents=True)
+            (row_root / "probe_result.json").write_text(
+                json.dumps(
+                    {
+                        "status": "ok",
+                        "proposal_mfu_pct_of_peak": 27.19,
+                        "median_tokens_per_second_per_gpu": 76000.0,
+                        "step_time_cv_pct": 2.0,
+                        "max_reserved_gb": 72.0,
+                        "steps_counted": 12,
+                        "throughput_window_size": 12,
+                        "drop_metric_lines": 2,
+                        "max_dropped_assignment_rate": 0.0,
+                        "max_tokens_with_zero_kept_experts": 0.0,
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            rows = check_phase5_e16_30pct(output_root, stage=PHASE69_D_E32_MBS11_MEMORY_EDGE)
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["health_status"], "pass")
+        self.assertEqual(rows[0]["optimization_status"], "pass")
+        self.assertEqual(rows[0]["reference_proposal_mfu_pct_of_peak"], 26.28)
+        self.assertGreater(float(rows[0]["throughput_improvement_pct"]), 3.0)
+
+    def test_phase70_d_e32_windowed_nsys_clones_phase67_shape(self) -> None:
+        import yaml
+
+        from multilingual_megatron.experiments.throughput.check_h100_moe_phase01 import (
+            PHASE70_D_E32_PHASE67_WINNER_WINDOWED_NSYS,
+        )
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows
+
+        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_h100_local.yaml"
+        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
+        rows = _build_rows(matrix, PHASE70_D_E32_PHASE67_WINNER_WINDOWED_NSYS, max_gpus=4)
+
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual((row.scale_label, row.num_experts, row.num_gpus), ("thesis_d", 32, 4))
+        self.assertEqual((row.expert_parallel, row.expert_tensor_parallel), (4, 1))
+        self.assertEqual((row.micro_batch_size, row.global_batch_size), (10, 160))
+        self.assertEqual(row.time_limit, "00:20:00")
+        self.assertEqual(row.train_iters, 96)
+        self.assertEqual(row.warmup_iters, 32)
+        self.assertTrue(row.nsys_profile)
+        self.assertEqual(row.throughput_window_size, 8)
+        self.assertIn("model.moe_token_dispatcher_type=alltoall", row.extra_overrides)
+        self.assertIn("model.overlap_moe_expert_parallel_comm=false", row.extra_overrides)
+        self.assertIn("model.delay_wgrad_compute=false", row.extra_overrides)
+        self.assertIn("optimizer.use_precision_aware_optimizer=true", row.extra_overrides)
+        self.assertIn("profiling.use_nsys_profiler=true", row.extra_overrides)
+        self.assertIn("profiling.profile_step_start=64", row.extra_overrides)
+        self.assertIn("profiling.profile_step_end=72", row.extra_overrides)
+        stage = matrix["stages"][PHASE70_D_E32_PHASE67_WINNER_WINDOWED_NSYS]
+        self.assertEqual(stage["env"]["PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS"], "1")
+        self.assertEqual(stage["env"]["PROOF_BIND_LOCAL_RANK_CPUS"], "socket")
+        self.assertEqual(stage["env"]["NCCL_GRAPH_REGISTER"], "0")
+        self.assertIn("model.moe_expert_capacity_factor=null", stage["overrides"])
+        self.assertIn("model.moe_pad_expert_input_to_capacity=false", stage["overrides"])
+
+    def test_phase71_d_e32_overlap_clones_phase67_stack(self) -> None:
+        import yaml
+
+        from multilingual_megatron.experiments.throughput.check_h100_moe_phase01 import (
+            PHASE71_D_E32_CURRENT_STACK_OVERLAP,
+        )
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows
+
+        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_h100_local.yaml"
+        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
+        rows = _build_rows(matrix, PHASE71_D_E32_CURRENT_STACK_OVERLAP, max_gpus=4)
+
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual((row.scale_label, row.num_experts, row.num_gpus), ("thesis_d", 32, 4))
+        self.assertEqual((row.expert_parallel, row.expert_tensor_parallel), (4, 1))
+        self.assertEqual((row.micro_batch_size, row.global_batch_size), (10, 160))
+        self.assertEqual(row.time_limit, "00:20:00")
+        self.assertEqual(row.train_iters, 360)
+        self.assertEqual(row.warmup_iters, 184)
+        self.assertFalse(row.nsys_profile)
+        self.assertEqual(row.throughput_window_size, 12)
+        self.assertIn("model.moe_token_dispatcher_type=alltoall", row.extra_overrides)
+        self.assertIn("model.overlap_moe_expert_parallel_comm=true", row.extra_overrides)
+        self.assertIn("model.delay_wgrad_compute=true", row.extra_overrides)
+        self.assertIn("optimizer.use_precision_aware_optimizer=true", row.extra_overrides)
+        stage = matrix["stages"][PHASE71_D_E32_CURRENT_STACK_OVERLAP]
+        self.assertEqual(stage["env"]["CUDA_DEVICE_MAX_CONNECTIONS"], "8")
+        self.assertEqual(stage["env"]["PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS"], "1")
+        self.assertEqual(stage["env"]["PROOF_BIND_LOCAL_RANK_CPUS"], "socket")
+        self.assertEqual(stage["env"]["NCCL_GRAPH_REGISTER"], "0")
+        self.assertIn("model.use_transformer_engine_op_fuser=true", stage["overrides"])
+        self.assertIn("model.moe_expert_capacity_factor=null", stage["overrides"])
+        self.assertIn("model.moe_pad_expert_input_to_capacity=false", stage["overrides"])
+
+    def test_phase72_d_e32_nccl_stream_clones_phase67_stack(self) -> None:
+        import yaml
+
+        from multilingual_megatron.experiments.throughput.check_h100_moe_phase01 import (
+            PHASE72_D_E32_CURRENT_STACK_NCCL_STREAM,
+        )
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows
+
+        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_h100_local.yaml"
+        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
+        rows = _build_rows(matrix, PHASE72_D_E32_CURRENT_STACK_NCCL_STREAM, max_gpus=4)
+
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual((row.scale_label, row.num_experts, row.num_gpus), ("thesis_d", 32, 4))
+        self.assertEqual((row.expert_parallel, row.expert_tensor_parallel), (4, 1))
+        self.assertEqual((row.micro_batch_size, row.global_batch_size), (10, 160))
+        self.assertEqual(row.time_limit, "00:20:00")
+        self.assertEqual(row.train_iters, 360)
+        self.assertEqual(row.warmup_iters, 184)
+        self.assertFalse(row.nsys_profile)
+        self.assertEqual(row.throughput_window_size, 12)
+        self.assertIn("model.moe_token_dispatcher_type=alltoall", row.extra_overrides)
+        self.assertIn("model.overlap_moe_expert_parallel_comm=false", row.extra_overrides)
+        self.assertIn("model.delay_wgrad_compute=false", row.extra_overrides)
+        self.assertIn("optimizer.use_precision_aware_optimizer=true", row.extra_overrides)
+        stage = matrix["stages"][PHASE72_D_E32_CURRENT_STACK_NCCL_STREAM]
+        self.assertEqual(stage["env"]["PROOF_ENABLE_MOE_A2A_NCCL_STREAM"], "1")
+        self.assertEqual(stage["env"]["PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS"], "1")
+        self.assertEqual(stage["env"]["PROOF_BIND_LOCAL_RANK_CPUS"], "socket")
+        self.assertEqual(stage["env"]["NCCL_GRAPH_REGISTER"], "0")
+        self.assertIn("model.use_transformer_engine_op_fuser=true", stage["overrides"])
+        self.assertIn("model.moe_expert_capacity_factor=null", stage["overrides"])
+        self.assertIn("model.moe_pad_expert_input_to_capacity=false", stage["overrides"])
+
+    def test_phase73_d_e32_batched_dispatch_clones_phase67_stack(self) -> None:
+        import yaml
+
+        from multilingual_megatron.experiments.throughput.check_h100_moe_phase01 import (
+            PHASE73_D_E32_BATCHED_DISPATCH,
+        )
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows
+
+        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_h100_local.yaml"
+        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
+        rows = _build_rows(matrix, PHASE73_D_E32_BATCHED_DISPATCH, max_gpus=4)
+
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual((row.scale_label, row.num_experts, row.num_gpus), ("thesis_d", 32, 4))
+        self.assertEqual((row.expert_parallel, row.expert_tensor_parallel), (4, 1))
+        self.assertEqual((row.micro_batch_size, row.global_batch_size), (10, 160))
+        self.assertEqual(row.time_limit, "00:20:00")
+        self.assertEqual(row.train_iters, 360)
+        self.assertEqual(row.warmup_iters, 184)
+        self.assertFalse(row.nsys_profile)
+        self.assertEqual(row.throughput_window_size, 12)
+        self.assertIn("model.moe_token_dispatcher_type=alltoall", row.extra_overrides)
+        self.assertIn("model.overlap_moe_expert_parallel_comm=false", row.extra_overrides)
+        self.assertIn("model.delay_wgrad_compute=false", row.extra_overrides)
+        self.assertIn("optimizer.use_precision_aware_optimizer=true", row.extra_overrides)
+        stage = matrix["stages"][PHASE73_D_E32_BATCHED_DISPATCH]
+        self.assertEqual(stage["env"]["PROOF_ENABLE_MOE_A2A_BATCHED_DISPATCH"], "1")
+        self.assertEqual(stage["env"]["PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS"], "1")
+        self.assertEqual(stage["env"]["PROOF_BIND_LOCAL_RANK_CPUS"], "socket")
+        self.assertEqual(stage["env"]["NCCL_GRAPH_REGISTER"], "0")
+        self.assertIn("model.use_transformer_engine_op_fuser=true", stage["overrides"])
+        self.assertIn("model.moe_expert_capacity_factor=null", stage["overrides"])
+        self.assertIn("model.moe_pad_expert_input_to_capacity=false", stage["overrides"])
+
+    def test_phase74_d_e32_hybridep_uses_current_phase67_shape(self) -> None:
+        import yaml
+
+        from multilingual_megatron.experiments.throughput.check_h100_moe_phase01 import (
+            PHASE74_D_E32_CURRENT_SHAPE_HYBRIDEP,
+        )
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows
+
+        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_h100_local.yaml"
+        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
+        rows = _build_rows(matrix, PHASE74_D_E32_CURRENT_SHAPE_HYBRIDEP, max_gpus=4)
+
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual((row.scale_label, row.num_experts, row.num_gpus), ("thesis_d", 32, 4))
+        self.assertEqual((row.expert_parallel, row.expert_tensor_parallel), (4, 1))
+        self.assertEqual((row.micro_batch_size, row.global_batch_size), (10, 160))
+        self.assertEqual(row.time_limit, "00:20:00")
+        self.assertEqual(row.train_iters, 160)
+        self.assertEqual(row.warmup_iters, 32)
+        self.assertFalse(row.nsys_profile)
+        self.assertEqual(row.throughput_window_size, 12)
+        self.assertIn("model.moe_token_dispatcher_type=flex", row.extra_overrides)
+        self.assertIn("model.moe_flex_dispatcher_backend=hybridep", row.extra_overrides)
+        self.assertIn("model.moe_hybridep_num_sms=16", row.extra_overrides)
+        self.assertIn("model.overlap_moe_expert_parallel_comm=false", row.extra_overrides)
+        self.assertIn("model.delay_wgrad_compute=false", row.extra_overrides)
+        self.assertIn("optimizer.use_precision_aware_optimizer=true", row.extra_overrides)
+        stage = matrix["stages"][PHASE74_D_E32_CURRENT_SHAPE_HYBRIDEP]
+        self.assertEqual(
+            stage["env"]["BRIDGE_TRAIN_PYTHON"],
+            "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-h100-hybridep-cu126/bin/python",
+        )
+        self.assertEqual(stage["env"]["PROOF_PREFER_PYTHON_ENV_CUDA_LIBS"], "1")
+        self.assertEqual(stage["env"]["PROOF_BIND_LOCAL_RANK_CPUS"], "socket")
+        self.assertEqual(stage["env"]["NCCL_GRAPH_REGISTER"], "0")
+        self.assertIn("model.use_transformer_engine_op_fuser=true", stage["overrides"])
+        self.assertIn("model.moe_expert_capacity_factor=null", stage["overrides"])
+        self.assertIn("model.moe_pad_expert_input_to_capacity=false", stage["overrides"])
+
+    def test_phase75_d_e32_padded_equal_a2a_clones_phase67_stack(self) -> None:
+        import yaml
+
+        from multilingual_megatron.experiments.throughput.check_h100_moe_phase01 import (
+            PHASE75_D_E32_PADDED_EQUAL_A2A,
+        )
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows
+
+        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_h100_local.yaml"
+        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
+        rows = _build_rows(matrix, PHASE75_D_E32_PADDED_EQUAL_A2A, max_gpus=4)
+
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual((row.scale_label, row.num_experts, row.num_gpus), ("thesis_d", 32, 4))
+        self.assertEqual((row.expert_parallel, row.expert_tensor_parallel), (4, 1))
+        self.assertEqual((row.micro_batch_size, row.global_batch_size), (10, 160))
+        self.assertEqual(row.time_limit, "00:20:00")
+        self.assertEqual(row.train_iters, 360)
+        self.assertEqual(row.warmup_iters, 184)
+        self.assertFalse(row.nsys_profile)
+        self.assertEqual(row.throughput_window_size, 12)
+        self.assertIn("model.moe_token_dispatcher_type=alltoall", row.extra_overrides)
+        self.assertIn("model.overlap_moe_expert_parallel_comm=false", row.extra_overrides)
+        self.assertIn("model.delay_wgrad_compute=false", row.extra_overrides)
+        self.assertIn("optimizer.use_precision_aware_optimizer=true", row.extra_overrides)
+        stage = matrix["stages"][PHASE75_D_E32_PADDED_EQUAL_A2A]
+        self.assertEqual(stage["env"]["PROOF_ENABLE_MOE_A2A_PADDED_EQUAL_SPLITS"], "1")
+        self.assertEqual(stage["env"]["PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS"], "1")
+        self.assertEqual(stage["env"]["PROOF_BIND_LOCAL_RANK_CPUS"], "socket")
+        self.assertEqual(stage["env"]["NCCL_GRAPH_REGISTER"], "0")
+        self.assertIn("model.use_transformer_engine_op_fuser=true", stage["overrides"])
+        self.assertIn("model.moe_expert_capacity_factor=null", stage["overrides"])
+        self.assertIn("model.moe_pad_expert_input_to_capacity=false", stage["overrides"])
+
+    def test_phase76_d_e32_deepep_uses_current_phase67_shape(self) -> None:
+        import yaml
+
+        from multilingual_megatron.experiments.throughput.check_h100_moe_phase01 import (
+            PHASE76_D_E32_CURRENT_SHAPE_DEEPEP,
+        )
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows
+
+        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_h100_local.yaml"
+        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
+        rows = _build_rows(matrix, PHASE76_D_E32_CURRENT_SHAPE_DEEPEP, max_gpus=4)
+
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual((row.scale_label, row.num_experts, row.num_gpus), ("thesis_d", 32, 4))
+        self.assertEqual((row.expert_parallel, row.expert_tensor_parallel), (4, 1))
+        self.assertEqual((row.micro_batch_size, row.global_batch_size), (10, 160))
+        self.assertEqual(row.time_limit, "00:20:00")
+        self.assertEqual(row.train_iters, 160)
+        self.assertEqual(row.warmup_iters, 32)
+        self.assertFalse(row.nsys_profile)
+        self.assertEqual(row.throughput_window_size, 12)
+        self.assertIn("model.moe_token_dispatcher_type=flex", row.extra_overrides)
+        self.assertIn("model.moe_flex_dispatcher_backend=deepep", row.extra_overrides)
+        self.assertIn("model.moe_shared_expert_overlap=false", row.extra_overrides)
+        self.assertIn("model.overlap_moe_expert_parallel_comm=false", row.extra_overrides)
+        self.assertIn("model.delay_wgrad_compute=false", row.extra_overrides)
+        self.assertIn("optimizer.use_precision_aware_optimizer=true", row.extra_overrides)
+        stage = matrix["stages"][PHASE76_D_E32_CURRENT_SHAPE_DEEPEP]
+        self.assertEqual(
+            stage["env"]["BRIDGE_TRAIN_PYTHON"],
+            "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-h100-deepep-cu126/bin/python",
+        )
+        self.assertEqual(stage["env"]["PROOF_PREFER_PYTHON_ENV_CUDA_LIBS"], "1")
+        self.assertEqual(stage["env"]["PROOF_BIND_LOCAL_RANK_CPUS"], "socket")
+        self.assertEqual(stage["env"]["NCCL_GRAPH_REGISTER"], "0")
+        self.assertIn("nvidia/nvshmem/lib", stage["env"]["LD_LIBRARY_PATH"])
+        self.assertIn("model.use_transformer_engine_op_fuser=true", stage["overrides"])
+        self.assertIn("model.moe_expert_capacity_factor=null", stage["overrides"])
+        self.assertIn("model.moe_pad_expert_input_to_capacity=false", stage["overrides"])
+
+    def test_phase77_d_e32_mbs12_clones_phase67_stack(self) -> None:
+        import yaml
+
+        from multilingual_megatron.experiments.throughput.check_h100_moe_phase01 import (
+            PHASE77_D_E32_MBS12_MEMORY_EDGE,
+        )
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows
+
+        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_h100_local.yaml"
+        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
+        rows = _build_rows(matrix, PHASE77_D_E32_MBS12_MEMORY_EDGE, max_gpus=4)
+
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual((row.scale_label, row.num_experts, row.num_gpus), ("thesis_d", 32, 4))
+        self.assertEqual((row.expert_parallel, row.expert_tensor_parallel), (4, 1))
+        self.assertEqual((row.micro_batch_size, row.global_batch_size), (12, 192))
+        self.assertEqual(row.time_limit, "00:20:00")
+        self.assertEqual(row.train_iters, 360)
+        self.assertEqual(row.warmup_iters, 184)
+        self.assertFalse(row.nsys_profile)
+        self.assertEqual(row.throughput_window_size, 12)
+        self.assertIn("model.moe_token_dispatcher_type=alltoall", row.extra_overrides)
+        self.assertIn("model.overlap_moe_expert_parallel_comm=false", row.extra_overrides)
+        self.assertIn("model.delay_wgrad_compute=false", row.extra_overrides)
+        self.assertIn("optimizer.use_precision_aware_optimizer=true", row.extra_overrides)
+        stage = matrix["stages"][PHASE77_D_E32_MBS12_MEMORY_EDGE]
+        self.assertEqual(stage["env"]["PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS"], "1")
+        self.assertEqual(stage["env"]["PROOF_BIND_LOCAL_RANK_CPUS"], "socket")
+        self.assertEqual(stage["env"]["NCCL_GRAPH_REGISTER"], "0")
+        self.assertIn("model.use_transformer_engine_op_fuser=true", stage["overrides"])
+        self.assertIn("model.moe_router_topk=1", stage["overrides"])
+        self.assertIn("model.moe_expert_capacity_factor=null", stage["overrides"])
+        self.assertIn("model.moe_pad_expert_input_to_capacity=false", stage["overrides"])
+
+    def test_phase78_d_e32_phase77_windowed_nsys_profiles_mbs12_shape(self) -> None:
+        import yaml
+
+        from multilingual_megatron.experiments.throughput.check_h100_moe_phase01 import (
+            PHASE78_D_E32_PHASE77_WINDOWED_NSYS,
+        )
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows
+
+        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_h100_local.yaml"
+        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
+        rows = _build_rows(matrix, PHASE78_D_E32_PHASE77_WINDOWED_NSYS, max_gpus=4)
+
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual((row.scale_label, row.num_experts, row.num_gpus), ("thesis_d", 32, 4))
+        self.assertEqual((row.expert_parallel, row.expert_tensor_parallel), (4, 1))
+        self.assertEqual((row.micro_batch_size, row.global_batch_size), (12, 192))
+        self.assertEqual(row.time_limit, "00:20:00")
+        self.assertEqual(row.train_iters, 216)
+        self.assertEqual(row.warmup_iters, 184)
+        self.assertEqual(row.throughput_window_size, 8)
+        self.assertTrue(row.nsys_profile)
+        self.assertEqual(row.nsys_bin, "/opt/software/pc2/EB-SW/software/CUDA/12.6.0/bin/nsys")
+        self.assertIn("model.moe_token_dispatcher_type=alltoall", row.extra_overrides)
+        self.assertIn("model.overlap_moe_expert_parallel_comm=false", row.extra_overrides)
+        self.assertIn("model.delay_wgrad_compute=false", row.extra_overrides)
+        self.assertIn("optimizer.use_precision_aware_optimizer=true", row.extra_overrides)
+        self.assertIn("profiling.use_nsys_profiler=true", row.extra_overrides)
+        self.assertIn("profiling.profile_step_start=200", row.extra_overrides)
+        self.assertIn("profiling.profile_step_end=208", row.extra_overrides)
+        stage = matrix["stages"][PHASE78_D_E32_PHASE77_WINDOWED_NSYS]
+        self.assertEqual(stage["launch"]["nsys_trace"], ["cuda", "nvtx"])
+        self.assertEqual(stage["env"]["PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS"], "1")
+        self.assertEqual(stage["env"]["PROOF_BIND_LOCAL_RANK_CPUS"], "socket")
+        self.assertEqual(stage["env"]["NCCL_GRAPH_REGISTER"], "0")
+        self.assertIn("model.moe_expert_capacity_factor=null", stage["overrides"])
+        self.assertIn("model.moe_pad_expert_input_to_capacity=false", stage["overrides"])
+
+    def test_phase79_c_e32_phase64_lock_windowed_nsys_profiles_locked_shape(self) -> None:
+        import yaml
+
+        from multilingual_megatron.experiments.throughput.check_h100_moe_phase01 import (
+            PHASE79_C_E32_PHASE64_LOCK_WINDOWED_NSYS,
+        )
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows
+
+        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_h100_local.yaml"
+        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
+        rows = _build_rows(matrix, PHASE79_C_E32_PHASE64_LOCK_WINDOWED_NSYS, max_gpus=2)
+
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual((row.scale_label, row.num_experts, row.num_gpus), ("thesis_c", 32, 2))
+        self.assertEqual((row.expert_parallel, row.expert_tensor_parallel), (2, 1))
+        self.assertEqual((row.micro_batch_size, row.global_batch_size), (11, 440))
+        self.assertEqual(row.time_limit, "00:20:00")
+        self.assertEqual(row.train_iters, 96)
+        self.assertEqual(row.warmup_iters, 32)
+        self.assertEqual(row.throughput_window_size, 8)
+        self.assertTrue(row.nsys_profile)
+        self.assertEqual(row.nsys_bin, "/opt/software/pc2/EB-SW/software/CUDA/12.6.0/bin/nsys")
+        self.assertEqual(row.nsys_trace, ("cuda", "nvtx"))
+        self.assertIn("model.moe_token_dispatcher_type=alltoall", row.extra_overrides)
+        self.assertIn("model.overlap_moe_expert_parallel_comm=true", row.extra_overrides)
+        self.assertIn("model.delay_wgrad_compute=true", row.extra_overrides)
+        self.assertIn("optimizer.use_precision_aware_optimizer=true", row.extra_overrides)
+        self.assertIn("profiling.use_nsys_profiler=true", row.extra_overrides)
+        self.assertIn("profiling.profile_step_start=64", row.extra_overrides)
+        self.assertIn("profiling.profile_step_end=72", row.extra_overrides)
+        env = dict(row.extra_env)
+        self.assertEqual(env["PROOF_BIND_LOCAL_RANK_CPUS"], "socket")
+        self.assertEqual(env["NCCL_GRAPH_REGISTER"], "0")
+        self.assertEqual(env["PROOF_PROFILE_MOE_A2A_SYNC"], "1")
+        self.assertEqual(env["PROOF_PROFILE_MOE_A2A_SYNC_POINTS"], "before_ep_alltoall")
+        stage = matrix["stages"][PHASE79_C_E32_PHASE64_LOCK_WINDOWED_NSYS]
+        self.assertIn("model.cuda_graph_scope=attn", stage["overrides"])
+        self.assertIn("model.use_transformer_engine_op_fuser=true", stage["overrides"])
+        self.assertIn("model.moe_router_topk=1", stage["overrides"])
+        self.assertIn("model.moe_expert_capacity_factor=null", stage["overrides"])
+        self.assertIn("model.moe_pad_expert_input_to_capacity=false", stage["overrides"])
+
+    def test_phase80_c_e32_phase64_mbs12_lock_windowed_nsys_profiles_exact_lock(self) -> None:
+        import yaml
+
+        from multilingual_megatron.experiments.throughput.check_h100_moe_phase01 import (
+            PHASE80_C_E32_PHASE64_MBS12_LOCK_WINDOWED_NSYS,
+        )
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows
+
+        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_h100_local.yaml"
+        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
+        rows = _build_rows(matrix, PHASE80_C_E32_PHASE64_MBS12_LOCK_WINDOWED_NSYS, max_gpus=2)
+
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual((row.scale_label, row.num_experts, row.num_gpus), ("thesis_c", 32, 2))
+        self.assertEqual((row.expert_parallel, row.expert_tensor_parallel), (2, 1))
+        self.assertEqual((row.micro_batch_size, row.global_batch_size), (12, 480))
+        self.assertEqual(row.time_limit, "00:20:00")
+        self.assertEqual(row.train_iters, 96)
+        self.assertEqual(row.warmup_iters, 32)
+        self.assertEqual(row.throughput_window_size, 8)
+        self.assertTrue(row.nsys_profile)
+        self.assertEqual(row.nsys_bin, "/opt/software/pc2/EB-SW/software/CUDA/12.6.0/bin/nsys")
+        self.assertEqual(row.nsys_trace, ("cuda", "nvtx"))
+        self.assertIn("model.moe_token_dispatcher_type=alltoall", row.extra_overrides)
+        self.assertIn("model.overlap_moe_expert_parallel_comm=true", row.extra_overrides)
+        self.assertIn("model.delay_wgrad_compute=true", row.extra_overrides)
+        self.assertIn("optimizer.use_precision_aware_optimizer=true", row.extra_overrides)
+        self.assertIn("profiling.use_nsys_profiler=true", row.extra_overrides)
+        self.assertIn("profiling.profile_step_start=64", row.extra_overrides)
+        self.assertIn("profiling.profile_step_end=72", row.extra_overrides)
+        env = dict(row.extra_env)
+        self.assertEqual(env["PROOF_BIND_LOCAL_RANK_CPUS"], "socket")
+        self.assertEqual(env["NCCL_GRAPH_REGISTER"], "0")
+        self.assertEqual(env["PROOF_PROFILE_MOE_A2A_SYNC"], "1")
+        self.assertEqual(env["PROOF_PROFILE_MOE_A2A_SYNC_POINTS"], "before_ep_alltoall")
+        stage = matrix["stages"][PHASE80_C_E32_PHASE64_MBS12_LOCK_WINDOWED_NSYS]
+        self.assertIn("model.cuda_graph_scope=attn", stage["overrides"])
+        self.assertIn("model.use_transformer_engine_op_fuser=true", stage["overrides"])
+        self.assertIn("model.moe_router_topk=1", stage["overrides"])
+        self.assertIn("model.moe_expert_capacity_factor=null", stage["overrides"])
+        self.assertIn("model.moe_pad_expert_input_to_capacity=false", stage["overrides"])
+
     def test_phase0_check_routes_b_e32_below_target_to_local_optimization(self) -> None:
         from multilingual_megatron.experiments.throughput.check_h100_moe_phase01 import (
             PHASE0,

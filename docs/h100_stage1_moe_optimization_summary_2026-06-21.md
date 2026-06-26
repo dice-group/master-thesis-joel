@@ -2150,6 +2150,693 @@ changes, top-k changes, or capacity-factor changes. The remaining D/E32 gap to
 diagnostic profiling or a narrow communication/dispatcher change rather than a
 wide MBS-only sweep.
 
+## Phase69 D/E32 MBS11 Memory-Edge Probe
+
+Phase69 tested the next single memory-edge D/E32 candidate after Phase67. It
+kept the Phase67 runtime stack fixed and changed only the per-step shape from
+MBS10/GBS160 to MBS11/GBS176.
+
+| Job | Row | Slurm state | Elapsed | Logical GPUs | Allocated GPUs |
+| --- | --- | --- | ---: | ---: | ---: |
+| `1908476` | D/E32 EP4 MBS11/GBS176 + split-lists + TE op-fuser | `COMPLETED` | `00:09:57` | 4 | 4 |
+
+Checker result:
+
+| Row | Proposal MFU | Current D/E32 lock MFU | tok/s/GPU | Improvement | Memory | CV | Drop health | Decision |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| D/E32 MBS11/GBS176 + TE op-fuser | 26.46% | 26.28% | 73,989.7 | +0.706% | 73.417 GB | 4.342% | pass | Reject; below 3% improvement gate |
+
+Decision: keep Phase67 as the selected D/E32 production candidate. Phase69 is
+healthy but does not materially improve throughput, so the MBS-only memory-edge
+branch should stop here.
+
+## Phase70 D/E32 Phase67 Winner Windowed Nsys
+
+Phase70 profiled the exact Phase67 production shape with a longer windowed
+Nsys diagnostic than Phase68. It kept D/E32 EP4 alltoall, MBS10/GBS160,
+precision-aware optimizer, CPU split lists, socket binding,
+`NCCL_GRAPH_REGISTER=0`, TE op-fuser, BF16, top-1 routing, and dropless
+capacity policy fixed.
+
+| Job | Row | Slurm state | Elapsed | Logical GPUs | Allocated GPUs |
+| --- | --- | --- | ---: | ---: | ---: |
+| `1909862` | D/E32 Phase67 winner + windowed Nsys | `COMPLETED` | `00:04:52` | 4 | 4 |
+
+Checker result:
+
+| Row | Diagnostic MFU | Clean lock MFU | tok/s/GPU | Memory | CV | Decision |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| D/E32 Phase67 winner + windowed Nsys | 14.95% | 26.28% | 41,801.3 | 65.469 GB | 31.697% | Diagnostic only; reject for promotion |
+
+Profiler attribution:
+
+| Phase | Captured GPU kernel time |
+| --- | ---: |
+| communication | 43.32% |
+| TE GEMM | 22.38% |
+| dispatch/permute | 7.01% |
+| attention | 5.16% |
+| router | 0.23% |
+
+The top kernel was `ncclDevKernel_SendRecv` at 43.2% of captured GPU kernel
+time. CUDA API time was dominated by synchronization:
+`cudaEventSynchronize` at 51.8% and `cudaStreamSynchronize` at 25.7%.
+
+Decision: Phase70 confirms that the remaining D/E32 gap is still exposed
+EP4 alltoall/send-receive communication and synchronization. Dense Transformer
+compute, router, and permute kernels are not the primary limit. Do not continue
+MBS-only, FP8, allgather, EP2+ETP2, or generic overlap sweeps for this row
+without a genuinely new dispatcher/runtime change.
+
+## Phase71 D/E32 Current-Stack EP-Overlap Probe
+
+Phase71 tested one remaining narrow communication-path transfer before closing
+the current config-only D/E32 branch: apply Megatron-Core EP all-to-all overlap
+to the exact Phase67 production stack. The row kept D/E32 EP4 alltoall,
+MBS10/GBS160, precision-aware optimizer, CPU split lists, socket binding,
+`NCCL_GRAPH_REGISTER=0`, TE op-fuser, BF16, top-1 routing, and dropless capacity
+policy fixed. The only training-path change was:
+`model.overlap_moe_expert_parallel_comm=true` and
+`model.delay_wgrad_compute=true`.
+
+| Job | Row | Slurm state | Elapsed | Logical GPUs | Allocated GPUs |
+| --- | --- | --- | ---: | ---: | ---: |
+| `1910334` | D/E32 Phase67 stack + EP overlap | `COMPLETED` | `00:14:13` | 4 | 4 |
+
+Checker result:
+
+| Row | Proposal MFU | Current D/E32 lock MFU | tok/s/GPU | Improvement | Memory | CV | Drop health | Decision |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| D/E32 Phase67 stack + EP overlap | 26.61% | 26.28% | 74,401.7 | +1.267% | 87.340 GB | 3.206% | pass | Reject; over 84 GB memory gate and below 3% improvement gate |
+
+Decision: keep Phase67 as the selected D/E32 production candidate. EP overlap
+on the current stack is healthy from a routing/stability perspective, but it
+does not provide enough throughput and it consumes too much reserved memory for
+the production gate. This closes the obvious current-stack overlap transfer:
+future D/E32 work should require a real dispatcher/runtime change or a memory
+reduction that makes overlap fit without reducing throughput.
+
+## Phase72 D/E32 Current-Stack NCCL-Stream Probe
+
+Phase72 tested one more runtime-path ablation on the current D/E32 stack:
+force the standard MoE all-to-all dispatcher to use its NCCL stream via the
+study-local `PROOF_ENABLE_MOE_A2A_NCCL_STREAM=1` patch. The row cloned Phase67:
+D/E32 EP4 alltoall, MBS10/GBS160, precision-aware optimizer, CPU split lists,
+socket binding, `NCCL_GRAPH_REGISTER=0`, TE op-fuser, BF16, top-1 routing, and
+dropless capacity policy. EP overlap remained disabled.
+
+| Job | Row | Slurm state | Elapsed | Logical GPUs | Allocated GPUs |
+| --- | --- | --- | ---: | ---: | ---: |
+| `1910596` | D/E32 Phase67 stack + NCCL-stream dispatcher patch | `COMPLETED` | `00:09:16` | 4 | 4 |
+
+Checker result:
+
+| Row | Proposal MFU | Current D/E32 lock MFU | tok/s/GPU | Improvement | Memory | CV | Drop health | Decision |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| D/E32 Phase67 stack + NCCL stream | 26.45% | 26.28% | 73,958.4 | +0.664% | 65.465 GB | 4.761% | pass | Reject; below 3% improvement gate |
+
+Decision: keep Phase67 as the selected D/E32 production candidate. The NCCL
+stream patch is memory-safe on the current stack, but it is essentially flat
+and close to the CV gate. Together with Phase71, this rules out the two obvious
+current-stack communication toggles. Further D/E32 improvement toward 30% likely
+requires a deeper dispatcher/runtime change, not another environment or
+config-only alltoall micro-sweep.
+
+## Phase73 D/E32 Batched Dispatch Probe
+
+Phase73 tested a deeper study-local dispatcher runtime ablation on the exact
+Phase67 production shape. The row kept D/E32 EP4 alltoall, MBS10/GBS160,
+precision-aware optimizer, CPU split lists, socket binding,
+`NCCL_GRAPH_REGISTER=0`, TE op-fuser, BF16, top-1 routing, and dropless capacity
+policy fixed. The only runtime-path change was the opt-in
+`PROOF_ENABLE_MOE_A2A_BATCHED_DISPATCH=1` patch, which launches the hidden-state
+and router-probability dispatch alltoalls before waiting on either handle.
+
+This tested whether the remaining exposed communication wall was partly caused
+by the standard path waiting after the hidden-state dispatch collective before
+launching the probability dispatch collective. It does not change routing,
+expert capacity, token dropping, padding, tokenizer, data, sequence length, or
+probability precision.
+
+| Job | Row | Slurm state | Elapsed | Logical GPUs | Allocated GPUs |
+| --- | --- | --- | ---: | ---: | ---: |
+| `1910810` | D/E32 Phase67 stack + batched dispatch alltoalls | `TIMEOUT` | `00:20:16` | 4 | 4 |
+
+Checker result:
+
+| Row | Proposal MFU | Current D/E32 lock MFU | tok/s/GPU | Improvement | Memory | CV | Drop health | Decision |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| D/E32 Phase67 stack + batched dispatch | 19.19% | 26.28% | 53,658.2 | -26.967% | 67.998 GB | 3.209% | pass | Reject; timed out and much slower |
+
+Decision: keep Phase67 as the selected D/E32 production candidate. Batched
+forward dispatch collectives are not a useful route toward 30% MFU in the
+current alltoall-v stack. The run emitted PyTorch accumulate-grad stream
+mismatch warnings, consistent with the custom autograd path introducing less
+favorable stream behavior. Because the row is far below the current lock, no
+follow-up Nsys promotion profile is warranted. The remaining D/E32 path should
+move to a genuinely different dispatcher/backend or a carefully proven metadata
+sync reduction, not additional wrapper-level async scheduling around the same
+variable-split alltoall collectives.
+
+## Phase74 D/E32 Current-Shape HybridEP Probe
+
+Phase74 tested a genuinely different dispatcher backend on the current D/E32
+production shape: flex + HybridEP in the patched CUDA 12.6 environment. Earlier
+HybridEP evidence used an older MBS8/recompute shape, so this row replayed the
+actual Phase67 geometry instead: D/E32 EP4, MBS10/GBS160, precision-aware
+optimizer, CPU split lists, TE op-fuser, BF16, top-1 routing, and dropless
+capacity policy. EP overlap remained disabled.
+
+| Job | Row | Slurm state | Elapsed | Logical GPUs | Allocated GPUs |
+| --- | --- | --- | ---: | ---: | ---: |
+| `1910888` | D/E32 Phase67 shape + flex/HybridEP | `COMPLETED` | `00:06:35` | 4 | 4 |
+
+Checker result:
+
+| Row | Proposal MFU | Current D/E32 lock MFU | tok/s/GPU | Improvement | Memory | CV | Drop health | Decision |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| D/E32 Phase67 shape + flex/HybridEP | 18.08% | 26.28% | 50,561.7 | -31.181% | 68.434 GB | 7.128% | pass | Reject; much slower and over 5% CV gate |
+
+Decision: keep Phase67 as the selected D/E32 production candidate. HybridEP is
+not a useful D/E32 path in the current H100 stack, even when tested on the
+current best MBS10/GBS160 shape. This closes the current dispatcher-backend
+probe branch unless the cluster/runtime stack changes substantially. The next
+D/E32 optimization should target a narrower alltoall metadata/synchronization
+issue or shift to a different production-parallelism shape with bounded
+evidence.
+
+## Phase75 D/E32 Padded Equal Alltoall Probe
+
+Phase75 tested whether the variable-size EP alltoall-v path itself was the
+remaining D/E32 wall. The row cloned Phase67 exactly: D/E32 EP4 alltoall,
+MBS10/GBS160, precision-aware optimizer, CPU split lists, socket binding,
+`NCCL_GRAPH_REGISTER=0`, TE op-fuser, BF16, top-1 routing, and dropless
+capacity policy. The only runtime-path change was the opt-in
+`PROOF_ENABLE_MOE_A2A_PADDED_EQUAL_SPLITS=1` patch, which pads EP alltoall
+communication chunks to equal sizes and immediately removes the padding after
+the collective. It does not change routing, expert capacity, token dropping,
+tokenizer/data, sequence length, or expert computation.
+
+| Job | Row | Slurm state | Elapsed | Logical GPUs | Allocated GPUs |
+| --- | --- | --- | ---: | ---: | ---: |
+| `1910905` | D/E32 Phase67 stack + padded equal alltoall | `COMPLETED` | `00:12:36` | 4 | 4 |
+
+Checker result:
+
+| Row | Proposal MFU | Current D/E32 lock MFU | tok/s/GPU | Improvement | Memory | CV | Drop health | Decision |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| D/E32 Phase67 stack + padded equal alltoall | 17.51% | 26.28% | 48,958.6 | -33.363% | 70.546 GB | 3.774% | pass | Reject; much slower than Phase67 |
+
+The patch emitted padding diagnostics on all ranks. The equal-size path padded
+to `max_chunk=20480`, producing roughly `176-181%` extra communicated rows
+depending on rank and direction. This explains the slowdown despite stable
+health metrics.
+
+Decision: keep Phase67 as the selected D/E32 production candidate. Naive
+equal-size padding is not a viable way to avoid alltoall-v overhead for this
+dropless D/E32 shape. Future D/E32 work should not repeat equal-padding unless
+it first computes a much tighter per-destination chunk bound or uses a backend
+that supports packed variable-size dispatch without this padding explosion.
+
+## Phase76 D/E32 Current-Shape DeepEP Replay
+
+Phase76 retested flex/DeepEP on the current D/E32 production geometry rather
+than the older Phase17 shape. The row kept the Phase67 scientific recipe and
+memory-edge shape fixed: D/E32 EP4, MBS10/GBS160, BF16, top-1 routing,
+dropless capacity policy, precision-aware optimizer, TE op-fuser, no EP
+overlap, and no checkpoint/eval. The only intended systems change was
+`model.moe_token_dispatcher_type=flex` with
+`model.moe_flex_dispatcher_backend=deepep` in the CUDA 12.6 DeepEP environment.
+
+| Job | Row | Slurm state | Elapsed | Logical GPUs | Allocated GPUs |
+| --- | --- | --- | ---: | ---: | ---: |
+| `1910915` | D/E32 Phase67 shape + flex/DeepEP | `TIMEOUT` | `00:20:22` | 4 | 4 |
+
+Collector and checker result:
+
+| Row | Proposal MFU | Current D/E32 lock MFU | tok/s/GPU | Improvement | Memory | CV | Probe status | Decision |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| D/E32 Phase67 shape + flex/DeepEP | 14.16% | 26.28% | 39,599.8 | -46.101% | 69.546 GB | 28.271% | timeout | Reject; much slower and unstable |
+
+The run reached the training loop and logged steps, but it did not complete the
+bounded 160-iteration probe before the 20-minute limit. The matrix collector
+counted 12 steps with median step time `2068.7 ms`, mean GPU utilization only
+`24.63%`, and collector MFU `13.31%`. Step logs showed large early variance
+after the training loop started, with 8-step windows ranging from `66.8` to
+`116.9` TFLOP/s/GPU. This is far below the Phase67 lock and does not satisfy
+the health gate (`CV <5%`) or the optimization gate (`>=3%` throughput gain).
+
+Decision: keep Phase67 as the selected D/E32 production candidate. Current
+shape DeepEP is not a useful path on this H100 stack. Future D/E32 work should
+not repeat flex/DeepEP without a materially different DeepEP/NVSHMEM runtime or
+a targeted preflight that proves the dispatcher can enter steady-state training
+quickly and beat the alltoall lock.
+
+## Phase77 D/E32 MBS12 Memory-Edge Replay
+
+Phase77 tested whether the current D/E32 alltoall stack could still improve by
+raising per-rank expert work one more step. The row kept the Phase67 scientific
+recipe fixed: D/E32 EP4, BF16, top-1 routing, dropless capacity policy,
+precision-aware optimizer, CPU split lists, socket CPU binding,
+`NCCL_GRAPH_REGISTER=0`, TE op-fuser, no EP overlap, no checkpointing, and no
+evaluation. The only shape change was MBS10/GBS160 to MBS12/GBS192.
+
+| Job | Row | Slurm state | Elapsed | Logical GPUs | Allocated GPUs |
+| --- | --- | --- | ---: | ---: | ---: |
+| `1911795` | D/E32 Phase67 stack + MBS12/GBS192 | `COMPLETED` | about `00:11` | 4 | 4 |
+
+Checker result:
+
+| Row | Proposal MFU | Current D/E32 lock MFU | tok/s/GPU | Improvement | Memory | CV | Drop health | Decision |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| D/E32 Phase67 stack + MBS12/GBS192 | 25.39% | 26.28% | 70,995.6 | -3.369% | 76.924 GB | 6.497% | pass | Reject; slower and less stable than Phase67 |
+
+Decision: keep Phase67 as the selected D/E32 production candidate. MBS12 did
+not OOM, but it regressed throughput and failed the step-time CV gate. This
+falsifies the remaining simple MBS-only memory-edge path for D/E32 on the
+current alltoall stack.
+
+## Phase78 D/E32 Phase77 Windowed Nsight Profile
+
+Phase78 profiled the rejected Phase77 shape to verify whether the bottleneck
+changed at MBS12. The row used the same D/E32 EP4 alltoall MBS12/GBS192 shape
+and captured Nsight Systems around steps `200-208`. Profiled throughput is
+diagnostic only and is not used for promotion.
+
+| Job | Row | Slurm state | Capture window | Nsight report |
+| --- | --- | --- | --- | --- |
+| `1911844` | D/E32 MBS12/GBS192 windowed Nsight | `COMPLETED` | steps `200-208` | `outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/h100_k200_ad_phase78_d_e32_phase77_windowed_nsys/thesis_switch_moe/thesis_d/g4/phase78_d_e32_ep4_a2a_mbs12_gbs192_precision_aware_cpu_split_lists_socket_graph_register_te_op_fuser_windowed_nsys/nsys/profile.nsys-rep` |
+
+Nsight phase summary:
+
+| Phase | GPU kernel time |
+| --- | ---: |
+| TE GEMM | 39.90% |
+| Communication | 17.56% |
+| Torch elementwise | 13.30% |
+| Normalization/activation | 8.25% |
+| Attention | 7.47% |
+| Dispatch/permute | 4.19% |
+| Optimizer | 3.48% |
+| Router | 0.32% |
+
+Top kernel and API evidence:
+
+- `ncclDevKernel_SendRecv` consumed `17.5%` of GPU kernel time across `15,360`
+  calls.
+- The top compute phase remains TE GEMM, but the main exposed non-compute wall
+  is still EP4 alltoall/NCCL SendRecv.
+- CUDA API time was dominated by synchronization:
+  `cudaEventSynchronize=52.2%` and `cudaStreamSynchronize=33.4%`.
+- Router and dispatch/permutation are not the primary wall in this profile.
+
+Decision: do not continue MBS-only D/E32 tuning. The profile confirms the
+remaining issue is still communication/synchronization, not router, token
+permutation, or lack of expert GEMM work. Further D/E32 attempts need a
+materially different communication/runtime idea; otherwise Phase67 should stay
+locked for D/E32 while the next optimization loop moves to the highest-value
+remaining row.
+
+## D/E32 Attention-CUDA-Graph Candidate Review
+
+After Phase78, the only remaining current-stack D/E32 idea not already tested
+on the exact Phase67 lock was attention-only CUDA graph capture:
+`model.cuda_graph_impl=transformer_engine`, `model.cuda_graph_scope=attn`, and
+`model.cuda_graph_warmup_steps=5`, while keeping D/E32 EP4, MBS10/GBS160,
+BF16, top-1 dropless routing, precision-aware optimizer, CPU split lists,
+socket CPU binding, `NCCL_GRAPH_REGISTER=0`, and TE op-fuser fixed.
+
+This candidate was reviewed before submission and rejected without spending a
+new H100 job.
+
+Reasoning:
+
+- Phase70 already profiled the exact Phase67 lock and showed
+  `communication=43.32%`, `ncclDevKernel_SendRecv=43.2%`, and only
+  `attention=5.16%`.
+- Phase60 tested D/E32 attention graph plus TE op-fuser on an older MBS8 stack
+  and regressed badly: `16.41%` versus the then-lock `20.72%`.
+- Earlier CUDA-graph sweeps also missed the 3% gate and were treated as
+  diminishing returns.
+
+Decision: keep D/E32 locked at Phase67 and stop current-stack D/E32
+micro-ablations. Do not run D/E32 attention graph, additional MBS/GBS,
+EP-overlap, NCCL-stream, dispatcher, padding, recompute, capacity, tokenizer,
+top-k, sequence-length, or precision-only rows unless there is a materially
+different runtime/backend or a concrete new communication/synchronization
+mechanism.
+
+## D/E32 Runtime-Mechanism Sweep
+
+After rejecting the D/E32 attention-CUDA-graph candidate, I rechecked the local
+Bridge runtime and current NVIDIA/Megatron guidance for a non-repeated
+systems-only D/E32 path.
+
+Local checkout:
+
+- `flex` dispatch maps to DeepEP or HybridEP only.
+- EP overlap is available only for EP MoE with `alltoall` or `flex`, compatible
+  precision, and compatible recompute/shared-expert settings.
+- The study-local patches already cover the tested alltoall variants: A2A sync
+  profiling, NCCL stream forcing, batched dispatch, CPU split lists, and padded
+  equal communication.
+
+Documentation check:
+
+- The documented MoE walls are memory, communication, and compute efficiency.
+- The documented EP communication levers are EP alltoall overlap and `flex`
+  dispatcher backends.
+- For dropless MoE, partial CUDA graphs are the safer graph path; full CUDA
+  graphs rely on static/drop-and-pad-style constraints or newer mechanisms that
+  are not part of this fixed Stage 1 recipe.
+- FP8 on Hopper is valid as a systems optimization, but should not be applied
+  only to one hard row unless the study accepts a recipe-wide precision change.
+
+Decision: no new D/E32 row is selected from this sweep. Keep Phase67 locked
+until a materially different runtime/backend, recipe-wide FP8 decision, or new
+communication/synchronization mechanism exists. The next optimization branch
+should be chosen from the remaining value table rather than rerunning a D/E32
+variant already falsified by Phase70/78 profiling.
+
+## Next Target: D/E16 Phase57 Exact Nsight
+
+The independent checkpoint after the D/E32/C/E32 stop decision selected D/E16
+as the next single target, but only for profiler evidence first. D/E16 Phase57
+is the current clean lock at `29.57%` MFU and `82,670.06 tok/s/GPU`, but the
+freshest D/E16 Nsight profile is for the older Phase54/55 GBS320 shape. Under
+the updated goal-loop protocol, the next D/E16 decision needs an exact Phase57
+profile before another clean ablation is justified.
+
+Prepared diagnostic stage:
+
+`h100_k200_ad_phase81_d_e16_phase57_lock_windowed_nsys`
+
+Variant:
+
+`phase81_d_e16_ep2_a2a_mbs8_gbs384_precision_cuda_graph_attn_te_op_fuser_cpu_split_lists_overlap_cpu_socket_graph_register_windowed_nsys`
+
+This row keeps the Phase57 stack fixed: D/E16, EP2 alltoall, MBS8/GBS384,
+BF16, precision-aware optimizer, EP overlap plus delayed wgrad, attention CUDA
+graph, TE op-fuser, CPU split lists, socket binding, `NCCL_GRAPH_REGISTER=0`,
+top-1 dropless routing, and no data/tokenizer/capacity changes. It adds only
+Nsight profiler instrumentation and should not be used for promotion
+throughput.
+
+Phase81 completed, but the profiler evidence was incomplete. Slurm job
+`1912256` completed in `00:09:44` with exit `0:0`, and the row stayed memory
+and drop safe (`65.236 GB`, no drops). Diagnostic throughput was
+`80,912.8 tok/s/GPU` (`28.94%` MFU), below the clean Phase57 lock as expected
+for profiler-perturbed throughput. CUDA API attribution was sync-heavy:
+`cudaEventSynchronize=49.1%` and `cudaStreamSynchronize=21.8%`. However,
+`cuda_gpu_kern_sum` exported empty because the generated Nsight SQLite file did
+not contain CUDA kernel data.
+
+The follow-up research checkpoint recommended one corrected profiler-only row:
+
+`h100_k200_ad_phase82_d_e16_phase57_lock_node_graph_nsys`
+
+It keeps the Phase57 runtime stack fixed and adds only:
+
+```yaml
+launch:
+  nsys_extra_args:
+    - "--cuda-graph-trace=node"
+```
+
+The capture window is shortened to steps `64-68` to account for the extra
+node-level CUDA graph tracing overhead. This row is accepted only if the kernel
+summary is non-empty and can attribute NCCL, TE GEMM, elementwise, and dispatch
+time; it remains diagnostic-only and cannot promote throughput.
+
+## Phase82 D/E16 Phase57 Node-Graph Nsight Profile
+
+Phase82 reran the exact D/E16 Phase57 lock with `--cuda-graph-trace=node` so
+Nsight could emit CUDA kernel attribution despite attention CUDA graph capture.
+The production runtime stack stayed fixed: D/E16, EP2 alltoall, MBS8/GBS384,
+BF16, precision-aware optimizer, EP overlap plus delayed wgrad, attention CUDA
+graph, TE op-fuser, CPU split lists, socket binding, `NCCL_GRAPH_REGISTER=0`,
+top-1 dropless routing, and no data/tokenizer/capacity changes.
+
+| Job | Row | Slurm state | Capture window | Nsight report |
+| --- | --- | --- | --- | --- |
+| `1912762` | D/E16 Phase57 node-graph Nsight | `COMPLETED` | steps `64-68` | `outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/h100_k200_ad_phase82_d_e16_phase57_lock_node_graph_nsys/thesis_switch_moe/thesis_d/g2/phase82_d_e16_ep2_a2a_mbs8_gbs384_precision_cuda_graph_attn_te_op_fuser_cpu_split_lists_overlap_cpu_socket_graph_register_node_graph_nsys/nsys/profile.nsys-rep` |
+
+Checker result:
+
+| Row | Diagnostic proposal MFU | Phase57 lock MFU | tok/s/GPU | Improvement | Memory | CV | Drop health | Decision |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| D/E16 Phase57 node-graph Nsight | 28.55% | 29.57% | 79,823.8 | -3.443% | 64.880 GB | 33.148% | pass | Diagnostic only; do not promote profiler throughput |
+
+Nsight phase summary:
+
+| Phase | GPU kernel time |
+| --- | ---: |
+| TE GEMM | 31.70% |
+| Communication | 31.51% |
+| Torch elementwise | 10.21% |
+| Normalization/activation | 7.68% |
+| Dispatch/permute | 7.24% |
+| Attention | 6.20% |
+| Optimizer | 0.72% |
+| Loss/vocab | 0.70% |
+| Router | 0.31% |
+
+Top kernel and API evidence:
+
+- `ncclDevKernel_SendRecv` consumed `31.5%` of GPU kernel time across `23,040`
+  calls.
+- `ncclDevKernel_AllGather_RING_LL` consumed `4.3%` of GPU kernel time in the
+  dispatch/permute bucket.
+- The TE GEMM bucket was similarly large at `31.70%`, but spread across many
+  `nvjet_*` kernels rather than one dominant large kernel.
+- CUDA API time remained synchronization-heavy:
+  `cudaEventSynchronize=50.1%` and `cudaStreamSynchronize=20.6%`.
+- Router work stayed negligible at `0.31%`; no token dropping was observed.
+
+Decision pending independent review: Phase82 satisfies the profiler evidence
+requirement for the exact D/E16 lock, but rejects itself as a promotion run due
+to profiler perturbation. The exact D/E16 lock is balanced between TE GEMM and
+EP communication, with elementwise/normalization/dispatch secondary. The
+remaining clean gap to 30% is small, so another D/E16 H100 job should require a
+materially new systems hypothesis rather than another small current-stack
+micro-ablation.
+
+Decision after independent review: stop the D/E16 branch on the current stack.
+Do not submit another D/E16 job unless a materially new communication/runtime
+backend becomes available. Phase57 already includes the safe current levers:
+alltoall, EP overlap plus delayed wgrad, grouped GEMM/fusions, attention CUDA
+graph, precision-aware optimizer, CPU split lists, socket binding, and
+`NCCL_GRAPH_REGISTER=0`. The remaining clean gap to 30% is below the strict
+`>=3%` promotion gate, and repeated MBS/GBS, NCCL stream, max connections, ETP,
+EP4, recompute, and row-specific precision changes are either already rejected
+or outside the fixed Stage 1 scientific recipe.
+
+## Phase83 B/E4 Phase4c Lock Windowed Nsight Profile
+
+After stopping D/E32, C/E32, and D/E16 on current-stack evidence, the highest
+remaining below-30% single row by Stage 1 savings was B/E4. Phase83 profiled the
+exact B/E4 Phase4c clean lock, keeping B/E4, EP1 allgather, MBS48/GBS192,
+BF16, top-1 dropless routing, and the same tokenizer/data/model recipe. It
+added only Nsight instrumentation.
+
+| Job | Row | Slurm state | Capture window | Nsight report |
+| --- | --- | --- | --- | --- |
+| `1912864` | B/E4 Phase4c lock windowed Nsight | `COMPLETED` | steps `28-32` | `outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/h100_k200_ad_phase83_b_e4_phase4c_lock_windowed_nsys/thesis_switch_moe/thesis_b/g1/phase83_b_e4_ep1_ag_mbs48_gbs192_phase4c_lock_windowed_nsys/nsys/profile.nsys-rep` |
+
+Checker result:
+
+| Row | Diagnostic proposal MFU | B/E4 clean lock MFU | tok/s/GPU | Improvement | Memory | CV | Drop health | Decision |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| B/E4 Phase4c lock windowed Nsight | 29.30% | 29.52% | 253,925.3 | -0.739% | 79.650 GB | 12.276% | pass | Diagnostic only; do not promote profiler throughput |
+
+Nsight phase summary:
+
+| Phase | GPU kernel time |
+| --- | ---: |
+| Torch elementwise | 39.53% |
+| TE GEMM | 34.09% |
+| Attention | 10.51% |
+| Other | 7.52% |
+| Loss/vocab | 3.10% |
+| Normalization/activation | 2.35% |
+| Dispatch/permute | 1.85% |
+| Router | 0.54% |
+| Optimizer | 0.51% |
+
+Top kernel and API evidence:
+
+- No communication wall appeared, as expected for single-GPU EP1 allgather.
+- Top kernels were FlashAttention backward, several TE GEMMs, and PyTorch
+  elementwise/copy/mul kernels.
+- CUDA API time was dominated by `cudaMemcpyAsync=59.8%` and
+  `cudaStreamSynchronize=30.3%`.
+- Router and dispatch remained small (`0.54%` and `1.85%`).
+
+Decision pending independent review: Phase83 provides the missing B/E4
+bottleneck attribution. The row is local compute/elementwise dominated, not
+communication-bound. Because the total Stage 1 savings to 30% is only about
+`1.11` GPU-hours, do not spend exploratory B/E4 H100 time unless the next
+research checkpoint identifies one safe, non-repeated systems knob with a clear
+chance of crossing `>=263,491 tok/s/GPU`.
+
+Decision after independent review: stop B/E4 current-stack optimization. Do not
+submit another B/E4 job. The exact profile does not show a communication,
+router, or dispatch wall; it is dominated by elementwise work plus TE GEMM.
+Attention is only `10.51%`, and FP8 should not be row-local under the fixed
+Stage 1 recipe. Since B/E4 can save only about `1.11` Stage 1 GPU-hours by
+reaching 30%, further B/E4 micro-tuning is not worth the H100 spend.
+
+Current loop conclusion: D/E32, C/E32, D/E16, and B/E4 current-stack branches
+are stopped. B/E32 is effectively at target, while A/E4 and A/E32 each save
+only about `0.57` GPU-hours if forced to 30%. Lock the current Stage 1 table and
+move to budget/readiness documentation unless a materially new runtime/backend
+or recipe-wide precision decision becomes available.
+
+Continuation audit on 2026-06-25 repeated the D/E32 decision through an
+independent research checkpoint. The returned decision was `stop_this_branch`:
+no justified `<=20 min` D/E32 EP4 Slurm ablation remains under the current
+stack. D/E32 therefore stays locked at Phase67 (`26.28%` MFU,
+`73,470.85 tok/s/GPU`). The original `>=30%` target is not achieved, so this is
+an impasse checkpoint rather than goal completion. Reopen D/E32 only with a
+materially different backend/runtime stack, an approved recipe-wide precision
+change, or a fresh profiler-backed communication mechanism that directly
+targets the Phase70 `SendRecv` wall.
+
+On the next continuation audit, the same condition repeated again: D/E32 stayed
+below target and no justified current-stack ablation existed. The goal was
+therefore marked blocked, not complete.
+
+Resumed audit on 2026-06-26 checked the local runtime/backend reopen criteria
+without spending GPU time. The base `bridge-train` env now imports `deep_ep`,
+but `deep_ep.Buffer.is_sm90_compiled()` is `False`, so it is not a valid new
+H100 DeepEP path. The SM90-capable `bridge-train-h100-deepep-cu126` env remains
+the same runtime family already rejected by Phase76 on the current D/E32 shape.
+No D/E32 Slurm run was selected from this resumed audit.
+
+A second resumed audit reviewed the only plausible current-shape code-level
+knob found during inspection: replay Phase67 with
+`model.overlap_dispatch_backward_with_experts_wgrad=true`. An independent
+checkpoint returned `stop_this_branch`. The flag family was already falsified by
+Phase28 on D/E32 (`14.84%` MFU, `13.40%` CV), and Phase70 shows the remaining
+Phase67 wall is exposed EP4 alltoall/`SendRecv`, not expert-wgrad scheduling.
+No Phase84 row was added and no Slurm job was submitted.
+
+A third resumed audit checked the current worktree and current NVIDIA/Megatron
+guidance again before spending more H100 time. No new D/E32-safe current-stack
+mechanism was found: the usable dispatcher/overlap families remain the already
+tested alltoall, EP overlap/delayed-wgrad, flex DeepEP/HybridEP, scoped CUDA
+graphs, and recipe-wide FP8. Shared-expert overlap would change the Switch-MoE
+recipe, and `alltoall_seq` is still not exposed as a usable production training
+dispatcher in this path. The D/E32 target remains unmet at `26.28%` MFU, but the
+same blocker has repeated across three consecutive resumed audits. Independent
+checkpoint `019f0107-499c-7d43-bd4c-49a73a9ce25c` returned
+`stop_this_branch` and confirmed that no justified `<=20 min` current-stack
+D/E32 EP4 ablation remains. No new Slurm job was submitted.
+
+## Phase79 C/E32 Phase64 MBS11 Windowed Nsight Profile
+
+Phase79 profiled the C/E32 Phase64 MBS11/GBS440 neighbor. The goal was not
+promotion throughput, but bottleneck attribution before selecting a single next
+C/E32 ablation. After review, this was identified as not being the final
+Phase64 lock; the selected C/E32 row is MBS12/GBS480. Phase79 is therefore
+kept as family-level evidence, and Phase80 profiles the exact lock.
+
+| Job | Row | Slurm state | Capture window | Nsight report |
+| --- | --- | --- | --- | --- |
+| `1911929` | C/E32 Phase64 MBS11 windowed Nsight | `COMPLETED` | steps `64-72` | `outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/h100_k200_ad_phase79_c_e32_phase64_lock_windowed_nsys/thesis_switch_moe/thesis_c/g2/phase79_c_e32_ep2_a2a_mbs11_gbs440_precision_overlap_cuda_graph_attn_te_op_fuser_cpu_socket_sync_point_windowed_nsys/nsys/profile.nsys-rep` |
+
+Checker result:
+
+| Row | Diagnostic proposal MFU | Phase64 lock MFU | tok/s/GPU | Improvement | Memory | CV | Drop health | Decision |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| C/E32 Phase64 MBS11 windowed Nsight | 26.37% | 27.15% | 124,562.2 | -2.876% | 65.601 GB | 32.768% | pass | Diagnostic only; profile exact MBS12 lock next |
+
+Nsight phase summary:
+
+| Phase | GPU kernel time |
+| --- | ---: |
+| Communication | 38.61% |
+| TE GEMM | 30.29% |
+| Torch elementwise | 10.25% |
+| Dispatch/permute | 8.66% |
+| Normalization/activation | 6.57% |
+| Optimizer | 1.22% |
+| Attention | 0.71% |
+| Router | 0.43% |
+
+Top kernel and API evidence:
+
+- `ncclDevKernel_SendRecv` consumed `38.6%` of GPU kernel time across `30,720`
+  calls.
+- `ncclDevKernel_AllGather_RING_LL` consumed another `5.1%` across `5,151`
+  calls.
+- CUDA API time was dominated by synchronization:
+  `cudaEventSynchronize=45.4%` and `cudaStreamSynchronize=26.5%`.
+- The A2A sync probe showed rank skew: rank 0 total `100,674.905 ms`, rank 1
+  total `141,976.009 ms`.
+- Router work stayed negligible at `0.43%`.
+
+Decision: C/E32 MBS11 is communication/synchronization bound under the current
+standard alltoall dispatcher, but the next step is Phase80 exact-lock profiling
+for MBS12/GBS480 before any dispatcher replacement. Promotion still requires a
+clean non-profiled run, not profiler throughput.
+
+## Phase80 C/E32 Phase64 MBS12 Lock Windowed Nsight Profile
+
+Phase80 profiled the exact C/E32 production lock from Phase64: MBS12/GBS480,
+EP2 alltoall overlap, BF16, top-1 dropless routing, precision-aware optimizer,
+attention CUDA graph, and TE op-fuser. This run reconciles the Phase79 shape
+mismatch. Profiled throughput remains diagnostic only.
+
+| Job | Row | Slurm state | Capture window | Nsight report |
+| --- | --- | --- | --- | --- |
+| `1912042` | C/E32 Phase64 MBS12 lock windowed Nsight | `COMPLETED` | steps `64-72` | `outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/h100_k200_ad_phase80_c_e32_phase64_mbs12_lock_windowed_nsys/thesis_switch_moe/thesis_c/g2/phase80_c_e32_ep2_a2a_mbs12_gbs480_precision_overlap_cuda_graph_attn_te_op_fuser_cpu_socket_sync_point_windowed_nsys/nsys/profile.nsys-rep` |
+
+Checker result:
+
+| Row | Diagnostic proposal MFU | Phase64 lock MFU | tok/s/GPU | Improvement | Memory | CV | Drop health | Decision |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| C/E32 Phase64 MBS12 lock windowed Nsight | 26.29% | 27.15% | 124,180.8 | -3.173% | 67.516 GB | 27.460% | pass | Diagnostic only; do not promote profiler throughput |
+
+Profiler caveat:
+
+- Nsight generated `profile.nsys-rep` and the derived summary files, but logged a
+  non-fatal `TargetProfilingFailed` / CUDA graph timestamp import error.
+- The summary is still useful for direction, but the next decision should be
+  reviewed before spending another H100 job.
+
+Nsight phase summary:
+
+| Phase | GPU kernel time |
+| --- | ---: |
+| Torch elementwise | 39.68% |
+| TE GEMM | 28.84% |
+| Communication | 14.48% |
+| Dispatch/permute | 6.60% |
+| Normalization/activation | 5.71% |
+| Router | 3.21% |
+| Optimizer | 0.32% |
+| Attention | 0.21% |
+
+Top kernel and API evidence:
+
+- `ncclDevKernel_SendRecv` consumed `14.5%` of GPU kernel time across `30,720`
+  calls.
+- The largest exported classifier bucket was `torch_elementwise`, mostly
+  copy/add/reduce/mul-style kernels.
+- CUDA API time was dominated by synchronization:
+  `cudaEventSynchronize=50.0%` and `cudaStreamSynchronize=25.5%`.
+- The A2A sync probe showed rank skew: rank 0 total `115,984.742 ms`, rank 1
+  total `163,744.548 ms`.
+
+Decision after independent review: stop the C/E32 branch and keep Phase64
+MBS12/GBS480 locked. Do not submit C/E32 `flex/deepep`, and do not run a
+no-attention-CUDA-graph replay unless the goal is specifically debugging
+Nsight. Phase80 supersedes Phase79 because it profiles the exact production
+shape, and that exact shape is not primarily `SendRecv`/alltoall dominated.
+Reopen C/E32 only with a new, non-repeated hypothesis that directly targets the
+Phase80 top buckets without changing the scientific recipe.
+
 ## Evidence Artifacts
 
 Generated run outputs are intentionally ignored under `outputs/`, but these
@@ -2191,6 +2878,35 @@ outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/analysis/h100_moe_phas
 outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/analysis/h100_moe_phase65_d_e32_split_lists_op_fuser_mbs_edge_check.md
 outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/analysis/h100_moe_phase66_d_e32_phase65_winner_light_nsys_check.md
 outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/analysis/h100_moe_phase67_d_e32_mbs10_memory_edge_check.md
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/analysis/h100_moe_phase69_d_e32_mbs11_memory_edge_check.md
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/analysis/h100_moe_phase70_d_e32_phase67_winner_windowed_nsys_check.md
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/h100_k200_ad_phase70_d_e32_phase67_winner_windowed_nsys/
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/analysis/h100_moe_phase71_d_e32_current_stack_overlap_check.md
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/h100_k200_ad_phase71_d_e32_current_stack_overlap_probe/
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/analysis/h100_moe_phase72_d_e32_current_stack_nccl_stream_check.md
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/h100_k200_ad_phase72_d_e32_current_stack_nccl_stream_probe/
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/analysis/h100_moe_phase73_d_e32_batched_dispatch_check.md
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/h100_k200_ad_phase73_d_e32_batched_dispatch_probe/
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/analysis/h100_moe_phase74_d_e32_current_shape_hybridep_check.md
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/h100_k200_ad_phase74_d_e32_current_shape_hybridep_probe/
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/analysis/h100_moe_phase75_d_e32_padded_equal_a2a_check.md
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/h100_k200_ad_phase75_d_e32_padded_equal_a2a_probe/
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/analysis/h100_moe_phase76_d_e32_current_shape_deepep_check.md
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/h100_k200_ad_phase76_d_e32_current_shape_deepep_probe/
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/analysis/h100_moe_phase77_d_e32_mbs12_memory_edge_check.md
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/h100_k200_ad_phase77_d_e32_mbs12_memory_edge/
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/analysis/h100_moe_phase78_d_e32_phase77_windowed_nsys_check.md
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/h100_k200_ad_phase78_d_e32_phase77_windowed_nsys/
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/analysis/h100_moe_phase79_c_e32_phase64_lock_windowed_nsys_check.md
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/h100_k200_ad_phase79_c_e32_phase64_lock_windowed_nsys/
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/analysis/h100_moe_phase80_c_e32_phase64_mbs12_lock_windowed_nsys_check.md
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/h100_k200_ad_phase80_c_e32_phase64_mbs12_lock_windowed_nsys/
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/analysis/h100_moe_phase81_d_e16_phase57_lock_windowed_nsys_check.md
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/h100_k200_ad_phase81_d_e16_phase57_lock_windowed_nsys/
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/analysis/h100_moe_phase82_d_e16_phase57_lock_node_graph_nsys_check.md
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/h100_k200_ad_phase82_d_e16_phase57_lock_node_graph_nsys/
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/analysis/h100_moe_phase83_b_e4_phase4c_lock_windowed_nsys_check.md
+outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/h100_k200_ad_phase83_b_e4_phase4c_lock_windowed_nsys/
 outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/analysis/h100_moe_phase8_e32_memory_edge_recompute_check.md
 outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/analysis/h100_moe_phase35_e32_hybridep_unfused_probe_check.md
 outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/analysis/h100_moe_phase36_e16_core_attn_recompute_probe_check.md

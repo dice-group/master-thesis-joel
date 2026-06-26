@@ -56,8 +56,10 @@ from .megatron_training_import_shim import (
 from .runtime_patches import (
     install_bridge_cp_rank_compat_patch,
     install_moe_allgather_ep1_topk1_fastpath,
+    install_moe_alltoall_batched_dispatch_patch,
     install_moe_alltoall_cpu_split_list_patch,
     install_moe_alltoall_nccl_stream_patch,
+    install_moe_alltoall_padded_equal_splits_patch,
     install_moe_alltoall_sync_profiler,
     install_te_grouped_mlp_inspector,
 )
@@ -514,6 +516,8 @@ def main() -> None:
     _patch_cuda_bool_argsort()
     install_bridge_cp_rank_compat_patch()
     install_moe_allgather_ep1_topk1_fastpath()
+    install_moe_alltoall_batched_dispatch_patch()
+    install_moe_alltoall_padded_equal_splits_patch()
     install_moe_alltoall_nccl_stream_patch()
     install_moe_alltoall_cpu_split_list_patch()
     install_moe_alltoall_sync_profiler()

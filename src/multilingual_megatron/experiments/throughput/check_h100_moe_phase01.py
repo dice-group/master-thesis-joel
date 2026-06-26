@@ -92,6 +92,21 @@ PHASE65_D_E32_SPLIT_LISTS_OP_FUSER_MBS_EDGE = "h100_k200_ad_phase65_d_e32_split_
 PHASE66_D_E32_PHASE65_WINNER_LIGHT_NSYS = "h100_k200_ad_phase66_d_e32_phase65_winner_light_nsys"
 PHASE67_D_E32_MBS10_MEMORY_EDGE = "h100_k200_ad_phase67_d_e32_mbs10_memory_edge"
 PHASE68_D_E32_PHASE67_WINNER_LIGHT_NSYS = "h100_k200_ad_phase68_d_e32_phase67_winner_light_nsys"
+PHASE69_D_E32_MBS11_MEMORY_EDGE = "h100_k200_ad_phase69_d_e32_mbs11_memory_edge"
+PHASE70_D_E32_PHASE67_WINNER_WINDOWED_NSYS = "h100_k200_ad_phase70_d_e32_phase67_winner_windowed_nsys"
+PHASE71_D_E32_CURRENT_STACK_OVERLAP = "h100_k200_ad_phase71_d_e32_current_stack_overlap_probe"
+PHASE72_D_E32_CURRENT_STACK_NCCL_STREAM = "h100_k200_ad_phase72_d_e32_current_stack_nccl_stream_probe"
+PHASE73_D_E32_BATCHED_DISPATCH = "h100_k200_ad_phase73_d_e32_batched_dispatch_probe"
+PHASE74_D_E32_CURRENT_SHAPE_HYBRIDEP = "h100_k200_ad_phase74_d_e32_current_shape_hybridep_probe"
+PHASE75_D_E32_PADDED_EQUAL_A2A = "h100_k200_ad_phase75_d_e32_padded_equal_a2a_probe"
+PHASE76_D_E32_CURRENT_SHAPE_DEEPEP = "h100_k200_ad_phase76_d_e32_current_shape_deepep_probe"
+PHASE77_D_E32_MBS12_MEMORY_EDGE = "h100_k200_ad_phase77_d_e32_mbs12_memory_edge"
+PHASE78_D_E32_PHASE77_WINDOWED_NSYS = "h100_k200_ad_phase78_d_e32_phase77_windowed_nsys"
+PHASE79_C_E32_PHASE64_LOCK_WINDOWED_NSYS = "h100_k200_ad_phase79_c_e32_phase64_lock_windowed_nsys"
+PHASE80_C_E32_PHASE64_MBS12_LOCK_WINDOWED_NSYS = "h100_k200_ad_phase80_c_e32_phase64_mbs12_lock_windowed_nsys"
+PHASE81_D_E16_PHASE57_LOCK_WINDOWED_NSYS = "h100_k200_ad_phase81_d_e16_phase57_lock_windowed_nsys"
+PHASE82_D_E16_PHASE57_LOCK_NODE_GRAPH_NSYS = "h100_k200_ad_phase82_d_e16_phase57_lock_node_graph_nsys"
+PHASE83_B_E4_PHASE4C_LOCK_WINDOWED_NSYS = "h100_k200_ad_phase83_b_e4_phase4c_lock_windowed_nsys"
 H100_SXM_DENSE_BF16_TFLOPS = 989.5
 PHASE5_TARGET_MFU_PCT = 30.0
 PHASE5_MIN_IMPROVEMENT_PCT = 3.0
@@ -1226,6 +1241,21 @@ def main() -> int:
             "phase66-d-e32-phase65-winner-light-nsys",
             "phase67-d-e32-mbs10-memory-edge",
             "phase68-d-e32-phase67-winner-light-nsys",
+            "phase69-d-e32-mbs11-memory-edge",
+            "phase70-d-e32-phase67-winner-windowed-nsys",
+            "phase71-d-e32-current-stack-overlap",
+            "phase72-d-e32-current-stack-nccl-stream",
+            "phase73-d-e32-batched-dispatch",
+            "phase74-d-e32-current-shape-hybridep",
+            "phase75-d-e32-padded-equal-a2a",
+            "phase76-d-e32-current-shape-deepep",
+            "phase77-d-e32-mbs12-memory-edge",
+            "phase78-d-e32-phase77-windowed-nsys",
+            "phase79-c-e32-phase64-lock-windowed-nsys",
+            "phase80-c-e32-phase64-mbs12-lock-windowed-nsys",
+            "phase81-d-e16-phase57-lock-windowed-nsys",
+            "phase82-d-e16-phase57-lock-node-graph-nsys",
+            "phase83-b-e4-phase4c-lock-windowed-nsys",
             "all",
         ],
         default="all",
@@ -1444,6 +1474,21 @@ def main() -> int:
         "phase66-d-e32-phase65-winner-light-nsys",
         "phase67-d-e32-mbs10-memory-edge",
         "phase68-d-e32-phase67-winner-light-nsys",
+        "phase69-d-e32-mbs11-memory-edge",
+        "phase70-d-e32-phase67-winner-windowed-nsys",
+        "phase71-d-e32-current-stack-overlap",
+        "phase72-d-e32-current-stack-nccl-stream",
+        "phase73-d-e32-batched-dispatch",
+        "phase74-d-e32-current-shape-hybridep",
+        "phase75-d-e32-padded-equal-a2a",
+        "phase76-d-e32-current-shape-deepep",
+        "phase77-d-e32-mbs12-memory-edge",
+        "phase78-d-e32-phase77-windowed-nsys",
+        "phase79-c-e32-phase64-lock-windowed-nsys",
+        "phase80-c-e32-phase64-mbs12-lock-windowed-nsys",
+        "phase81-d-e16-phase57-lock-windowed-nsys",
+        "phase82-d-e16-phase57-lock-node-graph-nsys",
+        "phase83-b-e4-phase4c-lock-windowed-nsys",
     }:
         stage = PHASE5_E16_30PCT_PUSH
         output_name = "h100_moe_phase5_e16_30pct_check"
@@ -1680,6 +1725,66 @@ def main() -> int:
             stage = PHASE68_D_E32_PHASE67_WINNER_LIGHT_NSYS
             output_name = "h100_moe_phase68_d_e32_phase67_winner_light_nsys_check"
             title = "H100 MoE Phase 68 D/E32 Phase67 Winner Light Nsys Check"
+        if args.phase == "phase69-d-e32-mbs11-memory-edge":
+            stage = PHASE69_D_E32_MBS11_MEMORY_EDGE
+            output_name = "h100_moe_phase69_d_e32_mbs11_memory_edge_check"
+            title = "H100 MoE Phase 69 D/E32 MBS11 Memory-Edge Check"
+        if args.phase == "phase70-d-e32-phase67-winner-windowed-nsys":
+            stage = PHASE70_D_E32_PHASE67_WINNER_WINDOWED_NSYS
+            output_name = "h100_moe_phase70_d_e32_phase67_winner_windowed_nsys_check"
+            title = "H100 MoE Phase 70 D/E32 Phase67 Winner Windowed Nsys Check"
+        if args.phase == "phase71-d-e32-current-stack-overlap":
+            stage = PHASE71_D_E32_CURRENT_STACK_OVERLAP
+            output_name = "h100_moe_phase71_d_e32_current_stack_overlap_check"
+            title = "H100 MoE Phase 71 D/E32 Current-Stack EP-Overlap Check"
+        if args.phase == "phase72-d-e32-current-stack-nccl-stream":
+            stage = PHASE72_D_E32_CURRENT_STACK_NCCL_STREAM
+            output_name = "h100_moe_phase72_d_e32_current_stack_nccl_stream_check"
+            title = "H100 MoE Phase 72 D/E32 Current-Stack NCCL-Stream Check"
+        if args.phase == "phase73-d-e32-batched-dispatch":
+            stage = PHASE73_D_E32_BATCHED_DISPATCH
+            output_name = "h100_moe_phase73_d_e32_batched_dispatch_check"
+            title = "H100 MoE Phase 73 D/E32 Batched Dispatch Check"
+        if args.phase == "phase74-d-e32-current-shape-hybridep":
+            stage = PHASE74_D_E32_CURRENT_SHAPE_HYBRIDEP
+            output_name = "h100_moe_phase74_d_e32_current_shape_hybridep_check"
+            title = "H100 MoE Phase 74 D/E32 Current-Shape HybridEP Check"
+        if args.phase == "phase75-d-e32-padded-equal-a2a":
+            stage = PHASE75_D_E32_PADDED_EQUAL_A2A
+            output_name = "h100_moe_phase75_d_e32_padded_equal_a2a_check"
+            title = "H100 MoE Phase 75 D/E32 Padded Equal Alltoall Check"
+        if args.phase == "phase76-d-e32-current-shape-deepep":
+            stage = PHASE76_D_E32_CURRENT_SHAPE_DEEPEP
+            output_name = "h100_moe_phase76_d_e32_current_shape_deepep_check"
+            title = "H100 MoE Phase 76 D/E32 Current-Shape DeepEP Check"
+        if args.phase == "phase77-d-e32-mbs12-memory-edge":
+            stage = PHASE77_D_E32_MBS12_MEMORY_EDGE
+            output_name = "h100_moe_phase77_d_e32_mbs12_memory_edge_check"
+            title = "H100 MoE Phase 77 D/E32 MBS12 Memory-Edge Check"
+        if args.phase == "phase78-d-e32-phase77-windowed-nsys":
+            stage = PHASE78_D_E32_PHASE77_WINDOWED_NSYS
+            output_name = "h100_moe_phase78_d_e32_phase77_windowed_nsys_check"
+            title = "H100 MoE Phase 78 D/E32 Phase77 Windowed Nsys Check"
+        if args.phase == "phase79-c-e32-phase64-lock-windowed-nsys":
+            stage = PHASE79_C_E32_PHASE64_LOCK_WINDOWED_NSYS
+            output_name = "h100_moe_phase79_c_e32_phase64_lock_windowed_nsys_check"
+            title = "H100 MoE Phase 79 C/E32 Phase64 Lock Windowed Nsys Check"
+        if args.phase == "phase80-c-e32-phase64-mbs12-lock-windowed-nsys":
+            stage = PHASE80_C_E32_PHASE64_MBS12_LOCK_WINDOWED_NSYS
+            output_name = "h100_moe_phase80_c_e32_phase64_mbs12_lock_windowed_nsys_check"
+            title = "H100 MoE Phase 80 C/E32 Phase64 MBS12 Lock Windowed Nsys Check"
+        if args.phase == "phase81-d-e16-phase57-lock-windowed-nsys":
+            stage = PHASE81_D_E16_PHASE57_LOCK_WINDOWED_NSYS
+            output_name = "h100_moe_phase81_d_e16_phase57_lock_windowed_nsys_check"
+            title = "H100 MoE Phase 81 D/E16 Phase57 Lock Windowed Nsys Check"
+        if args.phase == "phase82-d-e16-phase57-lock-node-graph-nsys":
+            stage = PHASE82_D_E16_PHASE57_LOCK_NODE_GRAPH_NSYS
+            output_name = "h100_moe_phase82_d_e16_phase57_lock_node_graph_nsys_check"
+            title = "H100 MoE Phase 82 D/E16 Phase57 Lock Node-Graph Nsys Check"
+        if args.phase == "phase83-b-e4-phase4c-lock-windowed-nsys":
+            stage = PHASE83_B_E4_PHASE4C_LOCK_WINDOWED_NSYS
+            output_name = "h100_moe_phase83_b_e4_phase4c_lock_windowed_nsys_check"
+            title = "H100 MoE Phase 83 B/E4 Phase4c Lock Windowed Nsys Check"
         rows = check_phase5_e16_30pct(
             args.output_root,
             stage=stage,

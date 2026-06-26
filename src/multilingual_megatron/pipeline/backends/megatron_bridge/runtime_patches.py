@@ -288,6 +288,138 @@ def install_moe_alltoall_nccl_stream_patch() -> bool:
     return True
 
 
+def install_moe_alltoall_batched_dispatch_patch() -> bool:
+    """Launch the token/probability dispatch all-to-alls before waiting.
+
+    The standard all-to-all dispatcher sends hidden states and routing
+    probabilities through two consecutive collectives and waits after each one.
+    This opt-in probe preserves split sizes, routing, probability precision, and
+    autograd semantics, but launches both forward dispatch collectives first and
+    then waits on both handles. It targets host/collective scheduling overhead
+    without changing the scientific recipe.
+    """
+
+    if str(os.environ.get("PROOF_ENABLE_MOE_A2A_BATCHED_DISPATCH", "")).strip() != "1":
+        return False
+
+    try:
+        import torch
+
+        from megatron.core.transformer.moe import token_dispatcher
+    except Exception as exc:  # pragma: no cover - depends on Bridge runtime.
+        print(f"[study_moe_a2a_batched_dispatch] could not import token_dispatcher: {exc}", flush=True)
+        return False
+
+    dispatcher_cls = token_dispatcher.MoEAlltoAllTokenDispatcher
+    current = dispatcher_cls.token_dispatch
+    if getattr(current, "_study_a2a_batched_dispatch_patch", False):
+        return True
+
+    original_token_dispatch = current
+
+    def _world_size(group: Any) -> int:
+        size = getattr(group, "size", None)
+        if callable(size):
+            return int(size())
+        return int(torch.distributed.get_world_size(group=group))
+
+    def _output_like(input_tensor: Any, output_split_sizes: Any) -> Any:
+        if output_split_sizes is None:
+            return torch.empty_like(input_tensor)
+        return input_tensor.new_empty(
+            size=[sum(output_split_sizes)] + list(input_tensor.size()[1:]),
+            dtype=input_tensor.dtype,
+            device=torch.cuda.current_device(),
+        )
+
+    class _BatchedDispatchAllToAll(torch.autograd.Function):
+        @staticmethod
+        def forward(ctx, group, tokens, probs, output_split_sizes, input_split_sizes):
+            ctx.group = group
+            ctx.output_split_sizes = output_split_sizes
+            ctx.input_split_sizes = input_split_sizes
+
+            if _world_size(group) == 1:
+                return tokens, probs
+
+            tokens = tokens.contiguous()
+            probs = probs.contiguous()
+            output_tokens = _output_like(tokens, output_split_sizes)
+            output_probs = _output_like(probs, output_split_sizes)
+            token_handle = torch.distributed.all_to_all_single(
+                output_tokens,
+                tokens,
+                output_split_sizes=output_split_sizes,
+                input_split_sizes=input_split_sizes,
+                group=group,
+                async_op=True,
+            )
+            prob_handle = torch.distributed.all_to_all_single(
+                output_probs,
+                probs,
+                output_split_sizes=output_split_sizes,
+                input_split_sizes=input_split_sizes,
+                group=group,
+                async_op=True,
+            )
+            token_handle.wait()
+            prob_handle.wait()
+            return output_tokens, output_probs
+
+        @staticmethod
+        def backward(ctx, grad_tokens, grad_probs):
+            if _world_size(ctx.group) == 1:
+                return None, grad_tokens, grad_probs, None, None
+
+            grad_tokens = grad_tokens.contiguous()
+            grad_probs = grad_probs.contiguous()
+            output_grad_tokens = _output_like(grad_tokens, ctx.input_split_sizes)
+            output_grad_probs = _output_like(grad_probs, ctx.input_split_sizes)
+            token_handle = torch.distributed.all_to_all_single(
+                output_grad_tokens,
+                grad_tokens,
+                output_split_sizes=ctx.input_split_sizes,
+                input_split_sizes=ctx.output_split_sizes,
+                group=ctx.group,
+                async_op=True,
+            )
+            prob_handle = torch.distributed.all_to_all_single(
+                output_grad_probs,
+                grad_probs,
+                output_split_sizes=ctx.input_split_sizes,
+                input_split_sizes=ctx.output_split_sizes,
+                group=ctx.group,
+                async_op=True,
+            )
+            token_handle.wait()
+            prob_handle.wait()
+            return None, output_grad_tokens, output_grad_probs, None, None
+
+    def _token_dispatch_batched(self: Any, permutated_local_input_tokens: Any, permuted_probs: Any):
+        if getattr(self, "shared_experts", None) is not None:
+            return original_token_dispatch(self, permutated_local_input_tokens, permuted_probs)
+
+        self.tokens_per_expert = self._maybe_dtoh_and_synchronize(
+            "before_ep_alltoall", self.tokens_per_expert
+        )
+        return _BatchedDispatchAllToAll.apply(
+            self.ep_group,
+            permutated_local_input_tokens,
+            permuted_probs,
+            self.output_splits,
+            self.input_splits,
+        )
+
+    _token_dispatch_batched._study_a2a_batched_dispatch_patch = True  # type: ignore[attr-defined]
+    _token_dispatch_batched._study_original = original_token_dispatch  # type: ignore[attr-defined]
+    dispatcher_cls.token_dispatch = _token_dispatch_batched
+    print(
+        "[study_moe_a2a_batched_dispatch] batching hidden/probability dispatch alltoalls",
+        flush=True,
+    )
+    return True
+
+
 def install_moe_alltoall_cpu_split_list_patch() -> bool:
     """Convert MoE all-to-all CPU split metadata to Python lists.
 
@@ -340,6 +472,261 @@ def install_moe_alltoall_cpu_split_list_patch() -> bool:
     _maybe_dtoh_with_split_lists._study_original = original_maybe_dtoh  # type: ignore[attr-defined]
     dispatcher_cls._maybe_dtoh_and_synchronize = _maybe_dtoh_with_split_lists
     print("[study_moe_a2a_split_lists] converting MoE alltoall CPU splits to lists", flush=True)
+    return True
+
+
+def install_moe_alltoall_padded_equal_splits_patch() -> bool:
+    """Pad MoE EP all-to-all-v chunks to equal sizes before communication.
+
+    This opt-in systems probe keeps token routing, expert assignment, token
+    dropping, and expert computation unchanged. It pads only the communication
+    buffers to test whether variable-size all-to-all is the remaining wall for
+    EP-heavy D/E32 rows, then removes the padding immediately after the
+    collective.
+    """
+
+    if str(os.environ.get("PROOF_ENABLE_MOE_A2A_PADDED_EQUAL_SPLITS", "")).strip() != "1":
+        return False
+
+    try:
+        import atexit
+        import json
+        from collections import defaultdict
+
+        import torch
+
+        from megatron.core.transformer.moe import token_dispatcher
+    except Exception as exc:  # pragma: no cover - depends on Bridge runtime.
+        print(f"[study_moe_a2a_padded_equal] could not import token_dispatcher: {exc}", flush=True)
+        return False
+
+    dispatcher_cls = token_dispatcher.MoEAlltoAllTokenDispatcher
+    current = dispatcher_cls.token_dispatch
+    if getattr(current, "_study_a2a_padded_equal_splits_patch", False):
+        return True
+
+    original_token_dispatch = current
+    original_token_combine = dispatcher_cls.token_combine
+    stats: dict[str, dict[str, float]] = defaultdict(
+        lambda: {
+            "calls": 0.0,
+            "input_rows": 0.0,
+            "output_rows": 0.0,
+            "padded_rows": 0.0,
+            "max_chunk": 0.0,
+        }
+    )
+
+    def _world_size(group: Any) -> int:
+        size = getattr(group, "size", None)
+        if callable(size):
+            return int(size())
+        return int(torch.distributed.get_world_size(group=group))
+
+    def _rank() -> int:
+        for name in ("RANK", "SLURM_PROCID", "LOCAL_RANK"):
+            raw = os.environ.get(name)
+            if raw is not None:
+                try:
+                    return int(raw)
+                except ValueError:
+                    continue
+        return -1
+
+    def _to_int_list(value: Any) -> list[int] | None:
+        if value is None:
+            return None
+        if isinstance(value, list):
+            return [int(item) for item in value]
+        if isinstance(value, tuple):
+            return [int(item) for item in value]
+        tolist = getattr(value, "tolist", None)
+        if callable(tolist):
+            listed = tolist()
+            if isinstance(listed, list):
+                return [int(item) for item in listed]
+            return [int(listed)]
+        return [int(value)]
+
+    def _global_chunk_size(input_tensor: Any, group: Any, input_splits: list[int]) -> int:
+        local_max = max(input_splits) if input_splits else 0
+        static_raw = str(os.environ.get("PROOF_MOE_A2A_PADDED_EQUAL_MIN_CHUNK", "")).strip()
+        if static_raw:
+            local_max = max(local_max, int(static_raw))
+        if _world_size(group) <= 1:
+            return local_max
+        max_tensor = torch.tensor([local_max], dtype=torch.long, device=input_tensor.device)
+        torch.distributed.all_reduce(max_tensor, op=torch.distributed.ReduceOp.MAX, group=group)
+        return int(max_tensor.item())
+
+    def _pad_chunks(input_tensor: Any, input_splits: list[int], chunk: int) -> Any:
+        trailing_shape = list(input_tensor.shape[1:])
+        chunks = list(input_tensor.split(input_splits, dim=0))
+        padded_chunks = []
+        for split_size, chunk_tensor in zip(input_splits, chunks):
+            pad_rows = chunk - int(split_size)
+            if pad_rows < 0:
+                raise RuntimeError(
+                    f"padded alltoall chunk {chunk} is smaller than split {split_size}"
+                )
+            if pad_rows:
+                padding = input_tensor.new_zeros([pad_rows] + trailing_shape)
+                chunk_tensor = torch.cat((chunk_tensor, padding), dim=0)
+            padded_chunks.append(chunk_tensor)
+        return torch.cat(padded_chunks, dim=0)
+
+    def _unpad_chunks(output_tensor: Any, output_splits: list[int], chunk: int) -> Any:
+        chunks = output_tensor.split(chunk, dim=0)
+        return torch.cat(
+            [chunk_tensor[: int(split_size)] for split_size, chunk_tensor in zip(output_splits, chunks)],
+            dim=0,
+        )
+
+    def _record(direction: str, input_splits: list[int], output_splits: list[int], chunk: int) -> None:
+        bucket = stats[direction]
+        input_rows = float(sum(input_splits))
+        output_rows = float(sum(output_splits))
+        padded_rows = float(chunk * len(input_splits))
+        bucket["calls"] += 1.0
+        bucket["input_rows"] += input_rows
+        bucket["output_rows"] += output_rows
+        bucket["padded_rows"] += padded_rows
+        bucket["max_chunk"] = max(bucket["max_chunk"], float(chunk))
+
+    def _padded_equal_all_to_all(
+        group: Any,
+        input_tensor: Any,
+        output_splits: Any,
+        input_splits: Any,
+        direction: str,
+        chunk: int | None = None,
+    ) -> tuple[Any, int]:
+        input_split_list = _to_int_list(input_splits)
+        output_split_list = _to_int_list(output_splits)
+        world_size = _world_size(group)
+        if (
+            world_size <= 1
+            or input_split_list is None
+            or output_split_list is None
+            or len(input_split_list) != world_size
+            or len(output_split_list) != world_size
+        ):
+            return (
+                token_dispatcher.all_to_all(
+                    group,
+                    input_tensor,
+                    output_splits,
+                    input_splits,
+                    use_nccl_stream=False,
+                ),
+                0,
+            )
+
+        if chunk is None:
+            chunk = _global_chunk_size(input_tensor, group, input_split_list)
+        packed_input = _pad_chunks(input_tensor.contiguous(), input_split_list, chunk)
+        packed_output = torch.empty_like(packed_input)
+        torch.distributed.all_to_all_single(packed_output, packed_input, group=group)
+        output = _unpad_chunks(packed_output, output_split_list, chunk)
+        _record(direction, input_split_list, output_split_list, chunk)
+        return output, chunk
+
+    class _PaddedEqualAllToAll(torch.autograd.Function):
+        @staticmethod
+        def forward(ctx, group, input_tensor, output_splits, input_splits, direction):
+            output, chunk = _padded_equal_all_to_all(
+                group, input_tensor, output_splits, input_splits, str(direction)
+            )
+            ctx.group = group
+            ctx.output_splits = output_splits
+            ctx.input_splits = input_splits
+            ctx.chunk = chunk
+            ctx.direction = str(direction)
+            return output
+
+        @staticmethod
+        def backward(ctx, grad_output):
+            grad_input, _ = _padded_equal_all_to_all(
+                ctx.group,
+                grad_output,
+                ctx.input_splits,
+                ctx.output_splits,
+                f"{ctx.direction}_backward",
+                chunk=ctx.chunk or None,
+            )
+            return None, grad_input, None, None, None
+
+    def _token_dispatch_padded_equal(
+        self: Any, permutated_local_input_tokens: Any, permuted_probs: Any
+    ):
+        if getattr(self, "shared_experts", None) is not None:
+            return original_token_dispatch(self, permutated_local_input_tokens, permuted_probs)
+
+        self.tokens_per_expert = self._maybe_dtoh_and_synchronize(
+            "before_ep_alltoall", self.tokens_per_expert
+        )
+        global_input_tokens = _PaddedEqualAllToAll.apply(
+            self.ep_group,
+            permutated_local_input_tokens,
+            self.output_splits,
+            self.input_splits,
+            "dispatch_tokens",
+        )
+        global_probs = _PaddedEqualAllToAll.apply(
+            self.ep_group,
+            permuted_probs,
+            self.output_splits,
+            self.input_splits,
+            "dispatch_probs",
+        )
+        return global_input_tokens, global_probs
+
+    def _token_combine_padded_equal(
+        self: Any,
+        hidden_states: Any,
+        async_finish: bool = True,
+        allocate_on_comm_stream: bool = True,
+    ):
+        if getattr(self, "shared_experts", None) is not None:
+            return original_token_combine(self, hidden_states, async_finish, allocate_on_comm_stream)
+        return _PaddedEqualAllToAll.apply(
+            self.ep_group,
+            hidden_states,
+            self.input_splits,
+            self.output_splits,
+            "combine_tokens",
+        )
+
+    def _emit_summary() -> None:
+        rank = _rank()
+        for direction, bucket in sorted(stats.items()):
+            calls = int(bucket["calls"])
+            if calls <= 0:
+                continue
+            input_rows = float(bucket["input_rows"])
+            padded_rows = float(bucket["padded_rows"])
+            payload = {
+                "rank": rank,
+                "direction": direction,
+                "calls": calls,
+                "input_rows": int(input_rows),
+                "output_rows": int(bucket["output_rows"]),
+                "padded_rows": int(padded_rows),
+                "padding_overhead_pct": round(
+                    ((padded_rows / input_rows) - 1.0) * 100.0 if input_rows else 0.0, 3
+                ),
+                "max_chunk": int(bucket["max_chunk"]),
+            }
+            print(f"[study_moe_a2a_padded_equal] {json.dumps(payload, sort_keys=True)}", flush=True)
+
+    _token_dispatch_padded_equal._study_a2a_padded_equal_splits_patch = True  # type: ignore[attr-defined]
+    _token_dispatch_padded_equal._study_original = original_token_dispatch  # type: ignore[attr-defined]
+    _token_combine_padded_equal._study_a2a_padded_equal_splits_patch = True  # type: ignore[attr-defined]
+    _token_combine_padded_equal._study_original = original_token_combine  # type: ignore[attr-defined]
+    dispatcher_cls.token_dispatch = _token_dispatch_padded_equal
+    dispatcher_cls.token_combine = _token_combine_padded_equal
+    atexit.register(_emit_summary)
+    print("[study_moe_a2a_padded_equal] padding MoE alltoall-v chunks to equal splits", flush=True)
     return True
 
 
