@@ -1,0 +1,149 @@
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SRC_ROOT = REPO_ROOT / "src"
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+if str(SRC_ROOT) not in sys.path:
+    sys.path.insert(0, str(SRC_ROOT))
+
+
+class Stage1BatchPolicyTest(unittest.TestCase):
+    def test_token_ramp_materializes_segment_steps_and_cumulative_tokens(self) -> None:
+        from multilingual_megatron.pipeline.stages.training.batch_policy import (
+            cumulative_step_for_tokens,
+            materialize_batch_segments,
+            resolve_batch_policy,
+            tokens_for_cumulative_step,
+        )
+
+        policy = resolve_batch_policy(
+            {
+                "batch_policy": {
+                    "enabled": True,
+                    "target_global_batch_size": 128,
+                    "schedule": [
+                        {"start_tokens": 0, "end_tokens": 512, "global_batch_size": 32},
+                        {"start_tokens": 512, "end_tokens": 1024, "global_batch_size": 64},
+                        {"start_tokens": 1024, "end_tokens": 0, "global_batch_size": 128},
+                    ],
+                }
+            },
+            seq_length=16,
+        )
+
+        self.assertIsNotNone(policy)
+        segments = materialize_batch_segments(
+            policy=policy,
+            total_tokens=1600,
+            plateau_micro_batch_size=64,
+        )
+
+        self.assertEqual([segment["global_batch_size"] for segment in segments], [32, 64, 128])
+        self.assertEqual([segment["micro_batch_size"] for segment in segments], [32, 64, 64])
+        self.assertEqual([segment["cumulative_end_step"] for segment in segments], [1, 2, 3])
+        self.assertEqual(cumulative_step_for_tokens(segments, 900), 2)
+        self.assertEqual(tokens_for_cumulative_step(segments, 2), 1536)
+
+    def test_target_gbs_must_match_final_schedule_gbs(self) -> None:
+        from multilingual_megatron.pipeline.stages.training.batch_policy import resolve_batch_policy
+
+        with self.assertRaises(SystemExit):
+            resolve_batch_policy(
+                {
+                    "batch_policy": {
+                        "enabled": True,
+                        "target_global_batch_size": 64,
+                        "schedule": [
+                            {"start_tokens": 0, "end_tokens": 100, "global_batch_size": 32},
+                            {"start_tokens": 100, "end_tokens": 0, "global_batch_size": 128},
+                        ],
+                    }
+                },
+                seq_length=16,
+            )
+
+    def test_segment_runner_writes_parent_training_manifest(self) -> None:
+        from multilingual_megatron.pipeline.stages.training.segment_runner import _write_parent_artifacts
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output_dir = root / "run"
+            seg0 = output_dir / "segments" / "00_gbs32"
+            seg1 = output_dir / "segments" / "01_gbs128"
+            (seg1 / "checkpoints" / "iter_0000003").mkdir(parents=True)
+            (seg1 / "train_results.json").write_text(json.dumps({"train_loss": 3.0}), encoding="utf-8")
+            (seg1 / "trainer_state.json").write_text(json.dumps({"global_step": 3}), encoding="utf-8")
+            plan = {
+                "run_id": "run_a",
+                "run_name": "run-a",
+                "target_token_budget_tokens": 4096,
+                "expected_tokens": 5120,
+                "plateau_micro_batch_size": 64,
+                "policy": {
+                    "mode": "token_ramp",
+                    "target_global_batch_size": 128,
+                    "mbs_policy": "cap_per_segment",
+                    "seq_length": 16,
+                    "schedule": [
+                        {"start_tokens": 0, "end_tokens": 1024, "global_batch_size": 32},
+                        {"start_tokens": 1024, "end_tokens": 0, "global_batch_size": 128},
+                    ],
+                },
+                "segments": [
+                    {
+                        "segment_index": 0,
+                        "target_start_tokens": 0,
+                        "target_end_tokens": 1024,
+                        "actual_start_tokens": 0,
+                        "actual_end_tokens": 1024,
+                        "global_batch_size": 32,
+                        "micro_batch_size": 32,
+                        "tokens_per_step": 512,
+                        "segment_train_iters": 2,
+                        "cumulative_start_step": 0,
+                        "cumulative_end_step": 2,
+                        "output_dir": str(seg0),
+                        "log_path": str(seg0.with_suffix(".train.log")),
+                    },
+                    {
+                        "segment_index": 1,
+                        "target_start_tokens": 1024,
+                        "target_end_tokens": 4096,
+                        "actual_start_tokens": 1024,
+                        "actual_end_tokens": 5120,
+                        "global_batch_size": 128,
+                        "micro_batch_size": 64,
+                        "tokens_per_step": 2048,
+                        "segment_train_iters": 1,
+                        "cumulative_start_step": 2,
+                        "cumulative_end_step": 3,
+                        "output_dir": str(seg1),
+                        "log_path": str(seg1.with_suffix(".train.log")),
+                    },
+                ],
+            }
+            results = [
+                {"output_dir": str(seg0), "checkpoint_root": str(seg0 / "checkpoints")},
+                {"output_dir": str(seg1), "checkpoint_root": str(seg1 / "checkpoints")},
+            ]
+
+            _write_parent_artifacts(output_dir=output_dir, plan=plan, results=results, runtime=1.0)
+            manifest = json.loads((output_dir / "training_run_manifest.json").read_text(encoding="utf-8"))
+
+        self.assertEqual(manifest["status"], "complete")
+        self.assertTrue(manifest["metadata"]["segmented_training"])
+        self.assertEqual(manifest["metadata"]["global_batch_size"], 128)
+        self.assertEqual(manifest["metadata"]["segments"][1]["cumulative_end_step"], 3)
+        self.assertEqual(manifest["metadata"]["final_checkpoint_step"], 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

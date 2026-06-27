@@ -311,6 +311,106 @@ class TrainingPipelineTest(unittest.TestCase):
         self.assertIn("profiling.use_nsys_profiler=false", probe.cmd)
         self.assertIn("profiling.use_pytorch_profiler=false", probe.cmd)
 
+    def test_batch_policy_training_plan_materializes_segment_runner(self) -> None:
+        from multilingual_megatron.pipeline.stages.training.planner import (
+            SEGMENT_PLAN_NAME,
+            build_training_run_plan,
+            write_training_command_plan,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run = {"id": "run_a", "tokenizer_id": "tok_a"}
+            ctx = _ctx(root, runs=[run], dry_run=True, executor=RecordingExecutor())
+            common = dict(ctx.train_cfg)
+            common["seq_length"] = 16
+            common["overrides"] = ["checkpoint.save=null", "checkpoint.save_interval=0"]
+            common["train"] = {
+                "global_batch_size": 128,
+                "micro_batch_size": 64,
+                "token_budget_tokens": 1600,
+                "batch_policy": {
+                    "enabled": True,
+                    "target_global_batch_size": 128,
+                    "schedule": [
+                        {"start_tokens": 0, "end_tokens": 512, "global_batch_size": 32},
+                        {"start_tokens": 512, "end_tokens": 1024, "global_batch_size": 64},
+                        {"start_tokens": 1024, "end_tokens": 0, "global_batch_size": 128},
+                    ],
+                },
+            }
+
+            plan = build_training_run_plan(ctx, run=run, common=common)
+            write_training_command_plan(plan)
+            segment_plan = json.loads((plan.output_dir / SEGMENT_PLAN_NAME).read_text(encoding="utf-8"))
+            command_plan = json.loads((plan.output_dir / "training_command_plan.json").read_text(encoding="utf-8"))
+
+        self.assertIn("multilingual_megatron.pipeline.stages.training.segment_runner", plan.cmd)
+        self.assertTrue(plan.metadata["segmented_training"])
+        self.assertEqual([segment["global_batch_size"] for segment in segment_plan["segments"]], [32, 64, 128])
+        self.assertEqual([segment["micro_batch_size"] for segment in segment_plan["segments"]], [32, 64, 64])
+        first_cmd = segment_plan["segments"][0]["cmd"]
+        second_cmd = segment_plan["segments"][1]["cmd"]
+        self.assertEqual(first_cmd[first_cmd.index("--global-batch-size") + 1], "32")
+        self.assertEqual(first_cmd[first_cmd.index("--micro-batch-size") + 1], "32")
+        self.assertEqual(first_cmd[first_cmd.index("--save-interval") + 1], "1")
+        self.assertEqual(second_cmd[second_cmd.index("--save-interval") + 1], "2")
+        first_overrides = [
+            first_cmd[index + 1]
+            for index, value in enumerate(first_cmd)
+            if value == "--extra-override"
+        ]
+        save_overrides = [value for value in first_overrides if value.startswith("checkpoint.save=")]
+        save_interval_overrides = [value for value in first_overrides if value.startswith("checkpoint.save_interval=")]
+        self.assertEqual(save_overrides[-1], "checkpoint.save={}".format(Path(segment_plan["segments"][0]["output_dir"]) / "checkpoints"))
+        self.assertEqual(save_interval_overrides[-1], "checkpoint.save_interval=1")
+        self.assertIn("checkpoint.load=", "\n".join(second_cmd))
+        self.assertNotIn("segment_plan", command_plan["metadata"])
+
+    def test_batch_policy_calibration_uses_plateau_gbs_without_segment_runner(self) -> None:
+        from multilingual_megatron.pipeline.stages.training.calibration import run_training_calibration
+        from multilingual_megatron.pipeline.stages.training.planner import build_training_run_plan
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run = {"id": "run_a", "tokenizer_id": "tok_a"}
+            ctx = _ctx(root, runs=[run], dry_run=True, executor=RecordingExecutor())
+            common = dict(ctx.train_cfg)
+            common["seq_length"] = 16
+            common["train"] = {
+                "global_batch_size": 32,
+                "micro_batch_size": 8,
+                "token_budget_tokens": 1600,
+                "batch_policy": {
+                    "enabled": True,
+                    "target_global_batch_size": 128,
+                    "schedule": [
+                        {"start_tokens": 0, "end_tokens": 512, "global_batch_size": 32},
+                        {"start_tokens": 512, "end_tokens": 1024, "global_batch_size": 64},
+                        {"start_tokens": 1024, "end_tokens": 0, "global_batch_size": 128},
+                    ],
+                },
+            }
+            common["calibration"] = {
+                "enabled": True,
+                "candidate_micro_batch_sizes": [16, 32, 64],
+                "probe_train_iters": 4,
+                "warmup_iters": 1,
+            }
+            base_plan = build_training_run_plan(ctx, run=run, common=common)
+
+            result = run_training_calibration(ctx, run_cfg=run, common=common, base_plan=base_plan)
+            probe_plan = json.loads(
+                (base_plan.output_dir / "calibration" / "gbs128_mbs16" / "training_command_plan.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+
+        self.assertEqual([row["global_batch_size"] for row in result.candidates], [128, 128, 128])
+        self.assertNotIn("multilingual_megatron.pipeline.stages.training.segment_runner", probe_plan["cmd"])
+        self.assertEqual(probe_plan["cmd"][probe_plan["cmd"].index("--global-batch-size") + 1], "128")
+        self.assertEqual(probe_plan["cmd"][probe_plan["cmd"].index("--micro-batch-size") + 1], "16")
+
     def test_multiple_tokenizers_require_run_tokenizer_id(self) -> None:
         from multilingual_megatron.pipeline.stages.training.planner import build_training_cmd
 

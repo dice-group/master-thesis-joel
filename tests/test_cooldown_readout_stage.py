@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -19,6 +20,122 @@ if str(SRC_ROOT) not in sys.path:
 
 
 class CooldownReadoutStageTest(unittest.TestCase):
+    def test_segmented_training_readout_uses_segment_checkpoint_and_batch(self) -> None:
+        from multilingual_megatron.pipeline.stages.cooldown_readout.cooldown_readout_stage import (
+            CooldownReadoutConfig,
+            _build_readout_rows,
+            _readout_run_cfg,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            train_root = root / "runs"
+            run_id = "thesis_switch_moe_scale_thesis_a_g1_a_e32_locked"
+            train_dir = train_root / run_id
+            seg0_dir = train_dir / "segments" / "00_gbs6"
+            seg1_dir = train_dir / "segments" / "01_gbs8"
+            (seg1_dir / "checkpoints" / "iter_0000003").mkdir(parents=True)
+            (train_dir / ".training_complete").parent.mkdir(parents=True, exist_ok=True)
+            (train_dir / ".training_complete").write_text("ok\n", encoding="utf-8")
+            (train_dir / "training_run_manifest.json").write_text(
+                json.dumps(
+                    {
+                        "metadata": {
+                            "segmented_training": True,
+                            "global_batch_size": 8,
+                            "micro_batch_size": 4,
+                            "seq_length": 10,
+                            "train_iters": 4,
+                            "final_checkpoint_step": 4,
+                            "final_checkpoint_root": str(seg1_dir / "checkpoints"),
+                            "segments": [
+                                {
+                                    "segment_index": 0,
+                                    "target_start_tokens": 0,
+                                    "target_end_tokens": 100,
+                                    "actual_start_tokens": 0,
+                                    "actual_end_tokens": 120,
+                                    "global_batch_size": 6,
+                                    "micro_batch_size": 3,
+                                    "seq_length": 10,
+                                    "tokens_per_step": 60,
+                                    "cumulative_start_step": 0,
+                                    "cumulative_end_step": 2,
+                                    "output_dir": str(seg0_dir),
+                                },
+                                {
+                                    "segment_index": 1,
+                                    "target_start_tokens": 100,
+                                    "target_end_tokens": 200,
+                                    "actual_start_tokens": 120,
+                                    "actual_end_tokens": 280,
+                                    "global_batch_size": 8,
+                                    "micro_batch_size": 4,
+                                    "seq_length": 10,
+                                    "tokens_per_step": 80,
+                                    "cumulative_start_step": 2,
+                                    "cumulative_end_step": 4,
+                                    "output_dir": str(seg1_dir),
+                                },
+                            ],
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            ctx = SimpleNamespace(
+                train_root=train_root,
+                logs_root=root / "logs",
+                args=SimpleNamespace(dry_run=True),
+            )
+            cfg = CooldownReadoutConfig(
+                enabled=True,
+                output_dir=root / "cooldown",
+                horizons_tokens_by_scale={"thesis_a": [150]},
+                cooldown_fraction=0.2,
+                cooldown_max_tokens=256_000_000,
+                eval_iters=3,
+                require_training_complete=True,
+                require_checkpoint=True,
+                run_forks=True,
+                strict=True,
+            )
+
+            rows = _build_readout_rows(
+                ctx=ctx,
+                cfg=cfg,
+                common={"seq_length": 10, "train": {"global_batch_size": 8, "micro_batch_size": 4}},
+                runs=[
+                    {
+                        "id": run_id,
+                        "recipe": "thesis_switch_moe_scale_thesis_a_pretrain_config",
+                        "scaling": {
+                            "scale_label": "thesis_a",
+                            "family": "thesis_switch_moe",
+                            "variant_label": "a_e32_locked",
+                            "num_experts": 32,
+                            "num_gpus": 1,
+                        },
+                    }
+                ],
+            )
+
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual(row["global_batch_size"], 8)
+        self.assertEqual(row["micro_batch_size"], 4)
+        self.assertEqual(row["segment_index"], 1)
+        self.assertEqual(row["batch_policy"], "segmented")
+        self.assertEqual(row["checkpoint_step"], 3)
+        self.assertEqual(row["checkpoint_tokens"], 200)
+        self.assertEqual(row["checkpoint_token_delta"], 50)
+        self.assertIn("segments/01_gbs8/checkpoints/iter_0000003", row["checkpoint_path"])
+        readout_cfg = _readout_run_cfg(
+            base_run_cfg={"id": run_id, "train": {"batch_policy": {"enabled": True}}},
+            row={**row, "eval_iters": 3},
+        )
+        self.assertEqual(readout_cfg["train"]["batch_policy"], {"enabled": False})
+
     def test_dry_run_writes_readout_plan_and_finetune_checkpoint_overrides(self) -> None:
         from multilingual_megatron.pipeline.context import PipelineContext
         from multilingual_megatron.pipeline.executor import LocalExecutor

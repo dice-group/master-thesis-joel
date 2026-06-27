@@ -18,6 +18,11 @@ from ..training.planner import (
     write_training_command_plan,
     write_training_run_manifest,
 )
+from ..training.batch_policy import (
+    cumulative_step_for_tokens,
+    segment_for_token_position,
+    tokens_for_cumulative_step,
+)
 
 
 COOLDOWN_PLAN = "checkpoint_readout_plan.json"
@@ -228,6 +233,113 @@ def _existing_checkpoint_steps(checkpoint_root: Path) -> list[int]:
     return sorted(set(steps))
 
 
+def _segmented_training_metadata(train_dir: Path) -> dict[str, Any] | None:
+    manifest = _json_if_exists(train_dir / TRAINING_RUN_MANIFEST_NAME)
+    metadata = manifest.get("metadata", {})
+    if not isinstance(metadata, dict) or not metadata.get("segmented_training"):
+        return None
+    segments = metadata.get("segments", [])
+    if not isinstance(segments, list) or not segments:
+        return None
+    usable_segments = [dict(segment) for segment in segments if isinstance(segment, dict)]
+    if not usable_segments:
+        return None
+    return {
+        "segments": usable_segments,
+        "target_global_batch_size": int(metadata.get("global_batch_size", usable_segments[-1].get("global_batch_size", 1)) or 1),
+        "micro_batch_size": int(metadata.get("micro_batch_size", usable_segments[-1].get("micro_batch_size", 1)) or 1),
+        "seq_length": int(metadata.get("seq_length", usable_segments[-1].get("seq_length", 2048)) or 2048),
+        "train_iters": int(metadata.get("train_iters", usable_segments[-1].get("cumulative_end_step", 0)) or 0),
+        "final_checkpoint_root": str(metadata.get("final_checkpoint_root", "")),
+        "final_checkpoint_step": int(metadata.get("final_checkpoint_step", usable_segments[-1].get("cumulative_end_step", 0)) or 0),
+    }
+
+
+def _segment_checkpoint_root(segment: dict[str, Any]) -> Path:
+    output_dir = str(segment.get("output_dir", "")).strip()
+    return Path(output_dir) / "checkpoints" if output_dir else Path("checkpoints")
+
+
+def _resolve_segmented_checkpoint_for_horizon(
+    *,
+    segmented: dict[str, Any],
+    horizon_tokens: int,
+    final_horizon: bool,
+) -> dict[str, Any]:
+    segments = list(segmented["segments"])
+    nominal_step = cumulative_step_for_tokens(segments, int(horizon_tokens))
+    candidates: list[tuple[str, int]] = []
+    if final_horizon and int(segmented.get("final_checkpoint_step", 0) or 0) > 0:
+        candidates.append(("final_train_iters", int(segmented["final_checkpoint_step"])))
+    candidates.append(("nominal", nominal_step))
+
+    deduped: list[tuple[str, int]] = []
+    seen: set[int] = set()
+    for source, step in candidates:
+        if step <= 0 or step in seen:
+            continue
+        seen.add(step)
+        deduped.append((source, step))
+
+    roots = [(_segment_checkpoint_root(segment), segment) for segment in segments]
+    for source, step in deduped:
+        segment = segment_for_token_position(segments, int(horizon_tokens))
+        root = _segment_checkpoint_root(segment)
+        path = _checkpoint_dir_for_step(root, step)
+        if path.exists():
+            actual_tokens = tokens_for_cumulative_step(segments, step)
+            return {
+                "checkpoint_step": step,
+                "checkpoint_path": path,
+                "checkpoint_resolution": source,
+                "checkpoint_exists": True,
+                "nominal_checkpoint_step": nominal_step,
+                "target_checkpoint_tokens": int(horizon_tokens),
+                "actual_checkpoint_tokens": actual_tokens,
+                "checkpoint_token_delta": actual_tokens - int(horizon_tokens),
+            }
+
+    existing: list[tuple[int, Path]] = []
+    for root, _segment in roots:
+        for step in _existing_checkpoint_steps(root):
+            existing.append((step, _checkpoint_dir_for_step(root, step)))
+    if existing:
+        best_step, best_path = min(
+            existing,
+            key=lambda item: (
+                abs(tokens_for_cumulative_step(segments, item[0]) - int(horizon_tokens)),
+                0 if tokens_for_cumulative_step(segments, item[0]) >= int(horizon_tokens) else 1,
+                item[0],
+            ),
+        )
+        actual_tokens = tokens_for_cumulative_step(segments, best_step)
+        return {
+            "checkpoint_step": best_step,
+            "checkpoint_path": best_path,
+            "checkpoint_resolution": "nearest_existing",
+            "checkpoint_exists": True,
+            "nominal_checkpoint_step": nominal_step,
+            "target_checkpoint_tokens": int(horizon_tokens),
+            "actual_checkpoint_tokens": actual_tokens,
+            "checkpoint_token_delta": actual_tokens - int(horizon_tokens),
+        }
+
+    source, step = deduped[0]
+    planned_segment = segment_for_token_position(segments, int(horizon_tokens))
+    path = _checkpoint_dir_for_step(_segment_checkpoint_root(planned_segment), step)
+    actual_tokens = tokens_for_cumulative_step(segments, step)
+    return {
+        "checkpoint_step": step,
+        "checkpoint_path": path,
+        "checkpoint_resolution": f"{source}_planned",
+        "checkpoint_exists": False,
+        "nominal_checkpoint_step": nominal_step,
+        "target_checkpoint_tokens": int(horizon_tokens),
+        "actual_checkpoint_tokens": actual_tokens,
+        "checkpoint_token_delta": actual_tokens - int(horizon_tokens),
+    }
+
+
 def _resolve_checkpoint_for_horizon(
     *,
     checkpoint_root: Path,
@@ -408,6 +520,10 @@ def _build_readout_rows(
             common=common,
             train_dir=train_dir,
         )
+        segmented = _segmented_training_metadata(train_dir)
+        if segmented is not None:
+            seq_length = int(segmented["seq_length"])
+            base_train_iters = int(segmented["train_iters"])
         save_interval = int(scaling.get("save_interval", manifest_save_interval) or manifest_save_interval)
         checkpoint_root = train_dir / "checkpoints"
         training_complete = (train_dir / ".training_complete").exists()
@@ -415,20 +531,33 @@ def _build_readout_rows(
         final_target_tokens = max(horizons) if horizons else 0
         for horizon_tokens in horizons:
             cooldown_tokens = min(int(horizon_tokens * cfg.cooldown_fraction), cfg.cooldown_max_tokens)
+            segment_index = ""
+            if segmented is not None:
+                horizon_segment = segment_for_token_position(list(segmented["segments"]), int(horizon_tokens))
+                gbs = int(horizon_segment["global_batch_size"])
+                mbs = int(horizon_segment["micro_batch_size"])
+                segment_index = int(horizon_segment["segment_index"])
             cooldown_iters = _steps_for_tokens(cooldown_tokens, global_batch_size=gbs, seq_length=seq_length)
             label = _token_label(horizon_tokens)
             readout_run_id = f"{base_run_id}_cooldown_{label}"
             readout_output_dir = cfg.output_dir / base_run_id / label
-            checkpoint = _resolve_checkpoint_for_horizon(
-                checkpoint_root=checkpoint_root,
-                horizon_tokens=horizon_tokens,
-                global_batch_size=gbs,
-                seq_length=seq_length,
-                save_interval=save_interval,
-                base_interval_tokens=base_interval_tokens,
-                base_train_iters=base_train_iters,
-                final_horizon=int(horizon_tokens) == int(final_target_tokens),
-            )
+            if segmented is not None:
+                checkpoint = _resolve_segmented_checkpoint_for_horizon(
+                    segmented=segmented,
+                    horizon_tokens=horizon_tokens,
+                    final_horizon=int(horizon_tokens) == int(final_target_tokens),
+                )
+            else:
+                checkpoint = _resolve_checkpoint_for_horizon(
+                    checkpoint_root=checkpoint_root,
+                    horizon_tokens=horizon_tokens,
+                    global_batch_size=gbs,
+                    seq_length=seq_length,
+                    save_interval=save_interval,
+                    base_interval_tokens=base_interval_tokens,
+                    base_train_iters=base_train_iters,
+                    final_horizon=int(horizon_tokens) == int(final_target_tokens),
+                )
             checkpoint_step = int(checkpoint["checkpoint_step"])
             checkpoint_path = Path(checkpoint["checkpoint_path"])
             status = "planned"
@@ -471,6 +600,8 @@ def _build_readout_rows(
                     "seq_length": seq_length,
                     "base_train_iters": base_train_iters,
                     "save_interval": save_interval,
+                    "batch_policy": "segmented" if segmented is not None else "",
+                    "segment_index": segment_index,
                     "output_dir": str(readout_output_dir),
                     "log_path": str(ctx.logs_root / "cooldown_readout" / base_run_id / f"{label}.log"),
                 }
@@ -494,6 +625,7 @@ def _readout_run_cfg(
     train_cfg["token_budget_tokens"] = int(row["cooldown_tokens"])
     train_cfg["save_interval"] = int(row["cooldown_iters"])
     train_cfg["save_interval_iters"] = int(row["cooldown_iters"])
+    train_cfg["batch_policy"] = {"enabled": False}
     out["train"] = train_cfg
     out["eval"] = {
         "eval_interval": int(row["cooldown_iters"]),

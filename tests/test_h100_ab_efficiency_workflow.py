@@ -18,6 +18,13 @@ from multilingual_megatron.experiments.throughput.run_h100_ab_efficiency_study i
     data_artifacts_match,
     write_clean_winner_matrix,
 )
+from multilingual_megatron.experiments.throughput.run_h100_stage1_batch_policy_validation import (
+    CLEAN_STAGE as STAGE1_CLEAN_STAGE,
+    MATRIX_PATH as STAGE1_MATRIX_PATH,
+    NSYS_STAGE as STAGE1_NSYS_STAGE,
+    SMOKE_STAGE as STAGE1_SMOKE_STAGE,
+    _matrix_with_data,
+)
 
 
 def _write_json(path: Path, payload: dict) -> None:
@@ -213,6 +220,54 @@ class H100ABEfficiencyWorkflowTests(unittest.TestCase):
         self.assertTrue(all(row.micro_batch_size in {16, 32} for row in rows))
         self.assertTrue(all("--exclusive" in row.extra_sbatch_flags for row in rows))
         self.assertFalse(any("model.moe_token_dispatcher_type=alltoall" in row.extra_overrides for row in rows))
+
+    def test_stage1_batch_policy_validation_matrix_shapes(self) -> None:
+        matrix = _load_yaml(STAGE1_MATRIX_PATH)
+
+        smoke = _build_rows(matrix, STAGE1_SMOKE_STAGE, max_gpus=1)
+        clean = _build_rows(matrix, STAGE1_CLEAN_STAGE, max_gpus=1)
+        nsys = _build_rows(matrix, STAGE1_NSYS_STAGE, max_gpus=1)
+
+        self.assertEqual(len(smoke), 2)
+        self.assertEqual(len(clean), 8)
+        self.assertEqual(len(nsys), 3)
+        self.assertTrue(all(row.num_gpus == 1 for row in [*smoke, *clean, *nsys]))
+        self.assertTrue(all(row.pipeline_stop_after == "cooldown_readout" for row in smoke))
+        self.assertEqual({row.num_experts for row in clean}, {1, 4, 16, 32})
+        self.assertEqual({row.scale_label for row in clean}, {"thesis_a", "thesis_b"})
+
+    def test_stage1_batch_policy_validation_data_override_preserves_smoke_policy(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            artifacts = DataArtifacts(
+                output_root=root / "data",
+                sampled_dir=root / "data" / "sampled",
+                tokenizers_dir=root / "tokenizers",
+                tokenized_dir=root / "data" / "tokenized_megatron",
+                tokenizer_manifest=root / "tokenizers" / "tokenizer_manifest.json",
+                tokenized_index=root / "data" / "tokenized_megatron" / "tokenized_manifests.json",
+                data_manifest=root / "data" / "tokenized_megatron" / "megatron_data_manifest.json",
+                tokenizer_model=root / "tokenizers" / TOKENIZER_ID / "tokenizer.model",
+                trusted_profile=False,
+                source="test",
+            )
+            args = argparse.Namespace(
+                matrix=STAGE1_MATRIX_PATH,
+                output_root=root / "out",
+            )
+
+            override_path = _matrix_with_data(args, artifacts, [STAGE1_SMOKE_STAGE])
+            matrix = yaml.safe_load(override_path.read_text(encoding="utf-8"))
+            stage = matrix["stages"][STAGE1_SMOKE_STAGE]
+
+        self.assertEqual(stage["data_manifest"], str(artifacts.data_manifest))
+        self.assertEqual(stage["tokenizer_id_by_family"]["thesis_dense"], TOKENIZER_ID)
+        self.assertEqual(stage["profile_overrides"]["tokenization"]["output_dir"], str(artifacts.tokenized_dir))
+        self.assertTrue(stage["profile_overrides"]["training"]["train"]["batch_policy"]["enabled"])
+        self.assertEqual(
+            [item["global_batch_size"] for item in stage["profile_overrides"]["training"]["train"]["batch_policy"]["schedule"]],
+            [32, 64, 128],
+        )
 
 
 if __name__ == "__main__":

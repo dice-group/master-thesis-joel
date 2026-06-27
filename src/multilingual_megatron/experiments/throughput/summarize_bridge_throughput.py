@@ -10,36 +10,48 @@ from pathlib import Path
 from multilingual_megatron.pipeline.stages.training.metrics import parse_training_log_metrics
 
 
-def _latest_train_logs(logs_root: Path) -> dict[str, Path]:
+def _train_log_candidates(logs_root: Path) -> dict[str, list[Path]]:
     train_root = logs_root / "train_runs"
-    logs: dict[str, Path] = {}
+    logs: dict[str, list[Path]] = {}
 
-    def update(run_id: str, path: Path) -> None:
-        current = logs.get(run_id)
-        if current is None or current.name == "train.log" or path.stat().st_mtime > current.stat().st_mtime:
-            logs[run_id] = path
+    def add(run_id: str, path: Path) -> None:
+        logs.setdefault(run_id, []).append(path)
 
     if train_root.exists():
         for pattern in ("*/*.train.log", "*/*.train.slurm.log"):
             for path in train_root.glob(pattern):
-                update(path.parent.name, path)
+                add(path.parent.name, path)
 
     attempts_root = logs_root / "attempts"
     if attempts_root.exists():
         for pattern in ("*/stages/train/*/train.log", "*/stages/train/*/train.slurm.log"):
             for path in attempts_root.glob(pattern):
-                update(path.parent.name, path)
+                add(path.parent.name, path)
         for path in attempts_root.glob("*/chain/slurm/chain_train.*.slurm.log"):
             stem = path.name.removeprefix("chain_train.").removesuffix(".slurm.log")
-            update(stem.rsplit(".", 1)[0], path)
+            add(stem.rsplit(".", 1)[0], path)
 
     slurm_root = logs_root / "chain" / "slurm"
     if slurm_root.exists():
         for path in slurm_root.glob("chain_train.*.slurm.log"):
             stem = path.name.removeprefix("chain_train.").removesuffix(".slurm.log")
-            update(stem.rsplit(".", 1)[0], path)
+            add(stem.rsplit(".", 1)[0], path)
+
+    row_root = logs_root.parent
+    runs_root = row_root / "runs"
+    if runs_root.exists():
+        for path in runs_root.glob("*/segments/*.train.log"):
+            add(path.parent.parent.name, path)
 
     return logs
+
+
+def _latest_train_logs(logs_root: Path) -> dict[str, Path]:
+    latest: dict[str, Path] = {}
+    for run_id, paths in _train_log_candidates(logs_root).items():
+        if paths:
+            latest[run_id] = max(paths, key=lambda path: path.stat().st_mtime)
+    return latest
 
 
 def _rows(
@@ -50,14 +62,23 @@ def _rows(
     window_size: int = 0,
 ) -> list[dict[str, str | float | int]]:
     rows: list[dict[str, str | float | int]] = []
-    for run_id, path in sorted(_latest_train_logs(logs_root).items()):
-        metrics = parse_training_log_metrics(
-            path,
-            seq_length=seq_length,
-            warmup_iters=warmup_iters,
-            peak_tflops_per_gpu=peak_tflops_per_gpu,
-            window_size=window_size,
-        )
+    for run_id, paths in sorted(_train_log_candidates(logs_root).items()):
+        metrics: dict[str, float | int | str] = {}
+        path: Path | None = None
+        for candidate in sorted(paths, key=lambda item: item.stat().st_mtime, reverse=True):
+            candidate_metrics = parse_training_log_metrics(
+                candidate,
+                seq_length=seq_length,
+                warmup_iters=warmup_iters,
+                peak_tflops_per_gpu=peak_tflops_per_gpu,
+                window_size=window_size,
+            )
+            if candidate_metrics.get("steps_counted"):
+                metrics = candidate_metrics
+                path = candidate
+                break
+        if path is None:
+            continue
         if not metrics.get("steps_counted"):
             continue
         row: dict[str, str | float | int] = {

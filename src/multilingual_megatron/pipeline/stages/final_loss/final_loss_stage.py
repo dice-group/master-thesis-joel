@@ -108,6 +108,17 @@ def _metric_from_line(line: str) -> dict[str, Any] | None:
 
 def _candidate_log_paths(ctx: PipelineContext, cfg: FinalLossConfig, run_id: str) -> list[Path]:
     paths: list[Path] = []
+    run_manifest = ctx.train_root / run_id / "training_run_manifest.json"
+    if run_manifest.exists():
+        try:
+            manifest = json.loads(run_manifest.read_text(encoding="utf-8"))
+        except Exception:
+            manifest = {}
+        metadata = manifest.get("metadata", {}) if isinstance(manifest, dict) else {}
+        if isinstance(metadata, dict):
+            for segment in metadata.get("segments", []):
+                if isinstance(segment, dict) and str(segment.get("log_path", "")).strip():
+                    paths.append(Path(str(segment["log_path"])))
     run_component = _log_path_component(run_id)
     env = getattr(ctx, "env", {})
     logs_base_raw = str(env.get("PROOF_PIPELINE_LOGS_BASE_ROOT", "")).strip() if isinstance(env, dict) else ""

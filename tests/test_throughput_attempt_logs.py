@@ -102,6 +102,46 @@ class ThroughputAttemptLogTest(unittest.TestCase):
         self.assertEqual(rows[0]["mean_mfu_pct_of_peak"], 25.05)
         self.assertEqual(rows[0]["max_vram_used_pct"], 75.0)
 
+    def test_summarizer_reads_segmented_runner_logs_when_wrapper_has_no_metrics(self) -> None:
+        from multilingual_megatron.experiments.throughput.summarize_bridge_throughput import _rows
+
+        with tempfile.TemporaryDirectory() as tmp:
+            row_root = Path(tmp) / "row"
+            logs_root = row_root / "logs"
+            chain_root = logs_root / "attempts" / "attempt-c" / "chain" / "slurm"
+            chain_root.mkdir(parents=True)
+            (chain_root / "chain_train.run_c.123.slurm.log").write_text(
+                "\n".join(
+                    [
+                        "[SLURM_START] 2026-06-03T12:00:00Z job=123",
+                        "[SLURM_END] 2026-06-03T12:00:02Z exit_code=0",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            segments_root = row_root / "runs" / "run_c" / "segments"
+            segments_root.mkdir(parents=True)
+            (segments_root / "02_gbs128.train.log").write_text(
+                "\n".join(
+                    [
+                        "[SEGMENT] start index=2",
+                        " [2026-06-03 14:00:01] iteration        3/       4 | elapsed time per iteration (ms): 250.0 | throughput per GPU (TFLOP/s/GPU): 42.0 | global batch size:   128 |",
+                        " [2026-06-03 14:00:02] iteration        4/       4 | elapsed time per iteration (ms): 500.0 | throughput per GPU (TFLOP/s/GPU): 84.0 | global batch size:   128 |",
+                        "[SEGMENT] end index=2 return_code=0",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            rows = _rows(logs_root, seq_length=2048, warmup_iters=0, peak_tflops_per_gpu=989.5)
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["run_id"], "run_c")
+        self.assertEqual(rows[0]["steps_counted"], 2)
+        self.assertEqual(rows[0]["global_batch_size"], 128)
+        self.assertEqual(rows[0]["median_step_ms"], 375.0)
+        self.assertIn("segments/02_gbs128.train.log", rows[0]["log_path"])
+
     def test_scaling_runner_reads_attempt_scoped_slurm_exit_code(self) -> None:
         from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _slurm_exit_code
 

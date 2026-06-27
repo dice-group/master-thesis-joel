@@ -101,6 +101,27 @@ def _selected_runs(ctx: PipelineContext) -> list[dict[str, Any]]:
 
 
 def _latest_checkpoint_path(train_dir: Path) -> Path:
+    run_manifest = train_dir / "training_run_manifest.json"
+    if run_manifest.exists():
+        try:
+            manifest = json.loads(run_manifest.read_text(encoding="utf-8"))
+        except Exception:
+            manifest = {}
+        metadata = manifest.get("metadata", {}) if isinstance(manifest, dict) else {}
+        if isinstance(metadata, dict):
+            final_checkpoint_root = str(metadata.get("final_checkpoint_root", "")).strip()
+            final_checkpoint_step = metadata.get("final_checkpoint_step")
+            if final_checkpoint_root and final_checkpoint_step not in (None, ""):
+                step = int(final_checkpoint_step)
+                root = Path(final_checkpoint_root)
+                for candidate in (
+                    root / f"iter_{step:07d}",
+                    root / f"iter_{step:010d}",
+                    root / f"iter_{step}",
+                ):
+                    if candidate.exists():
+                        return candidate
+                return root / f"iter_{step:07d}"
     checkpoint_dir = train_dir / "checkpoints"
     if not checkpoint_dir.exists():
         return checkpoint_dir
@@ -178,6 +199,7 @@ def _write_export_manifest(
     command: list[str] | None = None,
 ) -> Path:
     manifest_path = export_dir / CHECKPOINT_EXPORT_MANIFEST
+    source_checkpoint_dir = latest_checkpoint.parent if latest_checkpoint.name.startswith("iter_") else train_dir / "checkpoints"
     payload = {
         "schema_version": 1,
         "stage": "checkpoint_conversion",
@@ -185,8 +207,8 @@ def _write_export_manifest(
         "status": status,
         "mode": cfg.mode,
         "source_train_dir": str(train_dir.resolve()),
-        "source_checkpoint_dir": str((train_dir / "checkpoints").resolve()),
-        "checkpoint_dir_exists": (train_dir / "checkpoints").exists(),
+        "source_checkpoint_dir": str(source_checkpoint_dir.resolve()),
+        "checkpoint_dir_exists": source_checkpoint_dir.exists(),
         "latest_checkpoint": str(latest_checkpoint.resolve()) if latest_checkpoint.exists() else None,
         "latest_checkpoint_exists": latest_checkpoint.exists(),
         "export_dir": str(export_dir.resolve()),
