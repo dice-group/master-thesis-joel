@@ -30,6 +30,13 @@ COOLDOWN_PLAN_CSV = "checkpoint_readout_plan.csv"
 COOLDOWN_MANIFEST = "cooldown_readout_manifest.json"
 COOLDOWN_MANIFEST_CSV = "cooldown_readout_manifest.csv"
 FIT_OBSERVATIONS_CSV = "checkpoint_observations_for_fit.csv"
+_READOUT_EVAL_OVERRIDE_KEYS = {"validation.eval_interval", "validation.eval_iters"}
+_FLOAT_RE = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?"
+_ITERATION_RE = re.compile(r"iteration\s+(?P<step>\d+)\s*/\s*(?P<total>\d+)", re.IGNORECASE)
+_LM_LOSS_RE = re.compile(r"\blm loss:\s*(?P<value>" + _FLOAT_RE + r")", re.IGNORECASE)
+_SKIPPED_RE = re.compile(r"number of skipped iterations:\s*(?P<value>\d+)", re.IGNORECASE)
+_NAN_RE = re.compile(r"number of nan iterations:\s*(?P<value>\d+)", re.IGNORECASE)
+_CONSUMED_RE = re.compile(r"consumed samples:\s*(?P<value>\d+)", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -420,17 +427,76 @@ def _resolve_checkpoint_for_horizon(
     }
 
 
-def _metric_from_train_results(output_dir: Path) -> tuple[float | None, str]:
+def _override_key(override: str) -> str:
+    key = str(override).split("=", 1)[0].strip()
+    while key.startswith("+"):
+        key = key[1:]
+    return key
+
+
+def _without_override_keys(overrides: list[Any], keys: set[str]) -> list[str]:
+    return [str(item) for item in overrides if _override_key(str(item)) not in keys]
+
+
+def _metric_from_log_line(line: str) -> dict[str, Any] | None:
+    loss_match = _LM_LOSS_RE.search(line)
+    if loss_match is None:
+        return None
+    step_match = _ITERATION_RE.search(line)
+    skipped_match = _SKIPPED_RE.search(line)
+    nan_match = _NAN_RE.search(line)
+    consumed_match = _CONSUMED_RE.search(line)
+    return {
+        "loss": float(loss_match.group("value")),
+        "global_step": int(step_match.group("step")) if step_match else None,
+        "total_iterations": int(step_match.group("total")) if step_match else None,
+        "consumed_samples": int(consumed_match.group("value")) if consumed_match else None,
+        "skipped_iterations": int(skipped_match.group("value")) if skipped_match else None,
+        "nan_iterations": int(nan_match.group("value")) if nan_match else None,
+    }
+
+
+def _metric_from_log(log_path: Path) -> dict[str, Any] | None:
+    if not log_path.exists() or not log_path.is_file():
+        return None
+    latest: dict[str, Any] | None = None
+    try:
+        lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    for line_number, line in enumerate(lines, start=1):
+        parsed = _metric_from_log_line(line)
+        if parsed is None:
+            continue
+        parsed["source"] = "log_lm_loss"
+        parsed["source_path"] = str(log_path.resolve())
+        parsed["source_line"] = line.strip()
+        parsed["source_line_number"] = line_number
+        current_step = parsed.get("global_step")
+        latest_step = latest.get("global_step") if latest else None
+        if latest is None or (
+            isinstance(current_step, int)
+            and (not isinstance(latest_step, int) or current_step >= latest_step)
+        ):
+            latest = parsed
+    return latest
+
+
+def _metric_from_readout_artifacts(output_dir: Path, log_path: Path | None = None) -> dict[str, Any]:
     payload = _json_if_exists(output_dir / "train_results.json")
     for key in ("eval_loss", "final_loss", "train_loss"):
         value = payload.get(key)
         if value is None or value == "":
             continue
         try:
-            return float(value), key
+            return {"loss": float(value), "source": key, "source_path": str((output_dir / "train_results.json").resolve())}
         except (TypeError, ValueError):
             continue
-    return None, ""
+    if log_path is not None:
+        parsed = _metric_from_log(log_path)
+        if parsed is not None:
+            return parsed
+    return {"loss": None, "source": "", "source_path": "", "source_line": ""}
 
 
 def _infer_language_count(ctx: PipelineContext, cfg: CooldownReadoutConfig) -> int | str:
@@ -631,7 +697,8 @@ def _readout_run_cfg(
         "eval_interval": int(row["cooldown_iters"]),
         "eval_iters": int(row.get("eval_iters", 10) or 10),
     }
-    overrides = list(out.get("overrides", [])) if isinstance(out.get("overrides", []), list) else []
+    inherited_overrides = list(out.get("overrides", [])) if isinstance(out.get("overrides", []), list) else []
+    overrides = _without_override_keys(inherited_overrides, _READOUT_EVAL_OVERRIDE_KEYS)
     overrides.extend(
         [
             f"checkpoint.load={Path(str(row['checkpoint_path'])).parent}",
@@ -645,6 +712,8 @@ def _readout_run_cfg(
             f"checkpoint.save_interval={int(row['cooldown_iters'])}",
             "checkpoint.async_save=true",
             "checkpoint.async_strategy=mcore",
+            f"validation.eval_interval={int(row['cooldown_iters'])}",
+            f"validation.eval_iters={int(row.get('eval_iters', 10) or 10)}",
         ]
     )
     out["overrides"] = overrides
@@ -712,11 +781,28 @@ def stage_cooldown_readout(ctx: PipelineContext) -> None:
             log_path=Path(str(row["log_path"])),
         )
         Path(str(row["output_dir"])).mkdir(parents=True, exist_ok=True)
-        write_training_command_plan(plan)
-        row["command_plan"] = str(Path(str(row["output_dir"])) / "training_command_plan.json")
+        command_plan_path = Path(str(row["output_dir"])) / "training_command_plan.json"
+        row["command_plan"] = str(command_plan_path)
         if ctx.args.dry_run:
+            write_training_command_plan(plan)
             row["status"] = "dry_run"
             continue
+        if core_run_artifacts_exist(plan):
+            if not (plan.output_dir / TRAINING_RUN_MANIFEST_NAME).exists():
+                write_training_run_manifest(
+                    plan=plan,
+                    status="complete",
+                    model_name_or_path=resolved_model_path,
+                    tokenized_path=ctx.tokenized_dir,
+                )
+            metric = _metric_from_readout_artifacts(plan.output_dir, plan.log_path)
+            row["status"] = "complete"
+            row["loss"] = metric["loss"] if metric.get("loss") is not None else ""
+            row["loss_source"] = metric.get("source", "")
+            row["loss_source_path"] = metric.get("source_path", "")
+            row["loss_source_line"] = metric.get("source_line", "")
+            continue
+        write_training_command_plan(plan)
         if not cfg.run_forks:
             row["status"] = "planned_not_run"
             continue
@@ -734,10 +820,12 @@ def stage_cooldown_readout(ctx: PipelineContext) -> None:
                 model_name_or_path=resolved_model_path,
                 tokenized_path=ctx.tokenized_dir,
             )
-            loss, source = _metric_from_train_results(plan.output_dir)
+            metric = _metric_from_readout_artifacts(plan.output_dir, plan.log_path)
             row["status"] = "complete"
-            row["loss"] = loss if loss is not None else ""
-            row["loss_source"] = source
+            row["loss"] = metric["loss"] if metric.get("loss") is not None else ""
+            row["loss_source"] = metric.get("source", "")
+            row["loss_source_path"] = metric.get("source_path", "")
+            row["loss_source_line"] = metric.get("source_line", "")
         else:
             row["status"] = "missing_artifacts"
             row["failure_reason"] = "readout run did not produce core training artifacts"
@@ -761,6 +849,8 @@ def stage_cooldown_readout(ctx: PipelineContext) -> None:
             "cooldown_tokens": row.get("cooldown_tokens", ""),
             "loss": row.get("loss", ""),
             "loss_source": row.get("loss_source", ""),
+            "loss_source_path": row.get("loss_source_path", ""),
+            "loss_source_line": row.get("loss_source_line", ""),
             "source_run_id": row.get("base_run_id", ""),
             "readout_run_id": row.get("readout_run_id", ""),
             "checkpoint_path": row.get("checkpoint_path", ""),

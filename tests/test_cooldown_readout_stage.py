@@ -131,10 +131,16 @@ class CooldownReadoutStageTest(unittest.TestCase):
         self.assertEqual(row["checkpoint_token_delta"], 50)
         self.assertIn("segments/01_gbs8/checkpoints/iter_0000003", row["checkpoint_path"])
         readout_cfg = _readout_run_cfg(
-            base_run_cfg={"id": run_id, "train": {"batch_policy": {"enabled": True}}},
+            base_run_cfg={
+                "id": run_id,
+                "train": {"batch_policy": {"enabled": True}},
+                "overrides": ["validation.eval_iters=0", "model.tensor_model_parallel_size=1"],
+            },
             row={**row, "eval_iters": 3},
         )
         self.assertEqual(readout_cfg["train"]["batch_policy"], {"enabled": False})
+        self.assertNotIn("validation.eval_iters=0", readout_cfg["overrides"])
+        self.assertEqual(readout_cfg["overrides"][-2:], ["validation.eval_interval=1", "validation.eval_iters=3"])
 
     def test_dry_run_writes_readout_plan_and_finetune_checkpoint_overrides(self) -> None:
         from multilingual_megatron.pipeline.context import PipelineContext
@@ -181,6 +187,7 @@ class CooldownReadoutStageTest(unittest.TestCase):
                 "nnodes": 1,
                 "train": {"train_iters": 100, "global_batch_size": 8, "micro_batch_size": 2, "log_interval": 1},
                 "eval": {"eval_interval": 100, "eval_iters": 0},
+                "overrides": ["validation.eval_iters=0"],
                 "runs": [
                     {
                         "id": run_id,
@@ -270,6 +277,15 @@ class CooldownReadoutStageTest(unittest.TestCase):
             self.assertIn("checkpoint.finetune=true", cmd_text)
             self.assertIn("checkpoint.load_optim=false", cmd_text)
             self.assertIn("checkpoint.ckpt_step=62500", cmd_text)
+            extra_overrides = [
+                command_plan["cmd"][index + 1]
+                for index, value in enumerate(command_plan["cmd"])
+                if value == "--extra-override"
+            ]
+            self.assertEqual(
+                [value for value in extra_overrides if value.startswith("validation.eval_iters=")][-1],
+                "validation.eval_iters=3",
+            )
             self.assertTrue((root / "cooldown" / FIT_OBSERVATIONS_CSV).exists())
             with (root / "cooldown" / FIT_OBSERVATIONS_CSV).open(newline="", encoding="utf-8") as handle:
                 observations = list(csv.DictReader(handle))
@@ -416,6 +432,35 @@ class CooldownReadoutStageTest(unittest.TestCase):
         self.assertEqual(row["checkpoint_resolution"], "save_interval")
         self.assertEqual(row["checkpoint_tokens"], 28)
         self.assertEqual(row["checkpoint_token_delta"], 8)
+
+    def test_readout_metric_falls_back_to_latest_log_lm_loss(self) -> None:
+        from multilingual_megatron.pipeline.stages.cooldown_readout.cooldown_readout_stage import (
+            _metric_from_readout_artifacts,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output_dir = root / "readout"
+            output_dir.mkdir()
+            (output_dir / "train_results.json").write_text(json.dumps({"train_loss": None}), encoding="utf-8")
+            log_path = root / "readout.log"
+            log_path.write_text(
+                "\n".join(
+                    [
+                        "iteration       5/      10 | consumed samples: 10 | lm loss: 3.50E+00 | number of skipped iterations:   0 | number of nan iterations:   0 |",
+                        "iteration      10/      10 | consumed samples: 20 | lm loss: 3.25E+00 | number of skipped iterations:   0 | number of nan iterations:   0 |",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            metric = _metric_from_readout_artifacts(output_dir, log_path)
+
+        self.assertAlmostEqual(metric["loss"], 3.25)
+        self.assertEqual(metric["source"], "log_lm_loss")
+        self.assertEqual(metric["global_step"], 10)
+        self.assertEqual(metric["skipped_iterations"], 0)
+        self.assertEqual(metric["nan_iterations"], 0)
 
     def test_strict_helpers_reject_dry_run_cache_and_nearest_existing_checkpoint(self) -> None:
         from multilingual_megatron.pipeline.stages.cooldown_readout.cooldown_readout_stage import (
