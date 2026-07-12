@@ -543,7 +543,7 @@ def _data_jobs(
         job_id="data_tokenizer_train",
         stage="data",
         action="tokenizer_train",
-        resource="cpu_largemem",
+        resource="cpu_tokenizer",
         dependencies=(sentence,),
         outputs=(
             paths.tokenizer / "tokenizer.model",
@@ -1119,7 +1119,13 @@ def _validate_dag(jobs: Sequence[Mapping[str, Any]]) -> None:
             if dependency not in by_id:
                 raise WorkflowError(f"{job_id} has unknown dependency {dependency}")
         resource = str(row.get("resource", ""))
-        if resource not in {"cpu", "cpu_largemem", "cpu_streaming", "h100"}:
+        if resource not in {
+            "cpu",
+            "cpu_largemem",
+            "cpu_streaming",
+            "cpu_tokenizer",
+            "h100",
+        }:
             raise WorkflowError(f"{job_id} has invalid resource class {resource!r}")
 
     visiting: set[str] = set()

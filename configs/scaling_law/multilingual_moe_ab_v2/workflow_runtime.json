@@ -51,6 +51,20 @@
       "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train",
       "extra_sbatch_flags": ["--export=NIL"]
     },
+    "cpu_tokenizer": {
+      "partition": "largemem",
+      "gres": "none",
+      "cpus_per_task": 32,
+      "mem": "768G",
+      "time": "72:00:00",
+      "module_init": "/etc/profile.d/z00_lmod.sh",
+      "modules": [
+        "toolchain/foss/2024a"
+      ],
+      "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
+      "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train",
+      "extra_sbatch_flags": ["--export=NIL"]
+    },
     "h100": {
       "partition": "gpu_h100",
       "gres": "gpu:h100:1",

@@ -400,6 +400,14 @@ class AbV2WorkflowTest(unittest.TestCase):
             by_id["data_tokenizer_bootstrap_merge"]["resource"],
             "cpu_streaming",
         )
+        self.assertEqual(
+            [
+                row["job_id"]
+                for row in manifest["jobs"]
+                if row["resource"] == "cpu_tokenizer"
+            ],
+            ["data_tokenizer_train"],
+        )
         self.assertIn(
             "src/multilingual_megatron/pipeline/tokenizer_sentence_contract.py",
             manifest["fixed_input_sha256"],
@@ -498,6 +506,74 @@ class AbV2WorkflowTest(unittest.TestCase):
         )
         self.assertEqual(
             [row["gradient_accumulation_steps"] for row in b32["segments"]], [1, 2, 4]
+        )
+
+    def test_tokenizer_training_has_dedicated_largemem_resource(self) -> None:
+        runtime = json.loads((REPO_ROOT / DEFAULT_RUNTIME).read_text(encoding="utf-8"))
+        tokenizer_resource = runtime["resources"]["cpu_tokenizer"]
+        self.assertEqual(
+            tokenizer_resource,
+            {
+                "partition": "largemem",
+                "gres": "none",
+                "cpus_per_task": 32,
+                "mem": "768G",
+                "time": "72:00:00",
+                "module_init": "/etc/profile.d/z00_lmod.sh",
+                "modules": ["toolchain/foss/2024a"],
+                "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
+                "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train",
+                "extra_sbatch_flags": ["--export=NIL"],
+            },
+        )
+        deterministic_keys = {
+            "module_init",
+            "modules",
+            "conda_base",
+            "conda_env",
+            "extra_sbatch_flags",
+        }
+        self.assertEqual(
+            {key: tokenizer_resource[key] for key in deterministic_keys},
+            {
+                key: runtime["resources"]["cpu_largemem"][key]
+                for key in deterministic_keys
+            },
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "ab_v2"
+            manifest_path = plan_workflow(
+                spec=REPO_ROOT / DEFAULT_SPEC,
+                runtime=REPO_ROOT / DEFAULT_RUNTIME,
+                output_root=output,
+            )
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            script = (
+                output
+                / "control"
+                / "sbatch"
+                / "data_tokenizer_train.sbatch.sh"
+            ).read_text(encoding="utf-8")
+
+        self.assertEqual(validate_manifest(manifest)["jobs"], 509)
+        self.assertEqual(
+            [
+                row["job_id"]
+                for row in manifest["jobs"]
+                if row["resource"] == "cpu_tokenizer"
+            ],
+            ["data_tokenizer_train"],
+        )
+        self.assertIn("#SBATCH --partition=largemem", script)
+        self.assertIn("#SBATCH --cpus-per-task=32", script)
+        self.assertIn("#SBATCH --mem=768G", script)
+        self.assertIn("#SBATCH --time=72:00:00", script)
+        self.assertIn("#SBATCH --export=NIL", script)
+        self.assertNotIn("#SBATCH --gres", script)
+        self.assertIn('MODULE_INIT="/etc/profile.d/z00_lmod.sh"', script)
+        self.assertIn(
+            'CONDA_ENV="/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train"',
+            script,
         )
 
     def test_planned_h100_scripts_have_exact_one_gpu_runtime_and_no_exclusive(
