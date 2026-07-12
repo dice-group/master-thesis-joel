@@ -105,7 +105,11 @@
     "document_level_sampling": true,
     "fineweb2_rehydration": {
       "enabled": true,
-      "policy": "apply the pinned FineWeb2 up_to_10_reps weights to non-English FineWeb2 data before language-mixture sampling",
+      "policy": "apply the pinned FineWeb2 up_to_10_reps weights wherever upstream released them before language-mixture sampling",
+      "missing_weights_policy": "fail closed except for source-lock-pinned explicit identity overrides",
+      "explicit_identity_overrides": {
+        "hau_Latn": "multiplier 1 because the subset was added after upstream generated its per-language weights and no Hausa filtering-rate distribution was released"
+      },
       "english_exception": "English comes from the separately pinned FineWeb corpus and is not rehydrated"
     },
     "language_unit": "ISO-639-3 language",
@@ -142,7 +146,7 @@
     },
     "source_lock": {
       "path": "configs/data_sources/fineweb2_v2_1_1_source_lock.json",
-      "sha256": "3bc11d1cc818eafefc01ba996c64d8c322ceb7f0707eaf5fd2973b4c312ed39c"
+      "sha256": "f43c116b41379e0250829af8cea2f070e65d1344039f380cdd25e070e742760b"
     },
     "availability_audit": {
       "path": "external/research/master_thesis/docs/research_extraction/atlas50_fineweb2_top150_by_documents.csv",

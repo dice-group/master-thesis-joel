@@ -69,6 +69,10 @@ def _validate_frozen_scientific_contract(spec: dict[str, Any]) -> None:
         "data_policy.reuse_v1_sampled_or_tokenized_artifacts": False,
         "data_policy.document_level_sampling": True,
         "data_policy.fineweb2_rehydration.enabled": True,
+        "data_policy.fineweb2_rehydration.missing_weights_policy": "fail closed except for source-lock-pinned explicit identity overrides",
+        "data_policy.fineweb2_rehydration.explicit_identity_overrides": {
+            "hau_Latn": "multiplier 1 because the subset was added after upstream generated its per-language weights and no Hausa filtering-rate distribution was released"
+        },
         "data_policy.language_sampling.distribution": "p_l proportional to n_l^alpha",
         "data_policy.language_sampling.alpha": 0.3,
         "data_policy.language_sampling.availability_unit": "estimated post-reserve rehydration-weighted tokenizer token exposure",

@@ -14,7 +14,20 @@
       "code_and_metadata_revision": "d0defb24f193bb9a5a11b8b14524a03c4858e1b6",
       "weights_policy": "up_to_10_reps",
       "weights_url": "https://raw.githubusercontent.com/huggingface/fineweb-2/d0defb24f193bb9a5a11b8b14524a03c4858e1b6/misc/rehydration/weights/up_to_10_reps.json",
-      "weights_sha256": "bf4db6767b9766ef32a27b5888dd9c287fc03d06e69d64c21c8410d002ab0c55"
+      "weights_sha256": "bf4db6767b9766ef32a27b5888dd9c287fc03d06e69d64c21c8410d002ab0c55",
+      "missing_weights_policy": "fail_closed_except_explicit_identity_overrides",
+      "identity_overrides": {
+        "hau_Latn": {
+          "thresholds": {
+            "1": 1
+          },
+          "upstream_weights_present": false,
+          "upstream_distribution_present": false,
+          "weights_generation_commit": "995a1ca51271271ce6382685b217d2ce33e68602",
+          "inventory_addition_commit": "d0defb24f193bb9a5a11b8b14524a03c4858e1b6",
+          "reason": "Hausa was added to the released inventory after the upstream per-language rehydration weights and distributions were generated; preserve the fixed ATLAS language without inventing quality weights."
+        }
+      }
     }
   },
   "english_corpus": {

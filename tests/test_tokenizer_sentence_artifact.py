@@ -79,6 +79,10 @@ def _build_bootstrap_fixture(
                 "language_inventory": {"sha256": _sha256(inventory_path)},
                 "rehydration": {
                     "enabled": True,
+                    "identity_overrides": {},
+                    "missing_weights_policy": (
+                        "fail_closed_except_explicit_identity_overrides"
+                    ),
                     "weights_policy": "up_to_10_reps",
                     "weights_sha256": _sha256(weights_path),
                 },

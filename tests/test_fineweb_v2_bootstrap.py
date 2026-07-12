@@ -53,13 +53,18 @@ class FineWebV2BootstrapTest(unittest.TestCase):
         *,
         languages: tuple[str, ...] = ("deu_Latn",),
         thresholds: dict[str, dict[str, int]] | None = None,
+        identity_overrides: dict[str, dict[str, object]] | None = None,
         inventory_documents: int = 1_000,
         inventory_utf8_bytes: int = 1_000_000,
     ) -> tuple[Path, Path, Path]:
         weights_path = root / "materialized" / "fineweb2-up-to-10-reps.json"
         _write_json(
             weights_path,
-            thresholds or {"deu_Latn": {"1": 1, "2": 3, "5": 7, "10": 2}},
+            (
+                thresholds
+                if thresholds is not None
+                else {"deu_Latn": {"1": 1, "2": 3, "5": 7, "10": 2}}
+            ),
         )
         inventory_path = weights_path.parent / "fineweb2-language-distribution.csv"
         inventory_rows = [
@@ -85,6 +90,10 @@ class FineWebV2BootstrapTest(unittest.TestCase):
                         "enabled": True,
                         "weights_policy": "up_to_10_reps",
                         "weights_sha256": _sha256(weights_path),
+                        "missing_weights_policy": (
+                            "fail_closed_except_explicit_identity_overrides"
+                        ),
+                        "identity_overrides": identity_overrides or {},
                     },
                 },
                 "english_corpus": {
@@ -104,6 +113,13 @@ class FineWebV2BootstrapTest(unittest.TestCase):
             },
         )
         return source_lock_path, weights_path, language_map_path
+
+    @staticmethod
+    def _use_production_dataset_ids(source_lock_path: Path) -> None:
+        payload = json.loads(source_lock_path.read_text(encoding="utf-8"))
+        payload["non_english_corpus"]["dataset"] = "HuggingFaceFW/fineweb-2"
+        payload["english_corpus"]["dataset"] = "HuggingFaceFW/fineweb"
+        _write_json(source_lock_path, payload)
 
     def _write_parquet(self, root: Path, language: str, rows: list[dict]) -> Path:
         output = root / "input" / language / "part-000.parquet"
@@ -166,6 +182,21 @@ class FineWebV2BootstrapTest(unittest.TestCase):
     def test_metadata_preflight_lists_each_dataset_once_and_never_resolves_lfs(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
+            weights = root / "fineweb2-up-to-10-reps.json"
+            _write_json(
+                weights,
+                {
+                    "deu_Latn": {"1": 1},
+                    "fra_Latn": {"1": 1},
+                },
+            )
+            inventory = root / "fineweb2-language-distribution.csv"
+            inventory.write_text(
+                "subset,split,documents,utf8_bytes\n"
+                "deu_Latn,train,100,1000\n"
+                "fra_Latn,train,100,1000\n",
+                encoding="utf-8",
+            )
             source_lock = root / "source-lock.json"
             _write_json(
                 source_lock,
@@ -174,6 +205,16 @@ class FineWebV2BootstrapTest(unittest.TestCase):
                     "non_english_corpus": {
                         "dataset": "HuggingFaceFW/fineweb-2",
                         "dataset_revision": "a" * 40,
+                        "language_inventory": {"sha256": _sha256(inventory)},
+                        "rehydration": {
+                            "enabled": True,
+                            "weights_policy": "up_to_10_reps",
+                            "weights_sha256": _sha256(weights),
+                            "missing_weights_policy": (
+                                "fail_closed_except_explicit_identity_overrides"
+                            ),
+                            "identity_overrides": {},
+                        },
                     },
                     "english_corpus": {
                         "dataset": "HuggingFaceFW/fineweb",
@@ -212,12 +253,16 @@ class FineWebV2BootstrapTest(unittest.TestCase):
             ):
                 first = bootstrap.preflight_paths(
                     source_lock_path=source_lock,
+                    rehydration_weights_path=weights,
+                    source_inventory_path=inventory,
                     language_map_path=language_map,
                     output_root=root / "preflight",
                     seed=42,
                 )
                 second = bootstrap.preflight_paths(
                     source_lock_path=source_lock,
+                    rehydration_weights_path=weights,
+                    source_inventory_path=inventory,
                     language_map_path=language_map,
                     output_root=root / "preflight",
                     seed=42,
@@ -225,8 +270,248 @@ class FineWebV2BootstrapTest(unittest.TestCase):
             self.assertEqual(listing.call_count, 2)
             self.assertEqual(first, second)
             self.assertEqual(len(first["paths_manifest_sha256"]), 3)
+            self.assertEqual(
+                first["rehydration_coverage"]["selected_non_english_language_count"],
+                2,
+            )
+            self.assertEqual(
+                first["rehydration_coverage"]["languages"]["eng_Latn"][
+                    "policy_source"
+                ],
+                "english_fineweb_no_rehydration",
+            )
             self.assertFalse((root / "preflight" / "eng_Latn" / "train.jsonl").exists())
             bootstrap._HF_REPO_FILES_CACHE.clear()
+
+    def test_metadata_preflight_rejects_undeclared_missing_weight_before_listing(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            lock, weights, language_map = self._fixture_config(
+                root,
+                languages=("eng_Latn", "deu_Latn", "hau_Latn"),
+                thresholds={"deu_Latn": {"1": 1}},
+            )
+            self._use_production_dataset_ids(lock)
+            inventory = weights.parent / "fineweb2-language-distribution.csv"
+            output = root / "preflight"
+            with patch("huggingface_hub.list_repo_files") as listing:
+                with self.assertRaisesRegex(ValueError, "no entry for hau_Latn"):
+                    bootstrap.preflight_paths(
+                        source_lock_path=lock,
+                        rehydration_weights_path=weights,
+                        source_inventory_path=inventory,
+                        language_map_path=language_map,
+                        output_root=output,
+                        seed=42,
+                    )
+            listing.assert_not_called()
+            self.assertFalse(output.exists())
+
+    def test_metadata_preflight_accepts_only_audited_explicit_identity_override(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            override = {
+                "thresholds": {"1": 1},
+                "upstream_weights_present": False,
+                "upstream_distribution_present": False,
+                "weights_generation_commit": "a" * 40,
+                "inventory_addition_commit": "b" * 40,
+                "reason": "Pinned upstream release omits Hausa weights and distribution.",
+            }
+            lock, weights, language_map = self._fixture_config(
+                root,
+                languages=("eng_Latn", "deu_Latn", "hau_Latn"),
+                thresholds={"deu_Latn": {"1": 1}},
+                identity_overrides={"hau_Latn": override},
+            )
+            self._use_production_dataset_ids(lock)
+            inventory = weights.parent / "fineweb2-language-distribution.csv"
+
+            def fake_list(repo_id: str, **_: object) -> list[str]:
+                if repo_id == "HuggingFaceFW/fineweb":
+                    return ["data/CC-MAIN-2024/000.parquet"]
+                return [
+                    "data/deu_Latn/train/000.parquet",
+                    "data/hau_Latn/train/000.parquet",
+                ]
+
+            bootstrap._HF_REPO_FILES_CACHE.clear()
+            with patch("huggingface_hub.list_repo_files", side_effect=fake_list):
+                summary = bootstrap.preflight_paths(
+                    source_lock_path=lock,
+                    rehydration_weights_path=weights,
+                    source_inventory_path=inventory,
+                    language_map_path=language_map,
+                    output_root=root / "preflight",
+                    seed=42,
+                )
+            hau = summary["rehydration_coverage"]["languages"]["hau_Latn"]
+            self.assertEqual(
+                hau["policy_source"], "source_lock_explicit_identity_override"
+            )
+            self.assertEqual(
+                hau["thresholds_sha256"], bootstrap.canonical_json_sha256({"1": 1})
+            )
+            bootstrap._HF_REPO_FILES_CACHE.clear()
+
+    def test_explicit_identity_override_requires_both_commit_ids(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            lock, weights, language_map = self._fixture_config(
+                root,
+                languages=("hau_Latn",),
+                thresholds={},
+                identity_overrides={
+                    "hau_Latn": {
+                        "thresholds": {"1": 1},
+                        "upstream_weights_present": False,
+                        "upstream_distribution_present": False,
+                        "reason": "Missing immutable commit provenance fixture.",
+                    }
+                },
+            )
+            inventory = weights.parent / "fineweb2-language-distribution.csv"
+            with self.assertRaisesRegex(ValueError, "invalid fields"):
+                bootstrap.preflight_paths(
+                    source_lock_path=lock,
+                    rehydration_weights_path=weights,
+                    source_inventory_path=inventory,
+                    language_map_path=language_map,
+                    output_root=root / "preflight",
+                    seed=42,
+                    local_input_path=root / "input",
+                )
+
+    def test_metadata_preflight_rejects_malformed_thresholds_and_hash_drift(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            lock, weights, language_map = self._fixture_config(
+                root,
+                thresholds={"deu_Latn": {"2": 1}},
+            )
+            inventory = weights.parent / "fineweb2-language-distribution.csv"
+            with patch("huggingface_hub.list_repo_files") as listing:
+                with self.assertRaisesRegex(ValueError, "start at cluster size one"):
+                    bootstrap.preflight_paths(
+                        source_lock_path=lock,
+                        rehydration_weights_path=weights,
+                        source_inventory_path=inventory,
+                        language_map_path=language_map,
+                        output_root=root / "bad-thresholds",
+                        seed=42,
+                        local_input_path=root / "input",
+                    )
+            listing.assert_not_called()
+
+            lock, weights, language_map = self._fixture_config(
+                root / "bad-override",
+                languages=("hau_Latn",),
+                thresholds={},
+                identity_overrides={
+                    "hau_Latn": {
+                        "thresholds": {"1": 2},
+                        "upstream_weights_present": False,
+                        "upstream_distribution_present": False,
+                        "weights_generation_commit": "a" * 40,
+                        "inventory_addition_commit": "b" * 40,
+                        "reason": "Invalid non-identity test fixture.",
+                    }
+                },
+            )
+            inventory = weights.parent / "fineweb2-language-distribution.csv"
+            with self.assertRaisesRegex(ValueError, "must be exactly"):
+                bootstrap.preflight_paths(
+                    source_lock_path=lock,
+                    rehydration_weights_path=weights,
+                    source_inventory_path=inventory,
+                    language_map_path=language_map,
+                    output_root=root / "bad-override-output",
+                    seed=42,
+                    local_input_path=root / "input",
+                )
+
+            lock, weights, language_map = self._fixture_config(root / "drift")
+            inventory = weights.parent / "fineweb2-language-distribution.csv"
+            weights.write_text("{}\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "do not match the pinned source lock"):
+                bootstrap.preflight_paths(
+                    source_lock_path=lock,
+                    rehydration_weights_path=weights,
+                    source_inventory_path=inventory,
+                    language_map_path=language_map,
+                    output_root=root / "hash-drift",
+                    seed=42,
+                    local_input_path=root / "input",
+                )
+
+    def test_metadata_preflight_rejects_missing_inventory_row_before_listing(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            lock, weights, language_map = self._fixture_config(
+                root,
+                languages=("deu_Latn", "hau_Latn"),
+                thresholds={
+                    "deu_Latn": {"1": 1},
+                    "hau_Latn": {"1": 1},
+                },
+            )
+            self._use_production_dataset_ids(lock)
+            inventory = weights.parent / "fineweb2-language-distribution.csv"
+            inventory.write_text(
+                "subset,split,documents,utf8_bytes\n"
+                "deu_Latn,train,100,1000\n",
+                encoding="utf-8",
+            )
+            source_lock = json.loads(lock.read_text(encoding="utf-8"))
+            source_lock["non_english_corpus"]["language_inventory"]["sha256"] = (
+                _sha256(inventory)
+            )
+            _write_json(lock, source_lock)
+            output = root / "preflight"
+            with patch("huggingface_hub.list_repo_files") as listing:
+                with self.assertRaisesRegex(
+                    ValueError, "exactly one train row for hau_Latn"
+                ):
+                    bootstrap.preflight_paths(
+                        source_lock_path=lock,
+                        rehydration_weights_path=weights,
+                        source_inventory_path=inventory,
+                        language_map_path=language_map,
+                        output_root=output,
+                        seed=42,
+                    )
+            listing.assert_not_called()
+            self.assertFalse(output.exists())
+
+    def test_metadata_preflight_cli_forwards_weights_and_inventory(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            lock, weights, language_map = self._fixture_config(root)
+            inventory = weights.parent / "fineweb2-language-distribution.csv"
+            argv = [
+                "bootstrap_fineweb_v2",
+                "--source-lock",
+                str(lock),
+                "--rehydration-weights",
+                str(weights),
+                "--source-inventory",
+                str(inventory),
+                "--language-map",
+                str(language_map),
+                "--output-dir",
+                str(root / "output"),
+                "--metadata-preflight",
+            ]
+            with (
+                patch.object(sys, "argv", argv),
+                patch.object(
+                    bootstrap, "preflight_paths", return_value={"status": "ok"}
+                ) as preflight,
+            ):
+                self.assertEqual(bootstrap.main(), 0)
+            kwargs = preflight.call_args.kwargs
+            self.assertEqual(kwargs["rehydration_weights_path"], weights)
+            self.assertEqual(kwargs["source_inventory_path"], inventory)
 
     def test_exact_language_thresholds_are_applied_after_split(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -273,11 +558,99 @@ class FineWebV2BootstrapTest(unittest.TestCase):
             self.assertEqual(
                 report["counts"]["declared_train_documents_with_rehydration"], 16
             )
+            self.assertEqual(
+                report["run_config"]["rehydration_policy_source"],
+                "pinned_upstream_weights",
+            )
+            self.assertEqual(
+                report["rehydration"]["policy_source"], "pinned_upstream_weights"
+            )
+            self.assertTrue(report["rehydration"]["enabled"])
+            self.assertFalse(report["rehydration"]["identity_override"])
             for record in train:
                 self.assertEqual(record["lineage"]["split"], "train")
                 self.assertEqual(record["lineage"]["source_revision"], "a" * 40)
                 self.assertEqual(record["language"], "deu_Latn")
                 self.assertEqual(len(record["lineage"]["source_file_sha256"]), 64)
+
+    def test_bootstrap_report_records_explicit_identity_override_policy(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            lock, weights, language_map = self._fixture_config(
+                root,
+                languages=("hau_Latn",),
+                thresholds={},
+                identity_overrides={
+                    "hau_Latn": {
+                        "thresholds": {"1": 1},
+                        "upstream_weights_present": False,
+                        "upstream_distribution_present": False,
+                        "weights_generation_commit": "a" * 40,
+                        "inventory_addition_commit": "b" * 40,
+                        "reason": "Pinned upstream release omits Hausa policy artifacts.",
+                    }
+                },
+            )
+            self._write_parquet(
+                root,
+                "hau_Latn",
+                [
+                    {
+                        "id": "hau-1",
+                        "text": "Hausa identity override fixture",
+                        "url": "https://example.test/hau",
+                        "minhash_cluster_size": 9,
+                    }
+                ],
+            )
+            report = bootstrap_language(
+                language="hau_Latn",
+                source_lock_path=lock,
+                rehydration_weights_path=weights,
+                language_map_path=language_map,
+                output_root=root / "output",
+                settings=BootstrapSettings(
+                    seed=42,
+                    validation_fraction=1e-12,
+                    target_unique_documents=1,
+                    target_utf8_bytes=1,
+                    calibration_documents=1,
+                ),
+                local_input_path=root / "input",
+            )
+            self.assertEqual(
+                report["run_config"]["rehydration_policy_source"],
+                "source_lock_explicit_identity_override",
+            )
+            self.assertEqual(
+                report["rehydration"]["policy_source"],
+                "source_lock_explicit_identity_override",
+            )
+            self.assertFalse(report["rehydration"]["enabled"])
+            self.assertTrue(report["rehydration"]["identity_override"])
+            train = _read_jsonl(root / "output" / "hau_Latn" / "train.jsonl")
+            self.assertEqual(train[0]["lineage"]["rehydration_multiplier"], 1)
+            bootstrap.merge_bootstrap_release(
+                source_lock_path=lock,
+                rehydration_weights_path=weights,
+                language_map_path=language_map,
+                output_root=root / "output",
+                selected_languages=("hau_Latn",),
+            )
+            manifest = json.loads(
+                (root / "output" / "bootstrap_manifest.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertEqual(
+                manifest["languages"]["hau_Latn"]["rehydration"]["policy_source"],
+                "source_lock_explicit_identity_override",
+            )
+            self.assertTrue(
+                manifest["languages"]["hau_Latn"]["rehydration"][
+                    "identity_override"
+                ]
+            )
 
     def test_split_is_disjoint_and_release_is_byte_deterministic(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -447,6 +820,23 @@ class FineWebV2BootstrapTest(unittest.TestCase):
             )
             self.assertEqual(
                 set(bootstrap_manifest["languages"]), {"eng_Latn", "deu_Latn"}
+            )
+            self.assertEqual(
+                bootstrap_manifest["languages"]["eng_Latn"]["rehydration"][
+                    "policy_source"
+                ],
+                "english_fineweb_no_rehydration",
+            )
+            self.assertEqual(
+                bootstrap_manifest["languages"]["deu_Latn"]["rehydration"][
+                    "policy_source"
+                ],
+                "pinned_upstream_weights",
+            )
+            self.assertFalse(
+                bootstrap_manifest["languages"]["deu_Latn"]["rehydration"][
+                    "identity_override"
+                ]
             )
 
     def test_sampling_plan_derives_production_source_targets(self) -> None:

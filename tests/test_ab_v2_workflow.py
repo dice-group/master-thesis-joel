@@ -12,6 +12,7 @@ from multilingual_megatron.experiments.thesis.ab_v2_workflow import (
     DEFAULT_RUNTIME,
     DEFAULT_SPEC,
     Paths,
+    _array_accounting_rollup,
     _branch_parent_for_horizon,
     _direct_command,
     _guard_sealed_corpus_retry,
@@ -21,6 +22,7 @@ from multilingual_megatron.experiments.thesis.ab_v2_workflow import (
     _parse_sacct_output,
     _parse_sentinel_health,
     _payload_sha256,
+    _query_states,
     _profile_payload,
     _quarantine_retry_owned_outputs,
     _resolve_segment_plan_path,
@@ -35,6 +37,7 @@ from multilingual_megatron.experiments.thesis.ab_v2_workflow import (
     build_workflow_evaluation_spec,
     execute_job,
     plan_workflow,
+    reconcile_workflow,
     submit_workflow,
     validate_manifest,
 )
@@ -656,16 +659,201 @@ class AbV2WorkflowTest(unittest.TestCase):
         self,
     ) -> None:
         rows = _parse_sacct_output(
-            "10|COMPLETED|0:0|100|cpu=32,gres/gpu=1,gres/gpu:h100=1|\n"
-            "10.batch|COMPLETED|0:0|100|cpu=32,gres/gpu:h100=1|\n"
-            "20|COMPLETED|0:0|200|cpu=8|\n"
-            "20_0|COMPLETED|0:0|30|cpu=8,gres/gpu:h100=1|\n"
-            "20_1|FAILED|1:0|40|cpu=8,gres/gpu:h100=1|\n"
+            "10|10|COMPLETED|0:0|100|cpu=32,gres/gpu=1,gres/gpu:h100=1|\n"
+            "10.batch|10.batch|COMPLETED|0:0|100|cpu=32,gres/gpu:h100=1|\n"
+            "10.extern|10.extern|COMPLETED|0:0|100|cpu=32,gres/gpu:h100=1|\n"
+            "20|20|COMPLETED|0:0|200|cpu=8|\n"
+            "20_0|21|COMPLETED|0:0|30|cpu=8,gres/gpu:h100=1|\n"
+            "20_1|22|FAILED|1:0|40|cpu=8,gres/gpu:h100=1|\n"
         )
         self.assertEqual(set(rows), {"10", "20", "20_0", "20_1"})
         self.assertEqual(rows["10"]["allocated_gpus"], 1)
         self.assertAlmostEqual(rows["10"]["allocated_gpu_hours"], 100 / 3600)
         self.assertEqual(rows["20_0"]["elapsed_seconds"], 30)
+        self.assertEqual(rows["20_0"]["job_id_raw"], "21")
+
+    def test_query_states_requests_canonical_and_raw_slurm_ids(self) -> None:
+        with patch(
+            "multilingual_megatron.experiments.thesis.ab_v2_workflow.subprocess.run"
+        ) as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = (
+                "1988246_18|1988276|FAILED|2:0|5|cpu=8|\n"
+            )
+            rows = _query_states(["1988246"])
+        command = run.call_args.args[0]
+        self.assertIn(
+            "--format=JobID,JobIDRaw,State,ExitCode,ElapsedRaw,AllocTRES",
+            command,
+        )
+        self.assertEqual(rows["1988246_18"]["job_id_raw"], "1988276")
+
+    def test_array_rollup_requires_complete_accounting_before_terminal_failure(
+        self,
+    ) -> None:
+        tasks = {
+            "20_18": {"job_id": "20_18", "state": "FAILED", "exit_code": "2:0"},
+            "20_199": {
+                "job_id": "20_199",
+                "state": "COMPLETED",
+                "exit_code": "0:0",
+            },
+        }
+        aggregate = _array_accounting_rollup(
+            parent=None,
+            tasks=tasks,
+            expected_task_ids={f"20_{index}" for index in range(200)},
+        )
+        self.assertNotIn("state", aggregate)
+        self.assertEqual(
+            aggregate["source"], "incomplete_array_task_accounting_with_failures"
+        )
+        self.assertEqual(aggregate["failed_task_ids"], ["20_18"])
+
+    def test_array_rollup_preserves_active_sibling_despite_task_failure(self) -> None:
+        tasks = {
+            "20_18": {"job_id": "20_18", "state": "FAILED", "exit_code": "2:0"},
+            "20_19": {"job_id": "20_19", "state": "RUNNING", "exit_code": "0:0"},
+        }
+        aggregate = _array_accounting_rollup(
+            parent={"state": "RUNNING", "exit_code": "0:0"},
+            tasks=tasks,
+            expected_task_ids={f"20_{index}" for index in range(200)},
+        )
+        self.assertEqual(aggregate["state"], "RUNNING")
+        self.assertEqual(aggregate["source"], "array_task_active_with_failures")
+        self.assertEqual(aggregate["active_task_job_id"], "20_19")
+        self.assertEqual(aggregate["failed_task_ids"], ["20_18"])
+
+    def test_array_rollup_never_retries_failed_array_with_held_sibling(self) -> None:
+        for held_state in (
+            "REQUEUE_HOLD",
+            "RESV_DEL_HOLD",
+            "STOPPED",
+            "SPECIAL_EXIT",
+        ):
+            with self.subTest(held_state=held_state):
+                aggregate = _array_accounting_rollup(
+                    parent=None,
+                    tasks={
+                        "20_0": {
+                            "job_id": "20_0",
+                            "state": "FAILED",
+                            "exit_code": "2:0",
+                        },
+                        "20_1": {
+                            "job_id": "20_1",
+                            "state": held_state,
+                            "exit_code": "0:0",
+                        },
+                    },
+                    expected_task_ids={"20_0", "20_1"},
+                )
+                self.assertEqual(aggregate["state"], held_state)
+                self.assertEqual(
+                    aggregate["source"], "array_task_nonterminal_with_failures"
+                )
+                self.assertEqual(aggregate["nonterminal_task_job_id"], "20_1")
+                self.assertEqual(aggregate["failed_task_ids"], ["20_0"])
+
+    def test_array_rollup_completes_only_with_all_expected_successes(self) -> None:
+        aggregate = _array_accounting_rollup(
+            parent=None,
+            tasks={
+                "20_0": {
+                    "job_id": "20_0",
+                    "state": "COMPLETED",
+                    "exit_code": "0:0",
+                },
+                "20_1": {
+                    "job_id": "20_1",
+                    "state": "COMPLETED",
+                    "exit_code": "0:0",
+                },
+            },
+            expected_task_ids={"20_0", "20_1"},
+        )
+        self.assertEqual(aggregate["state"], "COMPLETED")
+        self.assertEqual(aggregate["source"], "all_array_tasks_completed")
+
+        incomplete = _array_accounting_rollup(
+            parent={"state": "COMPLETED", "exit_code": "0:0"},
+            tasks={
+                "20_0": {
+                    "job_id": "20_0",
+                    "state": "COMPLETED",
+                    "exit_code": "0:0",
+                }
+            },
+            expected_task_ids={"20_0", "20_1"},
+        )
+        self.assertNotIn("state", incomplete)
+        self.assertEqual(
+            incomplete["source"],
+            "incomplete_array_task_accounting_with_completed_parent",
+        )
+
+    def test_reconcile_pc2_array_uses_jobid_and_surfaces_task_failure(self) -> None:
+        accounting = _parse_sacct_output(
+            "1988246_18|1988276|FAILED|2:0|5|cpu=8|\n"
+            "1988246_18.batch|1988276.batch|FAILED|2:0|5|cpu=8|\n"
+            "1988246_199|1988246|COMPLETED|0:0|7|cpu=8|\n"
+        )
+        self.assertNotIn("1988246", accounting)
+        self.assertEqual(accounting["1988246_199"]["job_id_raw"], "1988246")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = {
+                "manifest_sha256": "f" * 64,
+                "output_root": str(root),
+                "jobs": [
+                    {
+                        "job_id": "data_bootstrap_workers",
+                        "array": "18,199",
+                    }
+                ],
+            }
+            manifest_path = root / "launch_manifest.json"
+            manifest_path.write_text(json.dumps(manifest) + "\n", encoding="utf-8")
+            control = root / "control"
+            control.mkdir()
+            (control / "workflow_state.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "manifest_sha256": manifest["manifest_sha256"],
+                        "jobs": {
+                            "data_bootstrap_workers": {
+                                "slurm_job_id": "1988246",
+                                "state": "SUBMITTED",
+                            }
+                        },
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            with (
+                patch(
+                    "multilingual_megatron.experiments.thesis.ab_v2_workflow.validate_manifest"
+                ),
+                patch(
+                    "multilingual_megatron.experiments.thesis.ab_v2_workflow._query_states",
+                    return_value=accounting,
+                ),
+            ):
+                state = reconcile_workflow(manifest_path)
+
+        job_state = state["jobs"]["data_bootstrap_workers"]
+        self.assertEqual(job_state["state"], "FAILED")
+        self.assertEqual(job_state["exit_code"], "2:0")
+        slurm = job_state["slurm_accounting"]
+        self.assertEqual(slurm["parent"], {})
+        self.assertEqual(set(slurm["tasks"]), {"1988246_18", "1988246_199"})
+        self.assertEqual(slurm["aggregate"]["source"], "array_task_failure")
+        self.assertEqual(slurm["aggregate"]["task_job_id"], "1988246_18")
+        self.assertEqual(slurm["allocated_rows"], "array_tasks")
 
     def test_tokenizer_expansion_preflight_and_worker_share_exact_lineage_args(
         self,

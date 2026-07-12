@@ -114,6 +114,19 @@ class ABV2SpecTest(unittest.TestCase):
             non_english["rehydration"]["weights_sha256"],
             "bf4db6767b9766ef32a27b5888dd9c287fc03d06e69d64c21c8410d002ab0c55",
         )
+        self.assertEqual(
+            non_english["rehydration"]["missing_weights_policy"],
+            "fail_closed_except_explicit_identity_overrides",
+        )
+        self.assertEqual(
+            non_english["rehydration"]["identity_overrides"]["hau_Latn"]["thresholds"],
+            {"1": 1},
+        )
+        self.assertFalse(
+            non_english["rehydration"]["identity_overrides"]["hau_Latn"][
+                "upstream_distribution_present"
+            ]
+        )
         self.assertEqual(english["dataset_revision"], "9bb295ddab0e05d785b879661af7260fed5140fc")
         self.assertFalse(english["rehydration"]["enabled"])
         self.assertEqual(source_lock["atlas_mapping_resolutions"]["ha"]["subset"], "hau_Latn")

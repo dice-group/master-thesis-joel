@@ -766,15 +766,91 @@ def _language_thresholds(
     *,
     language: str,
     is_english: bool,
-) -> Mapping[str, int]:
+    rehydration_lock: Mapping[str, Any],
+) -> tuple[dict[str, int], str]:
+    """Resolve one audited rehydration policy without implicit fallbacks."""
+
     if is_english:
-        return {"1": 1}
+        return {"1": 1}, "english_fineweb_no_rehydration"
     thresholds = weights.get(language)
-    if not isinstance(thresholds, dict):
+    overrides = rehydration_lock.get("identity_overrides")
+    if not isinstance(overrides, dict):
+        raise ValueError("Source lock rehydration identity_overrides must be an object")
+    if isinstance(thresholds, dict):
+        if language in overrides:
+            raise ValueError(
+                f"Identity override for {language} conflicts with pinned upstream weights"
+            )
+        return _validated_thresholds(thresholds), "pinned_upstream_weights"
+
+    if (
+        rehydration_lock.get("missing_weights_policy")
+        != "fail_closed_except_explicit_identity_overrides"
+    ):
+        raise ValueError(
+            f"Pinned rehydration weights have no entry for {language}; "
+            "source lock does not permit an explicit identity override"
+        )
+    override = overrides.get(language)
+    if not isinstance(override, dict):
         raise ValueError(f"Pinned rehydration weights have no entry for {language}")
-    # Force validation now rather than after a long Parquet read.
-    rehydration_multiplier(1, thresholds)
-    return {str(key): int(value) for key, value in thresholds.items()}
+    required_keys = {
+        "thresholds",
+        "upstream_weights_present",
+        "upstream_distribution_present",
+        "weights_generation_commit",
+        "inventory_addition_commit",
+        "reason",
+    }
+    if set(override) != required_keys:
+        raise ValueError(
+            f"Explicit identity override for {language} has invalid fields"
+        )
+    for commit_key in ("weights_generation_commit", "inventory_addition_commit"):
+        if not isinstance(override[commit_key], str) or not IMMUTABLE_REVISION_RE.fullmatch(
+            override[commit_key]
+        ):
+            raise ValueError(
+                f"Explicit identity override for {language} has invalid {commit_key}"
+            )
+    reason = override.get("reason")
+    if (
+        override.get("upstream_weights_present") is not False
+        or override.get("upstream_distribution_present") is not False
+        or not isinstance(reason, str)
+        or not reason.strip()
+    ):
+        raise ValueError(
+            f"Explicit identity override for {language} lacks audited upstream status/reason"
+        )
+    normalized = _validated_thresholds(override.get("thresholds"))
+    if normalized != {"1": 1}:
+        raise ValueError(
+            f"Explicit identity override for {language} must be exactly {{'1': 1}}"
+        )
+    return normalized, "source_lock_explicit_identity_override"
+
+
+def _validated_thresholds(raw: Any) -> dict[str, int]:
+    if not isinstance(raw, dict) or not raw:
+        raise ValueError("rehydration thresholds must be a non-empty object")
+    normalized: dict[str, int] = {}
+    for raw_limit, raw_weight in raw.items():
+        if (
+            not isinstance(raw_limit, str)
+            or re.fullmatch(r"[1-9][0-9]*", raw_limit) is None
+            or isinstance(raw_weight, bool)
+            or not isinstance(raw_weight, int)
+        ):
+            raise ValueError("rehydration thresholds must use canonical positive integer fields")
+        limit = int(raw_limit)
+        weight = int(raw_weight)
+        if weight < 1 or weight > 10:
+            raise ValueError("up_to_10_reps weights must be between one and ten")
+        normalized[str(limit)] = weight
+    # Force the piecewise policy validation before any Parquet read.
+    rehydration_multiplier(1, normalized)
+    return dict(sorted(normalized.items(), key=lambda row: int(row[0])))
 
 
 def _cluster_size(metadata: Mapping[str, Any], *, is_english: bool, document_id: str) -> int:
@@ -1000,15 +1076,25 @@ def bootstrap_language(
         not isinstance(rehydration_lock, dict)
         or rehydration_lock.get("enabled") is not True
         or rehydration_lock.get("weights_policy") != "up_to_10_reps"
+        or rehydration_lock.get("missing_weights_policy")
+        != "fail_closed_except_explicit_identity_overrides"
+        or not isinstance(rehydration_lock.get("identity_overrides"), dict)
     ):
-        raise ValueError("Source lock must enable the FineWeb2 up_to_10_reps policy")
+        raise ValueError(
+            "Source lock must enable the fail-closed FineWeb2 up_to_10_reps policy"
+        )
     expected_weights_hash = str(rehydration_lock.get("weights_sha256", ""))
     observed_weights_hash = sha256_file(rehydration_weights_path)
     if observed_weights_hash != expected_weights_hash:
         raise ValueError(
             "Materialized FineWeb2 rehydration weights do not match the pinned source lock"
         )
-    thresholds = _language_thresholds(weights, language=language, is_english=source.is_english)
+    thresholds, rehydration_policy_source = _language_thresholds(
+        weights,
+        language=language,
+        is_english=source.is_english,
+        rehydration_lock=rehydration_lock,
+    )
     availability = _load_source_availability(
         language=language,
         source=source,
@@ -1060,6 +1146,8 @@ def bootstrap_language(
         "source": asdict(source),
         "source_lock_sha256": sha256_file(source_lock_path),
         "rehydration_weights_sha256": observed_weights_hash,
+        "rehydration_policy_source": rehydration_policy_source,
+        "rehydration_thresholds_sha256": canonical_json_sha256(thresholds),
         "language_map_sha256": sha256_file(language_map_path),
         "source_inventory_sha256": source_inventory_sha256,
         "paths_manifest_sha256": str(paths_manifest["manifest_sha256"]),
@@ -1366,7 +1454,12 @@ def bootstrap_language(
                 "calibration_ids_sha256": canonical_json_sha256(sorted(calibration_ids)),
             },
             "rehydration": {
-                "enabled": not source.is_english,
+                "enabled": rehydration_policy_source == "pinned_upstream_weights",
+                "identity_override": (
+                    rehydration_policy_source
+                    == "source_lock_explicit_identity_override"
+                ),
+                "policy_source": rehydration_policy_source,
                 "thresholds_sha256": canonical_json_sha256(thresholds),
                 "replica_count_histogram": {
                     str(key): value for key, value in sorted(replica_histogram.items())
@@ -1388,9 +1481,103 @@ def bootstrap_language(
                 temporary.unlink()
 
 
+def _preflight_rehydration_coverage(
+    *,
+    source_lock: Mapping[str, Any],
+    source_lock_path: Path,
+    rehydration_weights_path: Path,
+    source_inventory_path: Path,
+    languages: Sequence[str],
+) -> dict[str, Any]:
+    """Validate compact corpus policy inputs before any HF or output access."""
+
+    rehydration_lock = source_lock.get("non_english_corpus", {}).get(
+        "rehydration", {}
+    )
+    if (
+        not isinstance(rehydration_lock, dict)
+        or rehydration_lock.get("enabled") is not True
+        or rehydration_lock.get("weights_policy") != "up_to_10_reps"
+        or rehydration_lock.get("missing_weights_policy")
+        != "fail_closed_except_explicit_identity_overrides"
+    ):
+        raise ValueError(
+            "Source lock must enable the fail-closed FineWeb2 up_to_10_reps policy"
+        )
+    weights_path = rehydration_weights_path.resolve()
+    inventory_path = source_inventory_path.resolve()
+    weights_sha256 = sha256_file(weights_path)
+    expected_weights_sha256 = str(rehydration_lock.get("weights_sha256", ""))
+    if weights_sha256 != expected_weights_sha256:
+        raise ValueError(
+            "Materialized FineWeb2 rehydration weights do not match the pinned source lock"
+        )
+    expected_inventory_sha256 = str(
+        source_lock.get("non_english_corpus", {})
+        .get("language_inventory", {})
+        .get("sha256", "")
+    )
+    inventory_sha256 = sha256_file(inventory_path)
+    if not expected_inventory_sha256 or inventory_sha256 != expected_inventory_sha256:
+        raise ValueError("Materialized FineWeb2 inventory does not match the source lock")
+
+    weights = _load_object(weights_path)
+    overrides = rehydration_lock.get("identity_overrides")
+    if not isinstance(overrides, dict):
+        raise ValueError("Source lock rehydration identity_overrides must be an object")
+    for override_language in sorted(overrides):
+        if override_language == "eng_Latn":
+            raise ValueError("English cannot have a FineWeb2 identity override")
+        _language_thresholds(
+            weights,
+            language=str(override_language),
+            is_english=False,
+            rehydration_lock=rehydration_lock,
+        )
+
+    coverage: dict[str, Any] = {}
+    for language in languages:
+        source = _source_identity(source_lock, language)
+        thresholds, policy_source = _language_thresholds(
+            weights,
+            language=language,
+            is_english=source.is_english,
+            rehydration_lock=rehydration_lock,
+        )
+        availability = _load_source_availability(
+            language=language,
+            source=source,
+            source_lock=source_lock,
+            rehydration_weights_path=weights_path,
+            source_inventory_path=inventory_path,
+        )
+        coverage[language] = {
+            "policy_source": policy_source,
+            "thresholds_sha256": canonical_json_sha256(thresholds),
+            "inventory_documents": (
+                None if availability is None else int(availability.documents)
+            ),
+            "inventory_utf8_bytes": (
+                None if availability is None else int(availability.utf8_bytes)
+            ),
+        }
+    return {
+        "source_lock_sha256": sha256_file(source_lock_path),
+        "rehydration_weights_sha256": weights_sha256,
+        "source_inventory_sha256": inventory_sha256,
+        "selected_language_count": len(languages),
+        "selected_non_english_language_count": sum(
+            language != "eng_Latn" for language in languages
+        ),
+        "languages": coverage,
+    }
+
+
 def preflight_paths(
     *,
     source_lock_path: Path,
+    rehydration_weights_path: Path,
+    source_inventory_path: Path,
     language_map_path: Path,
     output_root: Path,
     seed: int,
@@ -1408,6 +1595,13 @@ def preflight_paths(
     if not languages or not set(languages).issubset(map_languages):
         raise ValueError("Preflight languages must be a non-empty subset of the language map")
     resolved_local_input = local_input_path.resolve() if local_input_path is not None else None
+    rehydration_coverage = _preflight_rehydration_coverage(
+        source_lock=source_lock,
+        source_lock_path=source_lock_path,
+        rehydration_weights_path=rehydration_weights_path,
+        source_inventory_path=source_inventory_path,
+        languages=languages,
+    )
 
     manifests: dict[str, str] = {}
     for language in languages:
@@ -1450,6 +1644,13 @@ def preflight_paths(
         "tool_id": TOOL_ID,
         "mode": "metadata_preflight_no_parquet_reads",
         "source_lock_sha256": sha256_file(source_lock_path),
+        "rehydration_weights_sha256": rehydration_coverage[
+            "rehydration_weights_sha256"
+        ],
+        "source_inventory_sha256": rehydration_coverage[
+            "source_inventory_sha256"
+        ],
+        "rehydration_coverage": rehydration_coverage,
         "language_map_sha256": sha256_file(language_map_path),
         "seed": int(seed),
         "languages": list(languages),
@@ -1601,6 +1802,17 @@ def merge_bootstrap_release(
         },
         "languages": {
             language: {
+                "rehydration": {
+                    "policy_source": report["run_config"][
+                        "rehydration_policy_source"
+                    ],
+                    "thresholds_sha256": report["run_config"][
+                        "rehydration_thresholds_sha256"
+                    ],
+                    "identity_override": bool(
+                        report["rehydration"]["identity_override"]
+                    ),
+                },
                 "acquisition": {
                     "report_path": f"{language}/bootstrap_report.json",
                     "report_payload_sha256": report["report_payload_sha256"],
@@ -1859,6 +2071,12 @@ def main() -> int:
         )
         summary = preflight_paths(
             source_lock_path=source_lock_path,
+            rehydration_weights_path=weights_path,
+            source_inventory_path=(
+                source_inventory_path
+                if source_inventory_path is not None
+                else weights_path.parent / "fineweb2-language-distribution.csv"
+            ),
             language_map_path=language_map_path,
             output_root=output_root,
             seed=args.seed,
