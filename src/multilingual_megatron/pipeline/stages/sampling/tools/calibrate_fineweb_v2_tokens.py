@@ -260,6 +260,7 @@ def _calibrate_language(
     processor: Any,
     sample_documents: int,
     sample_seed: int,
+    target_validation_fraction: float,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     language_dir = bootstrap_root / language
     report_path = language_dir / "bootstrap_report.json"
@@ -413,9 +414,16 @@ def _calibrate_language(
     if utf8_bytes <= 0 or words <= 0 or tokens_with_eod <= target_documents:
         raise ValueError(f"{language} calibration sample has invalid byte/word/token totals")
 
-    validation_fraction = float(run_config.get("settings", {}).get("validation_fraction", 0.0))
-    if not 0.0 < validation_fraction < 1.0:
+    candidate_validation_fraction = float(
+        run_config.get("settings", {}).get("validation_candidate_fraction", 0.0)
+    )
+    if not 0.0 < candidate_validation_fraction < 1.0:
         raise ValueError(f"{language} bootstrap has invalid validation_fraction")
+    if not 0.0 < float(target_validation_fraction) < candidate_validation_fraction:
+        raise ValueError(
+            f"{language} target validation fraction must be positive and smaller "
+            "than the pre-tokenizer candidate reserve"
+        )
     if language == ENGLISH:
         english = source_lock.get("english_corpus")
         availability = english.get("availability") if isinstance(english, dict) else None
@@ -467,7 +475,11 @@ def _calibrate_language(
         "calibration_tokens": tokens_with_eod,
         "calibration_documents": target_documents,
         "calibration_rehydrated_tokens": rehydrated_tokens,
-        "validation_fraction": validation_fraction,
+        # This fraction describes the final model-training availability.  The
+        # larger bootstrap fraction is only a tokenizer-clean candidate pool;
+        # unused candidates return to the model-training selection pool after
+        # exact token counting.
+        "validation_fraction": float(target_validation_fraction),
     }
     LanguageCalibration(language=language, **compact).validate()
     audit = {
@@ -501,6 +513,12 @@ def _calibrate_language(
             },
         },
         "availability": availability_audit,
+        "validation_contract": {
+            "candidate_reserve_fraction": candidate_validation_fraction,
+            "target_token_fraction": float(target_validation_fraction),
+            "unused_candidates_return_to_model_training_selection_pool": True,
+            "candidate_reserve_excluded_from_tokenizer_training": True,
+        },
     }
     return compact, audit
 
@@ -515,6 +533,7 @@ def build_token_calibration_artifact(
     sample_seed: int = DEFAULT_SAMPLE_SEED,
     expected_language_count: int = DEFAULT_EXPECTED_LANGUAGES,
     expected_vocab_size: int = DEFAULT_EXPECTED_VOCAB_SIZE,
+    target_validation_fraction: float = 0.20,
 ) -> dict[str, Any]:
     """Validate all inputs and return a planner-compatible calibration object."""
 
@@ -529,6 +548,8 @@ def build_token_calibration_artifact(
         raise ValueError("sample_seed must be an integer")
     if int(expected_language_count) <= 0 or int(expected_vocab_size) <= 0:
         raise ValueError("expected language/vocabulary counts must be positive")
+    if not 0.0 < float(target_validation_fraction) < 1.0:
+        raise ValueError("target_validation_fraction must be strictly between zero and one")
 
     source_lock = _load_object(source_lock_path)
     if source_lock.get("schema_version") != SCHEMA_VERSION or not source_lock.get("source_lock_id"):
@@ -593,6 +614,7 @@ def build_token_calibration_artifact(
             processor=processor,
             sample_documents=int(sample_documents),
             sample_seed=int(sample_seed),
+            target_validation_fraction=float(target_validation_fraction),
         )
         compact_languages[language] = compact
         language_audits[language] = audit
@@ -630,6 +652,7 @@ def build_token_calibration_artifact(
             "observed_language_count": len(languages),
             "requested_calibration_documents_per_language": int(sample_documents),
             "calibration_sample_seed": int(sample_seed),
+            "target_validation_fraction": float(target_validation_fraction),
             "effective_calibration_documents_total": sum(
                 int(value["calibration_documents"]) for value in compact_languages.values()
             ),
@@ -684,6 +707,7 @@ def main() -> int:
         "--expected-language-count", type=int, default=DEFAULT_EXPECTED_LANGUAGES
     )
     parser.add_argument("--expected-vocab-size", type=int, default=DEFAULT_EXPECTED_VOCAB_SIZE)
+    parser.add_argument("--target-validation-fraction", type=float, default=0.20)
     args = parser.parse_args()
 
     artifact = build_token_calibration_artifact(
@@ -695,6 +719,7 @@ def main() -> int:
         sample_seed=int(args.sample_seed),
         expected_language_count=int(args.expected_language_count),
         expected_vocab_size=int(args.expected_vocab_size),
+        target_validation_fraction=float(args.target_validation_fraction),
     )
     output_path = Path(args.output)
     write_frozen_calibration(output_path=output_path, artifact=artifact)

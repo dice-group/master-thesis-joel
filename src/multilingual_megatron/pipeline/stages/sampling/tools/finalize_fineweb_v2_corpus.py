@@ -29,15 +29,21 @@ Paths are resolved relative to the bootstrap manifest.  Every JSONL row must
 contain ``language``, ``text``, ``document_id``, and a ``lineage`` object with
 ``source_dataset``, ``source_revision``, ``subset``, ``source_file_sha256``,
 ``text_sha256``, ``split``, and ``rehydration_multiplier``.  At least one of
-``source_id`` or ``url`` must also be present.  ``document_id`` must equal the
-stable ID derived by :func:`stable_document_id`; this makes accidental split
-overlap and source drift fail closed.
+``source_id`` or ``url`` must also be present.  Every row must preserve its
+model-training multiplier as ``lineage.train_rehydration_multiplier``; for a
+validation candidate this can differ from its current unrehydrated multiplier.
+``document_id`` must equal the stable ID derived by
+:func:`stable_document_id`; this makes accidental split overlap and source
+drift fail closed.
 
 Selection is by an ascending SHA-256 key over the frozen seed, a split-specific
-namespace, and the original document ID.  A train row represents one original
-document and declares its total FineWeb2 rehydration multiplier;
-all replicas are either selected or rejected together.  Validation rows must
-declare multiplier one.  Token counts include one SentencePiece EOS/EOD per
+namespace, and the original document ID.  Final validation documents are
+selected from the pre-tokenizer candidate reserve *before* train selection.
+Every unused candidate is then deterministically reclassified as train-eligible
+with its preserved train multiplier.  A train row represents one original
+document and declares its total FineWeb2 rehydration multiplier; all replicas
+are either selected or rejected together.  Selected validation rows always
+remain unrehydrated.  Token counts include one SentencePiece EOS/EOD per
 emitted document, matching the Megatron preprocessing contract.  Unigram
 counts exclude every SentencePiece special/control/unused ID.
 """
@@ -62,6 +68,7 @@ from multilingual_megatron.pipeline.stages.sampling.fineweb_v2_policy import (
     DEFAULT_SEED,
     DEFAULT_VALIDATION_CAP_TOKENS,
     DEFAULT_VALIDATION_FRACTION,
+    assign_validation_reserve,
     canonical_json_sha256,
     sha256_file,
     stable_document_id,
@@ -102,6 +109,7 @@ class BootstrapCoverage:
     unique_source_documents: int
     unique_source_utf8_bytes: int
     acquisition_status: str
+    validation_candidate_fraction: float
     report_path: Path
     report_payload_sha256: str
 
@@ -229,6 +237,23 @@ def _parse_bootstrap_inputs(
         counts = report.get("counts")
         if not isinstance(targets, dict) or not isinstance(counts, dict):
             raise CorpusFinalizationError(f"{language}: bootstrap report lacks targets/counts")
+        run_config = report.get("run_config")
+        settings = run_config.get("settings") if isinstance(run_config, dict) else None
+        candidate_fraction = (
+            settings.get("validation_candidate_fraction")
+            if isinstance(settings, dict)
+            else None
+        )
+        if (
+            isinstance(candidate_fraction, bool)
+            or not isinstance(candidate_fraction, (int, float))
+            or not math.isfinite(float(candidate_fraction))
+            or not 0.0 < float(candidate_fraction) < 1.0
+        ):
+            raise CorpusFinalizationError(
+                f"{language}: bootstrap report lacks a valid explicit "
+                "run_config.settings.validation_candidate_fraction"
+            )
         complete_source_scan = bool(raw_acquisition.get("complete_source_scan"))
         unique_source_documents = int(raw_acquisition.get("unique_source_documents", 0))
         unique_source_utf8_bytes = int(raw_acquisition.get("unique_source_utf8_bytes", 0))
@@ -254,6 +279,7 @@ def _parse_bootstrap_inputs(
             unique_source_documents=unique_source_documents,
             unique_source_utf8_bytes=unique_source_utf8_bytes,
             acquisition_status=acquisition_status,
+            validation_candidate_fraction=float(candidate_fraction),
             report_path=report_path,
             report_payload_sha256=report_payload_sha256,
         )
@@ -328,7 +354,9 @@ def _validate_document(
     split: str,
     path: Path,
     line_number: int,
-) -> tuple[str, str, int]:
+    sampling_seed: int,
+    validation_candidate_fraction: float,
+) -> tuple[str, str, int, int]:
     where = f"{path}:{line_number}"
     if not isinstance(row, dict):
         raise CorpusFinalizationError(f"{where}: expected a JSON object")
@@ -394,6 +422,19 @@ def _validate_document(
         raise CorpusFinalizationError(
             f"{where}: validation must never be rehydrated (multiplier={multiplier})"
         )
+    train_multiplier = lineage.get("train_rehydration_multiplier")
+    if (
+        isinstance(train_multiplier, bool)
+        or not isinstance(train_multiplier, int)
+        or train_multiplier < 1
+    ):
+        raise CorpusFinalizationError(
+            f"{where}: lineage.train_rehydration_multiplier must be a positive integer"
+        )
+    if split == "train" and train_multiplier != multiplier:
+        raise CorpusFinalizationError(
+            f"{where}: train rehydration multipliers disagree"
+        )
 
     expected_document_id = stable_document_id(
         source_dataset=lineage["source_dataset"],
@@ -407,7 +448,17 @@ def _validate_document(
         raise CorpusFinalizationError(
             f"{where}: document_id does not match its frozen source lineage"
         )
-    return document_id, source_file_sha256, multiplier
+    assigned_to_candidate = assign_validation_reserve(
+        document_id=document_id,
+        seed=sampling_seed,
+        validation_fraction=validation_candidate_fraction,
+    )
+    if assigned_to_candidate != (split == "validation_reserve"):
+        raise CorpusFinalizationError(
+            f"{where}: split does not match the declared pre-tokenizer validation "
+            f"candidate fraction {validation_candidate_fraction}"
+        )
+    return document_id, source_file_sha256, multiplier, int(train_multiplier)
 
 
 def _create_index(path: Path) -> sqlite3.Connection:
@@ -419,7 +470,8 @@ def _create_index(path: Path) -> sqlite3.Connection:
         PRAGMA temp_store = FILE;
         CREATE TABLE documents (
             document_id TEXT PRIMARY KEY,
-            selection_key TEXT NOT NULL,
+            train_selection_key TEXT NOT NULL,
+            validation_selection_key TEXT NOT NULL,
             language TEXT NOT NULL,
             split TEXT NOT NULL,
             input_path TEXT NOT NULL,
@@ -427,10 +479,13 @@ def _create_index(path: Path) -> sqlite3.Connection:
             byte_length INTEGER NOT NULL,
             token_count INTEGER NOT NULL,
             multiplier INTEGER NOT NULL,
+            train_multiplier INTEGER NOT NULL,
             source_file_sha256 TEXT NOT NULL
         );
-        CREATE INDEX documents_language_split_selection
-            ON documents(language, split, selection_key, document_id);
+        CREATE INDEX documents_language_train_selection
+            ON documents(language, train_selection_key, document_id);
+        CREATE INDEX documents_language_validation_selection
+            ON documents(language, split, validation_selection_key, document_id);
         CREATE TABLE selections (
             language TEXT NOT NULL,
             split TEXT NOT NULL,
@@ -450,6 +505,7 @@ def _index_input(
     *,
     processor: Any,
     sampling_seed: int,
+    validation_candidate_fraction: float,
 ) -> dict[str, Any]:
     digest = hashlib.sha256()
     documents = 0
@@ -476,21 +532,28 @@ def _index_input(
                 raise CorpusFinalizationError(
                     f"{input_spec.path}:{line_number}: invalid UTF-8 JSON"
                 ) from exc
-            document_id, source_file_sha256, multiplier = _validate_document(
+            (
+                document_id,
+                source_file_sha256,
+                multiplier,
+                train_multiplier,
+            ) = _validate_document(
                 row,
                 language=input_spec.language,
                 split=input_spec.split,
                 path=input_spec.path,
                 line_number=line_number,
+                sampling_seed=sampling_seed,
+                validation_candidate_fraction=validation_candidate_fraction,
             )
             token_count = len(_encode_document(processor, row["text"]))
-            selection_namespace = (
-                TRAIN_SELECTION_NAMESPACE
-                if input_spec.split == "train"
-                else VALIDATION_SELECTION_NAMESPACE
-            )
-            selection_key = hashlib.sha256(
-                f"{int(sampling_seed)}\0{selection_namespace}\0{document_id}".encode(
+            train_selection_key = hashlib.sha256(
+                f"{int(sampling_seed)}\0{TRAIN_SELECTION_NAMESPACE}\0{document_id}".encode(
+                    "utf-8"
+                )
+            ).hexdigest()
+            validation_selection_key = hashlib.sha256(
+                f"{int(sampling_seed)}\0{VALIDATION_SELECTION_NAMESPACE}\0{document_id}".encode(
                     "utf-8"
                 )
             ).hexdigest()
@@ -498,13 +561,15 @@ def _index_input(
                 connection.execute(
                     """
                     INSERT INTO documents(
-                        document_id, selection_key, language, split, input_path, byte_offset,
-                        byte_length, token_count, multiplier, source_file_sha256
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        document_id, train_selection_key, validation_selection_key,
+                        language, split, input_path, byte_offset, byte_length,
+                        token_count, multiplier, train_multiplier, source_file_sha256
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         document_id,
-                        selection_key,
+                        train_selection_key,
+                        validation_selection_key,
                         input_spec.language,
                         input_spec.split,
                         str(input_spec.path),
@@ -512,6 +577,7 @@ def _index_input(
                         len(raw_line),
                         token_count,
                         multiplier,
+                        train_multiplier,
                         source_file_sha256,
                     ),
                 )
@@ -558,22 +624,56 @@ def _select_documents(
 ) -> SelectionSummary:
     if target_tokens <= 0:
         raise CorpusFinalizationError(f"{language}/{split}: target_tokens must be positive")
-    rows = connection.execute(
-        """
-        SELECT document_id, token_count, multiplier
-        FROM documents
-        WHERE language = ? AND split = ?
-        ORDER BY selection_key ASC, document_id ASC
-        """,
-        (language, split),
-    )
+    if split == "validation_reserve":
+        rows = connection.execute(
+            """
+            SELECT document_id, token_count, 1 AS effective_multiplier
+            FROM documents
+            WHERE language = ? AND split = 'validation_reserve'
+            ORDER BY validation_selection_key ASC, document_id ASC
+            """,
+            (language,),
+        )
+    elif split == "train":
+        # Final validation is selected first.  Only candidate documents not
+        # present in that selection are eligible for deterministic train
+        # selection, using the multiplier preserved before tokenizer training.
+        rows = connection.execute(
+            """
+            SELECT
+                d.document_id,
+                d.token_count,
+                CASE
+                    WHEN d.split = 'validation_reserve' THEN d.train_multiplier
+                    ELSE d.multiplier
+                END AS effective_multiplier
+            FROM documents AS d
+            WHERE d.language = ?
+              AND (
+                    d.split = 'train'
+                    OR (
+                        d.split = 'validation_reserve'
+                        AND NOT EXISTS (
+                            SELECT 1
+                            FROM selections AS selected_validation
+                            WHERE selected_validation.document_id = d.document_id
+                              AND selected_validation.split = 'validation_reserve'
+                        )
+                    )
+              )
+            ORDER BY d.train_selection_key ASC, d.document_id ASC
+            """,
+            (language,),
+        )
+    else:
+        raise CorpusFinalizationError(f"unsupported final selection split: {split}")
     available_tokens = 0
     selected_tokens = 0
     selected_original_documents = 0
     emitted_documents = 0
     reached_target = False
     for document_id, token_count, multiplier in rows:
-        document_tokens = int(token_count) * (int(multiplier) if split == "train" else 1)
+        document_tokens = int(token_count) * int(multiplier)
         available_tokens += document_tokens
         if not reached_target:
             connection.execute(
@@ -585,7 +685,7 @@ def _select_documents(
             )
             selected_tokens += document_tokens
             selected_original_documents += 1
-            emitted_documents += int(multiplier) if split == "train" else 1
+            emitted_documents += int(multiplier)
             reached_target = selected_tokens >= target_tokens
     return SelectionSummary(
         target_tokens=target_tokens,
@@ -601,10 +701,17 @@ def _selection_rows(
     *,
     language: str,
     split: str,
-) -> Iterator[tuple[str, int, int, int]]:
+) -> Iterator[tuple[str, int, int, int, str, int, int]]:
     yield from connection.execute(
         """
-        SELECT d.input_path, d.byte_offset, d.byte_length, d.token_count
+        SELECT
+            d.input_path,
+            d.byte_offset,
+            d.byte_length,
+            d.token_count,
+            d.split,
+            d.multiplier,
+            d.train_multiplier
         FROM selections AS s
         JOIN documents AS d ON d.document_id = s.document_id
         WHERE s.language = ? AND s.split = ?
@@ -612,6 +719,110 @@ def _selection_rows(
         """,
         (language, split),
     )
+
+
+def _validation_candidate_audit(
+    connection: sqlite3.Connection,
+    *,
+    language: str,
+    validation_selection: SelectionSummary,
+) -> dict[str, Any]:
+    candidate = connection.execute(
+        """
+        SELECT
+            COUNT(*),
+            COALESCE(SUM(token_count), 0),
+            COALESCE(SUM(token_count * train_multiplier), 0),
+            COALESCE(SUM(train_multiplier), 0)
+        FROM documents
+        WHERE language = ? AND split = 'validation_reserve'
+        """,
+        (language,),
+    ).fetchone()
+    reclaimed = connection.execute(
+        """
+        SELECT
+            COUNT(*),
+            COALESCE(SUM(d.token_count), 0),
+            COALESCE(SUM(d.token_count * d.train_multiplier), 0),
+            COALESCE(SUM(d.train_multiplier), 0)
+        FROM documents AS d
+        WHERE d.language = ?
+          AND d.split = 'validation_reserve'
+          AND NOT EXISTS (
+                SELECT 1
+                FROM selections AS selected_validation
+                WHERE selected_validation.document_id = d.document_id
+                  AND selected_validation.split = 'validation_reserve'
+          )
+        """,
+        (language,),
+    ).fetchone()
+    selected_reclaimed = connection.execute(
+        """
+        SELECT
+            COUNT(*),
+            COALESCE(SUM(d.token_count), 0),
+            COALESCE(SUM(d.token_count * d.train_multiplier), 0),
+            COALESCE(SUM(d.train_multiplier), 0)
+        FROM selections AS selected_train
+        JOIN documents AS d ON d.document_id = selected_train.document_id
+        WHERE selected_train.language = ?
+          AND selected_train.split = 'train'
+          AND d.split = 'validation_reserve'
+        """,
+        (language,),
+    ).fetchone()
+    candidate_documents, candidate_tokens, candidate_train_tokens, candidate_train_copies = (
+        int(value) for value in candidate
+    )
+    reclaimed_documents, reclaimed_tokens, reclaimed_train_tokens, reclaimed_train_copies = (
+        int(value) for value in reclaimed
+    )
+    (
+        selected_reclaimed_documents,
+        selected_reclaimed_unique_tokens,
+        selected_reclaimed_train_tokens,
+        selected_reclaimed_train_copies,
+    ) = (int(value) for value in selected_reclaimed)
+    expected_reclaimed_documents = (
+        candidate_documents - validation_selection.selected_original_documents
+    )
+    if reclaimed_documents != expected_reclaimed_documents:
+        raise AssertionError(f"{language}: validation candidate document accounting drift")
+    if reclaimed_tokens != candidate_tokens - validation_selection.selected_tokens:
+        raise AssertionError(f"{language}: validation candidate token accounting drift")
+    return {
+        "status": (
+            "adequate"
+            if validation_selection.shortfall_tokens == 0
+            else "insufficient_candidate_tokens"
+        ),
+        "candidate_adequate": validation_selection.shortfall_tokens == 0,
+        "selection_precedes_train_selection": True,
+        "candidate_documents": candidate_documents,
+        "candidate_unique_tokens_including_eod": candidate_tokens,
+        "candidate_train_rehydrated_tokens_if_all_reclaimed": candidate_train_tokens,
+        "candidate_train_emitted_documents_if_all_reclaimed": candidate_train_copies,
+        "selected_validation_original_documents": (
+            validation_selection.selected_original_documents
+        ),
+        "selected_validation_tokens_including_eod": validation_selection.selected_tokens,
+        "unused_candidate_documents_reclassified_to_train": reclaimed_documents,
+        "unused_candidate_unique_tokens_reclassified_to_train": reclaimed_tokens,
+        "unused_candidate_rehydrated_tokens_available_to_train": reclaimed_train_tokens,
+        "unused_candidate_emitted_documents_available_to_train": reclaimed_train_copies,
+        "selected_reclaimed_train_original_documents": selected_reclaimed_documents,
+        "selected_reclaimed_train_unique_tokens_including_eod": (
+            selected_reclaimed_unique_tokens
+        ),
+        "selected_reclaimed_train_tokens_including_rehydration_and_eod": (
+            selected_reclaimed_train_tokens
+        ),
+        "selected_reclaimed_train_emitted_documents": selected_reclaimed_train_copies,
+        "preserved_train_multiplier_field": "lineage.train_rehydration_multiplier",
+        "selected_validation_rehydration_multiplier": 1,
+    }
 
 
 def _read_indexed_row(
@@ -658,11 +869,15 @@ def _write_selection(
     excluded_special_tokens = 0
     try:
         with output_path.open("w", encoding="utf-8", newline="\n") as output:
-            for input_path, byte_offset, byte_length, indexed_token_count in _selection_rows(
-                connection,
-                language=language,
-                split=split,
-            ):
+            for (
+                input_path,
+                byte_offset,
+                byte_length,
+                indexed_token_count,
+                source_split,
+                indexed_multiplier,
+                indexed_train_multiplier,
+            ) in _selection_rows(connection, language=language, split=split):
                 row = _read_indexed_row(
                     handles,
                     input_path=input_path,
@@ -672,8 +887,26 @@ def _write_selection(
                 token_ids = _encode_document(processor, row["text"])
                 if len(token_ids) != int(indexed_token_count):
                     raise AssertionError("deterministic token count changed between passes")
-                multiplier = int(row["lineage"]["rehydration_multiplier"])
-                copies = multiplier if split == "train" else 1
+                source_multiplier = int(row["lineage"]["rehydration_multiplier"])
+                if source_multiplier != int(indexed_multiplier):
+                    raise AssertionError("source multiplier changed between indexing and emission")
+                if source_split == "validation_reserve":
+                    preserved_train_multiplier = int(
+                        row["lineage"]["train_rehydration_multiplier"]
+                    )
+                    if preserved_train_multiplier != int(indexed_train_multiplier):
+                        raise AssertionError(
+                            "candidate train multiplier changed between indexing and emission"
+                        )
+                else:
+                    preserved_train_multiplier = source_multiplier
+                if split == "train":
+                    multiplier = preserved_train_multiplier
+                else:
+                    if source_split != "validation_reserve" or source_multiplier != 1:
+                        raise AssertionError("final validation contains a non-candidate document")
+                    multiplier = 1
+                copies = multiplier
                 original_document_id = row["document_id"]
                 unique_original_tokens += len(token_ids)
                 # The ATLAS/Tao unigram reference is defined on the unique
@@ -693,6 +926,14 @@ def _write_selection(
                         replica_index,
                     )
                     emitted_lineage = dict(row["lineage"])
+                    if split == "train" and source_split == "validation_reserve":
+                        emitted["artifact_role"] = "train"
+                        emitted_lineage["split"] = "train"
+                        emitted_lineage["rehydration_multiplier"] = multiplier
+                        emitted_lineage["validation_candidate_original_split"] = (
+                            "validation_reserve"
+                        )
+                        emitted_lineage["validation_candidate_reclaimed"] = True
                     emitted_lineage["rehydration_replica_index"] = replica_index
                     emitted["lineage"] = emitted_lineage
                     emitted["ab_v2_tokenization"] = {
@@ -798,6 +1039,7 @@ def finalize_corpus(
     sampling_plan_path: Path,
     output_dir: Path,
     max_train_shortfall_fraction: float = DEFAULT_MAX_TRAIN_SHORTFALL_FRACTION,
+    validation_target_fraction: float = DEFAULT_VALIDATION_FRACTION,
 ) -> dict[str, Any]:
     """Finalize a corpus release and return its manifest.
 
@@ -815,6 +1057,14 @@ def finalize_corpus(
     if not 0.0 <= float(max_train_shortfall_fraction) < 1.0:
         raise CorpusFinalizationError(
             "max_train_shortfall_fraction must be in the half-open interval [0, 1)"
+        )
+    if (
+        not math.isfinite(float(validation_target_fraction))
+        or float(validation_target_fraction) != DEFAULT_VALIDATION_FRACTION
+    ):
+        raise CorpusFinalizationError(
+            "validation_target_fraction must equal the frozen value "
+            f"{DEFAULT_VALIDATION_FRACTION}"
         )
     if output_dir.exists():
         raise CorpusFinalizationError(f"output directory already exists: {output_dir}")
@@ -864,6 +1114,20 @@ def finalize_corpus(
         payload=bootstrap,
         required_languages=required_languages,
     )
+    candidate_fractions = {
+        coverage.validation_candidate_fraction
+        for coverage in bootstrap_coverage.values()
+    }
+    if len(candidate_fractions) != 1:
+        raise CorpusFinalizationError(
+            "bootstrap languages do not share one validation candidate fraction"
+        )
+    validation_candidate_fraction = next(iter(candidate_fractions))
+    if validation_candidate_fraction <= float(validation_target_fraction):
+        raise CorpusFinalizationError(
+            "validation candidate fraction must be strictly larger than the final "
+            "validation target fraction"
+        )
     processor = _load_sentencepiece(tokenizer_model_path)
     special_ids = _special_token_ids(processor)
 
@@ -886,6 +1150,7 @@ def finalize_corpus(
                 input_spec,
                 processor=processor,
                 sampling_seed=sampling_seed,
+                validation_candidate_fraction=validation_candidate_fraction,
             )
             bootstrap_audit[input_spec.language][input_spec.split] = indexed
             indexed_tokens += int(indexed["unique_tokens_including_eod"])
@@ -937,14 +1202,14 @@ def finalize_corpus(
                     f"{language}: indexed documents disagree with bootstrap coverage"
                 )
             cap_proof_threshold = math.ceil(
-                validation_cap / DEFAULT_VALIDATION_FRACTION
+                validation_cap / float(validation_target_fraction)
             )
             validation_inventory_exact = coverage.complete_source_scan
             validation_cap_proven = unique_total_tokens >= cap_proof_threshold
             if validation_inventory_exact:
                 validation_target = validation_target_tokens(
                     unique_total_tokens,
-                    fraction=DEFAULT_VALIDATION_FRACTION,
+                    fraction=float(validation_target_fraction),
                     cap_tokens=validation_cap,
                 )
                 validation_inventory_basis = "complete_source_scan_exact_U"
@@ -957,23 +1222,42 @@ def finalize_corpus(
                 # expanded or the source is exhausted.
                 validation_target = validation_target_tokens(
                     unique_total_tokens,
-                    fraction=DEFAULT_VALIDATION_FRACTION,
+                    fraction=float(validation_target_fraction),
                     cap_tokens=validation_cap,
                 )
                 validation_inventory_basis = "insufficient_observed_U_provisional_only"
                 validation_inventory_blockers.append(language)
 
+            # Select the final validation panel before train so no selected
+            # candidate can be reclaimed into the model-training pool.
+            validation_selection = _select_documents(
+                connection,
+                language=language,
+                split="validation_reserve",
+                target_tokens=validation_target,
+            )
             train_selection = _select_documents(
                 connection,
                 language=language,
                 split="train",
                 target_tokens=train_target,
             )
-            validation_selection = _select_documents(
+            candidate_audit = _validation_candidate_audit(
                 connection,
                 language=language,
-                split="validation_reserve",
-                target_tokens=validation_target,
+                validation_selection=validation_selection,
+            )
+            candidate_audit.update(
+                {
+                    "declared_candidate_fraction": validation_candidate_fraction,
+                    "final_validation_target_fraction": float(
+                        validation_target_fraction
+                    ),
+                    "observed_candidate_token_fraction": (
+                        candidate_audit["candidate_unique_tokens_including_eod"]
+                        / unique_total_tokens
+                    ),
+                }
             )
 
             train_shortfall_fraction = (
@@ -1087,6 +1371,9 @@ def finalize_corpus(
                 {
                     "status": validation_status,
                     "target_rule": "min(20,000,000, floor(0.20 * exact_unique_language_tokens))",
+                    "target_fraction": float(validation_target_fraction),
+                    "candidate_fraction": validation_candidate_fraction,
+                    "candidate_adequate": candidate_audit["candidate_adequate"],
                     "inventory_basis": validation_inventory_basis,
                     "complete_source_scan": coverage.complete_source_scan,
                     "observed_unique_tokens_including_eod": unique_total_tokens,
@@ -1128,6 +1415,7 @@ def finalize_corpus(
                     "report_path": str(coverage.report_path),
                     "report_payload_sha256": coverage.report_payload_sha256,
                 },
+                "validation_candidate_reserve": candidate_audit,
                 "bootstrap": bootstrap_audit[language],
                 "train": train_payload,
                 "validation": validation_payload,
@@ -1185,6 +1473,17 @@ def finalize_corpus(
                     "validation_reserve_membership": "validation-reserve-v1",
                 },
                 "train_rehydration": "all_declared_replicas_are_atomic",
+                "validation_candidate_reserve": {
+                    "declared_fraction": validation_candidate_fraction,
+                    "final_target_fraction": float(validation_target_fraction),
+                    "selection_order": "final_validation_before_train",
+                    "unused_candidate_policy": (
+                        "reclassify_to_train_with_preserved_train_multiplier"
+                    ),
+                    "preserved_train_multiplier_field": (
+                        "lineage.train_rehydration_multiplier"
+                    ),
+                },
                 "validation_rehydration": "forbidden",
                 "train_validation_disjointness": {
                     "original_document_id_overlap": 0,
@@ -1260,6 +1559,11 @@ def main() -> int:
         type=float,
         default=DEFAULT_MAX_TRAIN_SHORTFALL_FRACTION,
     )
+    parser.add_argument(
+        "--validation-target-fraction",
+        type=float,
+        required=True,
+    )
     args = parser.parse_args()
     try:
         manifest = finalize_corpus(
@@ -1268,6 +1572,7 @@ def main() -> int:
             sampling_plan_path=Path(args.sampling_plan),
             output_dir=Path(args.output_dir),
             max_train_shortfall_fraction=float(args.max_train_shortfall_fraction),
+            validation_target_fraction=float(args.validation_target_fraction),
         )
     except CorpusFinalizationError as exc:
         parser.exit(1, f"[ERROR] {exc}\n")

@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import math
 import os
 import re
+import sqlite3
 import struct
 import tempfile
 from collections.abc import Mapping, Sequence
@@ -27,8 +29,10 @@ from multilingual_megatron.experiments.thesis.ab_v2_spec import (
     validate_ab_v2_spec,
 )
 from multilingual_megatron.pipeline.stages.sampling.fineweb_v2_policy import (
+    LanguageCalibration,
     POLICY_ID,
     alpha_probabilities,
+    assign_validation_reserve,
     canonical_json_sha256,
     largest_remainder_quotas,
     sha256_file,
@@ -61,6 +65,7 @@ EXPECTED_TOKENIZER_SENTENCES = 100_000_000
 EXPECTED_VOCAB_SIZE = 64_000
 EXPECTED_VALIDATION_CAP = 20_000_000
 EXPECTED_VALIDATION_FRACTION = 0.20
+EXPECTED_VALIDATION_CANDIDATE_FRACTION = 0.30
 EXPECTED_MEGATRON_DTYPE_CODE = 8  # uint16; optimal for a 64,000-piece tokenizer.
 _INDEX_HEADER = b"MMIDIDX\x00\x00"
 _DTYPE_SIZES = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 8, 7: 4, 8: 2}
@@ -434,6 +439,82 @@ def _recount_tokenizer_bootstrap_slots(
     }
 
 
+def _audit_bootstrap_split_rows(
+    *,
+    path: Path,
+    language: str,
+    split: str,
+    candidate_fraction: float,
+) -> dict[str, int]:
+    """Independently verify the deterministic candidate/train row contract."""
+
+    if split not in {"train", "validation_reserve"}:
+        raise AssertionError(f"unsupported bootstrap split audit: {split}")
+    documents = 0
+    train_multiplier_total = 0
+    with path.open("r", encoding="utf-8", errors="strict") as handle:
+        for line_number, line in enumerate(handle, start=1):
+            where = f"{path}:{line_number}"
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ReleaseAuditError(f"invalid JSON in bootstrap split row: {where}") from exc
+            _require(isinstance(row, dict), f"bootstrap split row is not an object: {where}")
+            document_id = row.get("document_id")
+            lineage = row.get("lineage")
+            _require(
+                isinstance(document_id, str) and bool(document_id),
+                f"bootstrap split row lacks document_id: {where}",
+            )
+            _require(
+                row.get("language") == language and isinstance(lineage, dict),
+                f"bootstrap split row language/lineage mismatch: {where}",
+            )
+            _require(
+                row.get("artifact_role") == split and lineage.get("split") == split,
+                f"bootstrap split row role mismatch: {where}",
+            )
+            multiplier = lineage.get("rehydration_multiplier")
+            train_multiplier = lineage.get("train_rehydration_multiplier")
+            _require(
+                isinstance(multiplier, int)
+                and not isinstance(multiplier, bool)
+                and multiplier >= 1,
+                f"bootstrap row has invalid rehydration multiplier: {where}",
+            )
+            _require(
+                isinstance(train_multiplier, int)
+                and not isinstance(train_multiplier, bool)
+                and train_multiplier >= 1,
+                f"bootstrap row lacks a positive preserved train multiplier: {where}",
+            )
+            expected_candidate = assign_validation_reserve(
+                document_id=document_id,
+                seed=EXPECTED_DATA_SEED,
+                validation_fraction=candidate_fraction,
+            )
+            _require(
+                expected_candidate == (split == "validation_reserve"),
+                f"bootstrap row violates seed-42 validation candidate membership: {where}",
+            )
+            if split == "validation_reserve":
+                _require(
+                    multiplier == 1,
+                    f"validation candidate row is rehydrated: {where}",
+                )
+            else:
+                _require(
+                    multiplier == train_multiplier,
+                    f"train row does not preserve its rehydration multiplier: {where}",
+                )
+            documents += 1
+            train_multiplier_total += train_multiplier
+    return {
+        "documents": documents,
+        "preserved_train_multiplier_total": train_multiplier_total,
+    }
+
+
 def _audit_bootstrap(
     *,
     root: Path,
@@ -540,6 +621,8 @@ def _audit_bootstrap(
     tokenizer_slot_quota_total = 0
     tokenizer_slot_actual_total = 0
     tokenizer_true_exhausted_languages: list[str] = []
+    candidate_documents_total = 0
+    candidate_train_multiplier_total = 0
     for language in languages:
         entry = entries[language]
         _require(
@@ -579,18 +662,42 @@ def _audit_bootstrap(
         )
         run_config = report.get("run_config")
         settings = run_config.get("settings") if isinstance(run_config, dict) else None
+        legacy_fraction = (
+            settings.get("validation_fraction") if isinstance(settings, dict) else None
+        )
+        candidate_fraction = (
+            settings.get("validation_candidate_fraction")
+            if isinstance(settings, dict)
+            else None
+        )
+        candidate_contract = (
+            run_config.get("validation_candidate_contract")
+            if isinstance(run_config, dict)
+            else None
+        )
         _require(
             isinstance(run_config, dict)
             and run_config.get("language") == language
             and isinstance(settings, dict)
             and settings.get("seed") == EXPECTED_DATA_SEED
-            and math.isclose(
-                float(settings.get("validation_fraction", -1)),
-                EXPECTED_VALIDATION_FRACTION,
-                rel_tol=0.0,
-                abs_tol=0.0,
-            ),
-            f"{label}/{language} seed/split contract mismatch",
+            and isinstance(legacy_fraction, (int, float))
+            and not isinstance(legacy_fraction, bool)
+            and isinstance(candidate_fraction, (int, float))
+            and not isinstance(candidate_fraction, bool)
+            and float(legacy_fraction) == EXPECTED_VALIDATION_CANDIDATE_FRACTION
+            and float(candidate_fraction) == EXPECTED_VALIDATION_CANDIDATE_FRACTION
+            and float(legacy_fraction) == float(candidate_fraction),
+            f"{label}/{language} seed/candidate-fraction contract mismatch",
+        )
+        _require(
+            candidate_contract
+            == {
+                "membership_namespace": "validation-reserve-v1",
+                "excluded_from_tokenizer_training": True,
+                "unused_candidates_return_to_model_training_selection_pool": True,
+                "preserved_train_rehydration_multiplier": True,
+            },
+            f"{label}/{language} validation candidate contract mismatch",
         )
         counts = report.get("counts")
         _require(
@@ -638,6 +745,27 @@ def _audit_bootstrap(
             retained_split_bytes += split_path.stat().st_size
             retained_split_hashes[language][split] = str(raw_output["sha256"])
             resolved_splits[split] = split_path
+        train_row_audit = _audit_bootstrap_split_rows(
+            path=resolved_splits["train.jsonl"],
+            language=language,
+            split="train",
+            candidate_fraction=float(candidate_fraction),
+        )
+        candidate_row_audit = _audit_bootstrap_split_rows(
+            path=resolved_splits["validation_reserve.jsonl"],
+            language=language,
+            split="validation_reserve",
+            candidate_fraction=float(candidate_fraction),
+        )
+        candidate_documents_total += candidate_row_audit["documents"]
+        candidate_train_multiplier_total += candidate_row_audit[
+            "preserved_train_multiplier_total"
+        ]
+        _require(
+            train_row_audit["preserved_train_multiplier_total"]
+            >= train_row_audit["documents"],
+            f"{label}/{language} train multiplier audit is invalid",
+        )
         targets = report.get("targets")
         _require(isinstance(targets, dict), f"{label}/{language} lacks target audit")
         if tokenizer_acquisition_plan is not None:
@@ -745,6 +873,14 @@ def _audit_bootstrap(
             retained_split_hashes
         ),
         "retained_split_files_hash_verified": True,
+        "validation_candidate_contract": {
+            "candidate_fraction": EXPECTED_VALIDATION_CANDIDATE_FRACTION,
+            "final_target_fraction": EXPECTED_VALIDATION_FRACTION,
+            "seed": EXPECTED_DATA_SEED,
+            "candidate_documents": candidate_documents_total,
+            "preserved_train_multiplier_total": candidate_train_multiplier_total,
+            "rows_independently_verified": True,
+        },
     }
     if tokenizer_acquisition_plan is not None:
         audit["tokenizer_sentence_slot_gate"] = {
@@ -1165,9 +1301,17 @@ def _audit_calibration(
         and audit.get("expected_language_count") == len(languages)
         and audit.get("observed_language_count") == len(languages)
         and audit.get("calibration_sample_seed") == EXPECTED_DATA_SEED
+        and audit.get("target_validation_fraction")
+        == EXPECTED_VALIDATION_FRACTION
         and audit.get("all_samples_unique_train_originals") is True
         and audit.get("coverage_complete") is True,
         "calibration audit contract mismatch",
+    )
+    language_audits = calibration.get("language_audits")
+    _require(
+        isinstance(language_audits, dict)
+        and set(language_audits) == set(languages),
+        "calibration per-language audit coverage mismatch",
     )
     for language, raw in raw_languages.items():
         _require(
@@ -1182,6 +1326,20 @@ def _audit_calibration(
                 abs_tol=0.0,
             ),
             f"invalid token calibration: {language}",
+        )
+        language_audit = language_audits.get(language)
+        _require(
+            isinstance(language_audit, dict)
+            and language_audit.get("validation_contract")
+            == {
+                "candidate_reserve_fraction": (
+                    EXPECTED_VALIDATION_CANDIDATE_FRACTION
+                ),
+                "target_token_fraction": EXPECTED_VALIDATION_FRACTION,
+                "unused_candidates_return_to_model_training_selection_pool": True,
+                "candidate_reserve_excluded_from_tokenizer_training": True,
+            },
+            f"invalid calibration validation contract: {language}",
         )
     return calibration, {
         "file_sha256": sha256_file(path),
@@ -1217,6 +1375,15 @@ def _audit_sampling_plan(
     _require(
         plan.get("validation_cap_tokens") == EXPECTED_VALIDATION_CAP,
         "sampling-plan validation cap mismatch",
+    )
+    _require(
+        plan.get("availability_contract")
+        == {
+            "validation_rule": "min(validation_cap_tokens, floor(validation_fraction * estimated_unique_tokens))",
+            "train_unique_rule": "estimated_unique_tokens - validation_target_tokens",
+            "candidate_reserve_affects_availability": False,
+        },
+        "sampling-plan cap-aware availability contract mismatch",
     )
     tiers = plan.get("tiers")
     _require(
@@ -1322,6 +1489,57 @@ def _audit_sampling_plan(
             raw.get("requested_max_tier_tokens") == maximum_quota[language],
             f"physical-pool max quota mismatch: {language}",
         )
+        raw_calibration = raw.get("calibration")
+        _require(
+            isinstance(raw_calibration, dict)
+            and raw_calibration.get("language") == language,
+            f"physical-pool calibration is missing: {language}",
+        )
+        try:
+            language_calibration = LanguageCalibration(**raw_calibration)
+            language_calibration.validate()
+        except (TypeError, ValueError) as exc:
+            raise ReleaseAuditError(
+                f"physical-pool calibration is invalid: {language}"
+            ) from exc
+        estimated_unique = language_calibration.estimated_unique_tokens
+        estimated_validation = (
+            language_calibration.estimated_validation_unique_tokens_for_cap(
+                EXPECTED_VALIDATION_CAP
+            )
+        )
+        estimated_train_unique = (
+            language_calibration.estimated_train_unique_tokens_for_cap(
+                EXPECTED_VALIDATION_CAP
+            )
+        )
+        estimated_train_rehydrated = (
+            language_calibration.estimated_train_rehydrated_tokens_for_cap(
+                EXPECTED_VALIDATION_CAP
+            )
+        )
+        estimated_train_documents = (
+            language_calibration.estimated_train_documents_for_cap(
+                EXPECTED_VALIDATION_CAP
+            )
+        )
+        _require(
+            raw.get("estimated_unique_tokens") == estimated_unique
+            and raw.get("estimated_validation_unique_tokens")
+            == estimated_validation
+            and raw.get("validation_target_tokens") == estimated_validation
+            and raw.get("estimated_train_unique_tokens") == estimated_train_unique
+            and raw.get("estimated_train_rehydrated_tokens")
+            == estimated_train_rehydrated
+            and raw.get("estimated_train_documents") == estimated_train_documents
+            and math.isclose(
+                float(raw.get("estimated_train_fraction", -1.0)),
+                estimated_train_unique / float(estimated_unique),
+                rel_tol=1e-15,
+                abs_tol=0.0,
+            ),
+            f"physical-pool cap-aware availability estimate mismatch: {language}",
+        )
         available = int(raw.get("estimated_train_rehydrated_tokens", 0))
         target = int(raw.get("physical_target_tokens", 0))
         _require(
@@ -1375,6 +1593,242 @@ def _verify_relative_artifact(
     return path
 
 
+def _create_original_id_index(path: Path) -> sqlite3.Connection:
+    """Create a bounded-memory, disk-backed split-disjointness index."""
+
+    connection = sqlite3.connect(path)
+    connection.executescript(
+        """
+        PRAGMA journal_mode = DELETE;
+        PRAGMA synchronous = OFF;
+        PRAGMA temp_store = FILE;
+        PRAGMA cache_size = -65536;
+        CREATE TABLE original_ids (
+            original_document_id TEXT PRIMARY KEY,
+            split TEXT NOT NULL CHECK(split IN ('train', 'validation'))
+        ) WITHOUT ROWID;
+        """
+    )
+    return connection
+
+
+def _register_original_id(
+    connection: sqlite3.Connection,
+    *,
+    original_document_id: str,
+    split: str,
+    label: str,
+) -> None:
+    """Fail on either a duplicate within one split or train/validation overlap."""
+
+    try:
+        connection.execute(
+            "INSERT INTO original_ids(original_document_id, split) VALUES (?, ?)",
+            (original_document_id, split),
+        )
+    except sqlite3.IntegrityError as exc:
+        previous = connection.execute(
+            "SELECT split FROM original_ids WHERE original_document_id = ?",
+            (original_document_id,),
+        ).fetchone()
+        previous_split = str(previous[0]) if previous is not None else "unknown"
+        if previous_split != split:
+            raise ReleaseAuditError(
+                "finalized train/validation original_document_id overlap: "
+                f"{original_document_id} ({previous_split} and {split})"
+            ) from exc
+        raise ReleaseAuditError(
+            f"{label} repeats original_document_id in non-atomic groups: "
+            f"{original_document_id}"
+        ) from exc
+
+
+def _audit_finalized_split_artifact(
+    *,
+    base: Path,
+    raw: Any,
+    label: str,
+    hash_cache: dict[Path, str],
+    language: str,
+    split: str,
+    tokenizer_sha256: str,
+    original_id_index: sqlite3.Connection,
+) -> tuple[Path, dict[str, int]]:
+    """Hash and independently recount a finalized split in one streaming pass."""
+
+    _require(split in {"train", "validation"}, f"unsupported finalized split: {split}")
+    _require(isinstance(raw, dict), f"{label} must be an artifact object")
+    path = _resolve_file(base, raw.get("path"), label=label)
+    expected_hash = _require_sha256(raw.get("sha256"), field=f"{label}.sha256")
+    expected_size = raw.get("size_bytes", raw.get("bytes"))
+    if expected_size is not None:
+        _require(path.stat().st_size == expected_size, f"{label} size mismatch")
+
+    digest = hashlib.sha256()
+    emitted_documents = 0
+    emitted_tokens = 0
+    selected_original_documents = 0
+    unique_original_tokens = 0
+    reclaimed_original_documents = 0
+    reclaimed_unique_tokens = 0
+    reclaimed_emitted_documents = 0
+    reclaimed_emitted_tokens = 0
+    current_original: str | None = None
+    current_multiplier = 0
+    current_token_count = 0
+    current_reclaimed = False
+    current_replicas = 0
+
+    def finish_group() -> None:
+        if current_original is None:
+            return
+        _require(
+            current_replicas == current_multiplier,
+            f"{label} has incomplete/non-atomic replicas for {current_original}",
+        )
+
+    with path.open("rb") as handle:
+        for line_number, raw_line in enumerate(handle, start=1):
+            digest.update(raw_line)
+            where = f"{path}:{line_number}"
+            try:
+                row = json.loads(raw_line.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ReleaseAuditError(f"invalid finalized split JSON: {where}") from exc
+            _require(isinstance(row, dict), f"finalized split row is not an object: {where}")
+            lineage = row.get("lineage")
+            tokenization = row.get("ab_v2_tokenization")
+            original = row.get("original_document_id")
+            _require(
+                row.get("language") == language
+                and isinstance(lineage, dict)
+                and isinstance(tokenization, dict)
+                and isinstance(original, str)
+                and bool(original),
+                f"finalized split row lineage/language mismatch: {where}",
+            )
+            multiplier = lineage.get("rehydration_multiplier")
+            train_multiplier = lineage.get("train_rehydration_multiplier")
+            replica_index = lineage.get("rehydration_replica_index")
+            token_count = tokenization.get("token_count_including_eod")
+            _require(
+                isinstance(multiplier, int)
+                and not isinstance(multiplier, bool)
+                and multiplier >= 1
+                and isinstance(train_multiplier, int)
+                and not isinstance(train_multiplier, bool)
+                and train_multiplier >= 1
+                and isinstance(replica_index, int)
+                and not isinstance(replica_index, bool)
+                and replica_index >= 0
+                and isinstance(token_count, int)
+                and not isinstance(token_count, bool)
+                and token_count > 0,
+                f"finalized split row multiplier/token metadata is invalid: {where}",
+            )
+            _require(
+                tokenization.get("append_eod") is True
+                and tokenization.get("tokenizer_model_sha256") == tokenizer_sha256,
+                f"finalized split row tokenizer identity mismatch: {where}",
+            )
+            is_candidate = assign_validation_reserve(
+                document_id=original,
+                seed=EXPECTED_DATA_SEED,
+                validation_fraction=EXPECTED_VALIDATION_CANDIDATE_FRACTION,
+            )
+            reclaimed = lineage.get("validation_candidate_reclaimed") is True
+            if split == "validation":
+                _require(
+                    is_candidate
+                    and not reclaimed
+                    and "validation_candidate_reclaimed" not in lineage
+                    and row.get("artifact_role") == "validation_reserve"
+                    and lineage.get("split") == "validation_reserve"
+                    and multiplier == 1
+                    and replica_index == 0,
+                    f"final validation row violates the candidate contract: {where}",
+                )
+            elif reclaimed:
+                _require(
+                    is_candidate
+                    and row.get("artifact_role") == "train"
+                    and lineage.get("split") == "train"
+                    and lineage.get("validation_candidate_original_split")
+                    == "validation_reserve"
+                    and multiplier == train_multiplier,
+                    f"reclaimed train row violates the candidate contract: {where}",
+                )
+            else:
+                _require(
+                    not is_candidate
+                    and "validation_candidate_reclaimed" not in lineage
+                    and "validation_candidate_original_split" not in lineage
+                    and row.get("artifact_role") == "train"
+                    and lineage.get("split") == "train"
+                    and multiplier == train_multiplier,
+                    f"ordinary train row violates candidate membership: {where}",
+                )
+
+            if original != current_original:
+                finish_group()
+                _register_original_id(
+                    original_id_index,
+                    original_document_id=original,
+                    split=split,
+                    label=label,
+                )
+                current_original = original
+                current_multiplier = multiplier
+                current_token_count = token_count
+                current_reclaimed = reclaimed
+                current_replicas = 0
+                selected_original_documents += 1
+                unique_original_tokens += token_count
+                if reclaimed:
+                    reclaimed_original_documents += 1
+                    reclaimed_unique_tokens += token_count
+            else:
+                _require(
+                    multiplier == current_multiplier
+                    and token_count == current_token_count
+                    and reclaimed == current_reclaimed,
+                    f"finalized split replica metadata drifted: {where}",
+                )
+            _require(
+                replica_index == current_replicas,
+                f"finalized split replica ordering drifted: {where}",
+            )
+            expected_document_id = (
+                original
+                if replica_index == 0
+                else f"{original}#rehydration-{replica_index:04d}"
+            )
+            _require(
+                row.get("document_id") == expected_document_id,
+                f"finalized split replica document ID drifted: {where}",
+            )
+            current_replicas += 1
+            emitted_documents += 1
+            emitted_tokens += token_count
+            if reclaimed:
+                reclaimed_emitted_documents += 1
+                reclaimed_emitted_tokens += token_count
+    finish_group()
+    observed_hash = digest.hexdigest()
+    _require(observed_hash == expected_hash, f"{label} hash mismatch")
+    hash_cache[path] = observed_hash
+    return path, {
+        "emitted_documents": emitted_documents,
+        "emitted_tokens": emitted_tokens,
+        "selected_original_documents": selected_original_documents,
+        "unique_original_tokens": unique_original_tokens,
+        "reclaimed_original_documents": reclaimed_original_documents,
+        "reclaimed_unique_tokens": reclaimed_unique_tokens,
+        "reclaimed_emitted_documents": reclaimed_emitted_documents,
+        "reclaimed_emitted_tokens": reclaimed_emitted_tokens,
+    }
+
+
 def _audit_corpus_release(
     *,
     release_dir: Path,
@@ -1407,6 +1861,23 @@ def _audit_corpus_release(
     _require(
         selection.get("max_train_shortfall_fraction") == 0.0,
         "corpus release permits a physical-pool shortfall",
+    )
+    _require(
+        selection.get("train_rehydration") == "all_declared_replicas_are_atomic"
+        and selection.get("validation_rehydration") == "forbidden"
+        and selection.get("validation_candidate_reserve")
+        == {
+            "declared_fraction": EXPECTED_VALIDATION_CANDIDATE_FRACTION,
+            "final_target_fraction": EXPECTED_VALIDATION_FRACTION,
+            "selection_order": "final_validation_before_train",
+            "unused_candidate_policy": (
+                "reclassify_to_train_with_preserved_train_multiplier"
+            ),
+            "preserved_train_multiplier_field": (
+                "lineage.train_rehydration_multiplier"
+            ),
+        },
+        "corpus validation candidate/reclamation contract mismatch",
     )
     _require(
         selection.get("sampling_seed") == EXPECTED_DATA_SEED
@@ -1461,6 +1932,7 @@ def _audit_corpus_release(
     )
     total_physical = 0
     total_validation = 0
+    total_original_ids = 0
     for language in languages:
         raw = raw_languages[language]
         _require(isinstance(raw, dict), f"invalid corpus entry: {language}")
@@ -1501,12 +1973,6 @@ def _audit_corpus_release(
         )
         _verify_relative_artifact(
             base=release_dir,
-            raw=train.get("output"),
-            label=f"corpus train {language}",
-            hash_cache=hash_cache,
-        )
-        _verify_relative_artifact(
-            base=release_dir,
             raw=train.get("unigram_counts"),
             label=f"corpus unigram {language}",
             hash_cache=hash_cache,
@@ -1522,6 +1988,13 @@ def _audit_corpus_release(
             and validation.get("target_rule")
             == "min(20,000,000, floor(0.20 * exact_unique_language_tokens))",
             f"validation target contract mismatch: {language}",
+        )
+        _require(
+            validation.get("target_fraction") == EXPECTED_VALIDATION_FRACTION
+            and validation.get("candidate_fraction")
+            == EXPECTED_VALIDATION_CANDIDATE_FRACTION
+            and validation.get("candidate_adequate") is True,
+            f"validation candidate/final fraction contract mismatch: {language}",
         )
         validation_target = int(validation.get("target_tokens", -1))
         if bool(validation.get("complete_source_scan")):
@@ -1548,11 +2021,158 @@ def _audit_corpus_release(
             == validation_selected - validation_target,
             f"validation whole-document accounting mismatch: {language}",
         )
-        _verify_relative_artifact(
-            base=release_dir,
-            raw=validation.get("output"),
-            label=f"corpus validation {language}",
-            hash_cache=hash_cache,
+        # Rebuild split membership independently from the finalized JSONL files.
+        # SQLite keeps the proof exact without retaining millions of document IDs
+        # in RAM.  Its primary key rejects duplicates within a split and any
+        # original ID that appears in both train and validation.
+        with tempfile.TemporaryDirectory(
+            prefix=f".fineweb-v2-split-audit-{language}-",
+            dir=release_dir.parent,
+        ) as temporary_index_dir:
+            original_id_index = _create_original_id_index(
+                Path(temporary_index_dir) / "original_ids.sqlite3"
+            )
+            try:
+                _train_path, train_recount = _audit_finalized_split_artifact(
+                    base=release_dir,
+                    raw=train.get("output"),
+                    label=f"corpus train {language}",
+                    hash_cache=hash_cache,
+                    language=language,
+                    split="train",
+                    tokenizer_sha256=tokenizer_hash,
+                    original_id_index=original_id_index,
+                )
+                _validation_path, validation_recount = (
+                    _audit_finalized_split_artifact(
+                        base=release_dir,
+                        raw=validation.get("output"),
+                        label=f"corpus validation {language}",
+                        hash_cache=hash_cache,
+                        language=language,
+                        split="validation",
+                        tokenizer_sha256=tokenizer_hash,
+                        original_id_index=original_id_index,
+                    )
+                )
+            finally:
+                original_id_index.close()
+        _require(
+            train_recount["emitted_tokens"] == selected
+            and train_recount["emitted_documents"] == train.get("emitted_documents")
+            and train_recount["selected_original_documents"]
+            == train.get("selected_original_documents"),
+            f"corpus train output recount mismatch: {language}",
+        )
+        _require(
+            validation_recount["emitted_tokens"] == validation_selected
+            and validation_recount["emitted_documents"]
+            == validation.get("emitted_documents")
+            and validation_recount["selected_original_documents"]
+            == validation.get("selected_original_documents"),
+            f"corpus validation output recount mismatch: {language}",
+        )
+        total_original_ids += int(train_recount["selected_original_documents"])
+        total_original_ids += int(validation_recount["selected_original_documents"])
+        candidate = raw.get("validation_candidate_reserve")
+        _require(
+            isinstance(candidate, dict)
+            and candidate.get("status") == "adequate"
+            and candidate.get("candidate_adequate") is True
+            and candidate.get("selection_precedes_train_selection") is True
+            and candidate.get("declared_candidate_fraction")
+            == EXPECTED_VALIDATION_CANDIDATE_FRACTION
+            and candidate.get("final_validation_target_fraction")
+            == EXPECTED_VALIDATION_FRACTION
+            and candidate.get("preserved_train_multiplier_field")
+            == "lineage.train_rehydration_multiplier"
+            and candidate.get("selected_validation_rehydration_multiplier") == 1,
+            f"validation candidate adequacy contract mismatch: {language}",
+        )
+        candidate_integer_fields = (
+            "candidate_documents",
+            "candidate_unique_tokens_including_eod",
+            "candidate_train_rehydrated_tokens_if_all_reclaimed",
+            "candidate_train_emitted_documents_if_all_reclaimed",
+            "selected_validation_original_documents",
+            "selected_validation_tokens_including_eod",
+            "unused_candidate_documents_reclassified_to_train",
+            "unused_candidate_unique_tokens_reclassified_to_train",
+            "unused_candidate_rehydrated_tokens_available_to_train",
+            "unused_candidate_emitted_documents_available_to_train",
+            "selected_reclaimed_train_original_documents",
+            "selected_reclaimed_train_unique_tokens_including_eod",
+            "selected_reclaimed_train_tokens_including_rehydration_and_eod",
+            "selected_reclaimed_train_emitted_documents",
+        )
+        _require(
+            all(
+                isinstance(candidate.get(field), int)
+                and not isinstance(candidate.get(field), bool)
+                and int(candidate[field]) >= 0
+                for field in candidate_integer_fields
+            ),
+            f"validation candidate accounting has invalid counters: {language}",
+        )
+        _require(
+            candidate["selected_validation_original_documents"]
+            == validation_recount["selected_original_documents"]
+            and candidate["selected_validation_tokens_including_eod"]
+            == validation_recount["emitted_tokens"]
+            and candidate["unused_candidate_documents_reclassified_to_train"]
+            == candidate["candidate_documents"]
+            - candidate["selected_validation_original_documents"]
+            and candidate["unused_candidate_unique_tokens_reclassified_to_train"]
+            == candidate["candidate_unique_tokens_including_eod"]
+            - candidate["selected_validation_tokens_including_eod"],
+            f"validation candidate selection/reclamation accounting mismatch: {language}",
+        )
+        _require(
+            candidate["selected_reclaimed_train_original_documents"]
+            == train_recount["reclaimed_original_documents"]
+            and candidate["selected_reclaimed_train_unique_tokens_including_eod"]
+            == train_recount["reclaimed_unique_tokens"]
+            and candidate[
+                "selected_reclaimed_train_tokens_including_rehydration_and_eod"
+            ]
+            == train_recount["reclaimed_emitted_tokens"]
+            and candidate["selected_reclaimed_train_emitted_documents"]
+            == train_recount["reclaimed_emitted_documents"],
+            f"selected reclaimed-train output accounting mismatch: {language}",
+        )
+        _require(
+            candidate["selected_reclaimed_train_original_documents"]
+            <= candidate["unused_candidate_documents_reclassified_to_train"]
+            and candidate["selected_reclaimed_train_unique_tokens_including_eod"]
+            <= candidate["unused_candidate_unique_tokens_reclassified_to_train"]
+            and candidate[
+                "selected_reclaimed_train_tokens_including_rehydration_and_eod"
+            ]
+            <= candidate["unused_candidate_rehydrated_tokens_available_to_train"]
+            and candidate["selected_reclaimed_train_emitted_documents"]
+            <= candidate["unused_candidate_emitted_documents_available_to_train"]
+            and candidate["candidate_train_rehydrated_tokens_if_all_reclaimed"]
+            >= candidate["unused_candidate_rehydrated_tokens_available_to_train"]
+            + candidate["selected_validation_tokens_including_eod"]
+            and candidate["candidate_train_emitted_documents_if_all_reclaimed"]
+            >= candidate["unused_candidate_emitted_documents_available_to_train"]
+            + candidate["selected_validation_original_documents"],
+            f"validation candidate availability accounting mismatch: {language}",
+        )
+        observed_unique = int(
+            raw.get("observed_unique_language_tokens_lower_bound_including_eod", 0)
+        )
+        _require(
+            observed_unique > 0
+            and isinstance(candidate.get("observed_candidate_token_fraction"), (int, float))
+            and not isinstance(candidate.get("observed_candidate_token_fraction"), bool)
+            and math.isclose(
+                float(candidate["observed_candidate_token_fraction"]),
+                candidate["candidate_unique_tokens_including_eod"] / observed_unique,
+                rel_tol=1e-15,
+                abs_tol=0.0,
+            ),
+            f"validation candidate observed fraction mismatch: {language}",
         )
         exposure = raw.get("exposure_pass_audit")
         _require(isinstance(exposure, dict), f"exposure-pass audit missing: {language}")
@@ -1623,6 +2243,10 @@ def _audit_corpus_release(
         "validation_tokens": total_validation,
         "exact_physical_targets": True,
         "split_overlap": 0,
+        "split_original_ids_indexed": total_original_ids,
+        "split_disjointness_proof": (
+            "independent_disk_backed_sqlite_primary_key_over_original_document_id"
+        ),
     }
 
 

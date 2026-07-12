@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import struct
 import tempfile
@@ -10,14 +11,17 @@ from multilingual_megatron.pipeline.stages.audit.fineweb_v2_release import (
     EXPECTED_TRAIN_TOKENS,
     ReleaseAuditError,
     _audit_bootstrap,
+    _audit_corpus_release,
     _audit_embedded_paths,
     _audit_materialized_inventory_selection,
     _audit_sampling_plan,
     _verify_prefix,
 )
 from multilingual_megatron.pipeline.stages.sampling.fineweb_v2_policy import (
+    assign_validation_reserve,
     canonical_json_sha256,
     sha256_file,
+    stable_document_id,
 )
 from multilingual_megatron.pipeline.stages.sampling.tools.build_fineweb_v2_sampling_plan import (
     build_plan_artifact,
@@ -36,6 +40,53 @@ def _write(path: Path, payload: object) -> None:
 
 
 class FineWebV2ReleaseAuditTest(unittest.TestCase):
+    def _bootstrap_row(
+        self,
+        *,
+        language: str,
+        split: str,
+        source_id: str,
+        text: str,
+        train_multiplier: int = 1,
+    ) -> dict:
+        expected_candidate = split == "validation_reserve"
+        for suffix in range(10_000):
+            candidate_source_id = f"{source_id}-{suffix}"
+            document_id = stable_document_id(
+                source_dataset="HuggingFaceFW/fineweb-2",
+                source_revision="fixture-revision",
+                subset=language,
+                source_id=candidate_source_id,
+                url=None,
+                text=text,
+            )
+            if assign_validation_reserve(
+                document_id=document_id,
+                seed=42,
+                validation_fraction=0.30,
+            ) == expected_candidate:
+                break
+        else:  # pragma: no cover
+            raise AssertionError("could not construct deterministic candidate fixture")
+        return {
+            "artifact_role": split,
+            "document_id": document_id,
+            "language": language,
+            "text": text,
+            "lineage": {
+                "source_dataset": "HuggingFaceFW/fineweb-2",
+                "source_revision": "fixture-revision",
+                "subset": language,
+                "source_id": candidate_source_id,
+                "url": None,
+                "split": split,
+                "rehydration_multiplier": (
+                    1 if split == "validation_reserve" else train_multiplier
+                ),
+                "train_rehydration_multiplier": train_multiplier,
+            },
+        }
+
     def _bootstrap_fixture(self, root: Path) -> tuple[Path, Path]:
         language = "eng_Latn"
         language_root = root / language
@@ -43,8 +94,34 @@ class FineWebV2ReleaseAuditTest(unittest.TestCase):
         validation_path = language_root / "validation_reserve.jsonl"
         calibration_path = language_root / "calibration.jsonl"
         train_path.parent.mkdir(parents=True)
-        train_path.write_text('{"text":"training"}\n', encoding="utf-8")
-        validation_path.write_text('{"text":"validation"}\n', encoding="utf-8")
+        train_path.write_text(
+            json.dumps(
+                self._bootstrap_row(
+                    language=language,
+                    split="train",
+                    source_id="training",
+                    text="training",
+                    train_multiplier=2,
+                ),
+                sort_keys=True,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        validation_path.write_text(
+            json.dumps(
+                self._bootstrap_row(
+                    language=language,
+                    split="validation_reserve",
+                    source_id="validation",
+                    text="validation",
+                    train_multiplier=3,
+                ),
+                sort_keys=True,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
         calibration_path.write_text('{"text":"calibration"}\n', encoding="utf-8")
         outputs = {
             "train.jsonl": {
@@ -70,7 +147,17 @@ class FineWebV2ReleaseAuditTest(unittest.TestCase):
             "acquisition_status": "targets_reached",
             "run_config": {
                 "language": language,
-                "settings": {"seed": 42, "validation_fraction": 0.2},
+                "settings": {
+                    "seed": 42,
+                    "validation_fraction": 0.30,
+                    "validation_candidate_fraction": 0.30,
+                },
+                "validation_candidate_contract": {
+                    "membership_namespace": "validation-reserve-v1",
+                    "excluded_from_tokenizer_training": True,
+                    "unused_candidates_return_to_model_training_selection_pool": True,
+                    "preserved_train_rehydration_multiplier": True,
+                },
             },
             "counts": {"train_validation_overlap": 0},
             "hashes": {
@@ -147,6 +234,9 @@ class FineWebV2ReleaseAuditTest(unittest.TestCase):
         manifest["languages"][language]["train"]["sha256"] = report["outputs"][
             "train.jsonl"
         ]["sha256"]
+        manifest["languages"][language]["validation_reserve"]["sha256"] = report[
+            "outputs"
+        ]["validation_reserve.jsonl"]["sha256"]
         manifest.pop("manifest_sha256", None)
         manifest["manifest_sha256"] = canonical_json_sha256(manifest)
         _write(root / "bootstrap_manifest.json", manifest)
@@ -160,21 +250,24 @@ class FineWebV2ReleaseAuditTest(unittest.TestCase):
 
     def _exact_slot_fixture(self, root: Path) -> tuple[Path, dict]:
         train_path, _ = self._bootstrap_fixture(root)
+        train_row = json.loads(train_path.read_text(encoding="utf-8"))
+        train_row.update(
+            {
+                "artifact_role": "train",
+                "language": "eng_Latn",
+                "text": "First sentence. Second sentence.",
+            }
+        )
+        train_row["lineage"].update(
+            {
+                "rehydration_multiplier": 2,
+                "train_rehydration_multiplier": 2,
+                "split": "train",
+                "subset": "eng_Latn",
+            }
+        )
         train_path.write_text(
-            json.dumps(
-                {
-                    "artifact_role": "train",
-                    "language": "eng_Latn",
-                    "lineage": {
-                        "rehydration_multiplier": 2,
-                        "split": "train",
-                        "subset": "eng_Latn",
-                    },
-                    "text": "First sentence. Second sentence.",
-                },
-                sort_keys=True,
-            )
-            + "\n",
+            json.dumps(train_row, sort_keys=True) + "\n",
             encoding="utf-8",
         )
         splitter = sentence_splitter_contract(max_chars=60_000)
@@ -278,6 +371,16 @@ class FineWebV2ReleaseAuditTest(unittest.TestCase):
             )
             self.assertTrue(audit["retained_split_files_hash_verified"])
             self.assertEqual(audit["retained_split_file_count"], 3)
+            self.assertEqual(
+                audit["validation_candidate_contract"]["candidate_fraction"], 0.30
+            )
+            self.assertEqual(
+                audit["validation_candidate_contract"]["final_target_fraction"],
+                0.20,
+            )
+            self.assertTrue(
+                audit["validation_candidate_contract"]["rows_independently_verified"]
+            )
 
             original = train_path.read_bytes()
             train_path.write_bytes(original + b"corrupt")
@@ -303,6 +406,98 @@ class FineWebV2ReleaseAuditTest(unittest.TestCase):
                     language_map_file_sha256="b" * 64,
                     rehydration_weights_sha256="c" * 64,
                 )
+
+    def test_bootstrap_audit_requires_explicit_candidate_fraction_and_legacy_agreement(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._bootstrap_fixture(root)
+            report = json.loads(
+                (root / "eng_Latn" / "bootstrap_report.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            manifest = json.loads(
+                (root / "bootstrap_manifest.json").read_text(encoding="utf-8")
+            )
+            summary = json.loads(
+                (root / "bootstrap_summary.json").read_text(encoding="utf-8")
+            )
+            report["run_config"]["settings"]["validation_fraction"] = 0.20
+            self._resign_bootstrap_fixture(
+                root, report=report, manifest=manifest, summary=summary
+            )
+            with self.assertRaisesRegex(ReleaseAuditError, "candidate-fraction"):
+                _audit_bootstrap(
+                    root=root,
+                    label="fixture",
+                    languages=["eng_Latn"],
+                    source_lock_sha256="a" * 64,
+                    language_map_file_sha256="b" * 64,
+                    rehydration_weights_sha256="c" * 64,
+                )
+
+    def test_bootstrap_audit_recounts_candidate_membership_and_multipliers(self) -> None:
+        mutations = {
+            "rehydrated": (
+                lambda row, _train: row["lineage"].__setitem__(
+                    "rehydration_multiplier", 2
+                ),
+                "candidate row is rehydrated",
+            ),
+            "missing preserved multiplier": (
+                lambda row, _train: row["lineage"].pop(
+                    "train_rehydration_multiplier"
+                ),
+                "positive preserved train multiplier",
+            ),
+            "wrong membership": (
+                lambda row, train: row.__setitem__(
+                    "document_id", train["document_id"]
+                ),
+                "seed-42 validation candidate membership",
+            ),
+        }
+        for name, (mutate, expected_error) in mutations.items():
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                train_path, validation_path = self._bootstrap_fixture(root)
+                train = json.loads(train_path.read_text(encoding="utf-8"))
+                candidate = json.loads(validation_path.read_text(encoding="utf-8"))
+                mutate(candidate, train)
+                validation_path.write_text(
+                    json.dumps(candidate, sort_keys=True) + "\n", encoding="utf-8"
+                )
+                report = json.loads(
+                    (root / "eng_Latn" / "bootstrap_report.json").read_text(
+                        encoding="utf-8"
+                    )
+                )
+                report["outputs"]["validation_reserve.jsonl"].update(
+                    {
+                        "sha256": sha256_file(validation_path),
+                        "bytes": validation_path.stat().st_size,
+                    }
+                )
+                manifest = json.loads(
+                    (root / "bootstrap_manifest.json").read_text(encoding="utf-8")
+                )
+                summary = json.loads(
+                    (root / "bootstrap_summary.json").read_text(encoding="utf-8")
+                )
+                self._resign_bootstrap_fixture(
+                    root, report=report, manifest=manifest, summary=summary
+                )
+                with self.assertRaisesRegex(ReleaseAuditError, expected_error):
+                    _audit_bootstrap(
+                        root=root,
+                        label="fixture",
+                        languages=["eng_Latn"],
+                        source_lock_sha256="a" * 64,
+                        language_map_file_sha256="b" * 64,
+                        rehydration_weights_sha256="c" * 64,
+                    )
 
     def test_tokenizer_bootstrap_audit_recounts_slots_and_gates_shortfall(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -565,6 +760,404 @@ class FineWebV2ReleaseAuditTest(unittest.TestCase):
                     source_manifest=fixture[6],
                     tokenizer_path=fixture[7],
                 )
+
+    def _resign_corpus_fixture(self, release_dir: Path, manifest: dict) -> None:
+        manifest.pop("manifest_sha256", None)
+        manifest["manifest_sha256"] = canonical_json_sha256(manifest)
+        manifest_path = release_dir / "corpus_manifest.json"
+        _write(manifest_path, manifest)
+        hash_manifest = {
+            "schema_version": 1,
+            "corpus_manifest_payload_sha256": manifest["manifest_sha256"],
+            "files": {"corpus_manifest.json": sha256_file(manifest_path)},
+        }
+        hash_manifest["hash_manifest_payload_sha256"] = canonical_json_sha256(
+            hash_manifest
+        )
+        _write(release_dir / "hash_manifest.json", hash_manifest)
+
+    def _corpus_candidate_fixture(self, root: Path) -> tuple:
+        language = "eng_Latn"
+        release_dir = root / "release"
+        release_dir.mkdir(parents=True)
+        tokenizer_path = root / "tokenizer.model"
+        tokenizer_path.write_bytes(b"frozen-tokenizer")
+        tokenizer_hash = sha256_file(tokenizer_path)
+        plan = {
+            "plan_sha256": "d" * 64,
+            "physical_pool": {language: {"physical_target_tokens": 4}},
+            "tiers": {
+                "K1": {
+                    "languages": [language],
+                    "target_exposure_tokens": {language: 8},
+                }
+            },
+        }
+        plan_path = root / "sampling_plan.json"
+        _write(plan_path, plan)
+        production_manifest = {"provenance": {"fixture": True}}
+        production_manifest_path = root / "production_manifest.json"
+        _write(production_manifest_path, production_manifest)
+
+        ordinary = self._bootstrap_row(
+            language=language,
+            split="train",
+            source_id="ordinary-train",
+            text="ordinary train",
+            train_multiplier=1,
+        )
+        selected_validation = self._bootstrap_row(
+            language=language,
+            split="validation_reserve",
+            source_id="selected-validation",
+            text="selected validation",
+            train_multiplier=1,
+        )
+        reclaimed = self._bootstrap_row(
+            language=language,
+            split="validation_reserve",
+            source_id="reclaimed-candidate",
+            text="reclaimed candidate",
+            train_multiplier=2,
+        )
+
+        def emitted(
+            source: dict, *, replica: int, token_count: int, reclaimed_row: bool
+        ) -> dict:
+            row = json.loads(json.dumps(source))
+            original = row["document_id"]
+            row["original_document_id"] = original
+            row["document_id"] = (
+                original
+                if replica == 0
+                else f"{original}#rehydration-{replica:04d}"
+            )
+            row["lineage"]["rehydration_replica_index"] = replica
+            if reclaimed_row:
+                row["artifact_role"] = "train"
+                row["lineage"].update(
+                    {
+                        "split": "train",
+                        "rehydration_multiplier": row["lineage"][
+                            "train_rehydration_multiplier"
+                        ],
+                        "validation_candidate_original_split": "validation_reserve",
+                        "validation_candidate_reclaimed": True,
+                    }
+                )
+            row["ab_v2_tokenization"] = {
+                "token_count_including_eod": token_count,
+                "tokenizer_model_sha256": tokenizer_hash,
+                "append_eod": True,
+            }
+            return row
+
+        train_rows = [
+            emitted(ordinary, replica=0, token_count=1, reclaimed_row=False),
+            emitted(reclaimed, replica=0, token_count=2, reclaimed_row=True),
+            emitted(reclaimed, replica=1, token_count=2, reclaimed_row=True),
+        ]
+        validation_rows = [
+            emitted(
+                selected_validation,
+                replica=0,
+                token_count=2,
+                reclaimed_row=False,
+            )
+        ]
+        train_path = release_dir / "train" / f"{language}.jsonl"
+        validation_path = release_dir / "validation" / f"{language}.jsonl"
+        train_path.parent.mkdir(parents=True)
+        validation_path.parent.mkdir(parents=True)
+        train_path.write_text(
+            "".join(json.dumps(row, sort_keys=True) + "\n" for row in train_rows),
+            encoding="utf-8",
+        )
+        validation_path.write_text(
+            "".join(
+                json.dumps(row, sort_keys=True) + "\n" for row in validation_rows
+            ),
+            encoding="utf-8",
+        )
+        unigram_path = release_dir / "unigram_counts" / f"{language}.json"
+        _write(unigram_path, {})
+
+        def artifact(path: Path) -> dict:
+            return {
+                "path": str(path.relative_to(release_dir)),
+                "sha256": sha256_file(path),
+                "size_bytes": path.stat().st_size,
+            }
+
+        candidate_audit = {
+            "status": "adequate",
+            "candidate_adequate": True,
+            "selection_precedes_train_selection": True,
+            "candidate_documents": 2,
+            "candidate_unique_tokens_including_eod": 4,
+            "candidate_train_rehydrated_tokens_if_all_reclaimed": 6,
+            "candidate_train_emitted_documents_if_all_reclaimed": 3,
+            "selected_validation_original_documents": 1,
+            "selected_validation_tokens_including_eod": 2,
+            "unused_candidate_documents_reclassified_to_train": 1,
+            "unused_candidate_unique_tokens_reclassified_to_train": 2,
+            "unused_candidate_rehydrated_tokens_available_to_train": 4,
+            "unused_candidate_emitted_documents_available_to_train": 2,
+            "selected_reclaimed_train_original_documents": 1,
+            "selected_reclaimed_train_unique_tokens_including_eod": 2,
+            "selected_reclaimed_train_tokens_including_rehydration_and_eod": 4,
+            "selected_reclaimed_train_emitted_documents": 2,
+            "preserved_train_multiplier_field": (
+                "lineage.train_rehydration_multiplier"
+            ),
+            "selected_validation_rehydration_multiplier": 1,
+            "declared_candidate_fraction": 0.30,
+            "final_validation_target_fraction": 0.20,
+            "observed_candidate_token_fraction": 0.4,
+        }
+        manifest = {
+            "schema_version": 1,
+            "release_id": "fineweb_ab_v2_finalized",
+            "release_status": "ready",
+            "ready": True,
+            "blocking_languages": {
+                "needs_incremental_source_docs": [],
+                "needs_incremental_validation_inventory": [],
+                "needs_incremental_validation_docs": [],
+            },
+            "selection_contract": {
+                "unit": "whole_original_document",
+                "sampling_seed": 42,
+                "priority": (
+                    "ascending_sha256(sampling_seed, split_namespace, "
+                    "original_document_id)"
+                ),
+                "selection_namespaces": {
+                    "train": "physical-train-document-selection-v1",
+                    "validation": "validation-panel-document-selection-v1",
+                    "validation_reserve_membership": "validation-reserve-v1",
+                },
+                "train_rehydration": "all_declared_replicas_are_atomic",
+                "validation_candidate_reserve": {
+                    "declared_fraction": 0.30,
+                    "final_target_fraction": 0.20,
+                    "selection_order": "final_validation_before_train",
+                    "unused_candidate_policy": (
+                        "reclassify_to_train_with_preserved_train_multiplier"
+                    ),
+                    "preserved_train_multiplier_field": (
+                        "lineage.train_rehydration_multiplier"
+                    ),
+                },
+                "validation_rehydration": "forbidden",
+                "train_validation_disjointness": {
+                    "original_document_id_overlap": 0
+                },
+                "max_train_shortfall_fraction": 0.0,
+            },
+            "inputs": {
+                "sampling_plan": {
+                    "file_sha256": sha256_file(plan_path),
+                    "payload_sha256": plan["plan_sha256"],
+                },
+                "bootstrap_manifest": {
+                    "sha256": sha256_file(production_manifest_path),
+                    "provenance": production_manifest["provenance"],
+                },
+                "tokenizer_model": {
+                    "sha256": tokenizer_hash,
+                    "vocabulary_size": 64_000,
+                },
+            },
+            "languages": {
+                language: {
+                    "exact_unique_language_tokens_including_eod": 10,
+                    "observed_unique_language_tokens_lower_bound_including_eod": 10,
+                    "source_coverage": {"complete_source_scan": True},
+                    "bootstrap": {"train": {}, "validation_reserve": {}},
+                    "validation_candidate_reserve": candidate_audit,
+                    "train": {
+                        "status": "ready",
+                        "target_tokens": 4,
+                        "available_tokens": 5,
+                        "selected_tokens": 5,
+                        "selected_original_documents": 2,
+                        "emitted_documents": 3,
+                        "shortfall_tokens": 0,
+                        "overshoot_tokens": 1,
+                        "shortfall_fraction": 0.0,
+                        "max_allowed_shortfall_fraction": 0.0,
+                        "output": artifact(train_path),
+                        "unigram_counts": artifact(unigram_path),
+                    },
+                    "validation": {
+                        "status": "ready",
+                        "target_tokens": 2,
+                        "available_tokens": 4,
+                        "selected_tokens": 2,
+                        "selected_original_documents": 1,
+                        "emitted_documents": 1,
+                        "shortfall_tokens": 0,
+                        "overshoot_tokens": 0,
+                        "target_rule": (
+                            "min(20,000,000, floor(0.20 * "
+                            "exact_unique_language_tokens))"
+                        ),
+                        "target_fraction": 0.20,
+                        "candidate_fraction": 0.30,
+                        "candidate_adequate": True,
+                        "quota_exact": True,
+                        "never_rehydrated": True,
+                        "complete_source_scan": True,
+                        "output": artifact(validation_path),
+                    },
+                    "exposure_pass_audit": {
+                        "K1": {
+                            "target_exposure_tokens": 8,
+                            "physical_train_tokens": 5,
+                            "effective_passes": 1.6,
+                            "full_passes": 1,
+                            "partial_pass_tokens": 3,
+                        }
+                    },
+                }
+            },
+        }
+        self._resign_corpus_fixture(release_dir, manifest)
+        return (
+            release_dir,
+            plan_path,
+            plan,
+            production_manifest_path,
+            production_manifest,
+            tokenizer_path,
+            manifest,
+        )
+
+    def test_corpus_audit_proves_candidate_reclamation_and_rejects_drift(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = self._corpus_candidate_fixture(Path(tmp))
+
+            def audit() -> dict:
+                _manifest, result = _audit_corpus_release(
+                    release_dir=fixture[0],
+                    languages=["eng_Latn"],
+                    plan_path=fixture[1],
+                    plan=fixture[2],
+                    production_manifest_path=fixture[3],
+                    production_manifest=fixture[4],
+                    tokenizer_path=fixture[5],
+                    hash_cache={},
+                )
+                return result
+
+            result = audit()
+            self.assertTrue(result["exact_physical_targets"])
+            self.assertEqual(result["split_overlap"], 0)
+            self.assertEqual(result["split_original_ids_indexed"], 3)
+            self.assertEqual(
+                result["split_disjointness_proof"],
+                "independent_disk_backed_sqlite_primary_key_over_original_document_id",
+            )
+            self.assertEqual(
+                list(fixture[0].parent.glob(".fineweb-v2-split-audit-*")), []
+            )
+            manifest = fixture[6]
+            candidate = manifest["languages"]["eng_Latn"][
+                "validation_candidate_reserve"
+            ]
+            candidate[
+                "selected_reclaimed_train_tokens_including_rehydration_and_eod"
+            ] += 1
+            self._resign_corpus_fixture(fixture[0], manifest)
+            with self.assertRaisesRegex(
+                ReleaseAuditError, "selected reclaimed-train output accounting"
+            ):
+                audit()
+
+    def test_corpus_audit_independently_rejects_original_id_overlap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = self._corpus_candidate_fixture(Path(tmp))
+            release_dir = fixture[0]
+            manifest = fixture[6]
+            language = "eng_Latn"
+            train_path = release_dir / "train" / f"{language}.jsonl"
+            validation_path = release_dir / "validation" / f"{language}.jsonl"
+            train_rows = [
+                json.loads(line)
+                for line in train_path.read_text(encoding="utf-8").splitlines()
+            ]
+
+            # Replace the selected validation document with the exact original
+            # candidate already reclaimed into train.  All aggregate counters
+            # remain plausible, so only an independent ID-set proof catches it.
+            overlapping_validation = json.loads(json.dumps(train_rows[1]))
+            original = overlapping_validation["original_document_id"]
+            overlapping_validation["artifact_role"] = "validation_reserve"
+            overlapping_validation["document_id"] = original
+            lineage = overlapping_validation["lineage"]
+            lineage["split"] = "validation_reserve"
+            lineage["rehydration_multiplier"] = 1
+            lineage["rehydration_replica_index"] = 0
+            lineage.pop("validation_candidate_original_split", None)
+            lineage.pop("validation_candidate_reclaimed", None)
+            validation_path.write_text(
+                json.dumps(overlapping_validation, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+            output = manifest["languages"][language]["validation"]["output"]
+            output["sha256"] = sha256_file(validation_path)
+            output["size_bytes"] = validation_path.stat().st_size
+            self._resign_corpus_fixture(release_dir, manifest)
+
+            with self.assertRaisesRegex(
+                ReleaseAuditError,
+                "train/validation original_document_id overlap",
+            ):
+                _audit_corpus_release(
+                    release_dir=fixture[0],
+                    languages=[language],
+                    plan_path=fixture[1],
+                    plan=fixture[2],
+                    production_manifest_path=fixture[3],
+                    production_manifest=fixture[4],
+                    tokenizer_path=fixture[5],
+                    hash_cache={},
+                )
+            self.assertEqual(
+                list(release_dir.parent.glob(".fineweb-v2-split-audit-*")), []
+            )
+
+    def test_corpus_audit_rejects_candidate_contract_or_inadequacy(self) -> None:
+        for mutation, expected in (
+            (
+                lambda manifest: manifest["selection_contract"][
+                    "validation_candidate_reserve"
+                ].__setitem__("declared_fraction", 0.20),
+                "candidate/reclamation contract",
+            ),
+            (
+                lambda manifest: manifest["languages"]["eng_Latn"][
+                    "validation_candidate_reserve"
+                ].__setitem__("candidate_adequate", False),
+                "candidate adequacy contract",
+            ),
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                fixture = self._corpus_candidate_fixture(Path(tmp))
+                mutation(fixture[6])
+                self._resign_corpus_fixture(fixture[0], fixture[6])
+                with self.assertRaisesRegex(ReleaseAuditError, expected):
+                    _audit_corpus_release(
+                        release_dir=fixture[0],
+                        languages=["eng_Latn"],
+                        plan_path=fixture[1],
+                        plan=fixture[2],
+                        production_manifest_path=fixture[3],
+                        production_manifest=fixture[4],
+                        tokenizer_path=fixture[5],
+                        hash_cache={},
+                    )
 
     def test_prefix_audit_requires_uint16_and_exact_counts_and_hashes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

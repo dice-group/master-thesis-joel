@@ -158,6 +158,50 @@ class FineWebV2DataPolicyTest(unittest.TestCase):
             tier["availability_tokens"]["b_Latn"],
         )
 
+    def test_train_availability_uses_the_capped_validation_rule(self) -> None:
+        low = LanguageCalibration(
+            language="low_Latn",
+            available_utf8_bytes=400,
+            available_documents=100,
+            calibration_utf8_bytes=100,
+            calibration_tokens=100,
+            calibration_documents=10,
+            calibration_rehydrated_tokens=100,
+        )
+        high = LanguageCalibration(
+            language="high_Latn",
+            available_utf8_bytes=2_000,
+            available_documents=100,
+            calibration_utf8_bytes=100,
+            calibration_tokens=100,
+            calibration_documents=10,
+            calibration_rehydrated_tokens=100,
+        )
+        plan = build_nested_sampling_plan(
+            calibrations={"low_Latn": low, "high_Latn": high},
+            language_sets={2: ["low_Latn", "high_Latn"]},
+            train_tokens_per_set=10_000,
+            validation_cap_tokens=100,
+        )
+
+        low_pool = plan["physical_pool"]["low_Latn"]
+        high_pool = plan["physical_pool"]["high_Latn"]
+        self.assertEqual(low_pool["estimated_validation_unique_tokens"], 80)
+        self.assertEqual(low_pool["estimated_train_unique_tokens"], 320)
+        self.assertEqual(low_pool["estimated_train_fraction"], 0.8)
+        self.assertEqual(high_pool["estimated_validation_unique_tokens"], 100)
+        self.assertEqual(high_pool["estimated_train_unique_tokens"], 1_900)
+        self.assertEqual(high_pool["estimated_train_fraction"], 0.95)
+        self.assertEqual(
+            high_pool["estimated_train_unique_tokens"]
+            + high_pool["estimated_validation_unique_tokens"],
+            high_pool["estimated_unique_tokens"],
+        )
+        self.assertEqual(
+            plan["availability_contract"]["train_unique_rule"],
+            "estimated_unique_tokens - validation_target_tokens",
+        )
+
     def test_source_materialization_is_hash_verified_and_idempotent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

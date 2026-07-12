@@ -142,15 +142,49 @@ class LanguageCalibration:
 
     @property
     def estimated_train_unique_tokens(self) -> int:
-        return max(1, round(self.estimated_unique_tokens * (1.0 - self.validation_fraction)))
+        return self.estimated_train_unique_tokens_for_cap(
+            DEFAULT_VALIDATION_CAP_TOKENS
+        )
 
     @property
     def estimated_validation_unique_tokens(self) -> int:
-        return max(1, self.estimated_unique_tokens - self.estimated_train_unique_tokens)
+        return self.estimated_validation_unique_tokens_for_cap(
+            DEFAULT_VALIDATION_CAP_TOKENS
+        )
 
     @property
     def estimated_train_documents(self) -> int:
-        return max(1, math.floor(self.available_documents * (1.0 - self.validation_fraction)))
+        return self.estimated_train_documents_for_cap(DEFAULT_VALIDATION_CAP_TOKENS)
+
+    def estimated_validation_unique_tokens_for_cap(self, cap_tokens: int) -> int:
+        return validation_target_tokens(
+            self.estimated_unique_tokens,
+            fraction=self.validation_fraction,
+            cap_tokens=cap_tokens,
+        )
+
+    def estimated_train_unique_tokens_for_cap(self, cap_tokens: int) -> int:
+        validation_tokens = self.estimated_validation_unique_tokens_for_cap(cap_tokens)
+        train_tokens = self.estimated_unique_tokens - validation_tokens
+        if train_tokens <= 0:
+            raise ValueError(
+                f"{self.language}: validation estimate leaves no training tokens"
+            )
+        return train_tokens
+
+    def estimated_train_fraction_for_cap(self, cap_tokens: int) -> float:
+        return self.estimated_train_unique_tokens_for_cap(cap_tokens) / float(
+            self.estimated_unique_tokens
+        )
+
+    def estimated_train_documents_for_cap(self, cap_tokens: int) -> int:
+        return max(
+            1,
+            math.floor(
+                self.available_documents
+                * self.estimated_train_fraction_for_cap(cap_tokens)
+            ),
+        )
 
     @property
     def rehydration_token_multiplier(self) -> float:
@@ -168,9 +202,17 @@ class LanguageCalibration:
         whereas training exposure sees the released rehydration replicas.
         """
 
+        return self.estimated_train_rehydrated_tokens_for_cap(
+            DEFAULT_VALIDATION_CAP_TOKENS
+        )
+
+    def estimated_train_rehydrated_tokens_for_cap(self, cap_tokens: int) -> int:
         return max(
             1,
-            round(self.estimated_train_unique_tokens * self.rehydration_token_multiplier),
+            round(
+                self.estimated_train_unique_tokens_for_cap(cap_tokens)
+                * self.rehydration_token_multiplier
+            ),
         )
 
     @property
@@ -259,6 +301,8 @@ def build_nested_sampling_plan(
 
     if int(train_tokens_per_set) <= 0:
         raise ValueError("train_tokens_per_set must be positive")
+    if int(validation_cap_tokens) <= 0:
+        raise ValueError("validation_cap_tokens must be positive")
     if not isinstance(sampling_seed, int) or isinstance(sampling_seed, bool):
         raise ValueError("sampling_seed must be an integer")
     if not language_sets:
@@ -278,6 +322,35 @@ def build_nested_sampling_plan(
     if missing:
         raise ValueError("missing tokenizer calibrations: " + ", ".join(missing))
 
+    estimated_unique = {
+        language: calibrations[language].estimated_unique_tokens
+        for language in required_languages
+    }
+    estimated_validation = {
+        language: calibrations[language].estimated_validation_unique_tokens_for_cap(
+            validation_cap_tokens
+        )
+        for language in required_languages
+    }
+    estimated_train_unique = {
+        language: calibrations[language].estimated_train_unique_tokens_for_cap(
+            validation_cap_tokens
+        )
+        for language in required_languages
+    }
+    estimated_train_rehydrated = {
+        language: calibrations[language].estimated_train_rehydrated_tokens_for_cap(
+            validation_cap_tokens
+        )
+        for language in required_languages
+    }
+    estimated_train_documents = {
+        language: calibrations[language].estimated_train_documents_for_cap(
+            validation_cap_tokens
+        )
+        for language in required_languages
+    }
+
     tiers: dict[str, Any] = {}
     maximum_quota = {language: 0 for language in required_languages}
     for k in ordered_k:
@@ -285,7 +358,7 @@ def build_nested_sampling_plan(
         # FineWeb2 rehydration is applied before the language-level alpha
         # mixture, so n_l is the post-split, post-rehydration token mass.
         availability = {
-            language: calibrations[language].estimated_train_rehydrated_tokens
+            language: estimated_train_rehydrated[language]
             for language in languages
         }
         probabilities = alpha_probabilities(availability, alpha=alpha)
@@ -307,28 +380,29 @@ def build_nested_sampling_plan(
     for language in sorted(required_languages):
         calibration = calibrations[language]
         requested = int(maximum_quota[language])
-        available_unique = int(calibration.estimated_train_unique_tokens)
-        available_rehydrated = int(calibration.estimated_train_rehydrated_tokens)
+        available_unique = int(estimated_train_unique[language])
+        available_rehydrated = int(estimated_train_rehydrated[language])
         physical_target = min(requested, available_rehydrated)
         source_documents = min(
-            int(calibration.estimated_train_documents),
+            int(estimated_train_documents[language]),
             max(1, math.ceil(physical_target / calibration.rehydrated_tokens_per_source_document)),
         )
         physical[language] = {
             "requested_max_tier_tokens": requested,
+            "estimated_unique_tokens": int(estimated_unique[language]),
+            "estimated_validation_unique_tokens": int(estimated_validation[language]),
             "estimated_train_unique_tokens": available_unique,
             "estimated_train_rehydrated_tokens": available_rehydrated,
-            "estimated_train_documents": calibration.estimated_train_documents,
+            "estimated_train_fraction": (
+                available_unique / float(estimated_unique[language])
+            ),
+            "estimated_train_documents": int(estimated_train_documents[language]),
             "rehydration_token_multiplier": calibration.rehydration_token_multiplier,
             "physical_target_tokens": physical_target,
             "planned_source_documents": source_documents,
             "training_repeat_required": requested > physical_target,
             "estimated_passes_at_max_quota": requested / physical_target,
-            "validation_target_tokens": validation_target_tokens(
-                calibration.estimated_unique_tokens,
-                fraction=calibration.validation_fraction,
-                cap_tokens=validation_cap_tokens,
-            ),
+            "validation_target_tokens": int(estimated_validation[language]),
             "calibration": asdict(calibration),
         }
 
@@ -339,6 +413,11 @@ def build_nested_sampling_plan(
         "alpha": float(alpha),
         "train_tokens_per_set": int(train_tokens_per_set),
         "validation_cap_tokens": int(validation_cap_tokens),
+        "availability_contract": {
+            "validation_rule": "min(validation_cap_tokens, floor(validation_fraction * estimated_unique_tokens))",
+            "train_unique_rule": "estimated_unique_tokens - validation_target_tokens",
+            "candidate_reserve_affects_availability": False,
+        },
         "tiers": tiers,
         "physical_pool": physical,
     }

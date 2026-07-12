@@ -117,12 +117,13 @@
     "language_sampling": {
       "distribution": "p_l proportional to n_l^alpha",
       "alpha": 0.3,
-      "availability_unit": "estimated post-reserve rehydration-weighted tokenizer token exposure",
+      "availability_unit": "estimated post-final-validation rehydration-weighted tokenizer token exposure",
       "availability_estimator": {
         "method": "per-language tokenizer-fertility sample scaled by frozen full UTF-8 inventory",
         "calibration_documents_per_language": 1000,
         "seed": 42,
-        "validation_reserve_fraction": 0.2,
+        "final_validation_rule": "min(20,000,000 tokens, 20% of estimated unique language tokens)",
+        "estimated_train_token_rule": "estimated unique tokens minus the capped final-validation estimate",
         "rehydration_multiplier": "token-weighted mean over the calibration sample",
         "english_byte_inventory_exception": "reported words times the frozen calibration bytes-per-word ratio"
       },
@@ -184,6 +185,10 @@
   },
   "validation_policy": {
     "split_before_tokenizer_and_training_sampling": true,
+    "pre_tokenizer_candidate_reserve_fraction": 0.3,
+    "candidate_reserve_rule": "withhold a deterministic seed-42 whole-document superset before tokenizer training; after the final tokenizer exists, select the exact target panel and return every unused candidate to the model-training selection pool with its pinned rehydration multiplier",
+    "candidate_adequacy_gate": "fail before H100 work if the candidate pool cannot reach the exact final-token target for any language",
+    "final_validation_token_fraction": 0.2,
     "draw_unit": "whole document",
     "per_language_target": "min(20,000,000 tokens, 20% of unique post-filter language tokens)",
     "primary_metric": "per-language ATLAS/Tao unigram-normalized loss",
@@ -276,6 +281,7 @@
       "required full-state checkpoint is missing or corrupt",
       "loss or gradient is non-finite",
       "any required per-language evaluation is missing",
+      "the pre-tokenizer validation candidate pool cannot realize the exact final-token target",
       "any token is dropped by MoE routing",
       "configuration or artifact hashes differ from the frozen plan"
     ],

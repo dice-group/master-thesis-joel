@@ -716,6 +716,25 @@ class FineWebV2BootstrapTest(unittest.TestCase):
             self.assertTrue(
                 all(row["lineage"]["rehydration_multiplier"] == 1 for row in validation)
             )
+            self.assertTrue(
+                all(
+                    row["lineage"]["train_rehydration_multiplier"] >= 1
+                    for row in validation
+                )
+            )
+            self.assertTrue(
+                all(
+                    row["lineage"]["train_rehydration_multiplier"]
+                    == row["lineage"]["rehydration_multiplier"]
+                    for row in _read_jsonl(first_dir / "train.jsonl")
+                )
+            )
+            self.assertEqual(
+                reports[0]["run_config"]["settings"][
+                    "validation_candidate_fraction"
+                ],
+                0.20,
+            )
 
     def test_existing_output_requires_exact_config_and_output_hashes(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -842,7 +861,7 @@ class FineWebV2BootstrapTest(unittest.TestCase):
     def test_sampling_plan_derives_production_source_targets(self) -> None:
         base = BootstrapSettings(
             seed=42,
-            validation_fraction=0.20,
+            validation_fraction=0.30,
             target_unique_documents=1,
             target_utf8_bytes=1,
             calibration_documents=1,
@@ -854,6 +873,10 @@ class FineWebV2BootstrapTest(unittest.TestCase):
                 "deu_Latn": {
                     "physical_target_tokens": 8_000,
                     "planned_source_documents": 100,
+                    "estimated_unique_tokens": 100,
+                    "estimated_validation_unique_tokens": 10,
+                    "estimated_train_unique_tokens": 90,
+                    "estimated_train_fraction": 0.90,
                     "calibration": {
                         "calibration_utf8_bytes": 4_000,
                         "calibration_tokens": 2_000,
@@ -870,10 +893,39 @@ class FineWebV2BootstrapTest(unittest.TestCase):
             sampling_plan=plan,
             safety_margin=1.10,
         )
-        self.assertEqual(settings.target_unique_documents, 138)
-        self.assertEqual(settings.target_utf8_bytes, 22_000)
+        self.assertEqual(settings.target_unique_documents, 123)
+        self.assertEqual(settings.target_utf8_bytes, 19_556)
         self.assertEqual(derivation["physical_target_tokens"], 8_000)
-        self.assertEqual(derivation["validation_fraction_compensation"], 0.20)
+        self.assertEqual(derivation["validation_candidate_fraction"], 0.30)
+        self.assertEqual(derivation["validation_target_fraction"], 0.20)
+        self.assertEqual(derivation["estimated_train_survival_fraction"], 0.90)
+
+        with self.assertRaisesRegex(ValueError, "invalid production targets"):
+            bootstrap._derive_production_settings(
+                base=BootstrapSettings(
+                    seed=42,
+                    validation_fraction=0.20,
+                    target_unique_documents=1,
+                    target_utf8_bytes=1,
+                    calibration_documents=1,
+                ),
+                language="deu_Latn",
+                sampling_plan=plan,
+                safety_margin=1.10,
+            )
+
+        drifted_plan = json.loads(json.dumps(plan))
+        drifted = drifted_plan["physical_pool"]["deu_Latn"]
+        drifted["estimated_validation_unique_tokens"] = 20
+        drifted["estimated_train_unique_tokens"] = 80
+        drifted["estimated_train_fraction"] = 0.80
+        with self.assertRaisesRegex(ValueError, "invalid production targets"):
+            bootstrap._derive_production_settings(
+                base=base,
+                language="deu_Latn",
+                sampling_plan=drifted_plan,
+                safety_margin=1.10,
+            )
 
     def test_low_inventory_caps_generic_targets_and_uses_all_train_docs(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -1084,7 +1136,13 @@ class FineWebV2BootstrapTest(unittest.TestCase):
                 rehydration_weights_path=weights,
                 language_map_path=language_map,
                 output_root=bootstrap_root,
-                settings=self._small_settings(documents=100, seed=11),
+                settings=BootstrapSettings(
+                    seed=42,
+                    validation_fraction=0.30,
+                    target_unique_documents=100,
+                    target_utf8_bytes=1,
+                    calibration_documents=5,
+                ),
                 selected_language="all",
                 local_input_path=root / "input",
             )
@@ -1120,16 +1178,37 @@ class FineWebV2BootstrapTest(unittest.TestCase):
             self.assertTrue(final_manifest["ready"])
 
             selection_namespace = "physical-train-document-selection-v1"
+            original_train = _read_jsonl(
+                bootstrap_root / "deu_Latn" / "train.jsonl"
+            )
+            candidates = _read_jsonl(
+                bootstrap_root / "deu_Latn" / "validation_reserve.jsonl"
+            )
+            final_validation_ids = {
+                row["original_document_id"]
+                for row in _read_jsonl(
+                    finalized_root / "validation" / "deu_Latn.jsonl"
+                )
+            }
             compact_train = sorted(
-                _read_jsonl(bootstrap_root / "deu_Latn" / "train.jsonl"),
+                original_train
+                + [
+                    row
+                    for row in candidates
+                    if row["document_id"] not in final_validation_ids
+                ],
                 key=lambda row: hashlib.sha256(
                     f"42\0{selection_namespace}\0{row['document_id']}".encode("utf-8")
                 ).hexdigest(),
             )
             selected = compact_train[0]
             emitted = _read_jsonl(finalized_root / "train" / "deu_Latn.jsonl")
+            expected_multiplier = selected["lineage"].get(
+                "train_rehydration_multiplier",
+                selected["lineage"]["rehydration_multiplier"],
+            )
             self.assertEqual(
-                len(emitted), selected["lineage"]["rehydration_multiplier"]
+                len(emitted), expected_multiplier
             )
             self.assertEqual(
                 {row["original_document_id"] for row in emitted},

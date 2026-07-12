@@ -281,14 +281,28 @@ def _parse_inputs(
         if not isinstance(run_settings, dict):
             raise SentenceArtifactError(f"bootstrap report settings are missing for {language}")
         try:
-            validation_fraction = float(run_settings["validation_fraction"])
+            legacy_validation_fraction = float(run_settings["validation_fraction"])
+            validation_fraction = float(
+                run_settings["validation_candidate_fraction"]
+            )
         except (KeyError, TypeError, ValueError) as exc:
             raise SentenceArtifactError(
-                f"bootstrap validation fraction is invalid for {language}"
+                f"bootstrap validation candidate fraction is invalid for {language}"
             ) from exc
-        if not 0.0 < validation_fraction < 1.0:
+        candidate_contract = run_config.get("validation_candidate_contract")
+        if (
+            not 0.0 < validation_fraction < 1.0
+            or legacy_validation_fraction != validation_fraction
+            or candidate_contract
+            != {
+                "membership_namespace": "validation-reserve-v1",
+                "excluded_from_tokenizer_training": True,
+                "unused_candidates_return_to_model_training_selection_pool": True,
+                "preserved_train_rehydration_multiplier": True,
+            }
+        ):
             raise SentenceArtifactError(
-                f"bootstrap validation fraction is invalid for {language}"
+                f"bootstrap validation candidate contract is invalid for {language}"
             )
         targets = report.get("targets")
         if not isinstance(targets, dict):

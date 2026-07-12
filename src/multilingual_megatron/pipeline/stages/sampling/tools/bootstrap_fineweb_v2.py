@@ -15,6 +15,13 @@ FineWeb2 rehydration multiplier in its lineage.  The corpus finalizer emits all
 declared replicas atomically.  This avoids duplicating a production-scale pool
 before exact tokenizer-aware quota selection while retaining the released
 ``up_to_10_reps`` semantics.
+
+``validation_reserve.jsonl`` is an oversized deterministic candidate pool,
+not the final panel.  It is withheld from tokenizer training.  Once the final
+tokenizer exists, the corpus finalizer selects the exact ATLAS 20%-token target
+from this pool and returns every unused candidate to the model-training
+selection pool with its
+preserved FineWeb2 multiplier.
 """
 
 from __future__ import annotations
@@ -93,7 +100,9 @@ def _fineweb_parquet_adapter(
 @dataclass(frozen=True, slots=True)
 class BootstrapSettings:
     seed: int = 42
-    validation_fraction: float = 0.20
+    # Candidate reserve only. The exact final validation target remains 0.20
+    # of unique final-token inventory and is selected after tokenizer training.
+    validation_fraction: float = 0.30
     target_unique_documents: int = 10_000
     target_utf8_bytes: int = 64 * 1024 * 1024
     calibration_documents: int = 1_000
@@ -248,9 +257,18 @@ def _derive_production_settings(
     calibration_rehydrated_tokens = int(
         calibration.get("calibration_rehydrated_tokens", 0)
     )
-    validation_fraction = float(
+    target_validation_fraction = float(
         calibration.get("validation_fraction", base.validation_fraction)
     )
+    estimated_unique_tokens = int(physical.get("estimated_unique_tokens", 0))
+    estimated_validation_tokens = int(
+        physical.get("estimated_validation_unique_tokens", 0)
+    )
+    estimated_train_unique_tokens = int(
+        physical.get("estimated_train_unique_tokens", 0)
+    )
+    estimated_train_fraction = float(physical.get("estimated_train_fraction", 0.0))
+    validation_cap_tokens = int(sampling_plan.get("validation_cap_tokens", 0))
     if (
         physical_tokens <= 0
         or planned_documents <= 0
@@ -258,14 +276,39 @@ def _derive_production_settings(
         or calibration_unique_tokens <= 0
         or calibration_documents <= 0
         or calibration_rehydrated_tokens <= 0
-        or not 0.0 < validation_fraction < 1.0
+        or estimated_unique_tokens <= 0
+        or estimated_validation_tokens <= 0
+        or estimated_train_unique_tokens <= 0
+        or validation_cap_tokens <= 0
+        or estimated_validation_tokens
+        != min(
+            validation_cap_tokens,
+            max(
+                1,
+                math.floor(
+                    estimated_unique_tokens * target_validation_fraction
+                ),
+            ),
+        )
+        or estimated_validation_tokens + estimated_train_unique_tokens
+        != estimated_unique_tokens
+        or not 0.0 < target_validation_fraction < base.validation_fraction < 1.0
+        or not 0.0 < estimated_train_fraction < 1.0
+        or not math.isclose(
+            estimated_train_fraction,
+            estimated_train_unique_tokens / float(estimated_unique_tokens),
+            rel_tol=1e-15,
+            abs_tol=0.0,
+        )
     ):
         raise ValueError(f"Sampling plan has invalid production targets for {language}")
 
     # The plan's physical target applies to the train side after rehydration.
-    # Acquisition happens before the deterministic 20% reserve, so compensate
-    # for train survival as well as estimation error.
-    train_survival = 1.0 - validation_fraction
+    # Acquisition happens before final validation selection, so compensate for
+    # the cap-aware estimated train fraction as well as estimation error. This
+    # equals 0.80 below the validation-cap threshold and rises above 0.80 once
+    # the fixed 20M-token cap applies.
+    train_survival = estimated_train_fraction
     derived_documents = math.ceil(
         planned_documents * float(safety_margin) / train_survival
     )
@@ -282,11 +325,8 @@ def _derive_production_settings(
     # lower bound after tokenization.  A later exact audit still fails closed
     # and requests a larger immutable rebuild if the calibration estimate was
     # optimistic.
-    validation_cap_tokens = int(sampling_plan.get("validation_cap_tokens", 0))
-    if validation_cap_tokens <= 0:
-        raise ValueError("Sampling plan has an invalid validation_cap_tokens")
     validation_proof_unique_tokens = math.ceil(
-        validation_cap_tokens / validation_fraction
+        validation_cap_tokens / target_validation_fraction
     )
     validation_proof_documents = math.ceil(
         validation_proof_unique_tokens
@@ -321,14 +361,17 @@ def _derive_production_settings(
         "planned_source_documents": planned_documents,
         "calibration_rehydrated_tokens": calibration_rehydrated_tokens,
         "calibration_utf8_bytes": calibration_bytes,
-        "validation_fraction_compensation": validation_fraction,
+        "validation_candidate_fraction": float(base.validation_fraction),
+        "validation_target_fraction": target_validation_fraction,
+        "estimated_validation_target_tokens": estimated_validation_tokens,
+        "estimated_train_survival_fraction": train_survival,
         "safety_margin": float(safety_margin),
         "derived_target_unique_documents": derived_documents,
         "derived_target_utf8_bytes": derived_bytes,
         "validation_exactness_gate": {
             "rule": "complete_source_scan_or_observed_U_at_least_cap_over_fraction",
             "validation_cap_tokens": validation_cap_tokens,
-            "validation_fraction": validation_fraction,
+            "validation_fraction": target_validation_fraction,
             "required_observed_unique_tokens": validation_proof_unique_tokens,
             "derived_target_unique_documents": validation_proof_documents,
             "derived_target_utf8_bytes": validation_proof_bytes,
@@ -912,8 +955,19 @@ def _record(
     split: str,
     artifact_role: str,
     rehydration_multiplier: int,
+    train_rehydration_multiplier: int,
     cluster_size: int,
 ) -> dict[str, Any]:
+    if int(train_rehydration_multiplier) < 1:
+        raise ValueError("train_rehydration_multiplier must be positive")
+    if split == "train" and int(rehydration_multiplier) != int(
+        train_rehydration_multiplier
+    ):
+        raise ValueError(
+            "train records must use their preserved train rehydration multiplier"
+        )
+    if split == "validation_reserve" and int(rehydration_multiplier) != 1:
+        raise ValueError("validation candidates must not be rehydrated")
     return {
         "document_id": stable_id,
         "language": source.subset,
@@ -930,6 +984,14 @@ def _record(
             "url": url or None,
             "split": split,
             "rehydration_multiplier": int(rehydration_multiplier),
+            # The validation file is a pre-tokenizer candidate reserve.  The
+            # finalizer selects the exact 20%-token panel with the frozen
+            # tokenizer, then returns every unused candidate to the
+            # model-training selection pool.
+            # Preserve the released FineWeb2 multiplier here so reclamation is
+            # exact without exposing a validation candidate to tokenizer
+            # training.
+            "train_rehydration_multiplier": int(train_rehydration_multiplier),
             "minhash_cluster_size": int(cluster_size),
         },
     }
@@ -1238,6 +1300,10 @@ def bootstrap_language(
             multiple_languages=multiple_languages,
         )
 
+    settings_payload = asdict(settings)
+    settings_payload["validation_candidate_fraction"] = float(
+        settings.validation_fraction
+    )
     run_config: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "tool_id": TOOL_ID,
@@ -1250,7 +1316,13 @@ def bootstrap_language(
         "language_map_sha256": sha256_file(language_map_path),
         "source_inventory_sha256": source_inventory_sha256,
         "paths_manifest_sha256": str(paths_manifest["manifest_sha256"]),
-        "settings": asdict(settings),
+        "settings": settings_payload,
+        "validation_candidate_contract": {
+            "membership_namespace": "validation-reserve-v1",
+            "excluded_from_tokenizer_training": True,
+            "unused_candidates_return_to_model_training_selection_pool": True,
+            "preserved_train_rehydration_multiplier": True,
+        },
         "availability_policy": availability_policy,
     }
     if production_target is not None:
@@ -1320,6 +1392,7 @@ def bootstrap_language(
         validation_ids: set[str] = set()
         calibration_ids: set[str] = set()
         replica_histogram: Counter[int] = Counter()
+        validation_candidate_train_replica_histogram: Counter[int] = Counter()
         cluster_histogram: Counter[int] = Counter()
         duplicate_source_documents = 0
         source_utf8_bytes = 0
@@ -1369,8 +1442,16 @@ def bootstrap_language(
                 source_file_hashes[source_file] = source_file_sha256
             read_source_file_hashes[source_file] = source_file_sha256
 
-            # The split is a property of the unique source document and is
-            # fixed before any replica count is consulted.
+            # Freeze an oversized candidate reserve before tokenizer training.
+            # The exact ATLAS 20%-token panel is selected later with the final
+            # tokenizer; unused candidates return to the model-training
+            # selection pool with the
+            # multiplier preserved below.
+            replicas = (
+                1
+                if source.is_english
+                else rehydration_multiplier(cluster_size, thresholds)
+            )
             is_validation = assign_validation_reserve(
                 document_id=stable_id,
                 seed=settings.seed,
@@ -1378,6 +1459,7 @@ def bootstrap_language(
             )
             if is_validation:
                 validation_ids.add(stable_id)
+                validation_candidate_train_replica_histogram[replicas] += 1
                 _write_jsonl_record(
                     handles["validation_reserve.jsonl"],
                     _record(
@@ -1391,16 +1473,12 @@ def bootstrap_language(
                         split="validation_reserve",
                         artifact_role="validation_reserve",
                         rehydration_multiplier=1,
+                        train_rehydration_multiplier=replicas,
                         cluster_size=cluster_size,
                     ),
                 )
             else:
                 train_ids.add(stable_id)
-                replicas = (
-                    1
-                    if source.is_english
-                    else rehydration_multiplier(cluster_size, thresholds)
-                )
                 if tokenizer_slot_gate is not None:
                     _, max_sentence_chars, _ = tokenizer_slot_gate
                     document_sentence_count = sum(
@@ -1432,6 +1510,7 @@ def bootstrap_language(
                         split="train",
                         artifact_role="train",
                         rehydration_multiplier=replicas,
+                        train_rehydration_multiplier=replicas,
                         cluster_size=cluster_size,
                     ),
                 )
@@ -1451,6 +1530,7 @@ def bootstrap_language(
                             split="train",
                             artifact_role="calibration",
                             rehydration_multiplier=replicas,
+                            train_rehydration_multiplier=replicas,
                             cluster_size=cluster_size,
                         ),
                     )
@@ -1575,6 +1655,7 @@ def bootstrap_language(
                 "duplicate_source_documents_skipped": duplicate_source_documents,
                 "unique_train_documents": len(train_ids),
                 "unique_validation_documents": len(validation_ids),
+                "unique_validation_candidate_documents": len(validation_ids),
                 "declared_train_documents_with_rehydration": logical_train_records,
                 "emitted_validation_documents": len(validation_ids),
                 "calibration_documents": len(calibration_ids),
@@ -1605,6 +1686,9 @@ def bootstrap_language(
                 "unique_source_ids_sha256": canonical_json_sha256(sorted(seen)),
                 "unique_train_ids_sha256": canonical_json_sha256(sorted(train_ids)),
                 "unique_validation_ids_sha256": canonical_json_sha256(sorted(validation_ids)),
+                "unique_validation_candidate_ids_sha256": canonical_json_sha256(
+                    sorted(validation_ids)
+                ),
                 "calibration_ids_sha256": canonical_json_sha256(sorted(calibration_ids)),
             },
             "rehydration": {
@@ -1617,6 +1701,12 @@ def bootstrap_language(
                 "thresholds_sha256": canonical_json_sha256(thresholds),
                 "replica_count_histogram": {
                     str(key): value for key, value in sorted(replica_histogram.items())
+                },
+                "validation_candidate_train_replica_count_histogram": {
+                    str(key): value
+                    for key, value in sorted(
+                        validation_candidate_train_replica_histogram.items()
+                    )
                 },
                 "cluster_size_histogram": {
                     str(key): value for key, value in sorted(cluster_histogram.items())
@@ -2242,7 +2332,16 @@ def main() -> int:
         ),
     )
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--validation-fraction", type=float, default=0.20)
+    parser.add_argument(
+        "--validation-fraction",
+        type=float,
+        default=0.30,
+        help=(
+            "Pre-tokenizer whole-document candidate-reserve fraction. This must "
+            "exceed the final token target; unused candidates return to the "
+            "model-training selection pool."
+        ),
+    )
     parser.add_argument("--target-unique-documents", type=int, default=10_000)
     parser.add_argument("--target-utf8-bytes", type=int, default=64 * 1024 * 1024)
     parser.add_argument("--calibration-documents", type=int, default=1_000)
@@ -2316,6 +2415,32 @@ def main() -> int:
         preflight_languages = (
             map_languages if args.language == "all" else (str(args.language),)
         )
+        if sampling_plan_path is not None:
+            sampling_plan = _load_object(sampling_plan_path.resolve())
+            if not verify_plan_hash(sampling_plan):
+                raise ValueError("Sampling plan SHA-256 payload hash mismatch")
+            for language in preflight_languages:
+                _derive_production_settings(
+                    base=base_settings,
+                    language=language,
+                    sampling_plan=sampling_plan,
+                    safety_margin=args.production_safety_margin,
+                )
+        if tokenizer_acquisition_plan_path is not None:
+            acquisition_plan = _load_tokenizer_acquisition_plan(
+                tokenizer_acquisition_plan_path.resolve()
+            )
+            _validate_tokenizer_plan_language_map(
+                acquisition_plan=acquisition_plan,
+                language_map_path=language_map_path,
+            )
+            for language in preflight_languages:
+                _derive_tokenizer_acquisition_settings(
+                    base=base_settings,
+                    language=language,
+                    acquisition_plan=acquisition_plan,
+                    acquisition_plan_path=tokenizer_acquisition_plan_path.resolve(),
+                )
         summary = preflight_paths(
             source_lock_path=source_lock_path,
             rehydration_weights_path=weights_path,

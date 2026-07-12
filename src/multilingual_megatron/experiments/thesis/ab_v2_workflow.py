@@ -73,6 +73,8 @@ RETRYABLE_TERMINAL_STATES = {
 EXPERTS = (1, 4, 16, 32)
 LANGUAGE_COUNTS = (1, 16, 50, 200)
 LADDERS = ("A", "B")
+VALIDATION_CANDIDATE_FRACTION = 0.30
+VALIDATION_TARGET_FRACTION = 0.20
 TUNING_EXPERTS = frozenset({1, 16})
 HELDOUT_EXPERTS = frozenset({4, 32})
 BOUNDARY_MULTIPLIERS = (0.5, 2.0)
@@ -1531,6 +1533,37 @@ def build_manifest(
         "study_id"
     ):
         raise WorkflowError("runtime template does not match the frozen A/B-v2 study")
+    runtime_data = runtime.get("data")
+    validation_policy = spec.get("validation_policy")
+    if not isinstance(runtime_data, dict) or not isinstance(validation_policy, dict):
+        raise WorkflowError(
+            "runtime data and spec validation policy must both be objects"
+        )
+    candidate_fraction = runtime_data.get("validation_candidate_fraction")
+    target_fraction = runtime_data.get("validation_target_fraction")
+    spec_candidate_fraction = validation_policy.get(
+        "pre_tokenizer_candidate_reserve_fraction"
+    )
+    spec_target_fraction = validation_policy.get("final_validation_token_fraction")
+    if candidate_fraction != VALIDATION_CANDIDATE_FRACTION:
+        raise WorkflowError(
+            "runtime validation_candidate_fraction must be frozen at 0.30"
+        )
+    if target_fraction != VALIDATION_TARGET_FRACTION:
+        raise WorkflowError(
+            "runtime validation_target_fraction must be frozen at 0.20"
+        )
+    if candidate_fraction <= target_fraction:
+        raise WorkflowError(
+            "validation candidate reserve must exceed the final validation target"
+        )
+    if (
+        candidate_fraction != spec_candidate_fraction
+        or target_fraction != spec_target_fraction
+    ):
+        raise WorkflowError(
+            "runtime validation fractions differ from the frozen spec validation policy"
+        )
     if runtime["seeds"] != {"data": 42, "model": 1234}:
         raise WorkflowError("A/B-v2 requires data seed 42 and model seed 1234")
     if tuple(runtime["training"]["experts"]) != EXPERTS:
@@ -2941,7 +2974,7 @@ def _bootstrap_base_args(
         "--seed",
         str(runtime["seeds"]["data"]),
         "--validation-fraction",
-        str(data["validation_fraction"]),
+        str(data["validation_candidate_fraction"]),
         "--target-unique-documents",
         str(data["bootstrap_target_unique_documents"]),
         "--target-utf8-bytes",
@@ -3062,6 +3095,8 @@ def _direct_command(
             "200",
             "--expected-vocab-size",
             "64000",
+            "--target-validation-fraction",
+            str(data["validation_target_fraction"]),
         ]
     if action == "sampling_plan":
         cmd = [
@@ -3130,6 +3165,8 @@ def _direct_command(
             str(paths.release),
             "--max-train-shortfall-fraction",
             "0.0",
+            "--validation-target-fraction",
+            str(data["validation_target_fraction"]),
         ]
     return None
 

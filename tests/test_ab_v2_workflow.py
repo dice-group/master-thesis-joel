@@ -408,6 +408,7 @@ class AbV2WorkflowTest(unittest.TestCase):
             ],
             ["data_tokenizer_train"],
         )
+
         self.assertIn(
             "src/multilingual_megatron/pipeline/tokenizer_sentence_contract.py",
             manifest["fixed_input_sha256"],
@@ -507,6 +508,61 @@ class AbV2WorkflowTest(unittest.TestCase):
         self.assertEqual(
             [row["gradient_accumulation_steps"] for row in b32["segments"]], [1, 2, 4]
         )
+
+    def test_manifest_rejects_runtime_validation_fraction_drift_before_planning(
+        self,
+    ) -> None:
+        frozen_runtime = json.loads(
+            (REPO_ROOT / DEFAULT_RUNTIME).read_text(encoding="utf-8")
+        )
+        for field, observed, expected_message in (
+            (
+                "validation_candidate_fraction",
+                0.29,
+                "validation_candidate_fraction must be frozen at 0.30",
+            ),
+            (
+                "validation_target_fraction",
+                0.19,
+                "validation_target_fraction must be frozen at 0.20",
+            ),
+        ):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as tmp:
+                runtime = json.loads(json.dumps(frozen_runtime))
+                runtime["data"][field] = observed
+                runtime_path = Path(tmp) / "runtime.json"
+                runtime_path.write_text(
+                    json.dumps(runtime, sort_keys=True) + "\n", encoding="utf-8"
+                )
+                with self.assertRaisesRegex(Exception, expected_message):
+                    build_manifest(
+                        spec_path=REPO_ROOT / DEFAULT_SPEC,
+                        runtime_path=runtime_path,
+                        output_root=Path(tmp) / "output",
+                    )
+
+    def test_manifest_rejects_spec_validation_fraction_relationship_drift(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = json.loads(
+                (REPO_ROOT / DEFAULT_SPEC).read_text(encoding="utf-8")
+            )
+            spec["validation_policy"][
+                "pre_tokenizer_candidate_reserve_fraction"
+            ] = 0.19
+            spec_path = Path(tmp) / "study_spec.json"
+            spec_path.write_text(
+                json.dumps(spec, sort_keys=True) + "\n", encoding="utf-8"
+            )
+            with self.assertRaisesRegex(
+                Exception, "pre_tokenizer_candidate_reserve_fraction"
+            ):
+                build_manifest(
+                    spec_path=spec_path,
+                    runtime_path=REPO_ROOT / DEFAULT_RUNTIME,
+                    output_root=Path(tmp) / "output",
+                )
 
     def test_tokenizer_training_has_dedicated_largemem_resource(self) -> None:
         runtime = json.loads((REPO_ROOT / DEFAULT_RUNTIME).read_text(encoding="utf-8"))
@@ -960,6 +1016,33 @@ class AbV2WorkflowTest(unittest.TestCase):
         self.assertEqual(worker[-1], "--language-index")
         self.assertIn("--tokenizer-acquisition-plan", preflight)
         self.assertIn("--incremental-from", preflight)
+
+    def test_validation_candidate_and_final_target_fractions_are_separate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = Paths(Path(tmp))
+            runtime = json.loads(
+                (REPO_ROOT / DEFAULT_RUNTIME).read_text(encoding="utf-8")
+            )
+            bootstrap = _direct_command(
+                {"action": "bootstrap_metadata_preflight"}, paths, runtime
+            )
+            calibration = _direct_command(
+                {"action": "token_calibration"}, paths, runtime
+            )
+            finalizer = _direct_command(
+                {"action": "finalize_corpus"}, paths, runtime
+            )
+        self.assertEqual(
+            bootstrap[bootstrap.index("--validation-fraction") + 1], "0.3"
+        )
+        self.assertEqual(
+            calibration[calibration.index("--target-validation-fraction") + 1],
+            "0.2",
+        )
+        self.assertEqual(
+            finalizer[finalizer.index("--validation-target-fraction") + 1],
+            "0.2",
+        )
 
     def test_generated_training_profile_freezes_split_optimizer_seed_and_mbs(
         self,

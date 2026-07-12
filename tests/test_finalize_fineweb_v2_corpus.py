@@ -17,6 +17,7 @@ if str(SRC_ROOT) not in sys.path:
 
 
 from multilingual_megatron.pipeline.stages.sampling.fineweb_v2_policy import (  # noqa: E402
+    assign_validation_reserve,
     canonical_json_sha256,
     sha256_file,
     stable_document_id,
@@ -25,12 +26,14 @@ from multilingual_megatron.pipeline.stages.sampling.fineweb_v2_policy import (  
 from multilingual_megatron.pipeline.stages.sampling.tools.finalize_fineweb_v2_corpus import (  # noqa: E402
     CorpusFinalizationError,
     TRAIN_SELECTION_NAMESPACE,
+    VALIDATION_SELECTION_NAMESPACE,
     finalize_corpus,
 )
 
 
 LANGUAGE = "deu_Latn"
 SOURCE_FILE_SHA256 = hashlib.sha256(b"frozen-source-shard").hexdigest()
+VALIDATION_CANDIDATE_FRACTION = 0.30
 
 
 class FinalizeFineWebV2CorpusTest(unittest.TestCase):
@@ -86,7 +89,28 @@ class FinalizeFineWebV2CorpusTest(unittest.TestCase):
         text: str,
         split: str,
         multiplier: int = 1,
+        train_multiplier: int | None = None,
     ) -> dict[str, Any]:
+        candidate = split == "validation_reserve"
+        source_id_base = source_id
+        for suffix in range(10_000):
+            source_id = f"{source_id_base}-{suffix}"
+            document_id = stable_document_id(
+                source_dataset="HuggingFaceFW/fineweb-2",
+                source_revision="frozen-fixture-revision",
+                subset=LANGUAGE,
+                source_id=source_id,
+                url=None,
+                text=text,
+            )
+            if assign_validation_reserve(
+                document_id=document_id,
+                seed=42,
+                validation_fraction=VALIDATION_CANDIDATE_FRACTION,
+            ) == candidate:
+                break
+        else:  # pragma: no cover - impossible except after a hash-contract bug.
+            raise AssertionError("could not construct a fixture with the requested split")
         lineage = {
             "source_dataset": "HuggingFaceFW/fineweb-2",
             "source_revision": "frozen-fixture-revision",
@@ -97,15 +121,10 @@ class FinalizeFineWebV2CorpusTest(unittest.TestCase):
             "text_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
             "split": split,
             "rehydration_multiplier": multiplier,
+            "train_rehydration_multiplier": int(
+                multiplier if train_multiplier is None else train_multiplier
+            ),
         }
-        document_id = stable_document_id(
-            source_dataset=lineage["source_dataset"],
-            source_revision=lineage["source_revision"],
-            subset=lineage["subset"],
-            source_id=source_id,
-            url=None,
-            text=text,
-        )
         return {
             "document_id": document_id,
             "language": LANGUAGE,
@@ -164,6 +183,11 @@ class FinalizeFineWebV2CorpusTest(unittest.TestCase):
                 "unique_source_utf8_bytes": sum(
                     len(str(row["text"]).encode("utf-8")) for row in all_rows
                 ),
+            },
+            "run_config": {
+                "settings": {
+                    "validation_candidate_fraction": VALIDATION_CANDIDATE_FRACTION,
+                }
             },
         }
         report["report_payload_sha256"] = canonical_json_sha256(report)
@@ -355,6 +379,7 @@ class FinalizeFineWebV2CorpusTest(unittest.TestCase):
             )
             validation = json.loads(json.dumps(train))
             validation["lineage"]["split"] = "validation_reserve"
+            validation["lineage"]["train_rehydration_multiplier"] = 1
             bootstrap_path, plan_path = self._write_inputs(
                 root,
                 train_rows=[train],
@@ -364,7 +389,7 @@ class FinalizeFineWebV2CorpusTest(unittest.TestCase):
 
             with self.assertRaisesRegex(
                 CorpusFinalizationError,
-                "train/validation document-ID overlap",
+                "split does not match|train/validation document-ID overlap",
             ):
                 finalize_corpus(
                     bootstrap_manifest_path=bootstrap_path,
@@ -645,6 +670,169 @@ class FinalizeFineWebV2CorpusTest(unittest.TestCase):
             self.assertEqual(train_audit["shortfall_tokens"], 1)
             self.assertEqual(train_audit["status"], "needs_incremental_source_docs")
             self.assertFalse(manifest["ready"])
+
+    def test_unused_validation_candidate_is_reclaimed_with_preserved_multiplier(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            train = self._row(
+                source_id="ordinary-train",
+                text="alpha beta gamma delta",
+                split="train",
+            )
+            candidates = [
+                self._row(
+                    source_id=f"candidate-{index}",
+                    text=f"validation reserve candidate text number {index}",
+                    split="validation_reserve",
+                    train_multiplier=3,
+                )
+                for index in range(2)
+            ]
+            selected_validation, reclaimed = sorted(
+                candidates,
+                key=lambda row: hashlib.sha256(
+                    f"42\0{VALIDATION_SELECTION_NAMESPACE}\0{row['document_id']}".encode(
+                        "utf-8"
+                    )
+                ).hexdigest(),
+            )
+            train_target = len(self._document_tokens(train)) + 3 * len(
+                self._document_tokens(reclaimed)
+            )
+
+            manifest, output_dir = self._finalize(
+                root,
+                train_rows=[train],
+                validation_rows=list(reversed(candidates)),
+                physical_target_tokens=train_target,
+                validation_cap_tokens=1,
+            )
+
+            self.assertTrue(manifest["ready"])
+            contract = manifest["selection_contract"]["validation_candidate_reserve"]
+            self.assertEqual(contract["declared_fraction"], 0.30)
+            self.assertEqual(contract["final_target_fraction"], 0.20)
+            audit = manifest["languages"][LANGUAGE]["validation_candidate_reserve"]
+            self.assertTrue(audit["candidate_adequate"])
+            self.assertEqual(audit["candidate_documents"], 2)
+            self.assertEqual(audit["selected_validation_original_documents"], 1)
+            self.assertEqual(
+                audit["unused_candidate_documents_reclassified_to_train"], 1
+            )
+            self.assertEqual(audit["selected_reclaimed_train_original_documents"], 1)
+            self.assertEqual(audit["selected_reclaimed_train_emitted_documents"], 3)
+
+            validation_output = [
+                json.loads(line)
+                for line in (output_dir / "validation" / f"{LANGUAGE}.jsonl")
+                .read_text(encoding="utf-8")
+                .splitlines()
+            ]
+            self.assertEqual(
+                {row["original_document_id"] for row in validation_output},
+                {selected_validation["document_id"]},
+            )
+            self.assertEqual(
+                {row["lineage"]["rehydration_multiplier"] for row in validation_output},
+                {1},
+            )
+            train_output = [
+                json.loads(line)
+                for line in (output_dir / "train" / f"{LANGUAGE}.jsonl")
+                .read_text(encoding="utf-8")
+                .splitlines()
+            ]
+            reclaimed_output = [
+                row
+                for row in train_output
+                if row["original_document_id"] == reclaimed["document_id"]
+            ]
+            self.assertEqual(len(reclaimed_output), 3)
+            self.assertEqual(
+                {row["lineage"]["rehydration_multiplier"] for row in reclaimed_output},
+                {3},
+            )
+            self.assertTrue(
+                all(
+                    row["lineage"]["validation_candidate_reclaimed"]
+                    for row in reclaimed_output
+                )
+            )
+            self.assertTrue(
+                {row["original_document_id"] for row in train_output}.isdisjoint(
+                    {row["original_document_id"] for row in validation_output}
+                )
+            )
+
+    def test_insufficient_validation_candidate_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            train = self._row(
+                source_id="large-train",
+                text="alpha beta gamma delta epsilon " * 1_000,
+                split="train",
+            )
+            candidate = self._row(
+                source_id="tiny-candidate",
+                text="alpha",
+                split="validation_reserve",
+                train_multiplier=2,
+            )
+            manifest, _ = self._finalize(
+                root,
+                train_rows=[train],
+                validation_rows=[candidate],
+                physical_target_tokens=1,
+                validation_cap_tokens=1_000,
+            )
+
+            self.assertFalse(manifest["ready"])
+            self.assertEqual(
+                manifest["release_status"], "needs_incremental_validation_docs"
+            )
+            validation = manifest["languages"][LANGUAGE]["validation"]
+            self.assertGreater(validation["shortfall_tokens"], 0)
+            candidate_audit = manifest["languages"][LANGUAGE][
+                "validation_candidate_reserve"
+            ]
+            self.assertFalse(candidate_audit["candidate_adequate"])
+            self.assertEqual(
+                candidate_audit["status"], "insufficient_candidate_tokens"
+            )
+            self.assertEqual(
+                candidate_audit["unused_candidate_documents_reclassified_to_train"],
+                0,
+            )
+
+    def test_validation_candidate_requires_preserved_train_multiplier(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            train = self._row(
+                source_id="train",
+                text="alpha beta gamma",
+                split="train",
+            )
+            candidate = self._row(
+                source_id="candidate",
+                text="validation reserve document",
+                split="validation_reserve",
+            )
+            del candidate["lineage"]["train_rehydration_multiplier"]
+            bootstrap_path, plan_path = self._write_inputs(
+                root,
+                train_rows=[train],
+                validation_rows=[candidate],
+                physical_target_tokens=1,
+            )
+            with self.assertRaisesRegex(
+                CorpusFinalizationError, "train_rehydration_multiplier"
+            ):
+                finalize_corpus(
+                    bootstrap_manifest_path=bootstrap_path,
+                    tokenizer_model_path=self.tokenizer_model,
+                    sampling_plan_path=plan_path,
+                    output_dir=root / "finalized",
+                )
 
     def test_invalid_lineage_and_validation_rehydration_fail_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

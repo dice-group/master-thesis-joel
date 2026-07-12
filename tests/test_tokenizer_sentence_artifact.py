@@ -178,6 +178,30 @@ class TokenizerSentenceArtifactTest(unittest.TestCase):
             ["Hello.", "“Next?”", "日本語。", "次！", "3.14 sta", "ys.", "abcdefgh", "ijk"],
         )
 
+    def test_tokenizer_planning_rejects_candidate_fraction_alias_drift(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bootstrap_summary, language_map = _build_bootstrap_fixture(root)
+            report_path = root / "bootstrap" / "eng_Latn" / "bootstrap_report.json"
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            report["run_config"]["settings"]["validation_fraction"] = 0.20
+            report_path.write_text(
+                json.dumps(report, sort_keys=True) + "\n", encoding="utf-8"
+            )
+            _refresh_bootstrap_hashes(root, "eng_Latn")
+
+            with self.assertRaisesRegex(
+                SentenceArtifactError, "validation candidate contract"
+            ):
+                build_sentence_acquisition_plan(
+                    input_manifest_path=bootstrap_summary,
+                    language_map_path=language_map,
+                    target_sentences=20,
+                    alpha=0.3,
+                    seed=42,
+                    test_mode=True,
+                )
+
     def test_bootstrap_to_sentence_artifact_is_exact_deterministic_and_never_reads_validation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

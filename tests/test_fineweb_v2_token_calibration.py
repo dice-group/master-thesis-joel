@@ -221,7 +221,10 @@ class FineWebV2TokenCalibrationTest(unittest.TestCase):
                     "is_english": language == "eng_Latn",
                 },
                 "source_lock_sha256": source_lock_hash,
-                "settings": {"validation_fraction": 0.20},
+                "settings": {
+                    "validation_fraction": 0.30,
+                    "validation_candidate_fraction": 0.30,
+                },
             }
             report = {
                 "schema_version": 1,
@@ -280,6 +283,9 @@ class FineWebV2TokenCalibrationTest(unittest.TestCase):
         import sentencepiece as spm
 
         fixture_vocab_size = spm.SentencePieceProcessor(model_file=str(tokenizer)).vocab_size()
+        target_validation_fraction = float(
+            kwargs.pop("target_validation_fraction", 0.20)
+        )
         return build_token_calibration_artifact(
             bootstrap_summary_path=summary,
             tokenizer_model_path=tokenizer,
@@ -288,6 +294,7 @@ class FineWebV2TokenCalibrationTest(unittest.TestCase):
             sample_documents=3,
             expected_language_count=2,
             expected_vocab_size=fixture_vocab_size,
+            target_validation_fraction=target_validation_fraction,
             **kwargs,
         )
 
@@ -314,6 +321,16 @@ class FineWebV2TokenCalibrationTest(unittest.TestCase):
             self.assertEqual(compact["calibration_documents"], 3)
             self.assertEqual(compact["calibration_tokens"], expected_tokens)
             self.assertEqual(compact["calibration_rehydrated_tokens"], expected_rehydrated)
+            self.assertEqual(compact["validation_fraction"], 0.20)
+            self.assertEqual(
+                artifact["language_audits"]["deu_Latn"]["validation_contract"],
+                {
+                    "candidate_reserve_fraction": 0.30,
+                    "target_token_fraction": 0.20,
+                    "unused_candidates_return_to_model_training_selection_pool": True,
+                    "candidate_reserve_excluded_from_tokenizer_training": True,
+                },
+            )
             self.assertEqual(
                 artifact["language_audits"]["deu_Latn"]["measurements"]["eod_tokens_added"],
                 3,
@@ -361,6 +378,13 @@ class FineWebV2TokenCalibrationTest(unittest.TestCase):
             fixture = self._release(root, invalid_split_language="deu_Latn")
             with self.assertRaisesRegex(ValueError, "invalid train lineage"):
                 self._build(fixture)
+
+    def test_candidate_reserve_must_exceed_target_fraction(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fixture = self._release(root)
+            with self.assertRaisesRegex(ValueError, "smaller than the pre-tokenizer"):
+                self._build(fixture, target_validation_fraction=0.30)
 
     def test_missing_inventory_coverage_and_frozen_output_fail_closed(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
