@@ -99,7 +99,10 @@ def _source_for_language(source_lock: Mapping[str, Any], language: str) -> dict[
 
 
 def _load_inventory(
-    *, inventory_path: Path, source_lock: Mapping[str, Any]
+    *,
+    inventory_path: Path,
+    source_lock: Mapping[str, Any],
+    selected_languages: Sequence[str],
 ) -> dict[str, dict[str, int]]:
     non_english = source_lock.get("non_english_corpus")
     inventory_lock = (
@@ -111,6 +114,12 @@ def _load_inventory(
     if not HEX_64_RE.fullmatch(expected_hash) or sha256_file(inventory_path) != expected_hash:
         raise ValueError("Materialized FineWeb2 inventory does not match the source lock")
 
+    # The source lock authenticates the complete upstream inventory, including
+    # rows outside this study whose unavailable statistics are represented as
+    # ``-``.  Parse only the selected non-English rows: English comes from the
+    # separately locked FineWeb corpus and is derived below from its declared
+    # availability plus the tokenizer calibration.
+    required_subsets = {str(language) for language in selected_languages} - {ENGLISH}
     inventory: dict[str, dict[str, int]] = {}
     with inventory_path.open("r", encoding="utf-8", newline="") as handle:
         reader = csv.DictReader(handle)
@@ -121,7 +130,7 @@ def _load_inventory(
             if row.get("split") != "train":
                 continue
             subset = str(row.get("subset", ""))
-            if not subset or subset.endswith("_removed"):
+            if subset not in required_subsets:
                 continue
             if subset in inventory:
                 raise ValueError(f"Duplicate FineWeb2 train inventory row for {subset}")
@@ -136,8 +145,14 @@ def _load_inventory(
                     row.get("words"), label=f"inventory line {line_number} words"
                 ),
             }
-    if not inventory:
-        raise ValueError("FineWeb2 inventory contains no usable train rows")
+    missing = sorted(required_subsets - set(inventory))
+    if missing:
+        preview = ", ".join(missing[:8])
+        suffix = "" if len(missing) <= 8 else f" (+{len(missing) - 8} more)"
+        raise ValueError(
+            "FineWeb2 inventory has no train row for selected language(s): "
+            f"{preview}{suffix}"
+        )
     return inventory
 
 
@@ -555,10 +570,6 @@ def build_token_calibration_artifact(
     if source_lock.get("schema_version") != SCHEMA_VERSION or not source_lock.get("source_lock_id"):
         raise ValueError("Source lock has unsupported schema or no source_lock_id")
     source_lock_sha256 = sha256_file(source_lock_path)
-    inventory = _load_inventory(inventory_path=inventory_path, source_lock=source_lock)
-    processor, special_ids = _load_sentencepiece(
-        tokenizer_model_path, expected_vocab_size=int(expected_vocab_size)
-    )
 
     summary = _load_object(bootstrap_summary_path)
     if summary.get("schema_version") != SCHEMA_VERSION or summary.get("tool_id") != "fineweb_ab_v2_bootstrap_v1":
@@ -577,6 +588,14 @@ def build_token_calibration_artifact(
         )
     if set(raw_report_hashes) != set(languages) or ENGLISH not in languages:
         raise ValueError("Bootstrap summary report coverage/language coverage is incomplete")
+    inventory = _load_inventory(
+        inventory_path=inventory_path,
+        source_lock=source_lock,
+        selected_languages=languages,
+    )
+    processor, special_ids = _load_sentencepiece(
+        tokenizer_model_path, expected_vocab_size=int(expected_vocab_size)
+    )
 
     manifest_path = bootstrap_root / "bootstrap_manifest.json"
     manifest = _load_object(manifest_path)

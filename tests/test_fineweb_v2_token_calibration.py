@@ -77,6 +77,8 @@ class FineWebV2TokenCalibrationTest(unittest.TestCase):
         calibration_count: int = 3,
         invalid_split_language: str | None = None,
         include_german_inventory: bool = True,
+        german_words: object = 8_000,
+        extra_inventory_rows: list[dict[str, object]] | None = None,
     ) -> tuple[Path, Path, Path, Path, dict[str, list[dict]]]:
         inventory_path = root / "fineweb2-language-distribution.csv"
         with inventory_path.open("w", encoding="utf-8", newline="") as handle:
@@ -92,7 +94,7 @@ class FineWebV2TokenCalibrationTest(unittest.TestCase):
                         "split": "train",
                         "code": "deu",
                         "script": "Latn",
-                        "words": 8_000,
+                        "words": german_words,
                         "documents": 100,
                         "utf8_bytes": 50_000,
                     }
@@ -108,6 +110,8 @@ class FineWebV2TokenCalibrationTest(unittest.TestCase):
                     "utf8_bytes": 500,
                 }
             )
+            for row in extra_inventory_rows or []:
+                writer.writerow(row)
 
         source_lock_path = root / "source-lock.json"
         source_lock = {
@@ -403,6 +407,48 @@ class FineWebV2TokenCalibrationTest(unittest.TestCase):
             changed["status"] = "changed"
             with self.assertRaisesRegex(RuntimeError, "different frozen calibration"):
                 write_frozen_calibration(output_path=output, artifact=changed)
+
+    def test_ignores_unselected_and_separately_locked_english_inventory_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fixture = self._release(
+                root,
+                extra_inventory_rows=[
+                    {
+                        "subset": "und_Thai",
+                        "split": "train",
+                        "code": "und",
+                        "script": "Thai",
+                        "words": "-",
+                        "documents": 251_256,
+                        "utf8_bytes": 880_357_119,
+                    },
+                    {
+                        "subset": "eng_Latn",
+                        "split": "train",
+                        "code": "eng",
+                        "script": "Latn",
+                        "words": 18_500,
+                        "documents": 25_900,
+                        "utf8_bytes": "-",
+                    },
+                ],
+            )
+            artifact = self._build(fixture)
+            self.assertEqual(set(artifact["languages"]), {"eng_Latn", "deu_Latn"})
+            self.assertEqual(
+                artifact["language_audits"]["eng_Latn"]["availability"]["source"],
+                "source_lock.english_corpus.availability",
+            )
+
+    def test_selected_non_english_inventory_metrics_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fixture = self._release(root, german_words="-")
+            with self.assertRaisesRegex(
+                ValueError, "inventory line 2 words must be a positive integer"
+            ):
+                self._build(fixture)
 
 
 if __name__ == "__main__":
