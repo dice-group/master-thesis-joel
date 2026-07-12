@@ -559,7 +559,7 @@ def _create_index(path: Path) -> sqlite3.Connection:
         PRAGMA synchronous = FULL;
         PRAGMA temp_store = FILE;
         CREATE TABLE documents (
-            document_id TEXT PRIMARY KEY,
+            document_id TEXT NOT NULL,
             train_selection_key TEXT NOT NULL,
             validation_selection_key TEXT NOT NULL,
             language TEXT NOT NULL,
@@ -572,6 +572,41 @@ def _create_index(path: Path) -> sqlite3.Connection:
             train_multiplier INTEGER NOT NULL,
             source_file_sha256 TEXT NOT NULL
         );
+        """
+    )
+    return connection
+
+
+def _create_selection_indexes(connection: sqlite3.Connection) -> None:
+    try:
+        connection.execute(
+            "CREATE UNIQUE INDEX documents_document_id_unique ON documents(document_id)"
+        )
+    except sqlite3.IntegrityError as exc:
+        duplicate = connection.execute(
+            """
+            SELECT document_id, GROUP_CONCAT(language), GROUP_CONCAT(split), COUNT(*)
+            FROM documents
+            GROUP BY document_id
+            HAVING COUNT(*) > 1
+            LIMIT 1
+            """
+        ).fetchone()
+        if duplicate is None:  # pragma: no cover - SQLite invariant.
+            raise CorpusFinalizationError("duplicate document-ID index failure") from exc
+        document_id, languages_raw, splits_raw, _count = duplicate
+        languages = str(languages_raw).split(",")
+        splits = str(splits_raw).split(",")
+        if len(set(splits)) > 1:
+            raise CorpusFinalizationError(
+                "train/validation document-ID overlap: "
+                f"{document_id} ({'/'.join(languages)}/{ '/'.join(splits)})"
+            ) from exc
+        raise CorpusFinalizationError(
+            f"duplicate original document_id in bootstrap inputs: {document_id}"
+        ) from exc
+    connection.executescript(
+        """
         CREATE INDEX documents_language_train_selection
             ON documents(language, train_selection_key, document_id);
         CREATE INDEX documents_language_validation_selection
@@ -586,7 +621,6 @@ def _create_index(path: Path) -> sqlite3.Connection:
         );
         """
     )
-    return connection
 
 
 def _index_input(
@@ -616,6 +650,7 @@ def _index_input(
             collect_unigrams=False,
             special_ids=set(),
         )
+        insert_rows: list[tuple[Any, ...]] = []
         for record, token_count in zip(pending, token_counts, strict=True):
             (
                 document_id,
@@ -636,47 +671,35 @@ def _index_input(
                     "utf-8"
                 )
             ).hexdigest()
-            try:
-                connection.execute(
-                    """
-                    INSERT INTO documents(
-                        document_id, train_selection_key, validation_selection_key,
-                        language, split, input_path, byte_offset, byte_length,
-                        token_count, multiplier, train_multiplier, source_file_sha256
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        document_id,
-                        train_selection_key,
-                        validation_selection_key,
-                        input_spec.language,
-                        input_spec.split,
-                        str(input_spec.path),
-                        byte_offset,
-                        byte_length,
-                        token_count,
-                        multiplier,
-                        train_multiplier,
-                        source_file_sha256,
-                    ),
+            insert_rows.append(
+                (
+                    document_id,
+                    train_selection_key,
+                    validation_selection_key,
+                    input_spec.language,
+                    input_spec.split,
+                    str(input_spec.path),
+                    byte_offset,
+                    byte_length,
+                    token_count,
+                    multiplier,
+                    train_multiplier,
+                    source_file_sha256,
                 )
-            except sqlite3.IntegrityError as exc:
-                previous = connection.execute(
-                    "SELECT language, split FROM documents WHERE document_id = ?",
-                    (document_id,),
-                ).fetchone()
-                if previous is not None and previous[1] != input_spec.split:
-                    raise CorpusFinalizationError(
-                        "train/validation document-ID overlap: "
-                        f"{document_id} ({previous[0]}/{previous[1]} and "
-                        f"{input_spec.language}/{input_spec.split})"
-                    ) from exc
-                raise CorpusFinalizationError(
-                    f"duplicate original document_id in bootstrap inputs: {document_id}"
-                ) from exc
+            )
             documents += 1
             unique_tokens += int(token_count)
             physical_tokens += int(token_count) * multiplier
+        connection.executemany(
+            """
+            INSERT INTO documents(
+                document_id, train_selection_key, validation_selection_key,
+                language, split, input_path, byte_offset, byte_length,
+                token_count, multiplier, train_multiplier, source_file_sha256
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            insert_rows,
+        )
         pending.clear()
 
     with input_spec.path.open("rb") as handle:
@@ -1325,6 +1348,7 @@ def finalize_corpus(
                     f"({indexed_tokens:,} unique tokens including EOD)",
                     flush=True,
                 )
+        _create_selection_indexes(connection)
         connection.commit()
 
         language_results: dict[str, Any] = {}
