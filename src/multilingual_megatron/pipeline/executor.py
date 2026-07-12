@@ -431,9 +431,15 @@ class SlurmExecutor:
                     '  echo "[SLURM_ERROR] unreadable Lmod init: ${MODULE_INIT}" >&2',
                     "  exit 1",
                     "fi",
+                    "set +u",
                     'source "${MODULE_INIT}"',
+                    "set -u",
                     'if ! type module >/dev/null 2>&1; then',
                     '  echo "[SLURM_ERROR] module command unavailable after ${MODULE_INIT}" >&2',
+                    "  exit 1",
+                    "fi",
+                    'if [[ -z "${MODULEPATH:-}" ]]; then',
+                    '  echo "[SLURM_ERROR] MODULEPATH unavailable after ${MODULE_INIT}" >&2',
                     "  exit 1",
                     "fi",
                     ]
@@ -480,6 +486,13 @@ class SlurmExecutor:
         # Wrap in a new session so signal forwarding can target the whole subtree reliably.
         cmd_str_for_bash = cmd_str.replace("'", "'\"'\"'")
         script_lines: list[str] = ["#!/bin/bash", *sbatch_lines, "", "set -euo pipefail", ""]
+        if "--export=NIL" in extra_sbatch_flags:
+            # A clean Slurm export intentionally removes the submit shell's
+            # PATH.  Establish only the system bootstrap tools here; Lmod and
+            # conda prepend their own exact toolchain paths below.
+            script_lines.extend(
+                ['export PATH="/usr/local/bin:/usr/bin:/bin"', ""]
+            )
 
         if module_lines:
             script_lines.extend(module_lines.splitlines())

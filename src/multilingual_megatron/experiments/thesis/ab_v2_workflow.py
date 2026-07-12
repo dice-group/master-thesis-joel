@@ -1589,6 +1589,8 @@ def build_manifest(
             raise WorkflowError(
                 f"sentinel {ladder}/E{experts}/GBS{gbs} has invalid production batch path"
             )
+    expected_module_init = Path("/etc/profile.d/z00_lmod.sh")
+    expected_conda_env = Path(str(runtime["bridge_python_executable"])).parent.parent
     for resource in runtime["resources"].values():
         resource_flags = [str(flag) for flag in resource.get("extra_sbatch_flags", [])]
         if any("--exclusive" in flag for flag in resource_flags):
@@ -1602,6 +1604,15 @@ def build_manifest(
         if not module_init.is_absolute():
             raise WorkflowError(
                 "every A/B-v2 resource requires an absolute module_init path"
+            )
+        if module_init != expected_module_init:
+            raise WorkflowError(
+                "every A/B-v2 resource must use the frozen PC2 Lmod profile init"
+            )
+        conda_env = Path(str(resource.get("conda_env", "")))
+        if conda_env != expected_conda_env:
+            raise WorkflowError(
+                "every A/B-v2 resource must activate the absolute frozen Bridge environment"
             )
 
     paths = Paths(output_root)

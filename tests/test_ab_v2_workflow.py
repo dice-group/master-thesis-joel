@@ -516,8 +516,22 @@ class AbV2WorkflowTest(unittest.TestCase):
         self.assertIn("#SBATCH --cpus-per-task=32", script)
         self.assertIn("#SBATCH --mem=128G", script)
         self.assertIn("#SBATCH --export=NIL", script)
-        self.assertIn('MODULE_INIT="/opt/software/pc2/lmod/lmod/init/bash"', script)
-        self.assertIn('source "${MODULE_INIT}"', script)
+        self.assertIn('MODULE_INIT="/etc/profile.d/z00_lmod.sh"', script)
+        self.assertIn(
+            'set +u\nsource "${MODULE_INIT}"\nset -u\n'
+            'if ! type module >/dev/null 2>&1; then',
+            script,
+        )
+        self.assertIn('if [[ -z "${MODULEPATH:-}" ]]; then', script)
+        self.assertIn('export PATH="/usr/local/bin:/usr/bin:/bin"', script)
+        self.assertIn(
+            'CONDA_ENV="/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train"',
+            script,
+        )
+        self.assertLess(
+            script.index('export PATH="/usr/local/bin:/usr/bin:/bin"'),
+            script.index('MODULE_INIT="/etc/profile.d/z00_lmod.sh"'),
+        )
         self.assertNotIn("#SBATCH --signal", script)
         self.assertNotIn("--exclusive", script)
         self.assertIn("execute-job", script)

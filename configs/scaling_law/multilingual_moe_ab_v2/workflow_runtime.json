@@ -15,12 +15,12 @@
       "cpus_per_task": 8,
       "mem": "64G",
       "time": "24:00:00",
-      "module_init": "/opt/software/pc2/lmod/lmod/init/bash",
+      "module_init": "/etc/profile.d/z00_lmod.sh",
       "modules": [
         "toolchain/foss/2024a"
       ],
       "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
-      "conda_env": "bridge-train",
+      "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train",
       "extra_sbatch_flags": ["--export=NIL"]
     },
     "cpu_largemem": {
@@ -29,12 +29,12 @@
       "cpus_per_task": 32,
       "mem": "256G",
       "time": "72:00:00",
-      "module_init": "/opt/software/pc2/lmod/lmod/init/bash",
+      "module_init": "/etc/profile.d/z00_lmod.sh",
       "modules": [
         "toolchain/foss/2024a"
       ],
       "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
-      "conda_env": "bridge-train",
+      "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train",
       "extra_sbatch_flags": ["--export=NIL"]
     },
     "cpu_streaming": {
@@ -43,12 +43,12 @@
       "cpus_per_task": 8,
       "mem": "64G",
       "time": "72:00:00",
-      "module_init": "/opt/software/pc2/lmod/lmod/init/bash",
+      "module_init": "/etc/profile.d/z00_lmod.sh",
       "modules": [
         "toolchain/foss/2024a"
       ],
       "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
-      "conda_env": "bridge-train",
+      "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train",
       "extra_sbatch_flags": ["--export=NIL"]
     },
     "h100": {
@@ -57,14 +57,14 @@
       "cpus_per_task": 32,
       "mem": "128G",
       "time": "72:00:00",
-      "module_init": "/opt/software/pc2/lmod/lmod/init/bash",
+      "module_init": "/etc/profile.d/z00_lmod.sh",
       "modules": [
         "toolchain/foss/2024a",
         "system/CUDA/12.6.0",
         "lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0"
       ],
       "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
-      "conda_env": "bridge-train",
+      "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train",
       "extra_sbatch_flags": [
         "--export=NIL",
         "--nodes=1",
