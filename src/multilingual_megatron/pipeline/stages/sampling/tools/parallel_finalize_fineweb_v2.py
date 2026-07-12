@@ -188,6 +188,7 @@ def run_worker(
     tokenizer_model_path: Path,
     rank: int,
     workers: int,
+    tokenization_workers: int = 1,
 ) -> dict[str, Any]:
     plan = _load(work_root / "parallel_finalizer_plan.json")
     plan_sha = _verify_payload(plan, "plan_sha256")
@@ -202,6 +203,7 @@ def run_worker(
         output_dir=output,
         max_train_shortfall_fraction=0.0,
         validation_target_fraction=0.2,
+        tokenization_workers=tokenization_workers,
     )
     if not manifest.get("ready"):
         raise RuntimeError(f"rank {rank} finalizer is not ready")
@@ -383,6 +385,7 @@ def main() -> int:
     worker.add_argument("--tokenizer-model", type=Path, required=True)
     worker.add_argument("--rank", type=int, default=-1)
     worker.add_argument("--workers", type=int, default=32)
+    worker.add_argument("--tokenization-workers", type=int, default=1)
     combine = sub.add_parser("merge")
     combine.add_argument("--work-root", type=Path, required=True)
     combine.add_argument("--output-dir", type=Path, required=True)
@@ -402,6 +405,7 @@ def main() -> int:
             tokenizer_model_path=args.tokenizer_model,
             rank=rank,
             workers=args.workers,
+            tokenization_workers=args.tokenization_workers,
         )
     else:
         result = merge(

@@ -353,6 +353,7 @@ class FinalizeFineWebV2CorpusTest(unittest.TestCase):
                 tokenizer_model_path=self.tokenizer_model,
                 rank=0,
                 workers=1,
+                tokenization_workers=2,
             )
             parallel_dir = root / "parallel"
             parallel = merge_parallel_finalizer(

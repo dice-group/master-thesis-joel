@@ -54,6 +54,7 @@ import argparse
 import hashlib
 import json
 import math
+import multiprocessing
 import os
 import re
 import shutil
@@ -347,6 +348,95 @@ def _encode_document(processor: Any, text: str) -> list[int]:
     return token_ids
 
 
+_POOL_PROCESSOR: Any | None = None
+
+
+def _initialize_encoder_worker(model_path: str) -> None:
+    global _POOL_PROCESSOR
+    _POOL_PROCESSOR = _load_sentencepiece(Path(model_path))
+
+
+def _pool_encode_batch(
+    payload: tuple[list[str], bool, tuple[int, ...]],
+) -> tuple[list[int], dict[int, int], int]:
+    texts, collect_unigrams, special_ids_raw = payload
+    if _POOL_PROCESSOR is None:  # pragma: no cover - worker invariant.
+        raise RuntimeError("SentencePiece encoder worker is not initialized")
+    special_ids = set(special_ids_raw)
+    counts: list[int] = []
+    unigrams: Counter[int] = Counter()
+    excluded = 0
+    for text in texts:
+        token_ids = _encode_document(_POOL_PROCESSOR, text)
+        counts.append(len(token_ids))
+        if collect_unigrams:
+            for token_id in token_ids:
+                if token_id in special_ids:
+                    excluded += 1
+                else:
+                    unigrams[token_id] += 1
+    return counts, dict(unigrams), excluded
+
+
+def _encode_text_batch(
+    processor: Any,
+    texts: list[str],
+    *,
+    encoder_pool: Any | None,
+    collect_unigrams: bool,
+    special_ids: set[int],
+) -> tuple[list[int], Counter[int], int]:
+    if not texts:
+        return [], Counter(), 0
+    if encoder_pool is None:
+        results = [
+            _pool_encode_batch_local(
+                processor, texts, collect_unigrams, special_ids
+            )
+        ]
+    else:
+        process_count = max(1, int(getattr(encoder_pool, "_processes", 1)))
+        chunk_size = max(1, math.ceil(len(texts) / (process_count * 2)))
+        payloads = [
+            (
+                texts[offset : offset + chunk_size],
+                collect_unigrams,
+                tuple(sorted(special_ids)),
+            )
+            for offset in range(0, len(texts), chunk_size)
+        ]
+        results = encoder_pool.map(_pool_encode_batch, payloads)
+    counts: list[int] = []
+    unigrams: Counter[int] = Counter()
+    excluded = 0
+    for batch_counts, batch_unigrams, batch_excluded in results:
+        counts.extend(batch_counts)
+        unigrams.update(batch_unigrams)
+        excluded += int(batch_excluded)
+    return counts, unigrams, excluded
+
+
+def _pool_encode_batch_local(
+    processor: Any,
+    texts: list[str],
+    collect_unigrams: bool,
+    special_ids: set[int],
+) -> tuple[list[int], dict[int, int], int]:
+    counts: list[int] = []
+    unigrams: Counter[int] = Counter()
+    excluded = 0
+    for text in texts:
+        token_ids = _encode_document(processor, text)
+        counts.append(len(token_ids))
+        if collect_unigrams:
+            for token_id in token_ids:
+                if token_id in special_ids:
+                    excluded += 1
+                else:
+                    unigrams[token_id] += 1
+    return counts, dict(unigrams), excluded
+
+
 def _validate_document(
     row: Any,
     *,
@@ -506,12 +596,89 @@ def _index_input(
     processor: Any,
     sampling_seed: int,
     validation_candidate_fraction: float,
+    encoder_pool: Any | None = None,
 ) -> dict[str, Any]:
     digest = hashlib.sha256()
     documents = 0
     unique_tokens = 0
     physical_tokens = 0
     size_bytes = 0
+    pending: list[tuple[str, str, int, int, int, int, str]] = []
+
+    def flush_pending() -> None:
+        nonlocal documents, unique_tokens, physical_tokens
+        if not pending:
+            return
+        token_counts, _, _ = _encode_text_batch(
+            processor,
+            [record[6] for record in pending],
+            encoder_pool=encoder_pool,
+            collect_unigrams=False,
+            special_ids=set(),
+        )
+        for record, token_count in zip(pending, token_counts, strict=True):
+            (
+                document_id,
+                source_file_sha256,
+                multiplier,
+                train_multiplier,
+                byte_offset,
+                byte_length,
+                _text,
+            ) = record
+            train_selection_key = hashlib.sha256(
+                f"{int(sampling_seed)}\0{TRAIN_SELECTION_NAMESPACE}\0{document_id}".encode(
+                    "utf-8"
+                )
+            ).hexdigest()
+            validation_selection_key = hashlib.sha256(
+                f"{int(sampling_seed)}\0{VALIDATION_SELECTION_NAMESPACE}\0{document_id}".encode(
+                    "utf-8"
+                )
+            ).hexdigest()
+            try:
+                connection.execute(
+                    """
+                    INSERT INTO documents(
+                        document_id, train_selection_key, validation_selection_key,
+                        language, split, input_path, byte_offset, byte_length,
+                        token_count, multiplier, train_multiplier, source_file_sha256
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        document_id,
+                        train_selection_key,
+                        validation_selection_key,
+                        input_spec.language,
+                        input_spec.split,
+                        str(input_spec.path),
+                        byte_offset,
+                        byte_length,
+                        token_count,
+                        multiplier,
+                        train_multiplier,
+                        source_file_sha256,
+                    ),
+                )
+            except sqlite3.IntegrityError as exc:
+                previous = connection.execute(
+                    "SELECT language, split FROM documents WHERE document_id = ?",
+                    (document_id,),
+                ).fetchone()
+                if previous is not None and previous[1] != input_spec.split:
+                    raise CorpusFinalizationError(
+                        "train/validation document-ID overlap: "
+                        f"{document_id} ({previous[0]}/{previous[1]} and "
+                        f"{input_spec.language}/{input_spec.split})"
+                    ) from exc
+                raise CorpusFinalizationError(
+                    f"duplicate original document_id in bootstrap inputs: {document_id}"
+                ) from exc
+            documents += 1
+            unique_tokens += int(token_count)
+            physical_tokens += int(token_count) * multiplier
+        pending.clear()
+
     with input_spec.path.open("rb") as handle:
         line_number = 0
         while True:
@@ -546,58 +713,20 @@ def _index_input(
                 sampling_seed=sampling_seed,
                 validation_candidate_fraction=validation_candidate_fraction,
             )
-            token_count = len(_encode_document(processor, row["text"]))
-            train_selection_key = hashlib.sha256(
-                f"{int(sampling_seed)}\0{TRAIN_SELECTION_NAMESPACE}\0{document_id}".encode(
-                    "utf-8"
+            pending.append(
+                (
+                    document_id,
+                    source_file_sha256,
+                    multiplier,
+                    train_multiplier,
+                    byte_offset,
+                    len(raw_line),
+                    row["text"],
                 )
-            ).hexdigest()
-            validation_selection_key = hashlib.sha256(
-                f"{int(sampling_seed)}\0{VALIDATION_SELECTION_NAMESPACE}\0{document_id}".encode(
-                    "utf-8"
-                )
-            ).hexdigest()
-            try:
-                connection.execute(
-                    """
-                    INSERT INTO documents(
-                        document_id, train_selection_key, validation_selection_key,
-                        language, split, input_path, byte_offset, byte_length,
-                        token_count, multiplier, train_multiplier, source_file_sha256
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        document_id,
-                        train_selection_key,
-                        validation_selection_key,
-                        input_spec.language,
-                        input_spec.split,
-                        str(input_spec.path),
-                        byte_offset,
-                        len(raw_line),
-                        token_count,
-                        multiplier,
-                        train_multiplier,
-                        source_file_sha256,
-                    ),
-                )
-            except sqlite3.IntegrityError as exc:
-                previous = connection.execute(
-                    "SELECT language, split FROM documents WHERE document_id = ?",
-                    (document_id,),
-                ).fetchone()
-                if previous is not None and previous[1] != input_spec.split:
-                    raise CorpusFinalizationError(
-                        "train/validation document-ID overlap: "
-                        f"{document_id} ({previous[0]}/{previous[1]} and "
-                        f"{input_spec.language}/{input_spec.split})"
-                    ) from exc
-                raise CorpusFinalizationError(
-                    f"duplicate original document_id in bootstrap inputs: {document_id}"
-                ) from exc
-            documents += 1
-            unique_tokens += token_count
-            physical_tokens += token_count * multiplier
+            )
+            if len(pending) >= 4096:
+                flush_pending()
+        flush_pending()
 
     observed_sha256 = digest.hexdigest()
     if observed_sha256 != input_spec.expected_sha256:
@@ -859,6 +988,7 @@ def _write_selection(
     processor: Any,
     tokenizer_sha256: str,
     special_ids: set[int],
+    encoder_pool: Any | None = None,
 ) -> tuple[dict[str, Any], Counter[int]]:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     handles: dict[str, BinaryIO] = {}
@@ -867,91 +997,114 @@ def _write_selection(
     emitted_tokens = 0
     unique_original_tokens = 0
     excluded_special_tokens = 0
-    try:
-        with output_path.open("w", encoding="utf-8", newline="\n") as output:
-            for (
-                input_path,
-                byte_offset,
-                byte_length,
+    pending: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    def emit_pending(output: Any) -> None:
+        nonlocal emitted_documents, emitted_tokens, unique_original_tokens
+        nonlocal excluded_special_tokens
+        if not pending:
+            return
+        token_counts, batch_unigrams, batch_excluded = _encode_text_batch(
+            processor,
+            [row["text"] for _, row in pending],
+            encoder_pool=encoder_pool,
+            collect_unigrams=split == "train",
+            special_ids=special_ids,
+        )
+        if split == "train":
+            unigram_counts.update(batch_unigrams)
+            excluded_special_tokens += batch_excluded
+        for (indexed, row), token_count in zip(pending, token_counts, strict=True):
+            (
+                _input_path,
+                _byte_offset,
+                _byte_length,
                 indexed_token_count,
                 source_split,
                 indexed_multiplier,
                 indexed_train_multiplier,
-            ) in _selection_rows(connection, language=language, split=split):
+            ) = indexed
+            if int(token_count) != int(indexed_token_count):
+                raise AssertionError("deterministic token count changed between passes")
+            source_multiplier = int(row["lineage"]["rehydration_multiplier"])
+            if source_multiplier != int(indexed_multiplier):
+                raise AssertionError("source multiplier changed between indexing and emission")
+            if source_split == "validation_reserve":
+                preserved_train_multiplier = int(
+                    row["lineage"]["train_rehydration_multiplier"]
+                )
+                if preserved_train_multiplier != int(indexed_train_multiplier):
+                    raise AssertionError(
+                        "candidate train multiplier changed between indexing and emission"
+                    )
+            else:
+                preserved_train_multiplier = source_multiplier
+            if split == "train":
+                multiplier = preserved_train_multiplier
+            else:
+                if source_split != "validation_reserve" or source_multiplier != 1:
+                    raise AssertionError("final validation contains a non-candidate document")
+                multiplier = 1
+            original_document_id = row["document_id"]
+            unique_original_tokens += int(token_count)
+            for replica_index in range(multiplier):
+                emitted = dict(row)
+                emitted["original_document_id"] = original_document_id
+                emitted["document_id"] = _replica_document_id(
+                    original_document_id,
+                    replica_index,
+                )
+                emitted_lineage = dict(row["lineage"])
+                if split == "train" and source_split == "validation_reserve":
+                    emitted["artifact_role"] = "train"
+                    emitted_lineage["split"] = "train"
+                    emitted_lineage["rehydration_multiplier"] = multiplier
+                    emitted_lineage["validation_candidate_original_split"] = (
+                        "validation_reserve"
+                    )
+                    emitted_lineage["validation_candidate_reclaimed"] = True
+                emitted_lineage["rehydration_replica_index"] = replica_index
+                emitted["lineage"] = emitted_lineage
+                emitted["ab_v2_tokenization"] = {
+                    "token_count_including_eod": int(token_count),
+                    "tokenizer_model_sha256": tokenizer_sha256,
+                    "append_eod": True,
+                }
+                output.write(
+                    json.dumps(
+                        emitted,
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                        sort_keys=True,
+                    )
+                    + "\n"
+                )
+                emitted_documents += 1
+                emitted_tokens += int(token_count)
+        pending.clear()
+
+    try:
+        with output_path.open("w", encoding="utf-8", newline="\n") as output:
+            for indexed in _selection_rows(connection, language=language, split=split):
+                (
+                input_path,
+                byte_offset,
+                byte_length,
+                _indexed_token_count,
+                _source_split,
+                _indexed_multiplier,
+                _indexed_train_multiplier,
+                ) = indexed
                 row = _read_indexed_row(
                     handles,
                     input_path=input_path,
                     byte_offset=byte_offset,
                     byte_length=byte_length,
                 )
-                token_ids = _encode_document(processor, row["text"])
-                if len(token_ids) != int(indexed_token_count):
-                    raise AssertionError("deterministic token count changed between passes")
-                source_multiplier = int(row["lineage"]["rehydration_multiplier"])
-                if source_multiplier != int(indexed_multiplier):
-                    raise AssertionError("source multiplier changed between indexing and emission")
-                if source_split == "validation_reserve":
-                    preserved_train_multiplier = int(
-                        row["lineage"]["train_rehydration_multiplier"]
-                    )
-                    if preserved_train_multiplier != int(indexed_train_multiplier):
-                        raise AssertionError(
-                            "candidate train multiplier changed between indexing and emission"
-                        )
-                else:
-                    preserved_train_multiplier = source_multiplier
-                if split == "train":
-                    multiplier = preserved_train_multiplier
-                else:
-                    if source_split != "validation_reserve" or source_multiplier != 1:
-                        raise AssertionError("final validation contains a non-candidate document")
-                    multiplier = 1
-                copies = multiplier
-                original_document_id = row["document_id"]
-                unique_original_tokens += len(token_ids)
-                # The ATLAS/Tao unigram reference is defined on the unique
-                # train-only corpus. FineWeb2 rehydration changes exposure but
-                # must not count an identical original multiple times here.
-                if split == "train":
-                    for token_id in token_ids:
-                        if token_id in special_ids:
-                            excluded_special_tokens += 1
-                        else:
-                            unigram_counts[token_id] += 1
-                for replica_index in range(copies):
-                    emitted = dict(row)
-                    emitted["original_document_id"] = original_document_id
-                    emitted["document_id"] = _replica_document_id(
-                        original_document_id,
-                        replica_index,
-                    )
-                    emitted_lineage = dict(row["lineage"])
-                    if split == "train" and source_split == "validation_reserve":
-                        emitted["artifact_role"] = "train"
-                        emitted_lineage["split"] = "train"
-                        emitted_lineage["rehydration_multiplier"] = multiplier
-                        emitted_lineage["validation_candidate_original_split"] = (
-                            "validation_reserve"
-                        )
-                        emitted_lineage["validation_candidate_reclaimed"] = True
-                    emitted_lineage["rehydration_replica_index"] = replica_index
-                    emitted["lineage"] = emitted_lineage
-                    emitted["ab_v2_tokenization"] = {
-                        "token_count_including_eod": len(token_ids),
-                        "tokenizer_model_sha256": tokenizer_sha256,
-                        "append_eod": True,
-                    }
-                    output.write(
-                        json.dumps(
-                            emitted,
-                            ensure_ascii=False,
-                            separators=(",", ":"),
-                            sort_keys=True,
-                        )
-                        + "\n"
-                    )
-                    emitted_documents += 1
-                    emitted_tokens += len(token_ids)
+                pending.append((tuple(indexed), row))
+                if len(pending) >= 4096:
+                    emit_pending(output)
+            emit_pending(output)
     finally:
         for handle in handles.values():
             handle.close()
@@ -1040,6 +1193,7 @@ def finalize_corpus(
     output_dir: Path,
     max_train_shortfall_fraction: float = DEFAULT_MAX_TRAIN_SHORTFALL_FRACTION,
     validation_target_fraction: float = DEFAULT_VALIDATION_FRACTION,
+    tokenization_workers: int = 1,
 ) -> dict[str, Any]:
     """Finalize a corpus release and return its manifest.
 
@@ -1054,6 +1208,8 @@ def finalize_corpus(
     tokenizer_model_path = tokenizer_model_path.resolve()
     sampling_plan_path = sampling_plan_path.resolve()
     output_dir = output_dir.resolve()
+    if tokenization_workers <= 0 or tokenization_workers > 256:
+        raise CorpusFinalizationError("tokenization_workers must be in [1, 256]")
     if not 0.0 <= float(max_train_shortfall_fraction) < 1.0:
         raise CorpusFinalizationError(
             "max_train_shortfall_fraction must be in the half-open interval [0, 1)"
@@ -1137,7 +1293,14 @@ def finalize_corpus(
     staging.mkdir(parents=True)
     index_path = staging / ".document_index.sqlite3"
     connection: sqlite3.Connection | None = None
+    encoder_pool: Any | None = None
     try:
+        if tokenization_workers > 1:
+            encoder_pool = multiprocessing.get_context("fork").Pool(
+                processes=tokenization_workers,
+                initializer=_initialize_encoder_worker,
+                initargs=(str(tokenizer_model_path),),
+            )
         connection = _create_index(index_path)
         bootstrap_audit: dict[str, dict[str, Any]] = {
             language: {} for language in sorted(required_languages)
@@ -1151,6 +1314,7 @@ def finalize_corpus(
                 processor=processor,
                 sampling_seed=sampling_seed,
                 validation_candidate_fraction=validation_candidate_fraction,
+                encoder_pool=encoder_pool,
             )
             bootstrap_audit[input_spec.language][input_spec.split] = indexed
             indexed_tokens += int(indexed["unique_tokens_including_eod"])
@@ -1282,6 +1446,7 @@ def finalize_corpus(
                 processor=processor,
                 tokenizer_sha256=tokenizer_sha256,
                 special_ids=special_ids,
+                encoder_pool=encoder_pool,
             )
             validation_file, _ = _write_selection(
                 connection,
@@ -1291,6 +1456,7 @@ def finalize_corpus(
                 processor=processor,
                 tokenizer_sha256=tokenizer_sha256,
                 special_ids=special_ids,
+                encoder_pool=encoder_pool,
             )
             if train_file["tokens_including_eod"] != train_selection.selected_tokens:
                 raise AssertionError(f"{language}: train output token accounting drift")
@@ -1428,6 +1594,11 @@ def finalize_corpus(
                     flush=True,
                 )
 
+        if encoder_pool is not None:
+            encoder_pool.close()
+            encoder_pool.join()
+            encoder_pool = None
+
         prefix_path = staging / "validation_prefix_inputs.json"
         _write_json(
             prefix_path,
@@ -1542,6 +1713,9 @@ def finalize_corpus(
         staging.replace(output_dir)
         return manifest
     except Exception:
+        if encoder_pool is not None:
+            encoder_pool.terminate()
+            encoder_pool.join()
         if connection is not None:
             connection.close()
         shutil.rmtree(staging, ignore_errors=True)
@@ -1564,6 +1738,7 @@ def main() -> int:
         type=float,
         required=True,
     )
+    parser.add_argument("--tokenization-workers", type=int, default=1)
     args = parser.parse_args()
     try:
         manifest = finalize_corpus(
@@ -1573,6 +1748,7 @@ def main() -> int:
             output_dir=Path(args.output_dir),
             max_train_shortfall_fraction=float(args.max_train_shortfall_fraction),
             validation_target_fraction=float(args.validation_target_fraction),
+            tokenization_workers=int(args.tokenization_workers),
         )
     except CorpusFinalizationError as exc:
         parser.exit(1, f"[ERROR] {exc}\n")
