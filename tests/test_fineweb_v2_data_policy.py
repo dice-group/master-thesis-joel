@@ -202,6 +202,25 @@ class FineWebV2DataPolicyTest(unittest.TestCase):
             "estimated_unique_tokens - validation_target_tokens",
         )
 
+    def test_exact_exhausted_train_inventory_overrides_rate_estimate(self) -> None:
+        calibration = LanguageCalibration(
+            language="low_Latn",
+            available_utf8_bytes=400,
+            available_documents=100,
+            calibration_utf8_bytes=400,
+            calibration_tokens=400,
+            calibration_documents=100,
+            calibration_rehydrated_tokens=800,
+            exact_train_rehydrated_tokens=617,
+            exact_train_rehydrated_validation_cap_tokens=100,
+        )
+        self.assertEqual(
+            calibration.estimated_train_rehydrated_tokens_for_cap(100), 617
+        )
+        self.assertNotEqual(
+            calibration.estimated_train_rehydrated_tokens_for_cap(50), 617
+        )
+
     def test_source_materialization_is_hash_verified_and_idempotent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

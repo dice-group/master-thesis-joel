@@ -115,6 +115,8 @@ class LanguageCalibration:
     calibration_documents: int
     calibration_rehydrated_tokens: int
     validation_fraction: float = DEFAULT_VALIDATION_FRACTION
+    exact_train_rehydrated_tokens: int | None = None
+    exact_train_rehydrated_validation_cap_tokens: int | None = None
 
     def validate(self) -> None:
         if not self.language:
@@ -131,6 +133,16 @@ class LanguageCalibration:
                 raise ValueError(f"{self.language}: {field_name} must be positive")
         if not 0.0 < float(self.validation_fraction) < 1.0:
             raise ValueError(f"{self.language}: invalid validation_fraction")
+        exact_values = (
+            self.exact_train_rehydrated_tokens,
+            self.exact_train_rehydrated_validation_cap_tokens,
+        )
+        if (exact_values[0] is None) != (exact_values[1] is None) or any(
+            value is not None and int(value) <= 0 for value in exact_values
+        ):
+            raise ValueError(
+                f"{self.language}: exact train availability override is incomplete"
+            )
 
     @property
     def tokens_per_byte(self) -> float:
@@ -207,6 +219,11 @@ class LanguageCalibration:
         )
 
     def estimated_train_rehydrated_tokens_for_cap(self, cap_tokens: int) -> int:
+        if (
+            self.exact_train_rehydrated_tokens is not None
+            and int(cap_tokens) == int(self.exact_train_rehydrated_validation_cap_tokens)
+        ):
+            return int(self.exact_train_rehydrated_tokens)
         return max(
             1,
             round(
