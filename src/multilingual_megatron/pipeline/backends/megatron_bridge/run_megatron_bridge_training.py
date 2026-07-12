@@ -29,6 +29,10 @@ import time
 from pathlib import Path
 
 from multilingual_megatron.repo import find_repo_root
+from multilingual_megatron.pipeline.stages.training.checkpoint_state import (
+    inspect_full_state_checkpoint,
+    write_checkpoint_audit,
+)
 
 
 _PYTHON_ENV_CUDA_PACKAGES = (
@@ -536,7 +540,13 @@ def _write_wrapper_artifacts(
     error: str = "",
     return_code: int | None = None,
 ) -> None:
-    expected_tokens = int(args.train_iters) * int(args.global_batch_size) * int(args.seq_length)
+    expected_consumed_samples = int(getattr(args, "expected_consumed_samples", 0) or 0)
+    expected_end_step = int(getattr(args, "expected_end_step", 0) or 0)
+    expected_tokens = (
+        expected_consumed_samples * int(args.seq_length)
+        if expected_consumed_samples > 0
+        else int(args.train_iters) * int(args.global_batch_size) * int(args.seq_length)
+    )
     train_results = {
         "backend": "megatron_bridge",
         "recipe": args.recipe,
@@ -555,13 +565,22 @@ def _write_wrapper_artifacts(
         "backend": "megatron_bridge",
         "status": status,
         "log_history": [],
-        "global_step": int(args.train_iters) if status == "complete" else 0,
+        "global_step": (expected_end_step or int(args.train_iters)) if status == "complete" else 0,
     }
     if error:
         trainer_state["error"] = error
     (output_dir / "trainer_state.json").write_text(json.dumps(trainer_state, indent=2) + "\n", encoding="utf-8")
     if status == "complete":
         (output_dir / ".training_complete").write_text("ok\n", encoding="utf-8")
+
+
+def _checkpoint_root_from_overrides(args: argparse.Namespace, output_dir: Path) -> Path:
+    raw = str(output_dir / "checkpoints")
+    for override in args.extra_override:
+        value = str(override)
+        if value.startswith("checkpoint.save="):
+            raw = value.split("=", 1)[1]
+    return Path(raw).resolve()
 
 
 def _launcher_python_cmd(args: argparse.Namespace) -> list[str]:
@@ -722,12 +741,20 @@ def main() -> int:
     parser.add_argument("--nsys-output-dir", default="")
     parser.add_argument("--nsys-trace", default="cuda,nvtx,osrt,cublas,cudnn")
     parser.add_argument("--nsys-extra-arg", action="append", default=[])
+    parser.add_argument("--expected-end-step", type=int, default=0)
+    parser.add_argument("--expected-consumed-samples", type=int, default=0)
+    parser.add_argument("--require-full-state-checkpoint", action="store_true")
     args = parser.parse_args()
 
     bridge_root = Path(args.bridge_root).resolve()
     repo_root = find_repo_root(Path(__file__))
     output_dir = Path(args.output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
+    # A previous interrupted or obsolete attempt must never make this attempt
+    # look complete.  Verified completed segments are skipped by segment_runner
+    # before this wrapper is invoked.
+    (output_dir / ".training_complete").unlink(missing_ok=True)
+    (output_dir / "checkpoint_state_audit.json").unlink(missing_ok=True)
 
     nnodes = max(1, int(args.nnodes))
     cmd = _launcher_python_cmd(args)
@@ -905,6 +932,29 @@ def main() -> int:
         )
         raise
     runtime = time.time() - started
+    if bool(args.require_full_state_checkpoint):
+        if int(args.expected_end_step) <= 0 or int(args.expected_consumed_samples) <= 0:
+            raise SystemExit(
+                "--require-full-state-checkpoint requires positive --expected-end-step "
+                "and --expected-consumed-samples"
+            )
+        checkpoint_state = inspect_full_state_checkpoint(
+            checkpoint_root=_checkpoint_root_from_overrides(args, output_dir),
+            expected_step=int(args.expected_end_step),
+            expected_consumed_samples=int(args.expected_consumed_samples),
+        )
+        write_checkpoint_audit(output_dir / "checkpoint_state_audit.json", checkpoint_state)
+        if not checkpoint_state.valid_full_state:
+            error = "invalid full-state checkpoint: " + ", ".join(checkpoint_state.errors)
+            _write_wrapper_artifacts(
+                output_dir=output_dir,
+                args=args,
+                status="invalid",
+                runtime=runtime,
+                error=error,
+                return_code=2,
+            )
+            raise SystemExit(error)
     _write_wrapper_artifacts(output_dir=output_dir, args=args, status="complete", runtime=runtime)
     return 0
 

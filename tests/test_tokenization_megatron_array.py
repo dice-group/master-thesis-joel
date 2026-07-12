@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 import tempfile
@@ -195,7 +196,19 @@ class MegatronTokenizationArrayTest(unittest.TestCase):
             report = json.loads((output_dir / "tokenization_report.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["format"], "megatron_gpt")
             self.assertEqual(manifest["prefixes"], [str(train_prefix)])
+            self.assertEqual(
+                manifest["splits"]["train"]["prefixes_by_language"],
+                {"eng_Latn": [str(train_prefix)]},
+            )
             self.assertEqual(manifest["splits"]["validation"]["prefixes"], [str(valid_prefix)])
+            self.assertEqual(
+                manifest["splits"]["validation"]["prefixes_by_language"],
+                {"eng_Latn": [str(valid_prefix)]},
+            )
+            artifact = manifest["splits"]["validation"]["prefix_artifacts_by_language"]["eng_Latn"][0]
+            self.assertEqual(artifact["prefix"], str(valid_prefix))
+            self.assertEqual(artifact["bin_sha256"], hashlib.sha256(b"bin").hexdigest())
+            self.assertEqual(artifact["idx_sha256"], hashlib.sha256(b"idx").hexdigest())
             self.assertTrue(report["pass"])
 
 

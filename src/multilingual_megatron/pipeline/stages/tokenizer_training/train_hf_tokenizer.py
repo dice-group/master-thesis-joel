@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Train a Hugging Face-compatible tokenizer from sampled JSONL shards.
+"""Train a Hugging Face-compatible tokenizer from frozen JSONL input.
 
 The pipeline uses this as the tokenizer-training bridge before Megatron GPT
-preprocessing. It intentionally reads the same sampled document shards that are
-later converted to Megatron bin/idx prefixes, so tokenizer provenance stays tied
-to the exact sampled corpus release.
+preprocessing.  Legacy recipes read sampled document shards.  The explicit
+production-v2 recipe instead consumes the separately built, train-only,
+one-sentence-per-line artifact and verifies its frozen hash before training.
 
 The default study path trains tokenizer recipes from scratch. Legacy modes that
 copy or retrain from an existing Hugging Face tokenizer are kept only for
@@ -19,11 +19,23 @@ import json
 import math
 import os
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable
 
 from tqdm import tqdm
 from tokenizers import Tokenizer, decoders, models, normalizers, pre_tokenizers, trainers
 from transformers import AutoTokenizer, PreTrainedTokenizerFast
+
+from .config import (
+    PRODUCTION_V2_NORMALIZER,
+    PRODUCTION_V2_SENTENCE_COUNT,
+    PRODUCTION_V2_VOCAB_SIZE,
+)
+from .sentencepiece_v2 import (
+    audit_production_v2_model,
+    inspect_sentence_jsonl,
+    iter_sentence_jsonl,
+    production_v2_trainer_kwargs,
+)
 
 
 def _open_text(path: Path):
@@ -179,12 +191,46 @@ def _sentencepiece_normalizer(kind: str) -> str:
         return "identity"
     if kind == "nfkc":
         return "nfkc"
+    if kind == "nmt_nfkc":
+        return "nmt_nfkc"
     if kind == "nfc":
         raise SystemExit("SentencePiece tokenizer training does not support normalizer=nfc")
     raise SystemExit(f"Unsupported tokenizer normalizer: {kind}")
 
 
-def _train_sentencepiece_unigram(args: argparse.Namespace, input_dir: Path, output_dir: Path) -> tuple[int, Path]:
+def _validate_production_v2_args(args: argparse.Namespace) -> None:
+    expected: dict[str, tuple[Any, Any]] = {
+        "mode": (args.mode, "train_unigram"),
+        "vocab_size": (int(args.vocab_size), PRODUCTION_V2_VOCAB_SIZE),
+        "normalizer": (args.normalizer, PRODUCTION_V2_NORMALIZER),
+        "pre_tokenizer": (args.pre_tokenizer, "metaspace"),
+        "unk_token": (args.unk_token, "<unk>"),
+        "bos_token": (args.bos_token, "<s>"),
+        "eos_token": (args.eos_token, "</s>"),
+        "pad_token": (args.pad_token, "<pad>"),
+        "max_samples": (int(args.max_samples), 0),
+        "max_sample_fraction": (float(args.max_sample_fraction), 0.0),
+        "expected_sentence_count": (
+            int(args.production_v2_expected_sentence_count),
+            PRODUCTION_V2_SENTENCE_COUNT,
+        ),
+    }
+    mismatches = [
+        f"{name}={actual!r} (expected {wanted!r})"
+        for name, (actual, wanted) in expected.items()
+        if actual != wanted
+    ]
+    if args.special_token:
+        mismatches.append("--special-token is forbidden")
+    if mismatches:
+        raise SystemExit("production_v2 tokenizer argument mismatch: " + "; ".join(mismatches))
+
+
+def _train_sentencepiece_unigram(
+    args: argparse.Namespace,
+    input_dir: Path | None,
+    output_dir: Path,
+) -> tuple[int, Path, dict[str, Any] | None]:
     try:
         import sentencepiece as spm
     except ModuleNotFoundError as exc:
@@ -195,10 +241,7 @@ def _train_sentencepiece_unigram(args: argparse.Namespace, input_dir: Path, outp
     if str(args.pre_tokenizer) != "metaspace":
         raise SystemExit("mode=train_unigram expects --pre-tokenizer metaspace")
 
-    max_samples = int(args.max_samples)
-    max_samples_value = max_samples if max_samples > 0 else None
-    sample_fraction = float(args.max_sample_fraction)
-    sample_fraction_value = sample_fraction if sample_fraction > 0.0 else None
+    production_v2 = bool(str(args.production_v2_sentence_jsonl).strip())
     model_prefix = output_dir / "tokenizer"
     model_path = output_dir / "tokenizer.model"
     special_tokens = _special_tokens(args)
@@ -208,42 +251,89 @@ def _train_sentencepiece_unigram(args: argparse.Namespace, input_dir: Path, outp
         if token and token not in {args.unk_token, args.bos_token, args.eos_token, args.pad_token}
     ]
 
-    texts = iter(
-        tqdm(
-            _iter_text_segments(
-                input_dir,
-                str(args.text_key),
-                max_samples_value,
-                sample_fraction_value,
-                max_chars=60000,
-            ),
-            desc="tokenizer_train",
-            unit="segments",
+    production_details: dict[str, Any] | None = None
+    if production_v2:
+        _validate_production_v2_args(args)
+        sentence_jsonl = Path(args.production_v2_sentence_jsonl).resolve()
+        source_artifact = inspect_sentence_jsonl(
+            sentence_jsonl,
+            text_key=str(args.text_key),
+            expected_sha256=str(args.production_v2_sentence_jsonl_sha256),
+            expected_sentence_count=int(args.production_v2_expected_sentence_count),
         )
-    )
-    spm.SentencePieceTrainer.train(
-        sentence_iterator=texts,
-        model_prefix=str(model_prefix),
-        model_type="unigram",
-        vocab_size=int(args.vocab_size),
-        character_coverage=0.99995,
-        input_sentence_size=0,
-        shuffle_input_sentence=True,
-        hard_vocab_limit=False,
-        train_extremely_large_corpus=True,
-        max_sentence_length=262144,
-        num_threads=max(1, int(args.num_threads)),
-        normalization_rule_name=_sentencepiece_normalizer(str(args.normalizer)),
-        unk_piece=str(args.unk_token),
-        bos_piece=str(args.bos_token),
-        eos_piece=str(args.eos_token),
-        pad_piece=str(args.pad_token),
-        unk_id=0 if args.unk_token else -1,
-        bos_id=1 if args.bos_token else -1,
-        eos_id=2 if args.eos_token else -1,
-        pad_id=3 if args.pad_token else -1,
-        user_defined_symbols=user_defined_symbols,
-    )
+        texts = iter(
+            tqdm(
+                iter_sentence_jsonl(sentence_jsonl, text_key=str(args.text_key)),
+                total=int(args.production_v2_expected_sentence_count),
+                desc="tokenizer_train",
+                unit="sentences",
+            )
+        )
+        trainer_kwargs = production_v2_trainer_kwargs(
+            vocab_size=int(args.vocab_size),
+            num_threads=int(args.num_threads),
+        )
+        spm.SentencePieceTrainer.train(
+            sentence_iterator=texts,
+            model_prefix=str(model_prefix),
+            **trainer_kwargs,
+        )
+        effective_config = audit_production_v2_model(
+            model_path,
+            expected_vocab_size=int(args.vocab_size),
+            expected_num_threads=max(1, int(args.num_threads)),
+            expected_model_prefix=str(model_prefix),
+        )
+        production_details = {
+            "enabled": True,
+            "source_artifact": source_artifact,
+            "effective_sentencepiece_config": effective_config,
+            "tokenizer_model_sha256": effective_config["model_sha256"],
+            "effective_config_sha256": effective_config["effective_config_sha256"],
+        }
+    else:
+        if input_dir is None:
+            raise SystemExit("mode=train_unigram requires --input-dir unless production_v2 is enabled")
+        max_samples = int(args.max_samples)
+        max_samples_value = max_samples if max_samples > 0 else None
+        sample_fraction = float(args.max_sample_fraction)
+        sample_fraction_value = sample_fraction if sample_fraction > 0.0 else None
+        texts = iter(
+            tqdm(
+                _iter_text_segments(
+                    input_dir,
+                    str(args.text_key),
+                    max_samples_value,
+                    sample_fraction_value,
+                    max_chars=60000,
+                ),
+                desc="tokenizer_train",
+                unit="segments",
+            )
+        )
+        spm.SentencePieceTrainer.train(
+            sentence_iterator=texts,
+            model_prefix=str(model_prefix),
+            model_type="unigram",
+            vocab_size=int(args.vocab_size),
+            character_coverage=0.99995,
+            input_sentence_size=0,
+            shuffle_input_sentence=True,
+            hard_vocab_limit=False,
+            train_extremely_large_corpus=True,
+            max_sentence_length=262144,
+            num_threads=max(1, int(args.num_threads)),
+            normalization_rule_name=_sentencepiece_normalizer(str(args.normalizer)),
+            unk_piece=str(args.unk_token),
+            bos_piece=str(args.bos_token),
+            eos_piece=str(args.eos_token),
+            pad_piece=str(args.pad_token),
+            unk_id=0 if args.unk_token else -1,
+            bos_id=1 if args.bos_token else -1,
+            eos_id=2 if args.eos_token else -1,
+            pad_id=3 if args.pad_token else -1,
+            user_defined_symbols=user_defined_symbols,
+        )
     processor = spm.SentencePieceProcessor(model_file=str(model_path))
     tokenizer_config = {
         "tokenizer_type": "SentencePieceTokenizer",
@@ -251,23 +341,31 @@ def _train_sentencepiece_unigram(args: argparse.Namespace, input_dir: Path, outp
         "normalizer": str(args.normalizer),
         "pre_tokenizer": str(args.pre_tokenizer),
         "special_tokens": special_tokens,
+        "production_v2": production_v2,
     }
+    if production_details is not None:
+        tokenizer_config["model_sha256"] = production_details["tokenizer_model_sha256"]
+        tokenizer_config["effective_config_sha256"] = production_details["effective_config_sha256"]
     (output_dir / "tokenizer_config.json").write_text(
         json.dumps(tokenizer_config, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
-    return int(processor.get_piece_size()), model_path
+    return int(processor.get_piece_size()), model_path, production_details
 
 
-def _train_scratch_tokenizer(args: argparse.Namespace, input_dir: Path, output_dir: Path) -> tuple[int, Path]:
+def _train_scratch_tokenizer(
+    args: argparse.Namespace,
+    input_dir: Path | None,
+    output_dir: Path,
+) -> tuple[int, Path, dict[str, Any] | None]:
     max_samples = int(args.max_samples)
     max_samples_value = max_samples if max_samples > 0 else None
     sample_fraction = float(args.max_sample_fraction)
     sample_fraction_value = sample_fraction if sample_fraction > 0.0 else None
-    norm = _normalizer(str(args.normalizer))
     special_tokens = _special_tokens(args)
 
     if args.mode == "train_bpe":
+        norm = _normalizer(str(args.normalizer))
         tokenizer = Tokenizer(models.BPE(unk_token=args.unk_token))
         if norm is not None:
             tokenizer.normalizer = norm
@@ -284,6 +382,8 @@ def _train_scratch_tokenizer(args: argparse.Namespace, input_dir: Path, output_d
     else:
         raise SystemExit(f"Unsupported scratch tokenizer mode: {args.mode}")
 
+    if input_dir is None:
+        raise SystemExit("mode=train_bpe requires --input-dir")
     texts = _iter_texts(input_dir, str(args.text_key), max_samples_value, sample_fraction_value)
     tokenizer.train_from_iterator(tqdm(texts, desc="tokenizer_train", unit="docs"), trainer=trainer)
     hf_tokenizer = PreTrainedTokenizerFast(
@@ -295,12 +395,12 @@ def _train_scratch_tokenizer(args: argparse.Namespace, input_dir: Path, output_d
         additional_special_tokens=[t for t in (args.special_token or []) if t not in {args.unk_token, args.bos_token, args.eos_token, args.pad_token}],
     )
     hf_tokenizer.save_pretrained(output_dir)
-    return int(len(hf_tokenizer)), output_dir
+    return int(len(hf_tokenizer)), output_dir, None
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input-dir", required=True)
+    parser.add_argument("--input-dir", default="")
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--base-model", default="")
     parser.add_argument("--fallback-base-model", default="")
@@ -309,7 +409,7 @@ def main() -> int:
     parser.add_argument("--text-key", default="text")
     parser.add_argument("--max-samples", type=int, default=0)
     parser.add_argument("--max-sample-fraction", type=float, default=0.0)
-    parser.add_argument("--normalizer", choices=["none", "nfkc", "nfc"], default="nfkc")
+    parser.add_argument("--normalizer", choices=["none", "nfkc", "nmt_nfkc", "nfc"], default="nfkc")
     parser.add_argument("--pre-tokenizer", choices=["byte_level", "metaspace", "whitespace"], default="byte_level")
     parser.add_argument("--min-frequency", type=int, default=2)
     parser.add_argument("--unk-token", default="<unk>")
@@ -320,18 +420,30 @@ def main() -> int:
     parser.add_argument("--trust-remote-code", action="store_true")
     parser.add_argument("--local-files-only", action="store_true")
     parser.add_argument("--num-threads", type=int, default=1)
+    parser.add_argument("--production-v2-sentence-jsonl", default="")
+    parser.add_argument("--production-v2-sentence-jsonl-sha256", default="")
+    parser.add_argument(
+        "--production-v2-expected-sentence-count",
+        type=int,
+        default=PRODUCTION_V2_SENTENCE_COUNT,
+    )
     args = parser.parse_args()
     args.num_threads = max(1, int(args.num_threads))
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "true")
     os.environ["RAYON_NUM_THREADS"] = str(args.num_threads)
 
-    input_dir = Path(args.input_dir).resolve()
+    production_v2 = bool(str(args.production_v2_sentence_jsonl).strip())
+    if production_v2:
+        _validate_production_v2_args(args)
+    input_dir = Path(args.input_dir).resolve() if str(args.input_dir).strip() else None
     output_dir = Path(args.output_dir).resolve()
-    if not input_dir.is_dir():
-        raise SystemExit(f"tokenizer_train: missing input directory: {input_dir}")
-    jsonl_paths = _discover_jsonl(input_dir)
-    if not jsonl_paths:
-        raise SystemExit(f"tokenizer_train: no .jsonl or .jsonl.gz files found under {input_dir}")
+    jsonl_paths: list[Path] = []
+    if not production_v2:
+        if input_dir is None or not input_dir.is_dir():
+            raise SystemExit(f"tokenizer_train: missing input directory: {input_dir}")
+        jsonl_paths = _discover_jsonl(input_dir)
+        if not jsonl_paths:
+            raise SystemExit(f"tokenizer_train: no .jsonl or .jsonl.gz files found under {input_dir}")
 
     max_samples = int(args.max_samples)
     max_sample_fraction = float(args.max_sample_fraction)
@@ -345,8 +457,13 @@ def main() -> int:
     tokenizer_model_path = output_dir
     actual_vocab_size = int(args.vocab_size)
     output_tokenizer_type = "HuggingFaceTokenizer"
+    production_details: dict[str, Any] | None = None
     if args.mode in {"train_bpe", "train_unigram"}:
-        actual_vocab_size, tokenizer_model_path = _train_scratch_tokenizer(args, input_dir, output_dir)
+        actual_vocab_size, tokenizer_model_path, production_details = _train_scratch_tokenizer(
+            args,
+            input_dir,
+            output_dir,
+        )
         if args.mode == "train_bpe":
             saved_tokenizer = AutoTokenizer.from_pretrained(output_dir, use_fast=True)
             actual_vocab_size = int(len(saved_tokenizer))
@@ -370,6 +487,7 @@ def main() -> int:
                     "train_new_from_iterator. Use a scratch mode or mode=copy_base only for "
                     "explicit compatibility tests."
                 )
+            assert input_dir is not None
             texts = _iter_texts(input_dir, str(args.text_key), max_samples_value, max_sample_fraction_value)
             new_tokenizer = base_tokenizer.train_new_from_iterator(
                 tqdm(texts, desc="tokenizer_train", unit="docs"),
@@ -383,8 +501,8 @@ def main() -> int:
         )
         actual_vocab_size = int(len(saved_tokenizer))
     result = {
-        "schema_version": 1,
-        "input_dir": str(input_dir),
+        "schema_version": 2 if production_details is not None else 1,
+        "input_dir": str(input_dir) if input_dir is not None else "",
         "output_dir": str(output_dir),
         "tokenizer_model": str(tokenizer_model_path),
         "tokenizer_type": output_tokenizer_type,
@@ -397,6 +515,10 @@ def main() -> int:
         "pre_tokenizer": str(args.pre_tokenizer),
         "min_frequency": int(args.min_frequency),
         "special_tokens": _special_tokens(args),
+        "unk_token": str(args.unk_token),
+        "bos_token": str(args.bos_token),
+        "eos_token": str(args.eos_token),
+        "pad_token": str(args.pad_token),
         "requested_vocab_size": int(args.vocab_size),
         "vocab_size": actual_vocab_size,
         "text_key": str(args.text_key),
@@ -404,7 +526,23 @@ def main() -> int:
         "max_sample_fraction": max_sample_fraction_value,
         "source_files": [str(path) for path in jsonl_paths],
         "num_threads": int(args.num_threads),
+        "production_v2": (
+            {
+                "enabled": True,
+                "source_artifact": production_details["source_artifact"],
+            }
+            if production_details is not None
+            else None
+        ),
     }
+    if production_details is not None:
+        result["source_files"] = [production_details["source_artifact"]["path"]]
+        result["source_artifact_sha256"] = production_details["source_artifact"]["sha256"]
+        result["tokenizer_model_sha256"] = production_details["tokenizer_model_sha256"]
+        result["effective_sentencepiece_config"] = production_details[
+            "effective_sentencepiece_config"
+        ]
+        result["effective_config_sha256"] = production_details["effective_config_sha256"]
     (output_dir / "tokenizer_training_result.json").write_text(
         json.dumps(result, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",

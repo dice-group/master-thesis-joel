@@ -297,7 +297,12 @@ def _validate_profile(profile_name: str, merged_profile: dict[str, Any], errors:
                 errors.append(f"{spec_path} must be an object")
                 continue
             tokenizer_id = _check_non_empty_string(spec.get("id"), f"{spec_path}.id", errors)
-            mode = str(spec.get("mode", tokenizer_training.get("mode", "train_bpe"))).strip()
+            production_v2 = spec.get("production_v2")
+            production_v2_enabled = isinstance(production_v2, dict) and bool(production_v2.get("enabled", False))
+            if production_v2 is not None and not isinstance(production_v2, dict):
+                errors.append(f"{spec_path}.production_v2 must be an object when set")
+            mode_default = "train_unigram" if production_v2_enabled else tokenizer_training.get("mode", "train_bpe")
+            mode = str(spec.get("mode", mode_default)).strip()
             if mode not in {"train_bpe", "train_unigram", "train_new", "copy_base"}:
                 errors.append(f"{spec_path}.mode must be one of ['copy_base', 'train_bpe', 'train_new', 'train_unigram']")
             if mode in {"train_new", "copy_base"} and not str(
@@ -323,12 +328,49 @@ def _validate_profile(profile_name: str, merged_profile: dict[str, Any], errors:
                 and float(spec_fraction) > 0.0
             ):
                 errors.append(f"{spec_path} cannot set both max_samples and max_sample_fraction")
-            vocab_size = spec.get("vocab_size", tokenizer_training.get("vocab_size"))
+            vocab_default = 64_000 if production_v2_enabled else tokenizer_training.get("vocab_size")
+            vocab_size = spec.get("vocab_size", vocab_default)
             if not _is_int(vocab_size) or int(vocab_size) <= 0:
                 errors.append(f"{spec_path}.vocab_size must be a positive integer")
-            model_vocab_size = spec.get("model_vocab_size", tokenizer_training.get("model_vocab_size", vocab_size))
+            model_vocab_size = spec.get(
+                "model_vocab_size",
+                64_000 if production_v2_enabled else tokenizer_training.get("model_vocab_size", vocab_size),
+            )
             if model_vocab_size is not None and (not _is_int(model_vocab_size) or int(model_vocab_size) <= 0):
                 errors.append(f"{spec_path}.model_vocab_size must be a positive integer when set")
+            if production_v2_enabled:
+                assert isinstance(production_v2, dict)
+                sentence_path = production_v2.get(
+                    "sentence_jsonl_path",
+                    production_v2.get("sentence_jsonl"),
+                )
+                _check_non_empty_string(
+                    sentence_path,
+                    f"{spec_path}.production_v2.sentence_jsonl_path",
+                    errors,
+                )
+                sentence_hash = str(production_v2.get("sentence_jsonl_sha256", "")).strip().lower()
+                if len(sentence_hash) != 64 or any(char not in "0123456789abcdef" for char in sentence_hash):
+                    errors.append(
+                        f"{spec_path}.production_v2.sentence_jsonl_sha256 must be a 64-character SHA-256"
+                    )
+                expected_count = production_v2.get("expected_sentence_count", 100_000_000)
+                if not _is_int(expected_count) or int(expected_count) != 100_000_000:
+                    errors.append(
+                        f"{spec_path}.production_v2.expected_sentence_count must equal 100000000"
+                    )
+                fixed_values = {
+                    "mode": (mode, "train_unigram"),
+                    "vocab_size": (vocab_size, 64_000),
+                    "model_vocab_size": (model_vocab_size, 64_000),
+                    "normalizer": (spec.get("normalizer", "nmt_nfkc"), "nmt_nfkc"),
+                    "pre_tokenizer": (spec.get("pre_tokenizer", "metaspace"), "metaspace"),
+                }
+                for field, (actual, expected) in fixed_values.items():
+                    if actual != expected:
+                        errors.append(
+                            f"{spec_path}.{field} must equal {expected!r} for production_v2"
+                        )
             if tokenizer_id:
                 if tokenizer_id in seen_tokenizers:
                     errors.append(f"duplicate tokenizer id '{tokenizer_id}' in {prefix}.tokenizer_training.tokenizers")

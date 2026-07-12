@@ -8,6 +8,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .checkpoint_state import inspect_full_state_checkpoint, write_checkpoint_audit
+
 
 TRAINING_RUN_MANIFEST_NAME = "training_run_manifest.json"
 
@@ -26,24 +28,40 @@ def _dump_json(path: Path, payload: dict[str, Any]) -> None:
     path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def _run_segment(segment: dict[str, Any], *, env: dict[str, str], cwd: str | None) -> dict[str, Any]:
-    cmd = [str(item) for item in segment["cmd"]]
-    log_path = Path(str(segment["log_path"]))
+def _replace_extra_override(cmd: list[str], key: str, value: str) -> list[str]:
+    updated: list[str] = []
+    index = 0
+    while index < len(cmd):
+        if cmd[index] == "--extra-override" and index + 1 < len(cmd):
+            override = cmd[index + 1]
+            if override.split("=", 1)[0] == key:
+                index += 2
+                continue
+        updated.append(cmd[index])
+        index += 1
+    updated.extend(["--extra-override", f"{key}={value}"])
+    return updated
+
+
+def _v2_checkpoint_state(segment: dict[str, Any]):
+    if not segment.get("fixed_dataset_sample_horizon"):
+        return None
     output_dir = Path(str(segment["output_dir"]))
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    started = time.time()
-    with log_path.open("a", encoding="utf-8") as handle:
-        handle.write(f"[SEGMENT] start index={segment['segment_index']} cmd={' '.join(cmd)}\n")
-        handle.flush()
-        completed = subprocess.run(cmd, cwd=cwd, env=env, stdout=handle, stderr=subprocess.STDOUT)
-        handle.write(f"[SEGMENT] end index={segment['segment_index']} return_code={completed.returncode}\n")
-    status = "complete" if completed.returncode == 0 and (output_dir / ".training_complete").exists() else "failed"
+    return inspect_full_state_checkpoint(
+        checkpoint_root=output_dir / "checkpoints",
+        expected_step=int(segment["expected_end_step"]),
+        expected_consumed_samples=int(segment["expected_consumed_samples"]),
+    )
+
+
+def _completed_result(segment: dict[str, Any], *, status: str, runtime_seconds: float = 0.0) -> dict[str, Any]:
+    output_dir = Path(str(segment["output_dir"]))
+    log_path = Path(str(segment["log_path"]))
     return {
         "segment_index": int(segment["segment_index"]),
         "status": status,
-        "return_code": int(completed.returncode),
-        "runtime_seconds": time.time() - started,
+        "return_code": 0,
+        "runtime_seconds": runtime_seconds,
         "output_dir": str(output_dir.resolve()),
         "log_path": str(log_path.resolve()),
         "training_complete": (output_dir / ".training_complete").exists(),
@@ -52,7 +70,94 @@ def _run_segment(segment: dict[str, Any], *, env: dict[str, str], cwd: str | Non
         "checkpoint_root": str((output_dir / "checkpoints").resolve()),
         "cumulative_end_step": int(segment["cumulative_end_step"]),
         "actual_end_tokens": int(segment["actual_end_tokens"]),
+        "expected_consumed_samples": int(segment.get("expected_consumed_samples", 0) or 0),
     }
+
+
+def _run_segment(segment: dict[str, Any], *, env: dict[str, str], cwd: str | None) -> dict[str, Any]:
+    cmd = [str(item) for item in segment["cmd"]]
+    log_path = Path(str(segment["log_path"]))
+    output_dir = Path(str(segment["output_dir"]))
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    initial_checkpoint = segment.get("initial_checkpoint")
+    if isinstance(initial_checkpoint, dict):
+        parent_state = inspect_full_state_checkpoint(
+            checkpoint_root=Path(str(initial_checkpoint.get("checkpoint_root", ""))),
+            expected_step=int(initial_checkpoint.get("expected_step", 0) or 0),
+            expected_consumed_samples=int(
+                initial_checkpoint.get("expected_consumed_samples", 0) or 0
+            ),
+        )
+        write_checkpoint_audit(output_dir / "parent_checkpoint_state_audit.json", parent_state)
+        if not parent_state.valid_full_state:
+            raise RuntimeError(
+                f"Segment {segment['segment_index']} has an invalid branch parent checkpoint: "
+                f"{parent_state.errors}"
+            )
+
+    checkpoint_state = _v2_checkpoint_state(segment)
+    if checkpoint_state is not None and checkpoint_state.valid_full_state:
+        write_checkpoint_audit(output_dir / "checkpoint_state_audit.json", checkpoint_state)
+        if not (output_dir / ".training_complete").exists():
+            (output_dir / ".training_complete").write_text("recovered_from_verified_checkpoint\n", encoding="utf-8")
+        result = _completed_result(segment, status="complete")
+        result["execution"] = "verified_checkpoint_skip"
+        return result
+
+    if checkpoint_state is not None and checkpoint_state.latest_step is not None:
+        latest_step = int(checkpoint_state.latest_step)
+        start_step = int(segment["cumulative_start_step"])
+        end_step = int(segment["expected_end_step"])
+        if latest_step > end_step:
+            raise RuntimeError(
+                f"Segment {segment['segment_index']} checkpoint step {latest_step} exceeds expected endpoint {end_step}"
+            )
+        if start_step < latest_step < end_step:
+            partial = inspect_full_state_checkpoint(
+                checkpoint_root=output_dir / "checkpoints",
+                expected_step=latest_step,
+            )
+            write_checkpoint_audit(output_dir / "checkpoint_state_resume_audit.json", partial)
+            if not partial.valid_full_state:
+                raise RuntimeError(
+                    f"Segment {segment['segment_index']} has an invalid partial checkpoint: {partial.errors}"
+                )
+            for key, value in (
+                ("checkpoint.load", str(output_dir / "checkpoints")),
+                ("checkpoint.ckpt_step", str(latest_step)),
+                ("checkpoint.load_optim", "true"),
+                ("checkpoint.load_rng", "true"),
+                ("checkpoint.finetune", "false"),
+                ("checkpoint.exit_on_missing_checkpoint", "true"),
+            ):
+                cmd = _replace_extra_override(cmd, key, value)
+
+    started = time.time()
+    with log_path.open("a", encoding="utf-8") as handle:
+        handle.write(f"[SEGMENT] start index={segment['segment_index']} cmd={' '.join(cmd)}\n")
+        handle.flush()
+        completed = subprocess.run(cmd, cwd=cwd, env=env, stdout=handle, stderr=subprocess.STDOUT)
+        handle.write(f"[SEGMENT] end index={segment['segment_index']} return_code={completed.returncode}\n")
+    runtime_seconds = time.time() - started
+    if segment.get("fixed_dataset_sample_horizon"):
+        verified = _v2_checkpoint_state(segment)
+        if verified is not None:
+            write_checkpoint_audit(output_dir / "checkpoint_state_audit.json", verified)
+        status = (
+            "complete"
+            if completed.returncode == 0
+            and verified is not None
+            and verified.valid_full_state
+            and (output_dir / ".training_complete").exists()
+            else "failed"
+        )
+    else:
+        status = "complete" if completed.returncode == 0 and (output_dir / ".training_complete").exists() else "failed"
+    result = _completed_result(segment, status=status, runtime_seconds=runtime_seconds)
+    result["return_code"] = int(completed.returncode)
+    return result
 
 
 def _latest_checkpoint_path(checkpoint_root: Path, step: int) -> Path:
@@ -85,6 +190,7 @@ def _parent_manifest_metadata(plan: dict[str, Any], final_result: dict[str, Any]
         "target_token_budget_tokens": int(plan.get("target_token_budget_tokens", 0) or 0),
         "batch_policy": {
             "mode": policy.get("mode", "token_ramp"),
+            "planning_method": policy.get("planning_method", ""),
             "target_global_batch_size": int(policy.get("target_global_batch_size", 0) or 0),
             "mbs_policy": policy.get("mbs_policy", ""),
             "schedule": policy.get("schedule", []),
@@ -100,12 +206,17 @@ def _parent_manifest_metadata(plan: dict[str, Any], final_result: dict[str, Any]
                     "target_end_tokens",
                     "actual_start_tokens",
                     "actual_end_tokens",
+                    "actual_start_samples",
+                    "actual_end_samples",
                     "global_batch_size",
                     "micro_batch_size",
                     "tokens_per_step",
                     "segment_train_iters",
                     "cumulative_start_step",
                     "cumulative_end_step",
+                    "expected_end_step",
+                    "expected_consumed_samples",
+                    "fixed_dataset_sample_horizon",
                     "output_dir",
                     "log_path",
                 }
@@ -130,7 +241,7 @@ def _write_parent_artifacts(*, output_dir: Path, plan: dict[str, Any], results: 
     final_trainer_state = _load_json(final_output_dir / "trainer_state.json")
     metadata = _parent_manifest_metadata(plan, final_result, final_step)
     segment_summary = {
-        "schema_version": 1,
+        "schema_version": 2 if plan.get("planning_method") else 1,
         "kind": "segmented_training_results",
         "status": "complete",
         "segments": results,
@@ -149,7 +260,10 @@ def _write_parent_artifacts(*, output_dir: Path, plan: dict[str, Any], results: 
             "status": "complete",
             "segmented_training": True,
             "segment_results": str((output_dir / "segment_results.json").resolve()),
-            "num_input_tokens_seen": int(plan["expected_tokens"]),
+            "num_input_tokens_seen": int(
+                plan.get("expected_consumed_samples", 0) * plan.get("policy", {}).get("seq_length", 0)
+                or plan["expected_tokens"]
+            ),
             "target_token_budget_tokens": int(plan["target_token_budget_tokens"]),
             "final_checkpoint_root": segment_summary["final_checkpoint_root"],
             "final_checkpoint_path": segment_summary["final_checkpoint_path"],
@@ -170,7 +284,7 @@ def _write_parent_artifacts(*, output_dir: Path, plan: dict[str, Any], results: 
     _dump_json(
         output_dir / TRAINING_RUN_MANIFEST_NAME,
         {
-            "schema_version": 1,
+            "schema_version": 2 if plan.get("planning_method") else 1,
             "stage": "train",
             "run_id": str(plan.get("run_id", "")),
             "run_name": str(plan.get("run_name", "")),
@@ -211,14 +325,22 @@ def main() -> int:
     started = time.time()
     results: list[dict[str, Any]] = []
     for segment in plan["segments"]:
-        result = _run_segment(segment, env=env, cwd=cwd)
+        try:
+            result = _run_segment(segment, env=env, cwd=cwd)
+        except Exception as exc:
+            result = _completed_result(segment, status="invalid")
+            result["return_code"] = 2
+            result["error"] = repr(exc)
         results.append(result)
-        _dump_json(output_dir / "segment_results.partial.json", {"schema_version": 1, "segments": results})
+        _dump_json(
+            output_dir / "segment_results.partial.json",
+            {"schema_version": 2 if plan.get("planning_method") else 1, "segments": results},
+        )
         if result["status"] != "complete":
             _dump_json(
                 output_dir / "segment_results.json",
                 {
-                    "schema_version": 1,
+                    "schema_version": 2 if plan.get("planning_method") else 1,
                     "kind": "segmented_training_results",
                     "status": "failed",
                     "segments": results,

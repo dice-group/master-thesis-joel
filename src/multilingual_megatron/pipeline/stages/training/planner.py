@@ -12,7 +12,10 @@ from ...tokenizer_manifest import resolve_tokenized_entry
 from .config import as_positive_int, is_bridge_backend, resolve_train_iters, resolve_training_stage_config
 from .batch_policy import (
     actual_tokens_from_segments,
+    build_joint_moe_full_state_wsd_v2_plan,
     final_cumulative_step,
+    is_joint_moe_full_state_wsd_v2,
+    joint_moe_full_state_wsd_v2_scheduler_accounting,
     materialize_batch_segments,
     resolve_batch_policy,
     scheduler_iter_for_tokens,
@@ -113,6 +116,38 @@ def _write_bounded_megatron_manifest(data_manifest: Path, output_dir: Path, max_
     bounded_path = output_dir / "megatron_data_manifest.training_subset.json"
     _dump_json(bounded_path, bounded)
     return bounded_path
+
+
+def _requires_presplit_train_only_mode(data_manifest: Path) -> bool:
+    """Return true for the frozen A/B-v2 manifests and validate their train view."""
+
+    if not data_manifest.is_file():
+        return False
+    payload = json.loads(data_manifest.read_text(encoding="utf-8"))
+    if payload.get("schema") != "fineweb_ab_v2_megatron_data/v1":
+        return False
+    if payload.get("purpose") != "nested_K_training_with_global_validation":
+        raise SystemExit("A/B-v2 training requires a nested-K training data manifest")
+    splits = payload.get("splits")
+    train = splits.get("train") if isinstance(splits, dict) else None
+    if not isinstance(train, dict) or not train.get("prefixes"):
+        raise SystemExit("A/B-v2 data manifest lacks its finalized train split")
+    if payload.get("prefixes") != train.get("prefixes") or payload.get("weights") != train.get("weights"):
+        raise SystemExit("A/B-v2 top-level blend differs from its finalized train split")
+    return True
+
+
+def _configured_override_values(common: dict[str, Any], run_cfg: dict[str, Any], key: str) -> list[str]:
+    values: list[str] = []
+    for source in (common.get("overrides", []), run_cfg.get("overrides", [])):
+        if not isinstance(source, list):
+            continue
+        for raw in source:
+            text = str(raw)
+            field, separator, value = text.partition("=")
+            if separator and field.lstrip("+").strip() == key:
+                values.append(value.strip())
+    return values
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,6 +258,24 @@ def _bridge_training_cmd(
     )
     if save_interval is not None:
         cmd.extend(["--save-interval", str(save_interval)])
+    expected_end_step = as_positive_int(train.get("expected_end_step"))
+    expected_consumed_samples = as_positive_int(train.get("expected_consumed_samples"))
+    require_full_state_checkpoint = bool(train.get("require_full_state_checkpoint", False))
+    if require_full_state_checkpoint:
+        if expected_end_step is None or expected_consumed_samples is None:
+            raise SystemExit(
+                "train.require_full_state_checkpoint=true requires expected_end_step "
+                "and expected_consumed_samples"
+            )
+        cmd.extend(
+            [
+                "--expected-end-step",
+                str(expected_end_step),
+                "--expected-consumed-samples",
+                str(expected_consumed_samples),
+                "--require-full-state-checkpoint",
+            ]
+        )
 
     launch_cfg = _deep_merge(common.get("launch", {}), run_cfg.get("launch", {}))
     if bool(launch_cfg.get("preflight_cuda", False)):
@@ -258,6 +311,7 @@ def _bridge_training_cmd(
     tokenized_entry = resolve_tokenized_entry(tokenized_path, common, run_cfg)
     data_manifest = None
     max_manifest_prefixes = None
+    presplit_train_only = False
     if dataset == "llm-pretrain":
         manifest_override = str(
             run_cfg.get(
@@ -280,12 +334,24 @@ def _bridge_training_cmd(
             )
         )
         data_manifest = _write_bounded_megatron_manifest(data_manifest, output_dir, max_manifest_prefixes)
+        presplit_train_only = _requires_presplit_train_only_mode(data_manifest)
         cmd.extend(["--data-manifest", str(data_manifest)])
 
     for source in (common.get("overrides", []), run_cfg.get("overrides", [])):
         if isinstance(source, list):
             for override in source:
                 cmd.extend(["--extra-override", str(override)])
+    if presplit_train_only:
+        split_overrides = _configured_override_values(common, run_cfg, "dataset.split")
+        if any(value != "100,0,0" for value in split_overrides):
+            raise SystemExit(
+                "A/B-v2 finalized train data forbids an internal Bridge re-split; "
+                "dataset.split must be 100,0,0"
+            )
+        # The ATLAS-style validation panel is evaluated by the dedicated
+        # per-language evaluator.  Bridge training must consume the complete
+        # finalized train prefixes and must not reserve another internal split.
+        cmd.extend(["--extra-override", "dataset.split=100,0,0"])
 
     tokenizer_metadata: dict[str, Any] = {}
     if tokenized_entry is not None:
@@ -329,10 +395,28 @@ def _bridge_training_cmd(
         "global_batch_size": global_batch_size,
         "micro_batch_size": micro_batch_size,
         "expected_tokens": expected_tokens,
+        "expected_end_step": expected_end_step,
+        "expected_consumed_samples": expected_consumed_samples,
+        "require_full_state_checkpoint": require_full_state_checkpoint,
         "data_manifest": str(data_manifest) if data_manifest is not None else "",
         "data_manifest_max_prefixes": max_manifest_prefixes if data_manifest is not None else None,
+        "presplit_train_only": presplit_train_only,
+        "dataset_split": "100,0,0" if presplit_train_only else "runner_default",
         "tokenizer": tokenizer_metadata,
     }
+    if require_full_state_checkpoint:
+        metadata.update(
+            {
+                "final_checkpoint_root": str((output_dir / "checkpoints").resolve()),
+                "final_checkpoint_step": int(expected_end_step),
+                "final_checkpoint_expected_consumed_samples": int(
+                    expected_consumed_samples
+                ),
+                "checkpoint_state_audit": str(
+                    (output_dir / "checkpoint_state_audit.json").resolve()
+                ),
+            }
+        )
     calibration_selection = run_cfg.get("calibration_selection")
     if isinstance(calibration_selection, dict):
         metadata["calibration_selection"] = calibration_selection
@@ -353,10 +437,45 @@ def _segment_scheduler_overrides(
     segment: dict[str, Any],
     policy: dict[str, Any],
     total_tokens: int,
+    endpoint_plan: dict[str, Any] | None = None,
+    branch_target_tokens: int | None = None,
 ) -> list[str]:
     seq_length = int(policy["seq_length"])
     gbs = int(segment["global_batch_size"])
     warmup_tokens = int(policy.get("warmup_tokens", 0) or 0)
+    if is_joint_moe_full_state_wsd_v2(policy):
+        if endpoint_plan is None:
+            raise SystemExit("joint_moe_full_state_wsd_v2 scheduler planning requires an endpoint plan")
+        accounting = joint_moe_full_state_wsd_v2_scheduler_accounting(
+            policy=policy,
+            endpoint_plan=endpoint_plan,
+            branch_target_tokens=branch_target_tokens,
+        )
+        sample_fields = {
+            "lr_decay_iters": int(accounting["lr_decay_samples"]),
+            "lr_wsd_decay_iters": int(accounting["wsd_decay_samples"]),
+            "lr_warmup_iters": int(accounting["warmup_samples"]),
+        }
+        for field, samples in sample_fields.items():
+            if samples % gbs:
+                raise SystemExit(
+                    f"joint_moe_full_state_wsd_v2 {field} sample target {samples} is not divisible by GBS {gbs}"
+                )
+        return [
+            "scheduler.override_opt_param_scheduler=true",
+            "scheduler.use_checkpoint_opt_param_scheduler=false",
+            "scheduler.lr_decay_style=WSD",
+            "scheduler.lr_wsd_decay_style=linear",
+            "scheduler.lr_warmup_fraction=null",
+            "scheduler.lr_decay_samples=null",
+            "scheduler.lr_wsd_decay_samples=null",
+            "scheduler.lr_warmup_samples=0",
+            f"scheduler.lr_decay_iters={sample_fields['lr_decay_iters'] // gbs}",
+            f"scheduler.lr_wsd_decay_iters={sample_fields['lr_wsd_decay_iters'] // gbs}",
+            f"scheduler.lr_warmup_iters={sample_fields['lr_warmup_iters'] // gbs}",
+            "optimizer.min_lr=0.0",
+        ]
+
     overrides = [
         "scheduler.override_opt_param_scheduler=true",
         "scheduler.use_checkpoint_opt_param_scheduler=false",
@@ -396,12 +515,47 @@ def _segmented_training_cmd(
         raise SystemExit("training.train.batch_policy.enabled=true requires train.token_budget_tokens")
     plateau_mbs = int(train.get("micro_batch_size", train.get("micro_batch", 1)) or 1)
     data_parallel_size = int(policy.get("data_parallel_size", 1) or 1)
-    segments = materialize_batch_segments(
-        policy=policy,
-        total_tokens=total_tokens,
-        plateau_micro_batch_size=plateau_mbs,
-        data_parallel_size=data_parallel_size,
-    )
+    endpoint_plan: dict[str, Any] | None = None
+    branch_target_tokens: int | None = None
+    branch_parent: dict[str, Any] | None = None
+    fixed_dataset_sample_horizon: int | None = None
+    if is_joint_moe_full_state_wsd_v2(policy):
+        endpoint_plan = build_joint_moe_full_state_wsd_v2_plan(
+            policy=policy,
+            plateau_micro_batch_size=plateau_mbs,
+            data_parallel_size=data_parallel_size,
+        )
+        fixed_dataset_sample_horizon = int(endpoint_plan["fixed_dataset_sample_horizon"])
+        plan_role = str(policy["plan_role"])
+        if plan_role == "trunk":
+            expected_budget = int(endpoint_plan["trunk"]["target_end_tokens"])
+            segments = list(endpoint_plan["trunk"]["segments"])
+        else:
+            branch_target_tokens = int(policy["branch_target_tokens"])
+            branch = next(
+                item
+                for item in endpoint_plan["branches"]
+                if int(item["target_tokens"]) == branch_target_tokens
+            )
+            expected_budget = branch_target_tokens
+            segments = list(branch["segments"])
+            branch_parent = {
+                "checkpoint_root": str(policy["branch_parent_checkpoint_root"]),
+                "expected_step": int(branch["expected_start_step"]),
+                "expected_consumed_samples": int(branch["expected_start_consumed_samples"]),
+            }
+        if total_tokens != expected_budget:
+            raise SystemExit(
+                f"joint_moe_full_state_wsd_v2 {plan_role} plan requires train.token_budget_tokens="
+                f"{expected_budget} (got {total_tokens})"
+            )
+    else:
+        segments = materialize_batch_segments(
+            policy=policy,
+            total_tokens=total_tokens,
+            plateau_micro_batch_size=plateau_mbs,
+            data_parallel_size=data_parallel_size,
+        )
     segment_payloads: list[dict[str, Any]] = []
     segment_env = dict(env)
     run_env: dict[str, str] = {}
@@ -418,23 +572,66 @@ def _segmented_training_cmd(
         segment_train["global_batch"] = int(segment["global_batch_size"])
         segment_train["micro_batch_size"] = int(segment["micro_batch_size"])
         segment_train["micro_batch"] = int(segment["micro_batch_size"])
-        segment_train["train_iters"] = int(segment["cumulative_end_step"])
-        segment_train["max_steps"] = int(segment["cumulative_end_step"])
-        segment_train["save_interval"] = int(segment["cumulative_end_step"])
-        segment_train["save_interval_iters"] = int(segment["cumulative_end_step"])
+        expected_end_step = int(segment["cumulative_end_step"])
+        dataset_train_iters = expected_end_step
+        if fixed_dataset_sample_horizon is not None:
+            gbs = int(segment["global_batch_size"])
+            if fixed_dataset_sample_horizon % gbs:
+                raise SystemExit(
+                    f"Fixed dataset sample horizon {fixed_dataset_sample_horizon} is not divisible by GBS {gbs}"
+                )
+            dataset_train_iters = fixed_dataset_sample_horizon // gbs
+            segment_train["expected_end_step"] = expected_end_step
+            segment_train["expected_consumed_samples"] = int(segment["actual_end_samples"])
+            segment_train["require_full_state_checkpoint"] = True
+        segment_train["train_iters"] = dataset_train_iters
+        segment_train["max_steps"] = dataset_train_iters
+        segment_train["save_interval"] = expected_end_step
+        segment_train["save_interval_iters"] = expected_end_step
         segment_train["token_budget_tokens"] = ""
         segment_train["token_budget"] = ""
         segment_run["train"] = segment_train
         overrides = list(segment_run.get("overrides", [])) if isinstance(segment_run.get("overrides", []), list) else []
-        overrides.extend(_segment_scheduler_overrides(segment=segment, policy=policy, total_tokens=total_tokens))
+        overrides.extend(
+            _segment_scheduler_overrides(
+                segment=segment,
+                policy=policy,
+                total_tokens=total_tokens,
+                endpoint_plan=endpoint_plan,
+                branch_target_tokens=branch_target_tokens,
+            )
+        )
+        if fixed_dataset_sample_horizon is not None:
+            overrides.append(f"train.exit_interval={expected_end_step}")
         overrides.extend(
             [
                 f"checkpoint.save={segment_dir / 'checkpoints'}",
-                f"checkpoint.save_interval={int(segment['cumulative_end_step'])}",
-                "checkpoint.async_save=true",
-                "checkpoint.async_strategy=mcore",
+                f"checkpoint.save_interval={expected_end_step}",
             ]
         )
+        if fixed_dataset_sample_horizon is not None:
+            # A/B-v2 validates the full optimizer/scheduler/RNG checkpoint
+            # immediately at each endpoint.  Synchronous save avoids auditing
+            # a checkpoint whose async writer has not fully flushed yet.
+            overrides.append("checkpoint.async_save=false")
+        else:
+            overrides.extend(
+                [
+                    "checkpoint.async_save=true",
+                    "checkpoint.async_strategy=mcore",
+                ]
+            )
+        if previous_segment is None and branch_parent is not None:
+            overrides.extend(
+                [
+                    f"checkpoint.load={branch_parent['checkpoint_root']}",
+                    f"checkpoint.ckpt_step={branch_parent['expected_step']}",
+                    "checkpoint.load_optim=true",
+                    "checkpoint.load_rng=true",
+                    "checkpoint.finetune=false",
+                    "checkpoint.exit_on_missing_checkpoint=true",
+                ]
+            )
         if previous_segment is not None:
             overrides.extend(
                 [
@@ -455,9 +652,28 @@ def _segmented_training_cmd(
             common=common,
             tokenized_path=tokenized_path,
         )
+        if fixed_dataset_sample_horizon is not None:
+            scheduler_accounting = joint_moe_full_state_wsd_v2_scheduler_accounting(
+                policy=policy,
+                endpoint_plan=endpoint_plan,
+                branch_target_tokens=branch_target_tokens,
+            )
+            segment_metadata.update(
+                {
+                    "planning_method": policy["planning_method"],
+                    "plan_role": policy["plan_role"],
+                    "dataset_train_iters": dataset_train_iters,
+                    "fixed_dataset_sample_horizon": fixed_dataset_sample_horizon,
+                    "expected_end_step": expected_end_step,
+                    "expected_consumed_samples": int(segment["actual_end_samples"]),
+                    "scheduler_accounting": scheduler_accounting,
+                }
+            )
         run_env = segment_env
         segment_payload = {
             **segment,
+            "dataset_train_iters": dataset_train_iters,
+            "fixed_dataset_sample_horizon": fixed_dataset_sample_horizon,
             "run_id": segment_run["id"],
             "run_name": f"{run_name}.segment_{segment_index:02d}",
             "cmd": segment_cmd,
@@ -465,12 +681,14 @@ def _segmented_training_cmd(
             "log_path": str(segment_log),
             "metadata": segment_metadata,
         }
+        if previous_segment is None and branch_parent is not None:
+            segment_payload["initial_checkpoint"] = dict(branch_parent)
         segment_payloads.append(segment_payload)
         previous_segment = segment_payload
 
     plan_path = output_dir / SEGMENT_PLAN_NAME
     plan_payload = {
-        "schema_version": 1,
+        "schema_version": 2 if endpoint_plan is not None else 1,
         "kind": "segmented_training_plan",
         "run_id": str(run_cfg["id"]),
         "run_name": run_name,
@@ -479,10 +697,27 @@ def _segmented_training_cmd(
         "target_token_budget_tokens": int(total_tokens),
         "expected_tokens": actual_tokens_from_segments(segments),
         "final_cumulative_step": final_cumulative_step(segments),
+        "expected_end_step": final_cumulative_step(segments),
+        "expected_consumed_samples": int(segments[-1].get("actual_end_samples", 0)),
         "policy": policy,
         "plateau_micro_batch_size": plateau_mbs,
         "segments": segment_payloads,
     }
+    if endpoint_plan is not None:
+        plan_payload.update(
+            {
+                "planning_method": policy["planning_method"],
+                "plan_role": policy["plan_role"],
+                "fixed_dataset_sample_horizon": fixed_dataset_sample_horizon,
+                "fixed_dataset_final_cumulative_step": endpoint_plan["fixed_dataset_final_cumulative_step"],
+                "stable_checkpoint_tokens": endpoint_plan["stable_checkpoint_tokens"],
+                "checkpoint_horizons_tokens": endpoint_plan["checkpoint_horizons_tokens"],
+                "branch_target_tokens": branch_target_tokens,
+                "branch_parent_checkpoint_root": (
+                    branch_parent["checkpoint_root"] if branch_parent is not None else ""
+                ),
+            }
+        )
     pipeline_python = str(run_env.get("PYTHON_EXECUTABLE", env.get("PYTHON_EXECUTABLE", sys.executable))).strip() or sys.executable
     cmd = [
         pipeline_python,
@@ -518,6 +753,7 @@ def _segmented_training_cmd(
         "segment_plan": plan_payload,
         "batch_policy": {
             "mode": policy["mode"],
+            "planning_method": policy.get("planning_method", ""),
             "target_global_batch_size": int(policy["target_global_batch_size"]),
             "mbs_policy": policy["mbs_policy"],
             "schedule": policy["schedule"],
@@ -533,12 +769,18 @@ def _segmented_training_cmd(
                     "target_end_tokens",
                     "actual_start_tokens",
                     "actual_end_tokens",
+                    "actual_start_samples",
+                    "actual_end_samples",
                     "global_batch_size",
                     "micro_batch_size",
                     "tokens_per_step",
                     "segment_train_iters",
                     "cumulative_start_step",
                     "cumulative_end_step",
+                    "expected_end_step",
+                    "expected_consumed_samples",
+                    "dataset_train_iters",
+                    "fixed_dataset_sample_horizon",
                     "output_dir",
                     "log_path",
                 }
@@ -548,6 +790,20 @@ def _segmented_training_cmd(
         "final_checkpoint_root": str(Path(str(segment_payloads[-1]["output_dir"])) / "checkpoints"),
         "final_checkpoint_step": int(segment_payloads[-1]["cumulative_end_step"]),
     }
+    if endpoint_plan is not None:
+        metadata.update(
+            {
+                "planning_method": policy["planning_method"],
+                "plan_role": policy["plan_role"],
+                "fixed_dataset_sample_horizon": fixed_dataset_sample_horizon,
+                "fixed_dataset_final_cumulative_step": endpoint_plan["fixed_dataset_final_cumulative_step"],
+                "expected_end_step": final_cumulative_step(segments),
+                "expected_consumed_samples": int(segments[-1]["actual_end_samples"]),
+                "stable_checkpoint_tokens": endpoint_plan["stable_checkpoint_tokens"],
+                "checkpoint_horizons_tokens": endpoint_plan["checkpoint_horizons_tokens"],
+                "branch_target_tokens": branch_target_tokens,
+            }
+        )
     calibration_selection = run_cfg.get("calibration_selection")
     if isinstance(calibration_selection, dict):
         metadata["calibration_selection"] = calibration_selection

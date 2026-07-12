@@ -1,0 +1,165 @@
+{
+  "schema_version": 1,
+  "study_id": "multilingual_moe_ab_v2",
+  "output_root": "outputs/pipeline_runs/h100_ab_v2",
+  "python_executable": "python",
+  "bridge_python_executable": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",
+  "seeds": {
+    "data": 42,
+    "model": 1234
+  },
+  "resources": {
+    "cpu": {
+      "partition": "normal",
+      "gres": "none",
+      "cpus_per_task": 8,
+      "mem": "64G",
+      "time": "24:00:00",
+      "module_init": "/opt/software/pc2/lmod/lmod/init/bash",
+      "modules": [
+        "toolchain/foss/2024a"
+      ],
+      "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
+      "conda_env": "bridge-train",
+      "extra_sbatch_flags": ["--export=NIL"]
+    },
+    "cpu_largemem": {
+      "partition": "normal",
+      "gres": "none",
+      "cpus_per_task": 32,
+      "mem": "256G",
+      "time": "72:00:00",
+      "module_init": "/opt/software/pc2/lmod/lmod/init/bash",
+      "modules": [
+        "toolchain/foss/2024a"
+      ],
+      "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
+      "conda_env": "bridge-train",
+      "extra_sbatch_flags": ["--export=NIL"]
+    },
+    "cpu_streaming": {
+      "partition": "normal",
+      "gres": "none",
+      "cpus_per_task": 8,
+      "mem": "64G",
+      "time": "72:00:00",
+      "module_init": "/opt/software/pc2/lmod/lmod/init/bash",
+      "modules": [
+        "toolchain/foss/2024a"
+      ],
+      "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
+      "conda_env": "bridge-train",
+      "extra_sbatch_flags": ["--export=NIL"]
+    },
+    "h100": {
+      "partition": "gpu_h100",
+      "gres": "gpu:h100:1",
+      "cpus_per_task": 32,
+      "mem": "128G",
+      "time": "72:00:00",
+      "module_init": "/opt/software/pc2/lmod/lmod/init/bash",
+      "modules": [
+        "toolchain/foss/2024a",
+        "system/CUDA/12.6.0",
+        "lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0"
+      ],
+      "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
+      "conda_env": "bridge-train",
+      "extra_sbatch_flags": [
+        "--export=NIL",
+        "--nodes=1",
+        "--ntasks-per-node=1"
+      ]
+    }
+  },
+  "data": {
+    "runtime_env": {
+      "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/huggingface",
+      "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/datasets",
+      "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+      "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+      "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+      "TOKENIZERS_PARALLELISM": "false"
+    },
+    "language_array": "0-199%32",
+    "tokenization_array": "0-199%32",
+    "tokenization_array_ranks": 200,
+    "tokenization_workers_per_rank": 8,
+    "tokenization_partitions_per_language": 1,
+    "bootstrap_target_unique_documents": 10000,
+    "bootstrap_target_utf8_bytes": 67108864,
+    "calibration_documents_per_language": 1000,
+    "validation_fraction": 0.2,
+    "production_safety_margin": 1.1,
+    "target_train_tokens_per_K": 32000000000,
+    "validation_cap_tokens_per_language": 20000000,
+    "alpha": 0.3,
+    "tokenizer_training_sentences": 100000000,
+    "tokenizer_threads": 32
+  },
+  "training": {
+    "context_length": 2048,
+    "runtime_env": {
+      "BRIDGE_LOG_THROUGHPUT": "1",
+      "BRIDGE_THROUGHPUT_WINDOW_SIZE": "12",
+      "BRIDGE_MOE_TOKEN_DROP_METRICS": "1",
+      "BRIDGE_PREFER_VENV_CUDA_LIBS": "0",
+      "PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS": "1",
+      "PROOF_REQUIRE_REAL_MODELOPT": "1",
+      "PROOF_GPU_MONITOR_INTERVAL_SECONDS": "10",
+      "PROOF_DATASET_BUILDER_THREADS": "1",
+      "OMP_NUM_THREADS": "1",
+      "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
+      "CUDA_DEVICE_MAX_CONNECTIONS": "8",
+      "NVTE_FLASH_ATTN": "0",
+      "NVTE_FUSED_ATTN": "1",
+      "NVTE_UNFUSED_ATTN": "0",
+      "LD_LIBRARY_PATH": "${CONDA_PREFIX}/lib",
+      "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+      "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+      "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp"
+    },
+    "experts": [1, 4, 16, 32],
+    "language_counts": [1, 16, 50, 200],
+    "micro_batch_size": {
+      "A": {"1": 64, "4": 64, "16": 64, "32": 64},
+      "B": {"1": 64, "4": 64, "16": 64, "32": 32}
+    },
+    "checkpoint_horizons_tokens": {
+      "A": [500000000, 1000000000, 2000000000, 4000000000, 8000000000],
+      "B": [500000000, 1000000000, 2000000000, 4000000000, 8000000000, 16000000000]
+    },
+    "sentinels": [
+      {"kind": "early_correctness", "ladder": "A", "experts": 1, "language_count": 50, "tokens": 16777216, "global_batch_size": 32},
+      {"kind": "early_correctness", "ladder": "A", "experts": 32, "language_count": 50, "tokens": 16777216, "global_batch_size": 32},
+      {"kind": "early_correctness", "ladder": "B", "experts": 16, "language_count": 50, "tokens": 16777216, "global_batch_size": 32},
+      {"kind": "early_correctness", "ladder": "B", "experts": 32, "language_count": 50, "tokens": 16777216, "global_batch_size": 32},
+      {"kind": "plateau_memory_perf", "ladder": "A", "experts": 32, "language_count": 50, "tokens": 16777216, "global_batch_size": 128},
+      {"kind": "plateau_memory_perf", "ladder": "B", "experts": 16, "language_count": 50, "tokens": 16777216, "global_batch_size": 128},
+      {"kind": "plateau_memory_perf", "ladder": "B", "experts": 32, "language_count": 50, "tokens": 16777216, "global_batch_size": 128},
+      {"kind": "mid_ramp_ga2", "ladder": "B", "experts": 32, "language_count": 50, "tokens": 16777216, "global_batch_size": 64}
+    ],
+    "optimizer": {
+      "adam_beta1": 0.9,
+      "adam_beta2": 0.95,
+      "adam_eps": 1e-8,
+      "weight_decay": 0.1,
+      "clip_grad": 1.0,
+      "minimum_learning_rate": 0.0
+    }
+  },
+  "throughput_tokens_per_second": {
+    "A": {"1": 747808, "4": 594970, "16": 568951, "32": 532434},
+    "B": {"1": 385676, "4": 315172, "16": 298689, "32": 261934}
+  },
+  "historical_validation_forward_tokens_per_second_prior": 1000000,
+  "sentinel_throughput_safety_factor": 0.8,
+  "max_submit_slots_per_invocation": 500,
+  "storage": {
+    "checkpoint_bytes_per_parameter": 24,
+    "checkpoint_serialization_overhead_factor": 1.25,
+    "non_checkpoint_peak_reserve_bytes": 3298534883328,
+    "post_allocation_free_headroom_bytes": 3298534883328
+  },
+  "gpu_hour_limit": 650.0
+}

@@ -256,6 +256,49 @@ def _aggregate_weights(prefix_languages: list[tuple[str, str]], docs: dict[str, 
     return weights
 
 
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _prefixes_by_language(prefix_languages: list[tuple[str, str]]) -> dict[str, list[str]]:
+    grouped: dict[str, list[str]] = defaultdict(list)
+    for language, prefix in prefix_languages:
+        if language:
+            grouped[language].append(prefix)
+    return {language: sorted(prefixes) for language, prefixes in sorted(grouped.items())}
+
+
+def _prefix_artifacts(prefix_languages: list[tuple[str, str]]) -> dict[str, list[dict[str, Any]]]:
+    """Freeze validation bin/idx identities once at tokenization merge time."""
+
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for language, raw_prefix in prefix_languages:
+        if not language:
+            continue
+        prefix = Path(raw_prefix)
+        bin_path = Path(str(prefix) + ".bin")
+        idx_path = Path(str(prefix) + ".idx")
+        if not bin_path.is_file() or not idx_path.is_file():
+            raise SystemExit(f"Missing Megatron prefix files for {prefix}")
+        grouped[language].append(
+            {
+                "prefix": str(prefix),
+                "bin_sha256": _sha256_file(bin_path),
+                "bin_size_bytes": bin_path.stat().st_size,
+                "idx_sha256": _sha256_file(idx_path),
+                "idx_size_bytes": idx_path.stat().st_size,
+            }
+        )
+    return {
+        language: sorted(rows, key=lambda row: row["prefix"])
+        for language, rows in sorted(grouped.items())
+    }
+
+
 def _merge_manifests(
     *,
     result_paths: list[Path],
@@ -287,9 +330,8 @@ def _merge_manifests(
     validation_docs = dict(split_docs["validation"])
     total_docs = {language: int(train_docs.get(language, 0)) + int(validation_docs.get(language, 0)) for language in all_languages}
 
-    prefixes_by_language: dict[str, list[str]] = defaultdict(list)
-    for language, prefix in train_pairs:
-        prefixes_by_language[language].append(prefix)
+    train_prefixes_by_language = _prefixes_by_language(train_pairs)
+    validation_prefixes_by_language = _prefixes_by_language(validation_pairs)
 
     manifest = {
         "format": "megatron_gpt",
@@ -302,17 +344,20 @@ def _merge_manifests(
         "languages": all_languages,
         "prefixes": [prefix for _language, prefix in train_pairs],
         "weights": _aggregate_weights(train_pairs, train_docs, blend_weight_policy),
-        "prefixes_by_language": {language: sorted(prefixes) for language, prefixes in sorted(prefixes_by_language.items())},
+        "prefixes_by_language": train_prefixes_by_language,
         "documents_per_language": total_docs,
         "splits": {
             "train": {
                 "prefixes": [prefix for _language, prefix in train_pairs],
                 "weights": _aggregate_weights(train_pairs, train_docs, blend_weight_policy),
+                "prefixes_by_language": train_prefixes_by_language,
                 "documents_per_language": train_docs,
             },
             "validation": {
                 "prefixes": [prefix for _language, prefix in validation_pairs],
                 "weights": _aggregate_weights(validation_pairs, validation_docs, blend_weight_policy),
+                "prefixes_by_language": validation_prefixes_by_language,
+                "prefix_artifacts_by_language": _prefix_artifacts(validation_pairs),
                 "documents_per_language": validation_docs,
             },
         },
