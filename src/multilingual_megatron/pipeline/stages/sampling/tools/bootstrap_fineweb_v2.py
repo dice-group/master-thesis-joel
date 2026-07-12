@@ -1264,6 +1264,38 @@ def bootstrap_language(
         requested_settings,
         availability,
     )
+    # A corrected production plan may lower one proxy target while raising or
+    # preserving the exact token requirement.  Incremental recovery must never
+    # discard already acquired documents or bytes, so retain the predecessor's
+    # larger effective bounds before rebuilding into the new immutable root.
+    if incremental_from_root is not None:
+        predecessor_report_path = (
+            incremental_from_root.resolve() / language / "bootstrap_report.json"
+        )
+        predecessor_report = _load_object(predecessor_report_path)
+        predecessor_config = predecessor_report.get("run_config")
+        predecessor_settings = (
+            predecessor_config.get("settings")
+            if isinstance(predecessor_config, dict)
+            else None
+        )
+        if not isinstance(predecessor_settings, dict):
+            raise ValueError(
+                f"incremental predecessor lacks settings: {predecessor_report_path}"
+            )
+        settings = BootstrapSettings(
+            seed=settings.seed,
+            validation_fraction=settings.validation_fraction,
+            target_unique_documents=max(
+                settings.target_unique_documents,
+                int(predecessor_settings.get("target_unique_documents", 0)),
+            ),
+            target_utf8_bytes=max(
+                settings.target_utf8_bytes,
+                int(predecessor_settings.get("target_utf8_bytes", 0)),
+            ),
+            calibration_documents=settings.calibration_documents,
+        )
     settings.validate()
     tokenizer_slot_gate = _tokenizer_sentence_slot_gate(
         tokenizer_sentence_acquisition_target

@@ -1034,17 +1034,21 @@ class FineWebV2BootstrapTest(unittest.TestCase):
                     for path in (predecessor_root / "deu_Latn").glob("*.jsonl")
                 },
             )
-            with self.assertRaisesRegex(RuntimeError, "decreased"):
-                bootstrap_language(
-                    language="deu_Latn",
-                    source_lock_path=lock,
-                    rehydration_weights_path=weights,
-                    language_map_path=language_map,
-                    output_root=root / "bootstrap-invalid",
-                    settings=self._small_settings(documents=10),
-                    local_input_path=root / "input",
-                    incremental_from_root=predecessor_root,
-                )
+            retained = bootstrap_language(
+                language="deu_Latn",
+                source_lock_path=lock,
+                rehydration_weights_path=weights,
+                language_map_path=language_map,
+                output_root=root / "bootstrap-retained",
+                settings=self._small_settings(documents=10),
+                local_input_path=root / "input",
+                incremental_from_root=predecessor_root,
+            )
+            self.assertEqual(retained["counts"]["unique_source_documents"], 20)
+            self.assertEqual(
+                retained["run_config"]["settings"]["target_unique_documents"],
+                20,
+            )
 
     def test_array_tasks_only_write_language_dirs_then_merge_once(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
