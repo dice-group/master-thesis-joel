@@ -41,13 +41,20 @@ from multilingual_megatron.pipeline.stages.sampling.fineweb_v2_policy import (
     stable_document_id,
     verify_plan_hash,
 )
+from multilingual_megatron.pipeline.tokenizer_sentence_contract import (
+    ACQUISITION_PLAN_TOOL_ID,
+    SENTENCE_SLOT_COUNTER_ID,
+    sentence_slot_gate_contract,
+    split_sentence_like,
+    tokenizer_acquisition_target_contract,
+    verify_acquisition_plan,
+)
 
 
 SCHEMA_VERSION = 1
 TOOL_ID = "fineweb_ab_v2_bootstrap_v1"
 IMMUTABLE_REVISION_RE = re.compile(r"^[0-9a-f]{40}$")
 OUTPUT_NAMES = ("train.jsonl", "validation_reserve.jsonl", "calibration.jsonl")
-TOKENIZER_ACQUISITION_PLAN_TOOL_ID = "tokenizer_sentence_acquisition_plan_v1"
 _HF_REPO_FILES_CACHE: dict[tuple[str, str], tuple[str, ...]] = {}
 _HF_FILE_SHA256_CACHE: dict[tuple[str, str, str], str] = {}
 
@@ -338,11 +345,12 @@ def _load_tokenizer_acquisition_plan(path: Path) -> dict[str, Any]:
     candidate.pop("plan_sha256", None)
     if (
         payload.get("schema_version") != SCHEMA_VERSION
-        or payload.get("tool_id") != TOKENIZER_ACQUISITION_PLAN_TOOL_ID
+        or payload.get("tool_id") != ACQUISITION_PLAN_TOOL_ID
         or payload.get("status") != "complete"
         or not isinstance(expected, str)
         or expected != canonical_json_sha256(candidate)
         or not isinstance(payload.get("languages"), dict)
+        or not verify_acquisition_plan(payload)
     ):
         raise ValueError("Tokenizer sentence acquisition plan hash/schema is invalid")
     return payload
@@ -359,24 +367,23 @@ def _derive_tokenizer_acquisition_settings(
         raise ValueError(
             "Tokenizer acquisition plan seed differs from the bootstrap data seed"
         )
-    raw_languages = acquisition_plan.get("languages")
-    raw = raw_languages.get(language) if isinstance(raw_languages, dict) else None
-    acquisition = raw.get("acquisition") if isinstance(raw, dict) else None
-    if not isinstance(acquisition, dict):
-        raise ValueError(f"Tokenizer acquisition plan has no target for {language}")
+    plan_file_sha256 = sha256_file(acquisition_plan_path.resolve())
     try:
-        target_documents = int(acquisition["target_unique_source_documents"])
-        target_bytes = int(acquisition["target_utf8_bytes"])
-        required_slots = int(acquisition["required_rehydrated_sentence_slots"])
-        planned_sentences = int(raw["planned_sentence_count"])
-        safety_margin = float(acquisition["safety_margin"])
+        marker = tokenizer_acquisition_target_contract(
+            plan=acquisition_plan,
+            plan_file_sha256=plan_file_sha256,
+            language=language,
+        )
+        target_documents = int(marker["target_unique_source_documents"])
+        target_bytes = int(marker["target_utf8_bytes"])
+        required_slots = int(marker["required_rehydrated_sentence_slots"])
+        safety_margin = float(marker["safety_margin"])
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError(f"Tokenizer acquisition target is invalid for {language}") from exc
     if (
         target_documents <= 0
         or target_bytes <= 0
         or required_slots <= 0
-        or required_slots != planned_sentences
         or safety_margin < 1.0
     ):
         raise ValueError(f"Tokenizer acquisition target is invalid for {language}")
@@ -387,15 +394,38 @@ def _derive_tokenizer_acquisition_settings(
         target_utf8_bytes=max(base.target_utf8_bytes, target_bytes),
         calibration_documents=base.calibration_documents,
     )
-    marker = {
-        "plan_payload_sha256": acquisition_plan["plan_sha256"],
-        "plan_file_sha256": sha256_file(acquisition_plan_path.resolve()),
-        "required_rehydrated_sentence_slots": required_slots,
-        "target_unique_source_documents": target_documents,
-        "target_utf8_bytes": target_bytes,
-        "safety_margin": safety_margin,
-    }
     return settings, marker
+
+
+def _tokenizer_sentence_slot_gate(
+    target: Mapping[str, Any] | None,
+) -> tuple[int, int, dict[str, Any]] | None:
+    """Validate and expose the frozen exact train-slot acquisition gate."""
+
+    if target is None:
+        return None
+    gate = target.get("sentence_slot_gate")
+    if not isinstance(gate, dict):
+        raise ValueError("Tokenizer acquisition target lacks its sentence-slot gate")
+    splitter = gate.get("splitter")
+    raw_max_chars = splitter.get("max_sentence_chars") if isinstance(splitter, dict) else None
+    if (
+        not isinstance(raw_max_chars, int)
+        or isinstance(raw_max_chars, bool)
+        or raw_max_chars <= 0
+    ):
+        raise ValueError("Tokenizer acquisition sentence splitter is invalid")
+    expected_gate = sentence_slot_gate_contract(max_chars=raw_max_chars)
+    if gate != expected_gate or gate.get("counter_id") != SENTENCE_SLOT_COUNTER_ID:
+        raise ValueError("Tokenizer acquisition sentence-slot contract drifted")
+    required_slots = target.get("required_rehydrated_sentence_slots")
+    if (
+        not isinstance(required_slots, int)
+        or isinstance(required_slots, bool)
+        or required_slots <= 0
+    ):
+        raise ValueError("Tokenizer acquisition sentence-slot quota is invalid")
+    return int(required_slots), int(raw_max_chars), expected_gate
 
 
 def _validate_tokenizer_plan_language_map(
@@ -910,6 +940,72 @@ def _write_jsonl_record(handle: Any, payload: Mapping[str, Any]) -> None:
     handle.write("\n")
 
 
+def _recount_tokenizer_train_sentence_slots(
+    *,
+    path: Path,
+    language: str,
+    max_sentence_chars: int,
+) -> dict[str, int]:
+    """Independently recount exact train slots from a frozen bootstrap JSONL."""
+
+    document_count = 0
+    unique_sentence_count = 0
+    rehydrated_sentence_slots = 0
+    with path.open("r", encoding="utf-8") as handle:
+        for line_number, line in enumerate(handle, start=1):
+            label = f"{language}:{path.name}:{line_number}"
+            if not line.strip():
+                raise RuntimeError(f"Cannot merge blank tokenizer train row: {label}")
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise RuntimeError(
+                    f"Cannot merge invalid tokenizer train JSON: {label}"
+                ) from exc
+            if not isinstance(row, dict):
+                raise RuntimeError(f"Cannot merge non-object tokenizer train row: {label}")
+            lineage = row.get("lineage")
+            if (
+                row.get("language") != language
+                or row.get("artifact_role") != "train"
+                or not isinstance(lineage, dict)
+                or lineage.get("subset") != language
+                or lineage.get("split") != "train"
+            ):
+                raise RuntimeError(f"Cannot merge non-train/language row: {label}")
+            text = row.get("text")
+            multiplier = lineage.get("rehydration_multiplier")
+            if (
+                not isinstance(text, str)
+                or not text.strip()
+                or not isinstance(multiplier, int)
+                or isinstance(multiplier, bool)
+                or multiplier < 1
+            ):
+                raise RuntimeError(f"Cannot merge invalid tokenizer train row: {label}")
+            sentence_count = sum(
+                1
+                for _ in split_sentence_like(
+                    text,
+                    max_chars=max_sentence_chars,
+                )
+            )
+            if sentence_count <= 0:
+                raise RuntimeError(
+                    f"Cannot merge train row with zero sentence slots: {label}"
+                )
+            document_count += 1
+            unique_sentence_count += sentence_count
+            rehydrated_sentence_slots += sentence_count * multiplier
+    if document_count <= 0:
+        raise RuntimeError(f"Cannot merge empty tokenizer train input: {path}")
+    return {
+        "train_documents": document_count,
+        "unique_train_sentences": unique_sentence_count,
+        "rehydrated_train_sentence_slots": rehydrated_sentence_slots,
+    }
+
+
 def _validate_reusable_output(
     *,
     language_dir: Path,
@@ -1107,6 +1203,9 @@ def bootstrap_language(
         availability,
     )
     settings.validate()
+    tokenizer_slot_gate = _tokenizer_sentence_slot_gate(
+        tokenizer_sentence_acquisition_target
+    )
     resolved_inventory_path = (
         source_inventory_path.resolve()
         if source_inventory_path is not None
@@ -1225,6 +1324,8 @@ def bootstrap_language(
         duplicate_source_documents = 0
         source_utf8_bytes = 0
         logical_train_records = 0
+        train_unique_sentence_count = 0
+        train_rehydrated_sentence_slots = 0
         raw_source_documents_read = 0
 
         source_exhausted = True
@@ -1300,6 +1401,23 @@ def bootstrap_language(
                     if source.is_english
                     else rehydration_multiplier(cluster_size, thresholds)
                 )
+                if tokenizer_slot_gate is not None:
+                    _, max_sentence_chars, _ = tokenizer_slot_gate
+                    document_sentence_count = sum(
+                        1
+                        for _ in split_sentence_like(
+                            text,
+                            max_chars=max_sentence_chars,
+                        )
+                    )
+                    if document_sentence_count <= 0:
+                        raise RuntimeError(
+                            f"{language}: frozen sentence splitter produced no train slots"
+                        )
+                    train_unique_sentence_count += document_sentence_count
+                    train_rehydrated_sentence_slots += (
+                        document_sentence_count * replicas
+                    )
                 replica_histogram[replicas] += 1
                 _write_jsonl_record(
                     handles["train.jsonl"],
@@ -1337,10 +1455,15 @@ def bootstrap_language(
                         ),
                     )
 
+            sentence_slot_quota_met = (
+                tokenizer_slot_gate is None
+                or train_rehydrated_sentence_slots >= tokenizer_slot_gate[0]
+            )
             targets_met = (
                 len(seen) >= settings.target_unique_documents
                 and source_utf8_bytes >= settings.target_utf8_bytes
                 and len(calibration_ids) >= settings.calibration_documents
+                and sentence_slot_quota_met
             )
             if targets_met:
                 source_exhausted = False
@@ -1373,6 +1496,37 @@ def bootstrap_language(
                 or source_utf8_bytes >= availability.utf8_bytes
             )
         )
+        tokenizer_sentence_slot_audit: dict[str, Any] | None = None
+        if tokenizer_slot_gate is not None:
+            required_slots, _, gate_contract = tokenizer_slot_gate
+            shortfall_slots = max(
+                0,
+                required_slots - train_rehydrated_sentence_slots,
+            )
+            if shortfall_slots and not source_exhausted:
+                raise RuntimeError(
+                    f"{language}: non-exhausted tokenizer acquisition stopped with "
+                    f"a {shortfall_slots}-slot shortfall"
+                )
+            tokenizer_sentence_slot_audit = {
+                "counter_id": gate_contract["counter_id"],
+                "counted_split": gate_contract["counted_split"],
+                "slot_formula": gate_contract["slot_formula"],
+                "splitter": gate_contract["splitter"],
+                "non_exhausted_stop_rule": gate_contract[
+                    "non_exhausted_stop_rule"
+                ],
+                "required_rehydrated_sentence_slots": required_slots,
+                "actual_unique_train_sentences": train_unique_sentence_count,
+                "actual_rehydrated_sentence_slots": train_rehydrated_sentence_slots,
+                "shortfall_slots": shortfall_slots,
+                "quota_satisfied": shortfall_slots == 0,
+                "true_pinned_source_exhausted": bool(source_exhausted),
+                "true_source_exhausted_repetition_allowed": bool(
+                    source_exhausted and shortfall_slots > 0
+                ),
+                "artificial_pool_cycling_forbidden": True,
+            }
 
         for handle in handles.values():
             handle.flush()
@@ -1470,6 +1624,14 @@ def bootstrap_language(
             },
             "outputs": output_lineage,
         }
+        if tokenizer_sentence_slot_audit is not None:
+            report["counts"]["unique_train_sentences"] = train_unique_sentence_count
+            report["counts"][
+                "rehydrated_train_sentence_slots"
+            ] = train_rehydrated_sentence_slots
+            report["targets"][
+                "tokenizer_sentence_slot_gate"
+            ] = tokenizer_sentence_slot_audit
         report["report_payload_sha256"] = canonical_json_sha256(report)
         _atomic_write_json(language_dir / "bootstrap_report.json", report)
         return report
@@ -1750,6 +1912,7 @@ def merge_bootstrap_release(
                 )
 
     tokenizer_acquisition_plan: dict[str, Any] | None = None
+    tokenizer_slot_recounts: dict[str, dict[str, Any]] = {}
     if tokenizer_acquisition_plan_path is not None:
         tokenizer_acquisition_plan_path = tokenizer_acquisition_plan_path.resolve()
         tokenizer_acquisition_plan = _load_tokenizer_acquisition_plan(
@@ -1770,6 +1933,81 @@ def merge_bootstrap_release(
                 raise RuntimeError(
                     f"Cannot merge {language}: it was not acquired from this tokenizer plan"
                 )
+            gate_contract = expected_target["sentence_slot_gate"]
+            splitter = gate_contract["splitter"]
+            recount = _recount_tokenizer_train_sentence_slots(
+                path=output_root / language / "train.jsonl",
+                language=language,
+                max_sentence_chars=int(splitter["max_sentence_chars"]),
+            )
+            required_slots = int(
+                expected_target["required_rehydrated_sentence_slots"]
+            )
+            actual_slots = int(recount["rehydrated_train_sentence_slots"])
+            shortfall_slots = max(0, required_slots - actual_slots)
+            targets = report.get("targets")
+            counts = report.get("counts")
+            if not isinstance(targets, dict) or not isinstance(counts, dict):
+                raise RuntimeError(
+                    f"Cannot merge {language}: tokenizer slot accounting is missing"
+                )
+            true_source_exhausted = bool(targets.get("source_exhausted"))
+            expected_audit = {
+                "counter_id": gate_contract["counter_id"],
+                "counted_split": gate_contract["counted_split"],
+                "slot_formula": gate_contract["slot_formula"],
+                "splitter": splitter,
+                "non_exhausted_stop_rule": gate_contract[
+                    "non_exhausted_stop_rule"
+                ],
+                "required_rehydrated_sentence_slots": required_slots,
+                "actual_unique_train_sentences": int(
+                    recount["unique_train_sentences"]
+                ),
+                "actual_rehydrated_sentence_slots": actual_slots,
+                "shortfall_slots": shortfall_slots,
+                "quota_satisfied": shortfall_slots == 0,
+                "true_pinned_source_exhausted": true_source_exhausted,
+                "true_source_exhausted_repetition_allowed": bool(
+                    true_source_exhausted and shortfall_slots > 0
+                ),
+                "artificial_pool_cycling_forbidden": True,
+            }
+            drift = []
+            reported_train_documents = counts.get("unique_train_documents")
+            if (
+                not isinstance(reported_train_documents, int)
+                or isinstance(reported_train_documents, bool)
+                or reported_train_documents != int(recount["train_documents"])
+            ):
+                drift.append("unique_train_documents")
+            reported_unique_sentences = counts.get("unique_train_sentences")
+            if (
+                not isinstance(reported_unique_sentences, int)
+                or isinstance(reported_unique_sentences, bool)
+                or reported_unique_sentences
+                != int(recount["unique_train_sentences"])
+            ):
+                drift.append("unique_train_sentences")
+            reported_slots = counts.get("rehydrated_train_sentence_slots")
+            if (
+                not isinstance(reported_slots, int)
+                or isinstance(reported_slots, bool)
+                or reported_slots != actual_slots
+            ):
+                drift.append("rehydrated_train_sentence_slots")
+            if targets.get("tokenizer_sentence_slot_gate") != expected_audit:
+                drift.append("tokenizer_sentence_slot_gate")
+            if drift:
+                raise RuntimeError(
+                    f"Cannot merge {language}: exact tokenizer slot recount drifted for {drift}"
+                )
+            if shortfall_slots and not true_source_exhausted:
+                raise RuntimeError(
+                    f"Cannot merge {language}: non-exhausted tokenizer pool is "
+                    f"{shortfall_slots} sentence slots short"
+                )
+            tokenizer_slot_recounts[language] = expected_audit
 
     manifest: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
@@ -1827,7 +2065,16 @@ def merge_bootstrap_release(
                     "unique_source_utf8_bytes": int(
                         report["counts"]["unique_source_utf8_bytes"]
                     ),
-                },
+                }
+                | (
+                    {
+                        "tokenizer_sentence_slot_gate": tokenizer_slot_recounts[
+                            language
+                        ]
+                    }
+                    if language in tokenizer_slot_recounts
+                    else {}
+                ),
                 "train": {
                     "path": f"{language}/train.jsonl",
                     "sha256": report["outputs"]["train.jsonl"]["sha256"],

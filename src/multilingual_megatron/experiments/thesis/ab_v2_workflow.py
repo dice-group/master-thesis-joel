@@ -302,6 +302,7 @@ def _contract_files(spec_path: Path, runtime_path: Path) -> tuple[Path, ...]:
         _abs(
             "src/multilingual_megatron/pipeline/stages/tokenizer_training/build_sentence_artifact.py"
         ),
+        _abs("src/multilingual_megatron/pipeline/tokenizer_sentence_contract.py"),
         _abs(
             "src/multilingual_megatron/pipeline/stages/tokenizer_training/plan_sentence_acquisition.py"
         ),
@@ -518,7 +519,7 @@ def _data_jobs(
         job_id="data_tokenizer_bootstrap_merge",
         stage="data",
         action="tokenizer_bootstrap_merge",
-        resource="cpu",
+        resource="cpu_streaming",
         dependencies=(tokenizer_bootstrap_workers,),
         outputs=(
             paths.tokenizer_bootstrap / "bootstrap_manifest.json",

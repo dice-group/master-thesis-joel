@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Callable
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -56,7 +57,11 @@ def _read_jsonl(path: Path) -> list[dict]:
 
 
 def _build_bootstrap_fixture(
-    root: Path, *, documents_per_language: int = 10
+    root: Path,
+    *,
+    documents_per_language: int = 10,
+    text_factory: Callable[[str, int], str] | None = None,
+    validation_fraction: float = 1e-12,
 ) -> tuple[Path, Path]:
     languages = ("eng_Latn", "deu_Latn")
     weights_path = root / "materialized" / "fineweb2-up-to-10-reps.json"
@@ -109,8 +114,16 @@ def _build_bootstrap_fixture(
             {
                 "id": f"{language}-doc-{index:03d}",
                 "text": (
-                    f"{language} sentence {index}. "
-                    + ("日本語の二文目です。" if language == "eng_Latn" else "Zweiter Satz!")
+                    text_factory(language, index)
+                    if text_factory is not None
+                    else (
+                        f"{language} sentence {index}. "
+                        + (
+                            "日本語の二文目です。"
+                            if language == "eng_Latn"
+                            else "Zweiter Satz!"
+                        )
+                    )
                 ),
                 "url": f"https://example.test/{language}/{index}",
                 **({} if language == "eng_Latn" else {"minhash_cluster_size": 1}),
@@ -129,7 +142,7 @@ def _build_bootstrap_fixture(
         output_root=bootstrap_root,
         settings=BootstrapSettings(
             seed=42,
-            validation_fraction=1e-12,
+            validation_fraction=validation_fraction,
             target_unique_documents=10,
             target_utf8_bytes=1,
             calibration_documents=2,
@@ -367,6 +380,152 @@ class TokenizerSentenceArtifactTest(unittest.TestCase):
                     seed=42,
                     test_mode=True,
                 )
+
+    def test_exact_slot_gate_streams_past_optimistic_document_estimate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def variable_density(language: str, index: int) -> str:
+                sentence_count = 10 if index < 10 else 1
+                return " ".join(
+                    f"{language} document {index} sentence {sentence}."
+                    for sentence in range(sentence_count)
+                )
+
+            pilot_summary, language_map = _build_bootstrap_fixture(
+                root,
+                documents_per_language=300,
+                text_factory=variable_density,
+                validation_fraction=0.20,
+            )
+            plan = build_sentence_acquisition_plan(
+                input_manifest_path=pilot_summary,
+                language_map_path=language_map,
+                target_sentences=400,
+                alpha=0.3,
+                seed=42,
+                safety_margin=1.10,
+                test_mode=True,
+            )
+            self.assertTrue(verify_acquisition_plan(plan))
+            stale_estimate = plan["languages"]["eng_Latn"]["acquisition"][
+                "target_unique_source_documents"
+            ]
+            self.assertLess(stale_estimate, 100)
+            plan_path = root / "tokenizer-acquisition-plan.json"
+            write_frozen_acquisition_plan(output_path=plan_path, plan=plan)
+
+            expanded_root = root / "expanded-bootstrap"
+            bootstrap_release(
+                source_lock_path=root / "source-lock.json",
+                rehydration_weights_path=root
+                / "materialized"
+                / "fineweb2-up-to-10-reps.json",
+                language_map_path=language_map,
+                output_root=expanded_root,
+                settings=BootstrapSettings(
+                    seed=42,
+                    validation_fraction=0.20,
+                    target_unique_documents=10,
+                    target_utf8_bytes=1,
+                    calibration_documents=2,
+                ),
+                selected_language="all",
+                local_input_path=root / "parquet",
+                tokenizer_acquisition_plan_path=plan_path,
+                incremental_from_root=root / "bootstrap",
+            )
+            english_report_path = expanded_root / "eng_Latn" / "bootstrap_report.json"
+            english_report = json.loads(english_report_path.read_text(encoding="utf-8"))
+            gate = english_report["targets"]["tokenizer_sentence_slot_gate"]
+            self.assertGreater(
+                english_report["counts"]["unique_source_documents"],
+                stale_estimate,
+            )
+            self.assertGreaterEqual(
+                gate["actual_rehydrated_sentence_slots"],
+                gate["required_rehydrated_sentence_slots"],
+            )
+            self.assertEqual(gate["shortfall_slots"], 0)
+            self.assertTrue(gate["quota_satisfied"])
+            self.assertFalse(gate["true_pinned_source_exhausted"])
+            self.assertEqual(
+                gate["counter_id"],
+                "train_split_sentence_like_times_rehydration_multiplier_v1",
+            )
+            train_slots = 0
+            for row in _read_jsonl(expanded_root / "eng_Latn" / "train.jsonl"):
+                train_slots += len(
+                    list(split_sentence_like(row["text"], max_chars=60_000))
+                ) * int(row["lineage"]["rehydration_multiplier"])
+            validation_slots = sum(
+                len(list(split_sentence_like(row["text"], max_chars=60_000)))
+                for row in _read_jsonl(
+                    expanded_root / "eng_Latn" / "validation_reserve.jsonl"
+                )
+            )
+            self.assertGreater(validation_slots, 0)
+            self.assertEqual(gate["actual_rehydrated_sentence_slots"], train_slots)
+            self.assertNotEqual(
+                gate["actual_rehydrated_sentence_slots"],
+                train_slots + validation_slots,
+            )
+
+            # Re-sign internally self-consistent but false report accounting.
+            english_report["counts"]["unique_train_sentences"] += 1
+            english_report["targets"]["tokenizer_sentence_slot_gate"][
+                "actual_unique_train_sentences"
+            ] += 1
+            english_report.pop("report_payload_sha256")
+            english_report["report_payload_sha256"] = canonical_json_sha256(
+                english_report
+            )
+            _write_json(english_report_path, english_report)
+            summary_path = expanded_root / "bootstrap_summary.json"
+            summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            summary["report_payload_sha256"]["eng_Latn"] = english_report[
+                "report_payload_sha256"
+            ]
+            summary.pop("summary_sha256")
+            summary["summary_sha256"] = canonical_json_sha256(summary)
+            _write_json(summary_path, summary)
+
+            with self.assertRaisesRegex(RuntimeError, "exact tokenizer slot recount drifted"):
+                from multilingual_megatron.pipeline.stages.sampling.tools.bootstrap_fineweb_v2 import (
+                    merge_bootstrap_release,
+                )
+
+                merge_bootstrap_release(
+                    source_lock_path=root / "source-lock.json",
+                    rehydration_weights_path=root
+                    / "materialized"
+                    / "fineweb2-up-to-10-reps.json",
+                    language_map_path=language_map,
+                    output_root=expanded_root,
+                    tokenizer_acquisition_plan_path=plan_path,
+                )
+
+            with self.assertRaisesRegex(
+                SentenceArtifactError,
+                "sentence-slot recount drifted",
+            ):
+                build_sentence_artifact(
+                    input_manifest_path=summary_path,
+                    language_map_path=language_map,
+                    output_jsonl_path=root / "tampered-sentences.jsonl",
+                    output_manifest_path=root / "tampered-sentences.manifest.json",
+                    target_sentences=400,
+                    acquisition_plan_path=plan_path,
+                    alpha=0.3,
+                    seed=42,
+                    test_mode=True,
+                )
+
+            stale_plan = json.loads(plan_path.read_text(encoding="utf-8"))
+            stale_plan["expanded_pool_gate"].pop("counter_id")
+            stale_plan.pop("plan_sha256")
+            stale_plan["plan_sha256"] = canonical_json_sha256(stale_plan)
+            self.assertFalse(verify_acquisition_plan(stale_plan))
 
     def test_true_source_exhaustion_allows_declared_repetition(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

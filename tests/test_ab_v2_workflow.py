@@ -397,6 +397,14 @@ class AbV2WorkflowTest(unittest.TestCase):
             ["data_tokenizer_bootstrap_merge"],
         )
         self.assertEqual(
+            by_id["data_tokenizer_bootstrap_merge"]["resource"],
+            "cpu_streaming",
+        )
+        self.assertIn(
+            "src/multilingual_megatron/pipeline/tokenizer_sentence_contract.py",
+            manifest["fixed_input_sha256"],
+        )
+        self.assertEqual(
             by_id["data_tokenize_workers"]["dependencies"], ["data_tokenize_plan"]
         )
         self.assertEqual(

@@ -47,6 +47,25 @@ class ABV2SpecTest(unittest.TestCase):
         self.assertEqual(result["source_languages_verified"], 200)
         self.assertEqual(result["language_set_sha256"], {f"K{k}": value for k, value in EXPECTED_HASHES.items()})
 
+    def test_tokenizer_acquisition_uses_exact_train_slot_gate(self) -> None:
+        spec = json.loads(
+            (REPO_ROOT / "configs/scaling_law/multilingual_moe_ab_v2/study_spec.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        policy = spec["tokenizer_policy"]
+
+        self.assertIn("1.10 document/byte planning floor", policy["acquisition_protocol"])
+        self.assertIn("exact train-side weighted sentence-slot stopping", policy["acquisition_protocol"])
+        self.assertEqual(
+            policy["sentence_slot_counter"],
+            "sum over train documents of deterministic sentence count times the pinned within-language rehydration multiplier",
+        )
+        self.assertEqual(
+            policy["non_exhausted_stop_rule"],
+            "document, byte, calibration, and required weighted sentence-slot minima must all be met",
+        )
+
     def test_atlas_membership_and_top150_suffix_are_exact(self) -> None:
         source_lock = json.loads(
             (REPO_ROOT / "configs/data_sources/fineweb2_v2_1_1_source_lock.json").read_text(encoding="utf-8")

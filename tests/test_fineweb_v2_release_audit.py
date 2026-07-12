@@ -22,6 +22,12 @@ from multilingual_megatron.pipeline.stages.sampling.fineweb_v2_policy import (
 from multilingual_megatron.pipeline.stages.sampling.tools.build_fineweb_v2_sampling_plan import (
     build_plan_artifact,
 )
+from multilingual_megatron.pipeline.tokenizer_sentence_contract import (
+    ACQUISITION_PLAN_TOOL_ID,
+    sentence_slot_gate_contract,
+    sentence_splitter_contract,
+    tokenizer_acquisition_target_contract,
+)
 
 
 def _write(path: Path, payload: object) -> None:
@@ -123,6 +129,139 @@ class FineWebV2ReleaseAuditTest(unittest.TestCase):
         _write(root / "bootstrap_summary.json", summary)
         return train_path, validation_path
 
+    def _resign_bootstrap_fixture(
+        self,
+        root: Path,
+        *,
+        report: dict,
+        manifest: dict,
+        summary: dict,
+    ) -> None:
+        language = "eng_Latn"
+        report.pop("report_payload_sha256", None)
+        report["report_payload_sha256"] = canonical_json_sha256(report)
+        _write(root / language / "bootstrap_report.json", report)
+        manifest["languages"][language]["acquisition"][
+            "report_payload_sha256"
+        ] = report["report_payload_sha256"]
+        manifest["languages"][language]["train"]["sha256"] = report["outputs"][
+            "train.jsonl"
+        ]["sha256"]
+        manifest.pop("manifest_sha256", None)
+        manifest["manifest_sha256"] = canonical_json_sha256(manifest)
+        _write(root / "bootstrap_manifest.json", manifest)
+        summary["report_payload_sha256"][language] = report[
+            "report_payload_sha256"
+        ]
+        summary["bootstrap_manifest_payload_sha256"] = manifest["manifest_sha256"]
+        summary.pop("summary_sha256", None)
+        summary["summary_sha256"] = canonical_json_sha256(summary)
+        _write(root / "bootstrap_summary.json", summary)
+
+    def _exact_slot_fixture(self, root: Path) -> tuple[Path, dict]:
+        train_path, _ = self._bootstrap_fixture(root)
+        train_path.write_text(
+            json.dumps(
+                {
+                    "artifact_role": "train",
+                    "language": "eng_Latn",
+                    "lineage": {
+                        "rehydration_multiplier": 2,
+                        "split": "train",
+                        "subset": "eng_Latn",
+                    },
+                    "text": "First sentence. Second sentence.",
+                },
+                sort_keys=True,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        splitter = sentence_splitter_contract(max_chars=60_000)
+        plan = {
+            "schema_version": 1,
+            "tool_id": ACQUISITION_PLAN_TOOL_ID,
+            "status": "complete",
+            "splitter": splitter,
+            "expanded_pool_gate": sentence_slot_gate_contract(max_chars=60_000),
+            "languages": {
+                "eng_Latn": {
+                    "planned_sentence_count": 4,
+                    "acquisition": {
+                        "required_rehydrated_sentence_slots": 4,
+                        "target_unique_source_documents": 1,
+                        "target_utf8_bytes": 1,
+                        "safety_margin": 1.1,
+                    },
+                }
+            },
+        }
+        plan["plan_sha256"] = canonical_json_sha256(plan)
+        plan_path = root / "tokenizer_sentence_acquisition_plan.json"
+        _write(plan_path, plan)
+        plan_file_sha256 = sha256_file(plan_path)
+        target = tokenizer_acquisition_target_contract(
+            plan=plan,
+            plan_file_sha256=plan_file_sha256,
+            language="eng_Latn",
+        )
+        gate_contract = plan["expanded_pool_gate"]
+        gate = {
+            "counter_id": gate_contract["counter_id"],
+            "counted_split": gate_contract["counted_split"],
+            "slot_formula": gate_contract["slot_formula"],
+            "splitter": splitter,
+            "non_exhausted_stop_rule": gate_contract["non_exhausted_stop_rule"],
+            "required_rehydrated_sentence_slots": 4,
+            "actual_unique_train_sentences": 2,
+            "actual_rehydrated_sentence_slots": 4,
+            "shortfall_slots": 0,
+            "quota_satisfied": True,
+            "true_pinned_source_exhausted": False,
+            "true_source_exhausted_repetition_allowed": False,
+            "artificial_pool_cycling_forbidden": True,
+        }
+        report = json.loads(
+            (root / "eng_Latn" / "bootstrap_report.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        report["run_config"]["tokenizer_sentence_acquisition_target"] = target
+        report["counts"].update(
+            {
+                "unique_train_documents": 1,
+                "unique_train_sentences": 2,
+                "rehydrated_train_sentence_slots": 4,
+            }
+        )
+        report["targets"]["tokenizer_sentence_slot_gate"] = gate
+        report["outputs"]["train.jsonl"].update(
+            {"sha256": sha256_file(train_path), "bytes": train_path.stat().st_size}
+        )
+        manifest = json.loads(
+            (root / "bootstrap_manifest.json").read_text(encoding="utf-8")
+        )
+        manifest["provenance"].update(
+            {
+                "tokenizer_acquisition_plan_file_sha256": plan_file_sha256,
+                "tokenizer_acquisition_plan_payload_sha256": plan["plan_sha256"],
+                "incremental_mode": "verified_full_deterministic_rebuild",
+            }
+        )
+        manifest["languages"]["eng_Latn"]["acquisition"][
+            "tokenizer_sentence_slot_gate"
+        ] = gate
+        summary = json.loads(
+            (root / "bootstrap_summary.json").read_text(encoding="utf-8")
+        )
+        self._resign_bootstrap_fixture(
+            root,
+            report=report,
+            manifest=manifest,
+            summary=summary,
+        )
+        return plan_path, plan
+
     def test_bootstrap_audit_hashes_retained_split_files_and_rejects_corruption(
         self,
     ) -> None:
@@ -164,6 +303,130 @@ class FineWebV2ReleaseAuditTest(unittest.TestCase):
                     language_map_file_sha256="b" * 64,
                     rehydration_weights_sha256="c" * 64,
                 )
+
+    def test_tokenizer_bootstrap_audit_recounts_slots_and_gates_shortfall(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan_path, plan = self._exact_slot_fixture(root)
+
+            def audit() -> dict:
+                _manifest, _summary, result = _audit_bootstrap(
+                    root=root,
+                    label="tokenizer acquisition",
+                    languages=["eng_Latn"],
+                    source_lock_sha256="a" * 64,
+                    language_map_file_sha256="b" * 64,
+                    rehydration_weights_sha256="c" * 64,
+                    expected_acquisition_plan=(
+                        sha256_file(plan_path),
+                        plan["plan_sha256"],
+                    ),
+                    tokenizer_acquisition_plan=plan,
+                    require_incremental=True,
+                )
+                return result
+
+            gate_audit = audit()["tokenizer_sentence_slot_gate"]
+            self.assertEqual(gate_audit["required_rehydrated_sentence_slots"], 4)
+            self.assertEqual(gate_audit["actual_rehydrated_sentence_slots"], 4)
+            self.assertTrue(gate_audit["independent_train_jsonl_recount"])
+
+            # Re-sign a self-consistent but false report/manifest count.  The
+            # release audit must use the train JSONL, not trust those counters.
+            report_path = root / "eng_Latn" / "bootstrap_report.json"
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            manifest = json.loads(
+                (root / "bootstrap_manifest.json").read_text(encoding="utf-8")
+            )
+            summary = json.loads(
+                (root / "bootstrap_summary.json").read_text(encoding="utf-8")
+            )
+            report["counts"]["rehydrated_train_sentence_slots"] = 5
+            report["targets"]["tokenizer_sentence_slot_gate"][
+                "actual_rehydrated_sentence_slots"
+            ] = 5
+            manifest["languages"]["eng_Latn"]["acquisition"][
+                "tokenizer_sentence_slot_gate"
+            ]["actual_rehydrated_sentence_slots"] = 5
+            self._resign_bootstrap_fixture(
+                root,
+                report=report,
+                manifest=manifest,
+                summary=summary,
+            )
+            with self.assertRaisesRegex(
+                ReleaseAuditError, "exact rehydrated-slot recount drifted"
+            ):
+                audit()
+
+            # Restore exact observed accounting, then raise the frozen quota.
+            # A shortfall is invalid until true pinned-source exhaustion is
+            # explicitly and consistently proven.
+            plan["languages"]["eng_Latn"]["planned_sentence_count"] = 5
+            plan["languages"]["eng_Latn"]["acquisition"][
+                "required_rehydrated_sentence_slots"
+            ] = 5
+            plan.pop("plan_sha256")
+            plan["plan_sha256"] = canonical_json_sha256(plan)
+            _write(plan_path, plan)
+            target = tokenizer_acquisition_target_contract(
+                plan=plan,
+                plan_file_sha256=sha256_file(plan_path),
+                language="eng_Latn",
+            )
+            report["run_config"]["tokenizer_sentence_acquisition_target"] = target
+            report["counts"]["rehydrated_train_sentence_slots"] = 4
+            report_gate = report["targets"]["tokenizer_sentence_slot_gate"]
+            report_gate.update(
+                {
+                    "required_rehydrated_sentence_slots": 5,
+                    "actual_rehydrated_sentence_slots": 4,
+                    "shortfall_slots": 1,
+                    "quota_satisfied": False,
+                }
+            )
+            manifest["provenance"].update(
+                {
+                    "tokenizer_acquisition_plan_file_sha256": sha256_file(plan_path),
+                    "tokenizer_acquisition_plan_payload_sha256": plan["plan_sha256"],
+                }
+            )
+            manifest["languages"]["eng_Latn"]["acquisition"][
+                "tokenizer_sentence_slot_gate"
+            ] = dict(report_gate)
+            self._resign_bootstrap_fixture(
+                root,
+                report=report,
+                manifest=manifest,
+                summary=summary,
+            )
+            with self.assertRaisesRegex(
+                ReleaseAuditError, "non-exhausted tokenizer slot shortfall"
+            ):
+                audit()
+
+            report["targets"]["source_exhausted"] = True
+            report["acquisition_status"] = "source_exhausted"
+            report_gate.update(
+                {
+                    "true_pinned_source_exhausted": True,
+                    "true_source_exhausted_repetition_allowed": True,
+                }
+            )
+            manifest["languages"]["eng_Latn"]["acquisition"].update(
+                {
+                    "complete_source_scan": True,
+                    "tokenizer_sentence_slot_gate": dict(report_gate),
+                }
+            )
+            self._resign_bootstrap_fixture(
+                root,
+                report=report,
+                manifest=manifest,
+                summary=summary,
+            )
+            exhausted = audit()["tokenizer_sentence_slot_gate"]
+            self.assertEqual(exhausted["true_source_exhausted_languages"], ["eng_Latn"])
 
     def test_materialized_inventory_reproduces_frozen_k200_top150(self) -> None:
         k50 = json.loads(

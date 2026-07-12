@@ -20,12 +20,19 @@ import tempfile
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
-from typing import Any, BinaryIO, Iterable, Mapping
+from typing import Any, BinaryIO, Mapping
 
-try:
-    import regex as unicode_regex
-except ModuleNotFoundError as exc:  # pragma: no cover - dependency guard
-    raise SystemExit("tokenizer sentence splitting requires the 'regex' package") from exc
+from multilingual_megatron.pipeline.tokenizer_sentence_contract import (
+    ACQUISITION_PLAN_TOOL_ID,
+    SENTENCE_SLOT_COUNTER_ID,
+    SPLITTER_ID,
+    TokenizerSentenceContractError,
+    sentence_slot_gate_contract,
+    sentence_splitter_contract,
+    split_sentence_like,
+    tokenizer_acquisition_target_contract,
+    verify_acquisition_plan,
+)
 
 from multilingual_megatron.pipeline.stages.sampling.fineweb_v2_policy import (
     alpha_probabilities,
@@ -36,14 +43,12 @@ from multilingual_megatron.pipeline.stages.sampling.fineweb_v2_policy import (
 
 
 TOOL_ID = "tokenizer_sentence_artifact_v1"
-ACQUISITION_PLAN_TOOL_ID = "tokenizer_sentence_acquisition_plan_v1"
 SCHEMA_VERSION = 1
 PRODUCTION_LANGUAGE_COUNT = 200
 PRODUCTION_TARGET_SENTENCES = 100_000_000
 PRODUCTION_ALPHA = 0.3
 DEFAULT_MAX_SENTENCE_CHARS = 60_000
 DEFAULT_ACQUISITION_SAFETY_MARGIN = 1.10
-SPLITTER_ID = "unicode_sentence_terminal_close_v1"
 INTERLEAVER_ID = "smooth_weighted_finish_time_heap_v1"
 WITHIN_LANGUAGE_DRAW_ID = "seeded_sha256_rehydrated_sentence_permutation_v1"
 AVAILABILITY_ESTIMATOR_ID = "pinned_documents_times_bootstrap_sentences_per_train_document_v1"
@@ -51,13 +56,7 @@ _VIRTUAL_TIME_SCALE = 1 << 64
 _DOC_ID_PARTITION_COUNT = 256
 _SENTENCE_HASH_BUCKET_COUNT = 256
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-_BOUNDARY_RE = unicode_regex.compile(
-    r"(?V1)\p{Sentence_Terminal}+(?:\p{Close_Punctuation}|\p{Sentence_Break=Close})*"
-)
-
-
-class SentenceArtifactError(ValueError):
-    """Raised when a frozen input violates the sentence-artifact contract."""
+SentenceArtifactError = TokenizerSentenceContractError
 
 
 @dataclass(frozen=True, slots=True)
@@ -335,6 +334,11 @@ def _parse_inputs(
             raise SentenceArtifactError(
                 f"full pinned document availability is missing for {language}"
             )
+        reported_counts = report.get("counts")
+        if not isinstance(reported_counts, dict):
+            raise SentenceArtifactError(
+                f"bootstrap report counts are missing for {language}"
+            )
 
         report_audit[language] = {
             "path": str(report_path),
@@ -348,11 +352,21 @@ def _parse_inputs(
                     targets.get("source_exhausted")
                     or targets.get("pinned_inventory_exhausted")
                 ),
+                "true_source_exhausted": bool(targets.get("source_exhausted")),
             },
             "pilot_requested_settings": targets.get("requested"),
             "incremental_extension": run_config.get("incremental_extension"),
             "tokenizer_sentence_acquisition_target": run_config.get(
                 "tokenizer_sentence_acquisition_target"
+            ),
+            "reported_tokenizer_sentence_slot_gate": targets.get(
+                "tokenizer_sentence_slot_gate"
+            ),
+            "reported_unique_train_sentences": reported_counts.get(
+                "unique_train_sentences"
+            ),
+            "reported_rehydrated_train_sentence_slots": reported_counts.get(
+                "rehydrated_train_sentence_slots"
             ),
         }
 
@@ -364,51 +378,6 @@ def _parse_inputs(
         ]
         raise SentenceArtifactError("train/validation path overlap: " + "; ".join(details))
     return train_inputs, validation_paths, report_audit
-
-
-def split_sentence_like(text: str, *, max_chars: int) -> Iterable[str]:
-    """Split on Unicode sentence terminals, then hard-chunk by code points.
-
-    A terminal run and following Unicode Close_Punctuation finish a segment.
-    A period directly between two decimal digits is not treated as a boundary.
-    Outer whitespace is removed.  Overlong segments are cut into deterministic
-    ``max_chars`` code-point chunks; no locale or language-specific rules apply.
-    """
-
-    if not isinstance(text, str) or not text.strip():
-        raise SentenceArtifactError("document text must be a non-blank string")
-    if not isinstance(max_chars, int) or isinstance(max_chars, bool) or max_chars <= 0:
-        raise SentenceArtifactError("max_chars must be a positive integer")
-
-    boundaries: list[int] = []
-    for match in _BOUNDARY_RE.finditer(text):
-        matched = match.group(0)
-        if (
-            matched == "."
-            and match.start() > 0
-            and match.end() < len(text)
-            and text[match.start() - 1].isdecimal()
-            and text[match.end()].isdecimal()
-        ):
-            continue
-        boundaries.append(match.end())
-
-    start = 0
-    raw_segments: list[str] = []
-    for end in boundaries:
-        segment = text[start:end].strip()
-        if segment:
-            raw_segments.append(segment)
-        start = end
-    remainder = text[start:].strip()
-    if remainder:
-        raw_segments.append(remainder)
-
-    for segment in raw_segments:
-        for offset in range(0, len(segment), max_chars):
-            chunk = segment[offset : offset + max_chars].strip()
-            if chunk:
-                yield chunk
 
 
 def _row_doc_id(row: Mapping[str, Any], *, label: str) -> str:
@@ -698,19 +667,6 @@ def _ceil_fraction(value: Fraction) -> int:
     return (value.numerator + value.denominator - 1) // value.denominator
 
 
-def verify_acquisition_plan(payload: Mapping[str, Any]) -> bool:
-    if (
-        payload.get("schema_version") != SCHEMA_VERSION
-        or payload.get("tool_id") != ACQUISITION_PLAN_TOOL_ID
-        or payload.get("status") != "complete"
-    ):
-        return False
-    expected = payload.get("plan_sha256")
-    candidate = dict(payload)
-    candidate.pop("plan_sha256", None)
-    return isinstance(expected, str) and expected == canonical_json_sha256(candidate)
-
-
 def build_sentence_acquisition_plan(
     *,
     input_manifest_path: Path,
@@ -860,12 +816,7 @@ def build_sentence_acquisition_plan(
         "ordered_languages_sha256": hashlib.sha256(
             "".join(f"{language}\n" for language in languages).encode("utf-8")
         ).hexdigest(),
-        "splitter": {
-            "id": SPLITTER_ID,
-            "regex_pattern": _BOUNDARY_RE.pattern,
-            "regex_version": str(unicode_regex.__version__),
-            "max_sentence_chars": int(max_sentence_chars),
-        },
+        "splitter": sentence_splitter_contract(max_chars=max_sentence_chars),
         "mixture": {
             "availability_unit": (
                 "estimated_full_post_split_unique_preprocessed_training_sentences"
@@ -874,13 +825,9 @@ def build_sentence_acquisition_plan(
             "rehydration_affects_language_level_probability": False,
             "quota_allocator": "alpha_power_largest_remainder_v1",
         },
-        "expanded_pool_gate": {
-            "rule": (
-                "actual_rehydrated_sentence_slots_must_cover_quota_unless_complete_source_scan"
-            ),
-            "artificial_pool_cycling_forbidden": True,
-            "true_source_exhausted_repetition_allowed": True,
-        },
+        "expanded_pool_gate": sentence_slot_gate_contract(
+            max_chars=max_sentence_chars
+        ),
         "inputs": {
             "pilot_bootstrap_summary": {
                 "path": str(input_manifest_path),
@@ -943,14 +890,10 @@ def _load_acquisition_plan_contract(
         language_map_path
     ):
         mismatches.append("language_map_sha256")
-    if plan.get("splitter", {}).get("id") != SPLITTER_ID:
-        mismatches.append("splitter.id")
-    if plan.get("splitter", {}).get("regex_pattern") != _BOUNDARY_RE.pattern:
-        mismatches.append("splitter.regex_pattern")
-    if plan.get("splitter", {}).get("regex_version") != str(unicode_regex.__version__):
-        mismatches.append("splitter.regex_version")
-    if plan.get("splitter", {}).get("max_sentence_chars") != max_sentence_chars:
-        mismatches.append("splitter.max_sentence_chars")
+    if plan.get("splitter") != sentence_splitter_contract(
+        max_chars=max_sentence_chars
+    ):
+        mismatches.append("splitter")
     raw_languages = plan.get("languages")
     if not isinstance(raw_languages, dict) or set(raw_languages) != set(languages):
         mismatches.append("languages")
@@ -1005,16 +948,11 @@ def _frozen_plan_mixture_and_gate(
             "tokenizer_sentence_acquisition_target"
         )
         incremental = report_audit[language].get("incremental_extension")
-        expected_target = {
-            "plan_payload_sha256": plan["plan_sha256"],
-            "plan_file_sha256": sha256_file(plan_path),
-            "required_rehydrated_sentence_slots": quota,
-            "target_unique_source_documents": int(
-                raw_target["target_unique_source_documents"]
-            ),
-            "target_utf8_bytes": int(raw_target["target_utf8_bytes"]),
-            "safety_margin": float(raw_target["safety_margin"]),
-        }
+        expected_target = tokenizer_acquisition_target_contract(
+            plan=plan,
+            plan_file_sha256=sha256_file(plan_path),
+            language=language,
+        )
         if target_lineage != expected_target:
             raise SentenceArtifactError(
                 f"expanded bootstrap was not acquired from the frozen tokenizer plan: {language}"
@@ -1030,13 +968,50 @@ def _frozen_plan_mixture_and_gate(
             )
 
         actual_slots = int(input_audit[language]["rehydrated_sentence_count"])
-        complete_source_scan = bool(
-            report_audit[language]["availability_inputs"]["complete_source_scan"]
+        actual_unique_sentences = int(input_audit[language]["unique_sentence_count"])
+        true_source_exhausted = bool(
+            report_audit[language]["availability_inputs"]["true_source_exhausted"]
         )
         sufficient = actual_slots >= quota
-        true_exhausted_repetition = not sufficient and complete_source_scan
-        if not sufficient and not complete_source_scan:
+        shortfall_slots = max(0, quota - actual_slots)
+        true_exhausted_repetition = not sufficient and true_source_exhausted
+        if not sufficient and not true_source_exhausted:
             blockers.append(language)
+        gate_contract = expected_target["sentence_slot_gate"]
+        expected_report_gate = {
+            "counter_id": gate_contract["counter_id"],
+            "counted_split": gate_contract["counted_split"],
+            "slot_formula": gate_contract["slot_formula"],
+            "splitter": gate_contract["splitter"],
+            "non_exhausted_stop_rule": gate_contract[
+                "non_exhausted_stop_rule"
+            ],
+            "required_rehydrated_sentence_slots": quota,
+            "actual_unique_train_sentences": actual_unique_sentences,
+            "actual_rehydrated_sentence_slots": actual_slots,
+            "shortfall_slots": shortfall_slots,
+            "quota_satisfied": sufficient,
+            "true_pinned_source_exhausted": true_source_exhausted,
+            "true_source_exhausted_repetition_allowed": (
+                true_exhausted_repetition
+            ),
+            "artificial_pool_cycling_forbidden": True,
+        }
+        if (
+            report_audit[language].get("reported_unique_train_sentences")
+            != actual_unique_sentences
+            or report_audit[language].get(
+                "reported_rehydrated_train_sentence_slots"
+            )
+            != actual_slots
+            or report_audit[language].get(
+                "reported_tokenizer_sentence_slot_gate"
+            )
+            != expected_report_gate
+        ):
+            raise SentenceArtifactError(
+                f"expanded bootstrap tokenizer sentence-slot recount drifted: {language}"
+            )
         pool_gate[language] = {
             "status": (
                 "sufficient"
@@ -1049,8 +1024,8 @@ def _frozen_plan_mixture_and_gate(
             ),
             "required_rehydrated_sentence_slots": quota,
             "actual_rehydrated_sentence_slots": actual_slots,
-            "shortfall_slots": max(0, quota - actual_slots),
-            "complete_source_scan": complete_source_scan,
+            "shortfall_slots": shortfall_slots,
+            "complete_source_scan": true_source_exhausted,
             "artificial_cycle_forbidden": True,
             "true_source_exhausted_repetition_allowed": true_exhausted_repetition,
         }
@@ -1324,16 +1299,7 @@ def build_sentence_artifact(
         "alpha": float(alpha),
         "seed": int(seed),
         "algorithms": {
-            "splitter": {
-                "id": SPLITTER_ID,
-                "regex_pattern": _BOUNDARY_RE.pattern,
-                "regex_version": str(unicode_regex.__version__),
-                "max_sentence_chars": max_sentence_chars,
-                "length_unit": "Unicode code_points",
-                "outer_whitespace_trimmed": True,
-                "long_segment_policy": "hard_code_point_chunks",
-                "decimal_period_exception": True,
-            },
+            "splitter": sentence_splitter_contract(max_chars=max_sentence_chars),
             "quota": {
                 "id": "alpha_power_largest_remainder_v1",
                 "alpha": float(alpha),
@@ -1447,13 +1413,17 @@ __all__ = [
     "PRODUCTION_ALPHA",
     "PRODUCTION_LANGUAGE_COUNT",
     "PRODUCTION_TARGET_SENTENCES",
+    "SENTENCE_SLOT_COUNTER_ID",
     "SPLITTER_ID",
     "WITHIN_LANGUAGE_DRAW_ID",
     "SentenceArtifactError",
     "build_sentence_artifact",
     "build_sentence_acquisition_plan",
     "main",
+    "sentence_slot_gate_contract",
+    "sentence_splitter_contract",
     "split_sentence_like",
+    "tokenizer_acquisition_target_contract",
     "verify_acquisition_plan",
     "write_frozen_acquisition_plan",
 ]
