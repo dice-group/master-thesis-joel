@@ -29,6 +29,11 @@ from multilingual_megatron.pipeline.stages.sampling.tools.finalize_fineweb_v2_co
     VALIDATION_SELECTION_NAMESPACE,
     finalize_corpus,
 )
+from multilingual_megatron.pipeline.stages.sampling.tools.parallel_finalize_fineweb_v2 import (  # noqa: E402
+    merge as merge_parallel_finalizer,
+    prepare as prepare_parallel_finalizer,
+    run_worker as run_parallel_finalizer_worker,
+)
 
 
 LANGUAGE = "deu_Latn"
@@ -302,6 +307,83 @@ class FinalizeFineWebV2CorpusTest(unittest.TestCase):
             output_dir=output_dir,
         )
         return manifest, output_dir
+
+    def test_parallel_wrapper_matches_monolithic_finalizer(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            train_rows = [
+                self._row(
+                    source_id=f"parallel-train-{index}",
+                    text=f"alpha beta gamma delta {index}",
+                    split="train",
+                )
+                for index in range(4)
+            ]
+            validation_rows = [
+                self._row(
+                    source_id=f"parallel-validation-{index}",
+                    text=f"validation reserve document text {index}",
+                    split="validation_reserve",
+                )
+                for index in range(3)
+            ]
+            bootstrap_path, plan_path = self._write_inputs(
+                root,
+                train_rows=train_rows,
+                validation_rows=validation_rows,
+                physical_target_tokens=1,
+                validation_cap_tokens=1,
+            )
+            monolithic_dir = root / "monolithic"
+            monolithic = finalize_corpus(
+                bootstrap_manifest_path=bootstrap_path,
+                tokenizer_model_path=self.tokenizer_model,
+                sampling_plan_path=plan_path,
+                output_dir=monolithic_dir,
+            )
+            work_root = root / "parallel-work"
+            prepare_parallel_finalizer(
+                bootstrap_manifest_path=bootstrap_path,
+                sampling_plan_path=plan_path,
+                work_root=work_root,
+                workers=1,
+            )
+            run_parallel_finalizer_worker(
+                work_root=work_root,
+                tokenizer_model_path=self.tokenizer_model,
+                rank=0,
+                workers=1,
+            )
+            parallel_dir = root / "parallel"
+            parallel = merge_parallel_finalizer(
+                work_root=work_root,
+                output_dir=parallel_dir,
+                tokenizer_model_path=self.tokenizer_model,
+            )
+
+            self.assertEqual(parallel["languages"], monolithic["languages"])
+            self.assertEqual(
+                parallel["selection_contract"], monolithic["selection_contract"]
+            )
+            for relative in (
+                f"train/{LANGUAGE}.jsonl",
+                f"validation/{LANGUAGE}.jsonl",
+                f"unigram_counts/{LANGUAGE}.json",
+                "validation_prefix_inputs.json",
+            ):
+                self.assertEqual(
+                    (parallel_dir / relative).read_bytes(),
+                    (monolithic_dir / relative).read_bytes(),
+                )
+            hashes = json.loads(
+                (parallel_dir / "hash_manifest.json").read_text(encoding="utf-8")
+            )
+            expected = hashes.pop("hash_manifest_payload_sha256")
+            self.assertEqual(expected, canonical_json_sha256(hashes))
+            self.assertEqual(
+                hashes["files"]["corpus_manifest.json"],
+                sha256_file(parallel_dir / "corpus_manifest.json"),
+            )
 
     def test_whole_document_selection_reports_exact_overshoot(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
