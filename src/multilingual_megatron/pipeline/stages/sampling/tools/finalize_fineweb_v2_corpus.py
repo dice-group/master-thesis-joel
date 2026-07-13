@@ -59,6 +59,7 @@ import os
 import re
 import shutil
 import sqlite3
+import tempfile
 from collections import Counter
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
@@ -1217,6 +1218,7 @@ def finalize_corpus(
     max_train_shortfall_fraction: float = DEFAULT_MAX_TRAIN_SHORTFALL_FRACTION,
     validation_target_fraction: float = DEFAULT_VALIDATION_FRACTION,
     tokenization_workers: int = 1,
+    index_work_root: Path | None = None,
 ) -> dict[str, Any]:
     """Finalize a corpus release and return its manifest.
 
@@ -1231,6 +1233,12 @@ def finalize_corpus(
     tokenizer_model_path = tokenizer_model_path.resolve()
     sampling_plan_path = sampling_plan_path.resolve()
     output_dir = output_dir.resolve()
+    if index_work_root is not None:
+        index_work_root = index_work_root.resolve()
+        if not index_work_root.is_dir():
+            raise CorpusFinalizationError(
+                f"index_work_root must be an existing directory: {index_work_root}"
+            )
     if tokenization_workers <= 0 or tokenization_workers > 256:
         raise CorpusFinalizationError("tokenization_workers must be in [1, 256]")
     if not 0.0 <= float(max_train_shortfall_fraction) < 1.0:
@@ -1314,7 +1322,14 @@ def finalize_corpus(
     if staging.exists():
         raise CorpusFinalizationError(f"staging directory already exists: {staging}")
     staging.mkdir(parents=True)
-    index_path = staging / ".document_index.sqlite3"
+    index_workspace: Path | None = None
+    if index_work_root is None:
+        index_path = staging / ".document_index.sqlite3"
+    else:
+        index_workspace = Path(
+            tempfile.mkdtemp(prefix="fineweb-finalizer-", dir=index_work_root)
+        )
+        index_path = index_workspace / "document_index.sqlite3"
     connection: sqlite3.Connection | None = None
     encoder_pool: Any | None = None
     try:
@@ -1734,6 +1749,9 @@ def finalize_corpus(
         connection.close()
         connection = None
         index_path.unlink()
+        if index_workspace is not None:
+            index_workspace.rmdir()
+            index_workspace = None
         staging.replace(output_dir)
         return manifest
     except Exception:
@@ -1742,6 +1760,8 @@ def finalize_corpus(
             encoder_pool.join()
         if connection is not None:
             connection.close()
+        if index_workspace is not None:
+            shutil.rmtree(index_workspace, ignore_errors=True)
         shutil.rmtree(staging, ignore_errors=True)
         raise
 
@@ -1763,6 +1783,7 @@ def main() -> int:
         required=True,
     )
     parser.add_argument("--tokenization-workers", type=int, default=1)
+    parser.add_argument("--index-work-root", type=Path)
     args = parser.parse_args()
     try:
         manifest = finalize_corpus(
@@ -1773,6 +1794,7 @@ def main() -> int:
             max_train_shortfall_fraction=float(args.max_train_shortfall_fraction),
             validation_target_fraction=float(args.validation_target_fraction),
             tokenization_workers=int(args.tokenization_workers),
+            index_work_root=args.index_work_root,
         )
     except CorpusFinalizationError as exc:
         parser.exit(1, f"[ERROR] {exc}\n")

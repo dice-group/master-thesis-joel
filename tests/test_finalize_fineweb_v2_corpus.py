@@ -348,12 +348,14 @@ class FinalizeFineWebV2CorpusTest(unittest.TestCase):
                 work_root=work_root,
                 workers=1,
             )
+            (root / "local-index").mkdir()
             run_parallel_finalizer_worker(
                 work_root=work_root,
                 tokenizer_model_path=self.tokenizer_model,
                 rank=0,
                 workers=1,
                 tokenization_workers=2,
+                index_work_root=root / "local-index",
             )
             parallel_dir = root / "parallel"
             parallel = merge_parallel_finalizer(
@@ -385,6 +387,7 @@ class FinalizeFineWebV2CorpusTest(unittest.TestCase):
                 hashes["files"]["corpus_manifest.json"],
                 sha256_file(parallel_dir / "corpus_manifest.json"),
             )
+            self.assertEqual(list((root / "local-index").iterdir()), [])
 
     def test_whole_document_selection_reports_exact_overshoot(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
