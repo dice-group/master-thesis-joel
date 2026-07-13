@@ -350,11 +350,210 @@ def _encode_document(processor: Any, text: str) -> list[int]:
 
 
 _POOL_PROCESSOR: Any | None = None
+_POOL_INPUT_HANDLES: dict[str, BinaryIO] = {}
 
 
 def _initialize_encoder_worker(model_path: str) -> None:
     global _POOL_PROCESSOR
     _POOL_PROCESSOR = _load_sentencepiece(Path(model_path))
+
+
+def _pool_index_batch(
+    payload: tuple[
+        list[tuple[int, int, bytes]],
+        str,
+        str,
+        str,
+        int,
+        float,
+    ],
+) -> tuple[list[tuple[Any, ...]], int, int]:
+    """Parse, validate, hash, and tokenize one ordered JSONL batch.
+
+    The original implementation performed every operation except SentencePiece
+    encoding in the parent process.  On large languages that serialized JSON
+    decoding, lineage validation, stable-ID hashing, and selection-key hashing
+    onto one CPU.  Returning SQLite-ready rows keeps the database writer single
+    owner while moving the CPU-heavy document work into the existing pool.
+    """
+
+    (
+        records,
+        language,
+        split,
+        path_raw,
+        sampling_seed,
+        validation_candidate_fraction,
+    ) = payload
+    if _POOL_PROCESSOR is None:  # pragma: no cover - worker invariant.
+        raise RuntimeError("SentencePiece encoder worker is not initialized")
+    path = Path(path_raw)
+    insert_rows: list[tuple[Any, ...]] = []
+    unique_tokens = 0
+    physical_tokens = 0
+    for line_number, byte_offset, raw_line in records:
+        try:
+            row = json.loads(raw_line.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise CorpusFinalizationError(
+                f"{path}:{line_number}: invalid UTF-8 JSON"
+            ) from exc
+        (
+            document_id,
+            source_file_sha256,
+            multiplier,
+            train_multiplier,
+        ) = _validate_document(
+            row,
+            language=language,
+            split=split,
+            path=path,
+            line_number=line_number,
+            sampling_seed=sampling_seed,
+            validation_candidate_fraction=validation_candidate_fraction,
+        )
+        token_count = len(_encode_document(_POOL_PROCESSOR, row["text"]))
+        train_selection_key = hashlib.sha256(
+            f"{int(sampling_seed)}\0{TRAIN_SELECTION_NAMESPACE}\0{document_id}".encode(
+                "utf-8"
+            )
+        ).hexdigest()
+        validation_selection_key = hashlib.sha256(
+            f"{int(sampling_seed)}\0{VALIDATION_SELECTION_NAMESPACE}\0{document_id}".encode(
+                "utf-8"
+            )
+        ).hexdigest()
+        insert_rows.append(
+            (
+                document_id,
+                train_selection_key,
+                validation_selection_key,
+                language,
+                split,
+                path_raw,
+                byte_offset,
+                len(raw_line),
+                token_count,
+                multiplier,
+                train_multiplier,
+                source_file_sha256,
+            )
+        )
+        unique_tokens += token_count
+        physical_tokens += token_count * multiplier
+    return insert_rows, unique_tokens, physical_tokens
+
+
+def _pool_emit_batch(
+    payload: tuple[list[tuple[Any, ...]], str, str, tuple[int, ...]],
+) -> tuple[str, dict[int, int], int, int, int, int]:
+    """Read, verify, tokenize, and serialize selected rows in a worker.
+
+    ``Pool.map`` preserves payload order, so concatenating these returned text
+    blocks produces the exact same deterministic corpus order as the serial
+    implementation.
+    """
+
+    indexed_rows, split, tokenizer_sha256, special_ids_raw = payload
+    if _POOL_PROCESSOR is None:  # pragma: no cover - worker invariant.
+        raise RuntimeError("SentencePiece encoder worker is not initialized")
+    special_ids = set(special_ids_raw)
+    unigram_counts: Counter[int] = Counter()
+    excluded_special_tokens = 0
+    emitted_documents = 0
+    emitted_tokens = 0
+    unique_original_tokens = 0
+    output_lines: list[str] = []
+    for indexed in indexed_rows:
+        (
+            input_path,
+            byte_offset,
+            byte_length,
+            indexed_token_count,
+            source_split,
+            indexed_multiplier,
+            indexed_train_multiplier,
+        ) = indexed
+        handle = _POOL_INPUT_HANDLES.get(input_path)
+        if handle is None:
+            handle = Path(input_path).open("rb")
+            _POOL_INPUT_HANDLES[input_path] = handle
+        handle.seek(int(byte_offset))
+        raw_line = handle.read(int(byte_length))
+        row = json.loads(raw_line.decode("utf-8"))
+        if not isinstance(row, dict):
+            raise AssertionError("indexed row changed after validation")
+        token_ids = _encode_document(_POOL_PROCESSOR, row["text"])
+        token_count = len(token_ids)
+        if token_count != int(indexed_token_count):
+            raise AssertionError("deterministic token count changed between passes")
+        source_multiplier = int(row["lineage"]["rehydration_multiplier"])
+        if source_multiplier != int(indexed_multiplier):
+            raise AssertionError("source multiplier changed between indexing and emission")
+        if source_split == "validation_reserve":
+            preserved_train_multiplier = int(
+                row["lineage"]["train_rehydration_multiplier"]
+            )
+            if preserved_train_multiplier != int(indexed_train_multiplier):
+                raise AssertionError(
+                    "candidate train multiplier changed between indexing and emission"
+                )
+        else:
+            preserved_train_multiplier = source_multiplier
+        if split == "train":
+            multiplier = preserved_train_multiplier
+            for token_id in token_ids:
+                if token_id in special_ids:
+                    excluded_special_tokens += 1
+                else:
+                    unigram_counts[token_id] += 1
+        else:
+            if source_split != "validation_reserve" or source_multiplier != 1:
+                raise AssertionError("final validation contains a non-candidate document")
+            multiplier = 1
+        original_document_id = row["document_id"]
+        unique_original_tokens += token_count
+        for replica_index in range(multiplier):
+            emitted = dict(row)
+            emitted["original_document_id"] = original_document_id
+            emitted["document_id"] = _replica_document_id(
+                original_document_id, replica_index
+            )
+            emitted_lineage = dict(row["lineage"])
+            if split == "train" and source_split == "validation_reserve":
+                emitted["artifact_role"] = "train"
+                emitted_lineage["split"] = "train"
+                emitted_lineage["rehydration_multiplier"] = multiplier
+                emitted_lineage["validation_candidate_original_split"] = (
+                    "validation_reserve"
+                )
+                emitted_lineage["validation_candidate_reclaimed"] = True
+            emitted_lineage["rehydration_replica_index"] = replica_index
+            emitted["lineage"] = emitted_lineage
+            emitted["ab_v2_tokenization"] = {
+                "token_count_including_eod": token_count,
+                "tokenizer_model_sha256": tokenizer_sha256,
+                "append_eod": True,
+            }
+            output_lines.append(
+                json.dumps(
+                    emitted,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                    sort_keys=True,
+                )
+                + "\n"
+            )
+            emitted_documents += 1
+            emitted_tokens += token_count
+    return (
+        "".join(output_lines),
+        dict(unigram_counts),
+        excluded_special_tokens,
+        emitted_documents,
+        emitted_tokens,
+        unique_original_tokens,
+    )
 
 
 def _pool_encode_batch(
@@ -638,70 +837,101 @@ def _index_input(
     unique_tokens = 0
     physical_tokens = 0
     size_bytes = 0
-    pending: list[tuple[str, str, int, int, int, int, str]] = []
+    serial_pending: list[tuple[str, str, int, int, int, int, str]] = []
+    parallel_pending: list[tuple[int, int, bytes]] = []
 
     def flush_pending() -> None:
         nonlocal documents, unique_tokens, physical_tokens
-        if not pending:
+        if not serial_pending and not parallel_pending:
             return
-        token_counts, _, _ = _encode_text_batch(
-            processor,
-            [record[6] for record in pending],
-            encoder_pool=encoder_pool,
-            collect_unigrams=False,
-            special_ids=set(),
-        )
-        insert_rows: list[tuple[Any, ...]] = []
-        for record, token_count in zip(pending, token_counts, strict=True):
-            (
-                document_id,
-                source_file_sha256,
-                multiplier,
-                train_multiplier,
-                byte_offset,
-                byte_length,
-                _text,
-            ) = record
-            train_selection_key = hashlib.sha256(
-                f"{int(sampling_seed)}\0{TRAIN_SELECTION_NAMESPACE}\0{document_id}".encode(
-                    "utf-8"
-                )
-            ).hexdigest()
-            validation_selection_key = hashlib.sha256(
-                f"{int(sampling_seed)}\0{VALIDATION_SELECTION_NAMESPACE}\0{document_id}".encode(
-                    "utf-8"
-                )
-            ).hexdigest()
-            insert_rows.append(
+        result_batches: list[tuple[list[tuple[Any, ...]], int, int]] = []
+        if encoder_pool is not None:
+            process_count = max(1, int(getattr(encoder_pool, "_processes", 1)))
+            chunk_size = max(
+                1, math.ceil(len(parallel_pending) / (process_count * 2))
+            )
+            payloads = [
                 (
-                    document_id,
-                    train_selection_key,
-                    validation_selection_key,
+                    parallel_pending[offset : offset + chunk_size],
                     input_spec.language,
                     input_spec.split,
                     str(input_spec.path),
-                    byte_offset,
-                    byte_length,
-                    token_count,
+                    sampling_seed,
+                    validation_candidate_fraction,
+                )
+                for offset in range(0, len(parallel_pending), chunk_size)
+            ]
+            result_batches = encoder_pool.map(_pool_index_batch, payloads)
+        else:
+            token_counts, _, _ = _encode_text_batch(
+                processor,
+                [record[6] for record in serial_pending],
+                encoder_pool=None,
+                collect_unigrams=False,
+                special_ids=set(),
+            )
+            insert_rows: list[tuple[Any, ...]] = []
+            serial_unique_tokens = 0
+            serial_physical_tokens = 0
+            for record, token_count in zip(
+                serial_pending, token_counts, strict=True
+            ):
+                (
+                    document_id,
+                    source_file_sha256,
                     multiplier,
                     train_multiplier,
-                    source_file_sha256,
+                    byte_offset,
+                    byte_length,
+                    _text,
+                ) = record
+                train_selection_key = hashlib.sha256(
+                    f"{int(sampling_seed)}\0{TRAIN_SELECTION_NAMESPACE}\0{document_id}".encode(
+                        "utf-8"
+                    )
+                ).hexdigest()
+                validation_selection_key = hashlib.sha256(
+                    f"{int(sampling_seed)}\0{VALIDATION_SELECTION_NAMESPACE}\0{document_id}".encode(
+                        "utf-8"
+                    )
+                ).hexdigest()
+                insert_rows.append(
+                    (
+                        document_id,
+                        train_selection_key,
+                        validation_selection_key,
+                        input_spec.language,
+                        input_spec.split,
+                        str(input_spec.path),
+                        byte_offset,
+                        byte_length,
+                        token_count,
+                        multiplier,
+                        train_multiplier,
+                        source_file_sha256,
+                    )
                 )
+                serial_unique_tokens += int(token_count)
+                serial_physical_tokens += int(token_count) * multiplier
+            result_batches = [
+                (insert_rows, serial_unique_tokens, serial_physical_tokens)
+            ]
+        for insert_rows, batch_unique_tokens, batch_physical_tokens in result_batches:
+            connection.executemany(
+                """
+                INSERT INTO documents(
+                    document_id, train_selection_key, validation_selection_key,
+                    language, split, input_path, byte_offset, byte_length,
+                    token_count, multiplier, train_multiplier, source_file_sha256
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                insert_rows,
             )
-            documents += 1
-            unique_tokens += int(token_count)
-            physical_tokens += int(token_count) * multiplier
-        connection.executemany(
-            """
-            INSERT INTO documents(
-                document_id, train_selection_key, validation_selection_key,
-                language, split, input_path, byte_offset, byte_length,
-                token_count, multiplier, train_multiplier, source_file_sha256
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            insert_rows,
-        )
-        pending.clear()
+            documents += len(insert_rows)
+            unique_tokens += int(batch_unique_tokens)
+            physical_tokens += int(batch_physical_tokens)
+        serial_pending.clear()
+        parallel_pending.clear()
 
     with input_spec.path.open("rb") as handle:
         line_number = 0
@@ -717,6 +947,11 @@ def _index_input(
                 raise CorpusFinalizationError(
                     f"{input_spec.path}:{line_number}: blank lines are forbidden"
                 )
+            if encoder_pool is not None:
+                parallel_pending.append((line_number, byte_offset, raw_line))
+                if len(parallel_pending) >= 8192:
+                    flush_pending()
+                continue
             try:
                 row = json.loads(raw_line.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -737,7 +972,7 @@ def _index_input(
                 sampling_seed=sampling_seed,
                 validation_candidate_fraction=validation_candidate_fraction,
             )
-            pending.append(
+            serial_pending.append(
                 (
                     document_id,
                     source_file_sha256,
@@ -748,7 +983,7 @@ def _index_input(
                     row["text"],
                 )
             )
-            if len(pending) >= 4096:
+            if len(serial_pending) >= 4096:
                 flush_pending()
         flush_pending()
 
@@ -1003,6 +1238,78 @@ def _replica_document_id(original_document_id: str, replica_index: int) -> str:
     return f"{original_document_id}#rehydration-{replica_index:04d}"
 
 
+def _write_selection_parallel(
+    connection: sqlite3.Connection,
+    *,
+    language: str,
+    split: str,
+    output_path: Path,
+    tokenizer_sha256: str,
+    special_ids: set[int],
+    encoder_pool: Any,
+) -> tuple[dict[str, Any], Counter[int]]:
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    unigram_counts: Counter[int] = Counter()
+    emitted_documents = 0
+    emitted_tokens = 0
+    unique_original_tokens = 0
+    excluded_special_tokens = 0
+    pending: list[tuple[Any, ...]] = []
+    process_count = max(1, int(getattr(encoder_pool, "_processes", 1)))
+
+    def emit_pending(output: Any) -> None:
+        nonlocal emitted_documents, emitted_tokens, unique_original_tokens
+        nonlocal excluded_special_tokens
+        if not pending:
+            return
+        chunk_size = max(1, math.ceil(len(pending) / (process_count * 2)))
+        payloads = [
+            (
+                pending[offset : offset + chunk_size],
+                split,
+                tokenizer_sha256,
+                tuple(sorted(special_ids)),
+            )
+            for offset in range(0, len(pending), chunk_size)
+        ]
+        results = encoder_pool.map(_pool_emit_batch, payloads)
+        for (
+            output_text,
+            batch_unigrams,
+            batch_excluded,
+            batch_documents,
+            batch_tokens,
+            batch_unique_tokens,
+        ) in results:
+            output.write(output_text)
+            if split == "train":
+                unigram_counts.update(batch_unigrams)
+                excluded_special_tokens += int(batch_excluded)
+            emitted_documents += int(batch_documents)
+            emitted_tokens += int(batch_tokens)
+            unique_original_tokens += int(batch_unique_tokens)
+        pending.clear()
+
+    with output_path.open("w", encoding="utf-8", newline="\n") as output:
+        for indexed in _selection_rows(connection, language=language, split=split):
+            pending.append(tuple(indexed))
+            if len(pending) >= 4096:
+                emit_pending(output)
+        emit_pending(output)
+    return (
+        {
+            "path": str(output_path),
+            "sha256": sha256_file(output_path),
+            "size_bytes": output_path.stat().st_size,
+            "documents": emitted_documents,
+            "tokens_including_eod": emitted_tokens,
+            "unique_original_tokens_including_eod": unique_original_tokens,
+            "excluded_special_tokens": excluded_special_tokens,
+        },
+        unigram_counts,
+    )
+
+
 def _write_selection(
     connection: sqlite3.Connection,
     *,
@@ -1014,6 +1321,16 @@ def _write_selection(
     special_ids: set[int],
     encoder_pool: Any | None = None,
 ) -> tuple[dict[str, Any], Counter[int]]:
+    if encoder_pool is not None:
+        return _write_selection_parallel(
+            connection,
+            language=language,
+            split=split,
+            output_path=output_path,
+            tokenizer_sha256=tokenizer_sha256,
+            special_ids=special_ids,
+            encoder_pool=encoder_pool,
+        )
     output_path.parent.mkdir(parents=True, exist_ok=True)
     handles: dict[str, BinaryIO] = {}
     unigram_counts: Counter[int] = Counter()
