@@ -104,6 +104,12 @@ def run_smoke(tokenized_root: Path, output: Path) -> dict[str, Any]:
                     "last_token": int(last[0]),
                 }
                 opened[prefix] = cached
+                # ``first`` and ``last`` reference the dataset's mmap-backed
+                # buffer.  Release them before destroying the dataset so its
+                # destructor can close the mmap and file descriptor for every
+                # one of the 400 train/validation prefixes.
+                del first
+                del last
                 del dataset
                 gc.collect()
             document_count += int(cached["sequences"])
