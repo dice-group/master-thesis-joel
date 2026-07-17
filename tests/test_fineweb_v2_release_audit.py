@@ -14,6 +14,7 @@ from multilingual_megatron.pipeline.stages.audit.fineweb_v2_release import (
     _audit_corpus_release,
     _audit_embedded_paths,
     _audit_materialized_inventory_selection,
+    _resolve_source_artifact_for_audit,
     _audit_sampling_plan,
     _sealed_stat,
     _verify_predecessor_seal_stats,
@@ -42,6 +43,37 @@ def _write(path: Path, payload: object) -> None:
 
 
 class FineWebV2ReleaseAuditTest(unittest.TestCase):
+    def test_k12_source_artifact_uses_equal_hash_successor_mirror(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "outputs" / "pipeline_runs"
+            predecessor = root / "h100_ab_v2_attempt7"
+            successor = root / "h100_ab_v2_k12_fixed_lr_attempt3"
+            old = predecessor / "corpus" / "source_lock" / "inventory.csv"
+            mirror = successor / "corpus" / "source_lock" / "inventory.csv"
+            old.parent.mkdir(parents=True)
+            mirror.parent.mkdir(parents=True)
+            old.write_text("language,documents\\neng_Latn,1\\n", encoding="utf-8")
+            mirror.write_text(old.read_text(encoding="utf-8"), encoding="utf-8")
+            raw = {"path": str(old), "sha256": sha256_file(old)}
+            resolved, predecessor_provenance = _resolve_source_artifact_for_audit(
+                source_lock_dir=mirror.parent,
+                raw=raw,
+                release_root=successor,
+                label="source artifact inventory",
+                allowed_predecessor_root=predecessor,
+            )
+            self.assertEqual(resolved, mirror.resolve())
+            self.assertTrue(predecessor_provenance)
+            mirror.write_text("different\\n", encoding="utf-8")
+            with self.assertRaisesRegex(ReleaseAuditError, "mirror hash mismatch"):
+                _resolve_source_artifact_for_audit(
+                    source_lock_dir=mirror.parent,
+                    raw=raw,
+                    release_root=successor,
+                    label="source artifact inventory",
+                    allowed_predecessor_root=predecessor,
+                )
+
     def _bootstrap_row(
         self,
         *,

@@ -255,6 +255,53 @@ def _assert_fresh_path(
         )
 
 
+def _resolve_source_artifact_for_audit(
+    *,
+    source_lock_dir: Path,
+    raw: Mapping[str, Any],
+    release_root: Path,
+    label: str,
+    allowed_predecessor_root: Path | None = None,
+) -> tuple[Path, bool]:
+    """Resolve a source artifact without letting K12 adoption read old data.
+
+    The K12 successor retains the predecessor's immutable source-manifest
+    payload, including historical absolute paths.  When such a path is the
+    narrow allowed predecessor provenance exception, require an equal-hash
+    successor-local mirror and return that mirror for every scientific check.
+    """
+
+    artifact_path = _resolve_file(
+        source_lock_dir, raw.get("path"), label=label
+    )
+    _assert_fresh_path(
+        artifact_path,
+        release_root=release_root,
+        label=label,
+        allowed_predecessor_root=allowed_predecessor_root,
+    )
+    expected_hash = raw.get("sha256")
+    _require(
+        sha256_file(artifact_path) == expected_hash,
+        f"{label} hash mismatch",
+    )
+    if (
+        allowed_predecessor_root is not None
+        and _under(artifact_path, allowed_predecessor_root)
+    ):
+        mirror = source_lock_dir / artifact_path.name
+        _require(
+            mirror.is_file() and not mirror.is_symlink(),
+            f"{label} lacks a successor-local mirror",
+        )
+        _require(
+            sha256_file(mirror) == expected_hash,
+            f"{label} successor-local mirror hash mismatch",
+        )
+        return mirror.resolve(), True
+    return artifact_path, False
+
+
 def _cached_sha256(path: Path, cache: dict[Path, str]) -> str:
     path = path.resolve()
     observed = cache.get(path)
@@ -393,7 +440,11 @@ def _load_language_contract(
 
 
 def _audit_source_materialization(
-    *, repo_root: Path, release_root: Path, spec: Mapping[str, Any]
+    *,
+    repo_root: Path,
+    release_root: Path,
+    spec: Mapping[str, Any],
+    allowed_predecessor_root: Path | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     path = (
         release_root / "corpus" / "source_lock" / "source_materialization_manifest.json"
@@ -440,23 +491,27 @@ def _audit_source_materialization(
         and set(artifacts) == {"inventory", "rehydration_weights"},
         "source artifact set is incomplete",
     )
+    resolved_artifact_paths: dict[str, str] = {}
+    predecessor_provenance_artifacts: list[str] = []
     for name, raw in artifacts.items():
         _require(isinstance(raw, dict), f"source artifact {name} is invalid")
-        artifact_path = _resolve_file(
-            path.parent, raw.get("path"), label=f"source artifact {name}"
+        artifact_path, predecessor_provenance = _resolve_source_artifact_for_audit(
+            source_lock_dir=path.parent,
+            raw=raw,
+            release_root=release_root,
+            label=f"source artifact {name}",
+            allowed_predecessor_root=allowed_predecessor_root,
         )
-        _assert_fresh_path(
-            artifact_path, release_root=release_root, label=f"source artifact {name}"
-        )
-        _require(
-            sha256_file(artifact_path) == raw.get("sha256"),
-            f"source artifact {name} hash mismatch",
-        )
+        resolved_artifact_paths[name] = str(artifact_path)
+        if predecessor_provenance:
+            predecessor_provenance_artifacts.append(name)
     return manifest, {
         "manifest_file_sha256": sha256_file(path),
         "manifest_payload_sha256": payload_hash,
         "source_lock_sha256": manifest["source_lock_sha256"],
         "artifact_count": len(artifacts),
+        "resolved_artifact_paths": resolved_artifact_paths,
+        "predecessor_provenance_artifacts": predecessor_provenance_artifacts,
     }
 
 
@@ -3043,15 +3098,16 @@ def audit_fineweb_v2_release(
         )
         source_manifest, checks["source_materialization"] = (
             _audit_source_materialization(
-                repo_root=repo_root, release_root=release_root, spec=spec
+                repo_root=repo_root,
+                release_root=release_root,
+                spec=spec,
+                allowed_predecessor_root=allowed_predecessor_root,
             )
         )
         payloads_for_path_audit["source_materialization"] = source_manifest
         k200 = language_sets["K200"]
-        materialized_inventory = _resolve_file(
-            (release_root / "corpus" / "source_lock"),
-            source_manifest["artifacts"]["inventory"]["path"],
-            label="materialized production inventory",
+        materialized_inventory = Path(
+            checks["source_materialization"]["resolved_artifact_paths"]["inventory"]
         )
         checks["materialized_inventory_language_selection"] = (
             _audit_materialized_inventory_selection(

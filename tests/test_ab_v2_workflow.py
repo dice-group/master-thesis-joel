@@ -12,7 +12,7 @@ from multilingual_megatron.experiments.thesis.ab_v2_workflow import (
     DEFAULT_RUNTIME,
     DEFAULT_SPEC,
     Paths,
-    _archive_terminal_preflight_for_replan,
+    _archive_terminal_pre_gpu_attempt_for_replan,
     _array_accounting_rollup,
     _branch_parent_for_horizon,
     _direct_command,
@@ -99,7 +99,7 @@ def _write_test_receipt(
 
 
 class AbV2WorkflowTest(unittest.TestCase):
-    def test_failed_preflight_replan_archives_only_preflight_evidence(self) -> None:
+    def test_failed_pre_gpu_replan_archives_only_pre_gpu_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "ab_v2"
             control = root / "control"
@@ -130,7 +130,7 @@ class AbV2WorkflowTest(unittest.TestCase):
                 "multilingual_megatron.experiments.thesis.ab_v2_workflow._query_states",
                 return_value={"123": {"state": "FAILED", "exit_code": "2:0"}},
             ):
-                archive = _archive_terminal_preflight_for_replan(
+                archive = _archive_terminal_pre_gpu_attempt_for_replan(
                     output_root=root,
                     manifest_path=manifest_path,
                     state_path=state_path,

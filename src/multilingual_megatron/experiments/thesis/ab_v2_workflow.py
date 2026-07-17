@@ -1867,46 +1867,67 @@ def render_scripts(manifest_path: Path, manifest: Mapping[str, Any]) -> None:
         target.write_text(script, encoding="utf-8")
 
 
-def _archive_terminal_preflight_for_replan(
+def _archive_terminal_pre_gpu_attempt_for_replan(
     *, output_root: Path, manifest_path: Path, state_path: Path
 ) -> Path:
-    """Preserve one failed preflight before replacing its frozen manifest.
+    """Preserve a terminal pre-GPU failure before replacing its manifest.
 
     A manifest normally remains immutable once it has a submission state.  The
-    sole recovery exception is a failed scalar ``storage_preflight`` with no
-    successful receipt: that job has not touched corpus or GPU artifacts, but
-    a source-level repair still changes the manifest's frozen code hash.  Keep
-    every diagnostic artifact under ``superseded_preflight_attempts`` and
-    refuse every other case.
+    narrow recovery exception covers only the scalar CPU gates before the
+    workflow writes a new data seal or allocates a GPU.  A source-level repair
+    changes the manifest's frozen code hash, so preserve every diagnostic
+    artifact under ``superseded_pre_gpu_attempts`` and rerun those cheap gates
+    from the new manifest.  Every later stage remains immutable.
     """
 
     state = _load_object(state_path)
     jobs = state.get("jobs")
-    if not isinstance(jobs, dict) or set(jobs) != {"storage_preflight"}:
+    allowed_jobs = {
+        "storage_preflight",
+        "data_audit_gate",
+        "data_megatron_reader_smoke",
+    }
+    if not isinstance(jobs, dict) or not jobs or not set(jobs) <= allowed_jobs:
         raise WorkflowError(
-            "cannot force-replan after submitted jobs unless exactly one "
-            "terminal storage_preflight failed"
+            "cannot force-replan after submitted jobs unless every job is a "
+            "terminal pre-GPU data gate"
         )
-    prior = jobs["storage_preflight"]
-    if not isinstance(prior, dict) or not prior.get("slurm_job_id"):
-        raise WorkflowError("failed storage_preflight lacks a Slurm job ID")
-    slurm_job_id = str(prior["slurm_job_id"])
-    observed = _query_states([slurm_job_id]).get(slurm_job_id, {})
-    if _normalized_slurm_state(observed.get("state")) not in RETRYABLE_TERMINAL_STATES:
+    slurm_job_ids = {
+        job_id: str(raw.get("slurm_job_id", ""))
+        for job_id, raw in jobs.items()
+        if isinstance(raw, dict)
+    }
+    if not all(slurm_job_ids.values()):
+        raise WorkflowError("submitted pre-GPU data gate lacks a Slurm job ID")
+    observed = _query_states(slurm_job_ids.values())
+    terminal_states = RETRYABLE_TERMINAL_STATES | {"COMPLETED"}
+    observed_by_job = {
+        job_id: observed.get(slurm_job_id, {})
+        for job_id, slurm_job_id in slurm_job_ids.items()
+    }
+    if any(
+        _normalized_slurm_state(row.get("state")) not in terminal_states
+        for row in observed_by_job.values()
+    ):
         raise WorkflowError(
-            "cannot force-replan while storage_preflight is not a terminal failure"
+            "cannot force-replan while a pre-GPU data gate is not terminal"
         )
     receipts_dir = output_root / "control" / "receipts"
-    if receipts_dir.exists() and any(receipts_dir.glob("*.json")):
+    receipt_paths = list(receipts_dir.glob("*.json")) if receipts_dir.exists() else []
+    if any(not path.name.startswith("storage_preflight") for path in receipt_paths):
         raise WorkflowError(
-            "cannot force-replan after any execution receipt exists; preserve the frozen workflow"
+            "cannot force-replan after an audit/reader receipt exists; preserve the frozen workflow"
+        )
+    if (output_root / "control" / DATA_ARTIFACT_SEAL_NAME).exists():
+        raise WorkflowError(
+            "cannot force-replan after a data artifact seal exists; preserve the frozen workflow"
         )
 
     archive = (
         output_root
         / "control"
-        / "superseded_preflight_attempts"
-        / f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}_{slurm_job_id}"
+        / "superseded_pre_gpu_attempts"
+        / f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}"
     )
     archive.mkdir(parents=True, exist_ok=False)
     movable = (
@@ -1914,9 +1935,14 @@ def _archive_terminal_preflight_for_replan(
         (state_path, archive / STATE_NAME),
         (output_root / "control" / GPU_ESTIMATE_NAME, archive / GPU_ESTIMATE_NAME),
         (output_root / "control" / "storage_preflight.json", archive / "storage_preflight.json"),
+        (output_root / "control" / "data_audit.json", archive / "data_audit.json"),
+        (output_root / "control" / "megatron_data_smoke.json", archive / "megatron_data_smoke.json"),
+        (receipts_dir, archive / "receipts"),
         (output_root / "control" / "sbatch", archive / "sbatch"),
         (output_root / "control" / "submitted_sbatch", archive / "submitted_sbatch"),
         (output_root / "logs" / "storage_preflight.controller.log", archive / "storage_preflight.controller.log"),
+        (output_root / "logs" / "data_audit_gate.controller.log", archive / "data_audit_gate.controller.log"),
+        (output_root / "logs" / "data_megatron_reader_smoke.controller.log", archive / "data_megatron_reader_smoke.controller.log"),
     )
     moved: list[str] = []
     for source, target in movable:
@@ -1928,12 +1954,15 @@ def _archive_terminal_preflight_for_replan(
         archive / "supersession.json",
         {
             "schema_version": 1,
-            "reason": "terminal_storage_preflight_failed_before_any_receipt",
+            "reason": "terminal_pre_gpu_data_gate_failure_before_data_seal",
             "prior_manifest_sha256": state.get("manifest_sha256"),
-            "storage_preflight": {
-                "slurm_job_id": slurm_job_id,
-                "state": observed.get("state"),
-                "exit_code": observed.get("exit_code"),
+            "pre_gpu_jobs": {
+                job_id: {
+                    "slurm_job_id": slurm_job_ids[job_id],
+                    "state": row.get("state"),
+                    "exit_code": row.get("exit_code"),
+                }
+                for job_id, row in observed_by_job.items()
             },
             "moved_artifacts": moved,
         },
@@ -1964,7 +1993,7 @@ def plan_workflow(
             )
         state_path = output_root / "control" / STATE_NAME
         if state_path.exists() and _load_object(state_path).get("jobs"):
-            _archive_terminal_preflight_for_replan(
+            _archive_terminal_pre_gpu_attempt_for_replan(
                 output_root=output_root,
                 manifest_path=manifest_path,
                 state_path=state_path,
