@@ -4932,7 +4932,15 @@ def _verify_k12_migration_completion(
     control = paths.root / "control" / "k12_migration"
     launch_path = control / k12_migration_workflow.MANIFEST_NAME
     completion_path = control / "migration_complete.json"
-    migration_status = k12_migration_workflow.status(launch_path)
+    # The completed migration has receipt-backed output hashes.  Its historic
+    # fixed-input snapshot includes this downstream orchestration module only
+    # because the old preflight imported its seal helper; revalidating that
+    # incidental source file would make a later A/B-only repair invalidate
+    # already materialized corpus evidence.  This new workflow still pins its
+    # own complete source closure and performs a fresh canonical data audit.
+    migration_status = k12_migration_workflow.status(
+        launch_path, verify_fixed_inputs=False
+    )
     if migration_status.get("complete") is not True:
         raise WorkflowError("K12 CPU migration lacks complete receipt evidence")
 

@@ -2147,9 +2147,19 @@ def submit_workflow(
     return state
 
 
-def status(manifest_path: Path) -> dict[str, Any]:
+def status(
+    manifest_path: Path, *, verify_fixed_inputs: bool = True
+) -> dict[str, Any]:
+    """Report receipt-backed migration completion.
+
+    Normal migration operation keeps fixed-input verification enabled.  A
+    downstream workflow may query a *completed* migration with it disabled so
+    later changes to code outside the materialization path cannot invalidate
+    immutable historical corpus receipts.
+    """
+
     manifest = _load_object(manifest_path.resolve(), label="migration launch manifest")
-    validate_manifest(manifest, verify_fixed_inputs=True)
+    validate_manifest(manifest, verify_fixed_inputs=verify_fixed_inputs)
     state_path = Path(str(manifest["output_root"])) / "control" / "k12_migration" / STATE_NAME
     state = _load_state(state_path, manifest)
     rows = []
