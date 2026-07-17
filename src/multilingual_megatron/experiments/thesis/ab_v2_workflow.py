@@ -1867,6 +1867,80 @@ def render_scripts(manifest_path: Path, manifest: Mapping[str, Any]) -> None:
         target.write_text(script, encoding="utf-8")
 
 
+def _archive_terminal_preflight_for_replan(
+    *, output_root: Path, manifest_path: Path, state_path: Path
+) -> Path:
+    """Preserve one failed preflight before replacing its frozen manifest.
+
+    A manifest normally remains immutable once it has a submission state.  The
+    sole recovery exception is a failed scalar ``storage_preflight`` with no
+    successful receipt: that job has not touched corpus or GPU artifacts, but
+    a source-level repair still changes the manifest's frozen code hash.  Keep
+    every diagnostic artifact under ``superseded_preflight_attempts`` and
+    refuse every other case.
+    """
+
+    state = _load_object(state_path)
+    jobs = state.get("jobs")
+    if not isinstance(jobs, dict) or set(jobs) != {"storage_preflight"}:
+        raise WorkflowError(
+            "cannot force-replan after submitted jobs unless exactly one "
+            "terminal storage_preflight failed"
+        )
+    prior = jobs["storage_preflight"]
+    if not isinstance(prior, dict) or not prior.get("slurm_job_id"):
+        raise WorkflowError("failed storage_preflight lacks a Slurm job ID")
+    slurm_job_id = str(prior["slurm_job_id"])
+    observed = _query_states([slurm_job_id]).get(slurm_job_id, {})
+    if _normalized_slurm_state(observed.get("state")) not in RETRYABLE_TERMINAL_STATES:
+        raise WorkflowError(
+            "cannot force-replan while storage_preflight is not a terminal failure"
+        )
+    receipts_dir = output_root / "control" / "receipts"
+    if receipts_dir.exists() and any(receipts_dir.glob("*.json")):
+        raise WorkflowError(
+            "cannot force-replan after any execution receipt exists; preserve the frozen workflow"
+        )
+
+    archive = (
+        output_root
+        / "control"
+        / "superseded_preflight_attempts"
+        / f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}_{slurm_job_id}"
+    )
+    archive.mkdir(parents=True, exist_ok=False)
+    movable = (
+        (manifest_path, archive / MANIFEST_NAME),
+        (state_path, archive / STATE_NAME),
+        (output_root / "control" / GPU_ESTIMATE_NAME, archive / GPU_ESTIMATE_NAME),
+        (output_root / "control" / "storage_preflight.json", archive / "storage_preflight.json"),
+        (output_root / "control" / "sbatch", archive / "sbatch"),
+        (output_root / "control" / "submitted_sbatch", archive / "submitted_sbatch"),
+        (output_root / "logs" / "storage_preflight.controller.log", archive / "storage_preflight.controller.log"),
+    )
+    moved: list[str] = []
+    for source, target in movable:
+        if source.exists() or source.is_symlink():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(source, target)
+            moved.append(str(target.relative_to(output_root)))
+    _atomic_json(
+        archive / "supersession.json",
+        {
+            "schema_version": 1,
+            "reason": "terminal_storage_preflight_failed_before_any_receipt",
+            "prior_manifest_sha256": state.get("manifest_sha256"),
+            "storage_preflight": {
+                "slurm_job_id": slurm_job_id,
+                "state": observed.get("state"),
+                "exit_code": observed.get("exit_code"),
+            },
+            "moved_artifacts": moved,
+        },
+    )
+    return archive
+
+
 def plan_workflow(
     *, spec: Path, runtime: Path, output_root: Path, force: bool = False
 ) -> Path:
@@ -1890,8 +1964,10 @@ def plan_workflow(
             )
         state_path = output_root / "control" / STATE_NAME
         if state_path.exists() and _load_object(state_path).get("jobs"):
-            raise WorkflowError(
-                "cannot force-replan after any jobs have been submitted"
+            _archive_terminal_preflight_for_replan(
+                output_root=output_root,
+                manifest_path=manifest_path,
+                state_path=state_path,
             )
         receipts_dir = output_root / "control" / "receipts"
         if receipts_dir.exists() and any(receipts_dir.glob("*.json")):
@@ -4855,7 +4931,7 @@ def _verify_k12_migration_completion(
 
     control = paths.root / "control" / "k12_migration"
     launch_path = control / k12_migration_workflow.MANIFEST_NAME
-    completion_path = paths.control / "migration_complete.json"
+    completion_path = control / "migration_complete.json"
     migration_status = k12_migration_workflow.status(launch_path)
     if migration_status.get("complete") is not True:
         raise WorkflowError("K12 CPU migration lacks complete receipt evidence")
@@ -4935,7 +5011,7 @@ def _run_storage_preflight(
     invalid_adopted: list[str] = []
     adoption_manifest = paths.root / "corpus" / "k12_migration" / "adoption_manifest.json"
     migration_manifest = paths.root / "control" / "k12_migration" / "launch_manifest.json"
-    migration_complete = paths.control / "migration_complete.json"
+    migration_complete = paths.root / "control" / "k12_migration" / "migration_complete.json"
     migration_evidence: dict[str, Any] | None = None
     if data_mode == "fresh":
         stale_or_partial = [str(path) for path in fresh_data_paths if path.exists()]

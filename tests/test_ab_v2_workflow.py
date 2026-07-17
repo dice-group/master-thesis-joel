@@ -12,6 +12,7 @@ from multilingual_megatron.experiments.thesis.ab_v2_workflow import (
     DEFAULT_RUNTIME,
     DEFAULT_SPEC,
     Paths,
+    _archive_terminal_preflight_for_replan,
     _array_accounting_rollup,
     _branch_parent_for_horizon,
     _direct_command,
@@ -98,6 +99,49 @@ def _write_test_receipt(
 
 
 class AbV2WorkflowTest(unittest.TestCase):
+    def test_failed_preflight_replan_archives_only_preflight_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "ab_v2"
+            control = root / "control"
+            manifest_path = control / "launch_manifest.json"
+            state_path = control / "workflow_state.json"
+            manifest_path.parent.mkdir(parents=True)
+            manifest_path.write_text('{"manifest_sha256":"old"}\n', encoding="utf-8")
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "manifest_sha256": "old",
+                        "jobs": {
+                            "storage_preflight": {
+                                "slurm_job_id": "123",
+                                "state": "SUBMITTED",
+                            }
+                        },
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            (control / "storage_preflight.json").write_text(
+                '{"status":"failed"}\n', encoding="utf-8"
+            )
+            with patch(
+                "multilingual_megatron.experiments.thesis.ab_v2_workflow._query_states",
+                return_value={"123": {"state": "FAILED", "exit_code": "2:0"}},
+            ):
+                archive = _archive_terminal_preflight_for_replan(
+                    output_root=root,
+                    manifest_path=manifest_path,
+                    state_path=state_path,
+                )
+            self.assertTrue((archive / "launch_manifest.json").is_file())
+            self.assertTrue((archive / "workflow_state.json").is_file())
+            self.assertTrue((archive / "storage_preflight.json").is_file())
+            self.assertTrue((archive / "supersession.json").is_file())
+            self.assertFalse(manifest_path.exists())
+            self.assertFalse(state_path.exists())
+
     def test_fixed_peak_lr_is_spec_bound_and_job_explicit(self) -> None:
         spec = json.loads((REPO_ROOT / DEFAULT_SPEC).read_text(encoding="utf-8"))
         self.assertEqual(_fixed_peak_learning_rate(spec), 2e-4)
@@ -701,7 +745,7 @@ class AbV2WorkflowTest(unittest.TestCase):
                 },
             }
             completion["payload_sha256"] = _payload_sha256(completion)
-            (paths.control / "migration_complete.json").write_text(
+            (paths.control / "k12_migration" / "migration_complete.json").write_text(
                 json.dumps(completion) + "\n", encoding="utf-8"
             )
             with patch(
