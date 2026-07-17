@@ -49,7 +49,7 @@ def _cohorts() -> dict[str, list[str]]:
     additions = [f"lang_{index:03d}" for index in range(1, 50)]
     return {
         "english": ["eng_Latn"],
-        "k16": ["eng_Latn", *additions[:15]],
+        "k12": ["eng_Latn", *additions[:11]],
         "k50": ["eng_Latn", *additions],
     }
 

@@ -31,7 +31,8 @@ LANGUAGE_LOSS_SCHEMA = "multilingual_validation_language_loss/v1"
 VALIDATION_REPORT_SCHEMA = "multilingual_validation_report/v1"
 PSEUDO_COUNT = 1
 ENGLISH_LANGUAGE = "eng_Latn"
-FIXED_COHORT_NAMES = ("english", "k16", "k50")
+FIXED_COHORT_NAMES = ("english", "k12", "k50")
+LEGACY_FIXED_COHORT_NAMES = ("english", "k16", "k50")
 
 
 class MissingRequiredLanguageError(ValueError):
@@ -313,34 +314,39 @@ def _unique_languages(values: Iterable[str], *, field_name: str) -> tuple[str, .
 
 
 def validate_fixed_cohorts(cohorts: Mapping[str, Iterable[str]]) -> dict[str, tuple[str, ...]]:
-    """Validate and canonicalize the frozen English/K16/K50 memberships."""
+    """Validate the production English/K12/K50 or historical K16 cohorts."""
 
     if not isinstance(cohorts, Mapping):
         raise ValueError("cohorts must be a mapping")
-    missing_names = sorted(set(FIXED_COHORT_NAMES) - set(cohorts))
-    extra_names = sorted(set(cohorts) - set(FIXED_COHORT_NAMES))
-    if missing_names or extra_names:
-        details: list[str] = []
-        if missing_names:
-            details.append(f"missing {', '.join(missing_names)}")
-        if extra_names:
-            details.append(f"unexpected {', '.join(extra_names)}")
-        raise ValueError("fixed cohorts must contain exactly english/k16/k50: " + "; ".join(details))
+    names = tuple(cohorts)
+    if set(names) == set(FIXED_COHORT_NAMES):
+        cohort_names = FIXED_COHORT_NAMES
+        anchor_name = "k12"
+        anchor_size = 12
+    elif set(names) == set(LEGACY_FIXED_COHORT_NAMES):
+        cohort_names = LEGACY_FIXED_COHORT_NAMES
+        anchor_name = "k16"
+        anchor_size = 16
+    else:
+        raise ValueError(
+            "fixed cohorts must contain exactly english/k12/k50 "
+            "(or historical english/k16/k50)"
+        )
 
     canonical = {
         name: _unique_languages(cohorts[name], field_name=f"cohorts[{name!r}]")
-        for name in FIXED_COHORT_NAMES
+        for name in cohort_names
     }
-    expected_sizes = {"english": 1, "k16": 16, "k50": 50}
+    expected_sizes = {"english": 1, anchor_name: anchor_size, "k50": 50}
     for name, expected_size in expected_sizes.items():
         if len(canonical[name]) != expected_size:
             raise ValueError(f"cohort {name!r} must contain exactly {expected_size} languages")
     if canonical["english"] != (ENGLISH_LANGUAGE,):
         raise ValueError(f"English cohort must contain only {ENGLISH_LANGUAGE}")
-    if not set(canonical["english"]).issubset(canonical["k16"]):
-        raise ValueError("English cohort must be a subset of K16")
-    if not set(canonical["k16"]).issubset(canonical["k50"]):
-        raise ValueError("K16 cohort must be a subset of K50")
+    if not set(canonical["english"]).issubset(canonical[anchor_name]):
+        raise ValueError(f"English cohort must be a subset of {anchor_name.upper()}")
+    if not set(canonical[anchor_name]).issubset(canonical["k50"]):
+        raise ValueError(f"{anchor_name.upper()} cohort must be a subset of K50")
     return canonical
 
 
@@ -442,7 +448,7 @@ def build_validation_report(
     trained_aggregate = _aggregate(trained_records)
     zero_shot_aggregate = _aggregate(zero_shot_records)
     cohort_payload: dict[str, Any] = {}
-    for name in FIXED_COHORT_NAMES:
+    for name in fixed_cohorts:
         members = fixed_cohorts[name]
         missing_trained = sorted(set(members) - trained_set)
         membership_hash = _sha256({"name": name, "languages": list(members)})

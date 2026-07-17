@@ -25,7 +25,7 @@ def _cohorts() -> dict[str, list[str]]:
     additions = [f"lang_{index:03d}" for index in range(1, 50)]
     return {
         "english": ["eng_Latn"],
-        "k16": ["eng_Latn", *additions[:15]],
+        "k12": ["eng_Latn", *additions[:11]],
         "k50": ["eng_Latn", *additions],
     }
 
@@ -118,7 +118,7 @@ class ValidationMetricsTest(unittest.TestCase):
         self.assertIn("exclude EOD as a scored target", report["metric_spec"]["eod_context_policy"])
         self.assertIn("score every real non-special target", report["metric_spec"]["final_partial_sequence_policy"])
         self.assertEqual(
-            report["aggregates"]["fixed_common_cohorts"]["k16"]["status"],
+            report["aggregates"]["fixed_common_cohorts"]["k12"]["status"],
             "not_applicable",
         )
         self.assertTrue(verify_report_hash(report))
@@ -165,7 +165,7 @@ class ValidationMetricsTest(unittest.TestCase):
         )
         fixed = report["aggregates"]["fixed_common_cohorts"]
         self.assertEqual(fixed["english"]["status"], "complete")
-        self.assertEqual(fixed["k16"]["language_count"], 16)
+        self.assertEqual(fixed["k12"]["language_count"], 12)
         self.assertEqual(fixed["k50"]["language_count"], 50)
         self.assertEqual(report["aggregates"]["zero_shot_languages"]["status"], "empty")
         self.assertTrue(verify_report_hash(report))

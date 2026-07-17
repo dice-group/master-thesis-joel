@@ -17,7 +17,7 @@
     ],
     "language_counts": [
       1,
-      16,
+      12,
       50,
       200
     ],
@@ -81,10 +81,10 @@
       "sha256": "301b2b693fa2af539ef72f4f59710b2a21928b584b83bc6cb65d46e86a933272",
       "definition": "English"
     },
-    "K16": {
-      "path": "configs/language_groupings/thesis_fw2_v2_k016.json",
-      "sha256": "3247aa5af536725457499f672bfb5c740052ef46e00bf85771b5e13235ff0d89",
-      "definition": "exact ATLAS 16v0"
+    "K12": {
+      "path": "configs/language_groupings/thesis_fw2_v2_k012.json",
+      "sha256": "bbff51cc58457e0e22b228df8bfdc34aa05c91e17acebcd4bd64de981c35839d",
+      "definition": "exact ATLAS 12v0"
     },
     "K50": {
       "path": "configs/language_groupings/thesis_fw2_v2_k050.json",
@@ -200,8 +200,8 @@
     "validation_eod_context_policy": "retain EOD in the packed input/context stream so it still marks document boundaries",
     "validation_final_partial_sequence_policy": "right-pad the final partial sequence, mask padding, and retain every real non-special target",
     "fixed_common_cohorts": [
-      "English across K1/K16/K50/K200",
-      "K16 languages across K16/K50/K200",
+      "English across K1/K12/K50/K200",
+      "K12 languages across K12/K50/K200",
       "K50 languages across K50/K200"
     ],
     "K1_absent_languages": "evaluate the frozen K200-minus-English panel as zero_shot, report separately, and exclude it from the trained-language primary aggregate",
@@ -220,7 +220,9 @@
   "training_policy": {
     "model_seed": 1234,
     "dataset_shuffle_seed": 1234,
-    "learning_rate_rule": "eta_joint = exp(8.39 - 0.81 ln(N_act_nonembed) - 0.25 ln(E)), multiplied by a frozen locally calibrated multiplier",
+    "peak_learning_rate": 0.0002,
+    "learning_rate_rule": "fixed peak learning rate 2e-4 across every N, E, and K cell; no learning-rate calibration or selection",
+    "learning_rate_limitation": "the common literature-backed rate is controlled across cells but is not claimed to be optimal for every model size or expert count",
     "warmup_tokens": 130000000,
     "schedule": "warmup, stable, then linear decay to zero over the final 20% of D_max",
     "readout_protocol": "save a full model+optimizer+scheduler+RNG checkpoint at 0.8D, branch from that exact state, and decay linearly to zero at D",
@@ -252,27 +254,16 @@
       "resulting_steps": "MBS/GA is 32/1,64/1,64/2 for plateau-64 cells and 32/1,32/2,32/4 for B/E32",
       "scientific_caveat": "global tokens per optimizer update are controlled, but MoE auxiliary statistics are formed at microbatch granularity; report the B/E32 MBS exception"
     },
-    "learning_rate_calibration": {
-      "language_count": 50,
-      "tuning_cells": ["A/E1", "A/E16", "B/E1", "B/E16"],
-      "held_out_cells": ["A/E4", "A/E32", "B/E4", "B/E32"],
-      "initial_multipliers": [0.7071067811865476, 1.0, 1.4142135623730951],
-      "token_budget_rule": "20 * N_act_nonembed",
-      "token_budgets": {"A": 545259520, "B": 1840250880},
-      "selection_metric": "mean within-cell excess equal-language ATLAS/Tao adjusted loss over tuning cells",
-      "boundary_rule": "if a boundary wins, add one outward half-log2 step before locking",
-      "production_gate": "all held-out values must be finite; block if every held-out cell prefers the same nonzero multiplier direction, if both A cells and both B cells prefer opposite directions, or if both E4 cells and both E32 cells prefer opposite directions",
-      "post_selection_cross_K_stress": {
-        "cells": ["A/E1/K1", "A/E1/K200", "B/E32/K1", "B/E32/K200"],
-        "total_tokens": 167772160,
-        "global_batch_sequences": 32,
-        "total_steps": 2560,
-        "warmup_actual_tokens": 130023424,
-        "warmup_steps": 1984,
-        "schedule": "linear warmup to the locked selected peak LR, then constant peak LR",
-        "selection_mutation_allowed": false,
-        "fit_observation": false
-      }
+    "fixed_learning_rate_verification": {
+      "cells": ["A/E1/K1", "A/E1/K200", "B/E32/K1", "B/E32/K200"],
+      "total_tokens": 167772160,
+      "global_batch_sequences": 32,
+      "total_steps": 2560,
+      "warmup_actual_tokens": 130023424,
+      "warmup_steps": 1984,
+      "schedule": "linear warmup to the fixed 2e-4 peak learning rate, then constant peak learning rate",
+      "selection_or_mutation_allowed": false,
+      "fit_observation": false
     }
   },
   "run_validity_policy": {

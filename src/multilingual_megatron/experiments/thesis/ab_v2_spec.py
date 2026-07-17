@@ -11,7 +11,7 @@ from typing import Any, Iterable
 
 from multilingual_megatron.pipeline.stages.sampling.tools.multilingual_moe_scaling import (
     K1_CODES,
-    K16_CODES,
+    K12_CODES,
     K50_CODES,
     SHORT_CODE_TO_FINEWEB2_SUBSET,
 )
@@ -19,7 +19,7 @@ from multilingual_megatron.repo import find_repo_root
 
 
 DEFAULT_SPEC = Path("configs/scaling_law/multilingual_moe_ab_v2/study_spec.json")
-EXPECTED_K = (1, 16, 50, 200)
+EXPECTED_K = (1, 12, 50, 200)
 LANGUAGE_ID_RE = re.compile(r"^[a-z]{3}_[A-Za-z]{4}$")
 
 
@@ -41,7 +41,7 @@ def _validate_frozen_scientific_contract(spec: dict[str, Any]) -> None:
 
     exact: dict[str, Any] = {
         "axes.experts": [1, 4, 16, 32],
-        "axes.language_counts": [1, 16, 50, 200],
+        "axes.language_counts": [1, 12, 50, 200],
         "architecture.family": "decoder_only_transformer",
         "architecture.context_length": 2048,
         "architecture.E1_control": "true dense Transformer; no router or MoE auxiliary losses",
@@ -133,22 +133,23 @@ def _validate_frozen_scientific_contract(spec: dict[str, Any]) -> None:
         "optimizer_policy.minimum_learning_rate": 0.0,
         "training_policy.model_seed": 1234,
         "training_policy.dataset_shuffle_seed": 1234,
+        "training_policy.peak_learning_rate": 0.0002,
+        "training_policy.learning_rate_rule": "fixed peak learning rate 2e-4 across every N, E, and K cell; no learning-rate calibration or selection",
+        "training_policy.learning_rate_limitation": "the common literature-backed rate is controlled across cells but is not claimed to be optimal for every model size or expert count",
         "training_policy.warmup_tokens": 130_000_000,
         "training_policy.schedule": "warmup, stable, then linear decay to zero over the final 20% of D_max",
         "training_policy.deprecated_checkpoint_cooldown_rule": "forbidden: min(5% of D, 256M tokens)",
         "training_policy.checkpoint_horizons_tokens.A": [500_000_000, 1_000_000_000, 2_000_000_000, 4_000_000_000, 8_000_000_000],
         "training_policy.checkpoint_horizons_tokens.B": [500_000_000, 1_000_000_000, 2_000_000_000, 4_000_000_000, 8_000_000_000, 16_000_000_000],
-        "training_policy.learning_rate_calibration.language_count": 50,
-        "training_policy.learning_rate_calibration.token_budgets": {"A": 545_259_520, "B": 1_840_250_880},
-        "training_policy.learning_rate_calibration.post_selection_cross_K_stress": {
+        "training_policy.fixed_learning_rate_verification": {
             "cells": ["A/E1/K1", "A/E1/K200", "B/E32/K1", "B/E32/K200"],
             "total_tokens": 167_772_160,
             "global_batch_sequences": 32,
             "total_steps": 2_560,
             "warmup_actual_tokens": 130_023_424,
             "warmup_steps": 1_984,
-            "schedule": "linear warmup to the locked selected peak LR, then constant peak LR",
-            "selection_mutation_allowed": False,
+            "schedule": "linear warmup to the fixed 2e-4 peak learning rate, then constant peak learning rate",
+            "selection_or_mutation_allowed": False,
             "fit_observation": False,
         },
     }
@@ -159,6 +160,9 @@ def _validate_frozen_scientific_contract(spec: dict[str, Any]) -> None:
     ]
     if drift:
         raise SpecValidationError("Frozen A/B-v2 scientific contract drift:\n" + "\n".join(drift))
+
+    if "learning_rate_calibration" in _nested_value(spec, "training_policy"):
+        raise SpecValidationError("Learning-rate calibration is forbidden by the fixed-LR contract")
 
     expected_ladders = [
         {
@@ -380,10 +384,10 @@ def validate_ab_v2_spec(
             raise SpecValidationError(f"Language sets are not nested: K{lower} is not a subset of K{upper}")
 
     atlas_k1 = _atlas_subsets(source_lock, K1_CODES)
-    atlas_k16 = _atlas_subsets(source_lock, K16_CODES)
+    atlas_k12 = _atlas_subsets(source_lock, K12_CODES)
     atlas_k50 = _atlas_subsets(source_lock, K50_CODES)
-    if loaded[1] != atlas_k1 or loaded[16] != atlas_k16 or loaded[50] != atlas_k50:
-        raise SpecValidationError("K1/K16/K50 do not exactly match the frozen ATLAS constants and mappings")
+    if loaded[1] != atlas_k1 or loaded[12] != atlas_k12 or loaded[50] != atlas_k50:
+        raise SpecValidationError("K1/K12/K50 do not exactly match the frozen ATLAS constants and mappings")
 
     selection_inventory = data_policy.get("selection_inventory")
     availability_audit = data_policy.get("availability_audit")

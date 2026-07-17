@@ -6,8 +6,10 @@ import struct
 import sys
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -19,6 +21,9 @@ if str(SRC_ROOT) not in sys.path:
 from multilingual_megatron.pipeline.stages.sampling.fineweb_v2_policy import (  # noqa: E402
     canonical_json_sha256,
     sha256_file,
+)
+from multilingual_megatron.pipeline.stages.tokenization import (  # noqa: E402
+    fineweb_v2_presplit,
 )
 from multilingual_megatron.pipeline.stages.tokenization.fineweb_v2_presplit import (  # noqa: E402
     PresplitTokenizationError,
@@ -201,8 +206,12 @@ class FineWebV2PresplitTokenizationTest(unittest.TestCase):
                 tokenizer_model_path=tokenizer,
                 plan_dir=plan_dir,
                 array_ranks=2,
+                verification_workers=2,
             )
             self.assertEqual(summary["item_count"], 4)
+            self.assertEqual(
+                summary["contract"]["input_sha256_verification_workers"], 2
+            )
             planned_items = []
             for rank in range(2):
                 rank_plan = json.loads(
@@ -260,6 +269,14 @@ class FineWebV2PresplitTokenizationTest(unittest.TestCase):
             self.assertEqual(set(k1["splits"]["validation"]["prefixes_by_language"]), set(LANGUAGES))
             validation = json.loads(
                 (output_dir / "validation_megatron_data_manifest.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(validation["languages"], ["eng_Latn", "deu_Latn"])
+            self.assertEqual(
+                validation["splits"]["validation"]["prefixes"],
+                [
+                    *validation["splits"]["validation"]["prefixes_by_language"]["eng_Latn"],
+                    *validation["splits"]["validation"]["prefixes_by_language"]["deu_Latn"],
+                ],
             )
             self.assertEqual(
                 set(validation["splits"]["validation"]["prefix_artifacts_by_language"]),
@@ -325,6 +342,158 @@ class FineWebV2PresplitTokenizationTest(unittest.TestCase):
                     partitions_per_language=1,
                     preprocess_runner=wrong_runner,
                 )
+
+    def test_worker_copies_unchanged_predecessor_prefixes_without_seal_drift(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            corpus, sampling_plan, tokenizer = self._fixture(root)
+            first_plan = root / "first_plan"
+            first_ranks = root / "first_ranks"
+            build_tokenization_plan(
+                corpus_manifest_path=corpus,
+                sampling_plan_path=sampling_plan,
+                tokenizer_model_path=tokenizer,
+                plan_dir=first_plan,
+                array_ranks=1,
+            )
+            run_tokenization_worker(
+                plan_dir=first_plan,
+                ranks_dir=first_ranks,
+                rank=0,
+                bridge_root=REPO_ROOT / "external" / "Megatron-Bridge",
+                workers=2,
+                partitions_per_language=2,
+                preprocess_runner=self._fake_runner,
+            )
+            predecessor = root / "first_tokenized"
+            merge_tokenization_results(
+                plan_dir=first_plan,
+                ranks_dir=first_ranks,
+                output_dir=predecessor,
+            )
+
+            old_manifest = json.loads(
+                (predecessor / "megatron_data_manifest.json").read_text(encoding="utf-8")
+            )
+            second_plan = root / "second_plan"
+            second_ranks = root / "second_ranks"
+            build_tokenization_plan(
+                corpus_manifest_path=corpus,
+                sampling_plan_path=sampling_plan,
+                tokenizer_model_path=tokenizer,
+                plan_dir=second_plan,
+                array_ranks=1,
+            )
+
+            altered_corpus = json.loads(corpus.read_text(encoding="utf-8"))
+            altered_corpus.pop("manifest_sha256")
+            altered_corpus["release_id"] = "unrelated-self-consistent-corpus"
+            altered_corpus["manifest_sha256"] = canonical_json_sha256(altered_corpus)
+            altered_corpus_path = root / "altered_corpus_manifest.json"
+            _write_json(altered_corpus_path, altered_corpus)
+            with self.assertRaisesRegex(
+                PresplitTokenizationError, "do not belong to the supplied corpus"
+            ):
+                run_tokenization_worker(
+                    plan_dir=second_plan,
+                    ranks_dir=root / "lineage_bad_ranks",
+                    rank=0,
+                    bridge_root=REPO_ROOT / "external" / "Megatron-Bridge",
+                    workers=2,
+                    partitions_per_language=2,
+                    reuse_tokenized_root=predecessor,
+                    reuse_corpus_manifest_path=altered_corpus_path,
+                    preprocess_runner=self._fake_runner,
+                )
+            with self.assertRaisesRegex(
+                PresplitTokenizationError, "immutable regular file"
+            ):
+                run_tokenization_worker(
+                    plan_dir=second_plan,
+                    ranks_dir=root / "writable_bad_ranks",
+                    rank=0,
+                    bridge_root=REPO_ROOT / "external" / "Megatron-Bridge",
+                    workers=2,
+                    partitions_per_language=2,
+                    reuse_tokenized_root=predecessor,
+                    reuse_corpus_manifest_path=corpus,
+                    preprocess_runner=self._fake_runner,
+                )
+            for split in ("train", "validation"):
+                payload = old_manifest["splits"][split]
+                for artifacts in payload["prefix_artifacts_by_language"].values():
+                    for artifact in artifacts:
+                        for suffix in ("bin", "idx"):
+                            Path(f"{artifact['prefix']}.{suffix}").chmod(0o444)
+
+            def forbidden_runner(*_args: Any, **_kwargs: Any):
+                raise AssertionError("unchanged prefixes must be reused")
+
+            result = run_tokenization_worker(
+                plan_dir=second_plan,
+                ranks_dir=second_ranks,
+                rank=0,
+                bridge_root=REPO_ROOT / "external" / "Megatron-Bridge",
+                workers=2,
+                partitions_per_language=2,
+                reuse_tokenized_root=predecessor,
+                reuse_corpus_manifest_path=corpus,
+                preprocess_runner=forbidden_runner,
+            )
+            self.assertTrue(result["preprocessing"]["reuse_enabled"])
+            self.assertTrue(
+                all(row["reused_predecessor_prefix"] for row in result["items"])
+            )
+            old_prefix = Path(
+                old_manifest["splits"]["train"]["prefixes_by_language"]["eng_Latn"][0]
+            )
+            old_stat = Path(f"{old_prefix}.bin").stat()
+            new_item = next(
+                row
+                for row in result["items"]
+                if row["language"] == "eng_Latn" and row["split"] == "train"
+            )
+            new_prefix = Path(new_item["prefix_artifacts"][0]["prefix"])
+            self.assertNotEqual(
+                Path(f"{old_prefix}.bin").stat().st_ino,
+                Path(f"{new_prefix}.bin").stat().st_ino,
+            )
+            old_stat_after = Path(f"{old_prefix}.bin").stat()
+            self.assertEqual(old_stat.st_ino, old_stat_after.st_ino)
+            self.assertEqual(old_stat.st_ctime_ns, old_stat_after.st_ctime_ns)
+            real_sha256_file = fineweb_v2_presplit.sha256_file
+            inode_hash_calls: Counter[tuple[int, int]] = Counter()
+
+            def counting_sha256_file(path: Path) -> str:
+                path = Path(path)
+                if path.suffix in {".bin", ".idx"}:
+                    stat = path.stat()
+                    inode_hash_calls[(int(stat.st_dev), int(stat.st_ino))] += 1
+                return real_sha256_file(path)
+
+            with patch.object(
+                fineweb_v2_presplit,
+                "sha256_file",
+                side_effect=counting_sha256_file,
+            ):
+                report = merge_tokenization_results(
+                    plan_dir=second_plan,
+                    ranks_dir=second_ranks,
+                    output_dir=root / "second_tokenized",
+                )
+            self.assertTrue(inode_hash_calls)
+            self.assertTrue(all(count == 1 for count in inode_hash_calls.values()))
+            reuse = report["incremental_tokenization"]
+            self.assertEqual(
+                reuse["materialization"], "verified_content_copy_distinct_inode"
+            )
+            self.assertFalse(reuse["sealed_predecessor_inode_mutation"])
+            self.assertEqual(reuse["reused_item_count"], 4)
+            self.assertEqual(reuse["rebuilt_item_count"], 0)
+            self.assertEqual(
+                reuse["predecessor"]["predecessor_corpus_manifest"]["file_sha256"],
+                sha256_file(corpus),
+            )
 
 
 if __name__ == "__main__":

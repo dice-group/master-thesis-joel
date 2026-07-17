@@ -126,13 +126,131 @@ def _under(path: Path, root: Path) -> bool:
     return True
 
 
-def _assert_fresh_path(path: Path, *, release_root: Path, label: str) -> None:
+def _sealed_stat(path: Path) -> dict[str, int]:
+    observed = path.lstat()
+    return {
+        "size": int(observed.st_size),
+        "inode": int(observed.st_ino),
+        "mtime_ns": int(observed.st_mtime_ns),
+        "ctime_ns": int(observed.st_ctime_ns),
+        "mode": int(observed.st_mode & 0o7777),
+    }
+
+
+def _verify_predecessor_seal_stats(
+    seal: Mapping[str, Any], *, predecessor_root: Path
+) -> None:
+    """Ensure K12 adoption has not invalidated the predecessor's stat seal."""
+
+    for kind, entries in (
+        ("file", seal.get("files")),
+        ("directory", seal.get("directories")),
+    ):
+        _require(isinstance(entries, dict), f"predecessor seal lacks {kind} entries")
+        for relative, raw in entries.items():
+            relative_path = Path(str(relative))
+            path = predecessor_root / relative_path
+            _require(
+                not relative_path.is_absolute()
+                and _under(path, predecessor_root)
+                and not path.is_symlink()
+                and isinstance(raw, dict),
+                f"invalid predecessor sealed {kind}: {relative}",
+            )
+            exists = path.is_file() if kind == "file" else path.is_dir()
+            _require(
+                exists and _sealed_stat(path) == raw.get("stat"),
+                f"predecessor sealed {kind} stat drift: {relative}",
+            )
+            if kind == "file" and raw.get("rehash_on_verify") is True:
+                _require(
+                    sha256_file(path) == raw.get("sha256"),
+                    f"predecessor sealed compact file hash drift: {relative}",
+                )
+
+
+def _load_k12_adoption(release_root: Path) -> dict[str, Any] | None:
+    """Validate the one narrow cross-root K16-to-K12 provenance exception."""
+
+    path = release_root / "corpus" / "k12_migration" / "adoption_manifest.json"
+    if not path.exists():
+        return None
+    payload = _load_object(path, label="K12 adoption manifest")
+    _verify_payload(
+        payload, key="adoption_manifest_sha256", label="K12 adoption manifest"
+    )
+    from multilingual_megatron.experiments.thesis.migrate_ab_v2_k12_corpus import (
+        verify_completed_adoption,
+    )
+
+    _require(
+        verify_completed_adoption(path) == payload,
+        "K12 adoption verifier disagrees with the canonical manifest",
+    )
+    _require(
+        payload.get("schema_version") == 1
+        and payload.get("tool_id") == "fineweb_ab_v2_k12_migration_v1"
+        and payload.get("status") == "complete",
+        "K12 adoption manifest schema/status mismatch",
+    )
+    predecessor_root = Path(str(payload.get("predecessor_root", ""))).resolve()
+    successor_root = Path(str(payload.get("successor_root", ""))).resolve()
+    _require(successor_root == release_root, "K12 adoption belongs to another successor")
+    _require(
+        predecessor_root != successor_root
+        and predecessor_root.is_dir()
+        and payload.get("embedded_predecessor_paths_are_provenance_only") is True
+        and payload.get("predecessor_inode_sharing") is False,
+        "K12 adoption predecessor/path policy is invalid",
+    )
+    seal_meta = payload.get("predecessor_seal")
+    _require(isinstance(seal_meta, dict), "K12 adoption lacks predecessor seal")
+    seal_path = Path(str(seal_meta.get("path", ""))).resolve()
+    _require(
+        _under(seal_path, predecessor_root)
+        and seal_path.is_file()
+        and sha256_file(seal_path) == seal_meta.get("file_sha256"),
+        "K12 adoption predecessor-seal file identity mismatch",
+    )
+    seal = _load_object(seal_path, label="K12 adoption predecessor seal")
+    seal_payload_hash = _verify_payload(
+        seal, key="seal_payload_sha256", label="K12 adoption predecessor seal"
+    )
+    _require(
+        seal.get("status") == "sealed"
+        and Path(str(seal.get("release_root", ""))).resolve() == predecessor_root
+        and seal_payload_hash == seal_meta.get("seal_payload_sha256"),
+        "K12 adoption predecessor seal is not valid for the declared root",
+    )
+    _verify_predecessor_seal_stats(seal, predecessor_root=predecessor_root)
+    prefix = Path(str(payload.get("tokenizer_model_prefix_exception", ""))).resolve()
+    expected_prefix = (
+        predecessor_root / "corpus" / "tokenizer" / "sp_unigram_64k" / "tokenizer"
+    ).resolve()
+    _require(
+        prefix == expected_prefix,
+        "K12 adoption tokenizer model-prefix exception is not the predecessor tokenizer",
+    )
+    return payload
+
+
+def _assert_fresh_path(
+    path: Path,
+    *,
+    release_root: Path,
+    label: str,
+    allowed_predecessor_root: Path | None = None,
+) -> None:
     rendered = path.resolve().as_posix()
     _require(_V1_PATH_RE.search(rendered) is None, f"{label} reuses a v1 path: {path}")
     marker = "/outputs/pipeline_runs/"
     if marker in rendered:
         _require(
-            _under(path, release_root),
+            _under(path, release_root)
+            or (
+                allowed_predecessor_root is not None
+                and _under(path, allowed_predecessor_root)
+            ),
             f"{label} points to another pipeline release instead of this v2 root: {path}",
         )
 
@@ -167,8 +285,50 @@ def _walk_path_values(value: Any, *, key: str = "") -> list[tuple[str, str]]:
     return found
 
 
+_ADOPTED_PROVENANCE_PAYLOADS = frozenset(
+    {
+        "source_materialization",
+        "pilot_bootstrap_manifest",
+        "tokenizer_acquisition_plan",
+        "tokenizer_bootstrap_manifest",
+        "tokenizer_sentence_manifest",
+        "tokenizer_training_result",
+        "token_calibration",
+    }
+)
+
+
+def _is_predecessor_provenance_path(*, label: str, field: str) -> bool:
+    """Allow predecessor paths only in explicit immutable-lineage namespaces."""
+
+    if label in _ADOPTED_PROVENANCE_PAYLOADS:
+        return True
+    components = [part.split("[", 1)[0] for part in field.split(".")]
+    if any(
+        component == "provenance"
+        or component.startswith("provenance_")
+        or component.endswith("_provenance")
+        for component in components
+    ):
+        return True
+    if label == "tokenization_report" and field.startswith(
+        "incremental_tokenization.predecessor."
+    ):
+        return True
+    if label == "corpus_manifest" and re.fullmatch(
+        r"languages\.[^.]+\.(?:bootstrap\.(?:train|validation_reserve)\.path|"
+        r"source_coverage\.report_path)",
+        field,
+    ):
+        return True
+    return False
+
+
 def _audit_embedded_paths(
-    payloads: Mapping[str, Mapping[str, Any]], *, release_root: Path
+    payloads: Mapping[str, Mapping[str, Any]],
+    *,
+    release_root: Path,
+    allowed_predecessor_root: Path | None = None,
 ) -> int:
     checked = 0
     for label, payload in payloads.items():
@@ -178,7 +338,16 @@ def _audit_embedded_paths(
             path = Path(value)
             if path.is_absolute():
                 _assert_fresh_path(
-                    path, release_root=release_root, label=f"{label}.{field}"
+                    path,
+                    release_root=release_root,
+                    label=f"{label}.{field}",
+                    allowed_predecessor_root=(
+                        allowed_predecessor_root
+                        if _is_predecessor_provenance_path(
+                            label=label, field=field
+                        )
+                        else None
+                    ),
                 )
                 checked += 1
             else:
@@ -1164,7 +1333,11 @@ def _audit_sentence_artifact(
 
 
 def _audit_tokenizer(
-    *, tokenizer_root: Path, sentence_path: Path, sentence_manifest: Mapping[str, Any]
+    *,
+    tokenizer_root: Path,
+    sentence_path: Path,
+    sentence_manifest: Mapping[str, Any],
+    expected_model_prefix: Path | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     result_path = tokenizer_root / "tokenizer_training_result.json"
     model_path = tokenizer_root / "tokenizer.model"
@@ -1213,7 +1386,13 @@ def _audit_tokenizer(
             model_path,
             expected_vocab_size=EXPECTED_VOCAB_SIZE,
             expected_num_threads=num_threads,
-            expected_model_prefix=str((tokenizer_root / "tokenizer").resolve()),
+            expected_model_prefix=str(
+                (
+                    expected_model_prefix
+                    if expected_model_prefix is not None
+                    else tokenizer_root / "tokenizer"
+                ).resolve()
+            ),
         )
     except SystemExit as exc:
         raise ReleaseAuditError(
@@ -2745,30 +2924,46 @@ def _audit_tokenization(
     }
 
 
-def _retention_policy(release_root: Path) -> dict[str, Any]:
+def _retention_policy(
+    release_root: Path, *, adoption: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
     corpus = release_root / "corpus"
+    required_paths = [
+        str(corpus / "source_lock"),
+        str(corpus / "bootstrap"),
+        str(corpus / "tokenizer_sentence_acquisition_plan.json"),
+        str(corpus / "tokenizer_bootstrap"),
+        str(corpus / "tokenizer_sentences"),
+        str(corpus / "tokenizer"),
+        str(corpus / "token_calibration.json"),
+        str(corpus / "sampling_plan_32b.json"),
+        str(corpus / "production_bootstrap"),
+        str(corpus / "release_32b"),
+        str(corpus / "tokenization_work"),
+        str(corpus / "tokenized"),
+    ]
+    reason = (
+        "The tokenized manifests reference prefixes under tokenization_work, and the "
+        "three bootstrap generations provide the immutable pilot, tokenizer-acquisition, "
+        "and production lineage. Cleanup before result acceptance would break auditability."
+    )
+    if adoption is not None:
+        required_paths.extend(
+            [
+                str(corpus / "k12_migration" / "adoption_manifest.json"),
+                str(Path(str(adoption["predecessor_root"])).resolve()),
+            ]
+        )
+        reason += (
+            " The K12 successor also contains hash-bound provenance and verified immutable "
+            "copies from the sealed predecessor, so that predecessor must be retained through "
+            "acceptance."
+        )
     return {
         "policy": "retain_until_all_A_B_v2_results_and_reproducibility_audits_are_accepted",
         "automatic_cleanup": False,
-        "required_paths": [
-            str(corpus / "source_lock"),
-            str(corpus / "bootstrap"),
-            str(corpus / "tokenizer_sentence_acquisition_plan.json"),
-            str(corpus / "tokenizer_bootstrap"),
-            str(corpus / "tokenizer_sentences"),
-            str(corpus / "tokenizer"),
-            str(corpus / "token_calibration.json"),
-            str(corpus / "sampling_plan_32b.json"),
-            str(corpus / "production_bootstrap"),
-            str(corpus / "release_32b"),
-            str(corpus / "tokenization_work"),
-            str(corpus / "tokenized"),
-        ],
-        "reason": (
-            "The tokenized manifests reference prefixes under tokenization_work, and the "
-            "three bootstrap generations provide the immutable pilot, tokenizer-acquisition, "
-            "and production lineage. Cleanup before result acceptance would break auditability."
-        ),
+        "required_paths": required_paths,
+        "reason": reason,
     }
 
 
@@ -2782,6 +2977,7 @@ def audit_fineweb_v2_release(
     release_root = release_root.resolve()
     errors: list[str] = []
     checks: dict[str, Any] = {}
+    adoption: Mapping[str, Any] | None = None
     payloads_for_path_audit: dict[str, Mapping[str, Any]] = {}
     hash_cache: dict[Path, str] = {}
     try:
@@ -2791,6 +2987,31 @@ def audit_fineweb_v2_release(
         )
         spec, language_sets, language_map_hashes = _load_language_contract(
             repo_root=repo_root, study_spec_path=study_spec_path
+        )
+        adoption = _load_k12_adoption(release_root)
+        allowed_predecessor_root = (
+            Path(str(adoption["predecessor_root"])).resolve()
+            if adoption is not None
+            else None
+        )
+        checks["k12_adoption"] = (
+            {
+                "enabled": True,
+                "manifest_file_sha256": sha256_file(
+                    release_root
+                    / "corpus"
+                    / "k12_migration"
+                    / "adoption_manifest.json"
+                ),
+                "manifest_payload_sha256": adoption["adoption_manifest_sha256"],
+                "predecessor_root": str(allowed_predecessor_root),
+                "predecessor_seal_payload_sha256": adoption["predecessor_seal"][
+                    "seal_payload_sha256"
+                ],
+                "embedded_path_exception": "provenance_only",
+            }
+            if adoption is not None
+            else {"enabled": False}
         )
         _require(
             spec.get("data_policy", {}).get("fresh_v2_resample_required") is True,
@@ -2914,6 +3135,11 @@ def audit_fineweb_v2_release(
             tokenizer_root=tokenizer_root,
             sentence_path=sentence_path,
             sentence_manifest=sentence_manifest,
+            expected_model_prefix=(
+                Path(str(adoption["tokenizer_model_prefix_exception"]))
+                if adoption is not None
+                else None
+            ),
         )
         payloads_for_path_audit["tokenizer_training_result"] = tokenizer_result
         tokenizer_path = tokenizer_root / "tokenizer.model"
@@ -2985,10 +3211,17 @@ def audit_fineweb_v2_release(
         payloads_for_path_audit["tokenization_report"] = tokenization_report
         checks["fresh_v2_paths"] = {
             "absolute_embedded_paths_checked": _audit_embedded_paths(
-                payloads_for_path_audit, release_root=release_root
+                payloads_for_path_audit,
+                release_root=release_root,
+                allowed_predecessor_root=allowed_predecessor_root,
             ),
             "v1_paths_detected": 0,
             "other_pipeline_release_paths_detected": 0,
+            "allowed_predecessor_paths": (
+                str(allowed_predecessor_root)
+                if allowed_predecessor_root is not None
+                else None
+            ),
         }
     except (ReleaseAuditError, ValueError, KeyError, TypeError, OSError) as exc:
         errors.append(str(exc))
@@ -3020,8 +3253,10 @@ def audit_fineweb_v2_release(
             "shared_64k_unigram_tokenizer": not errors,
             "alpha_0_3_nested_K_mixtures": not errors,
             "megatron_uint16_counts_and_hashes_verified": not errors,
+            "lineage_preserving_k12_adoption": not errors
+            and checks.get("k12_adoption", {}).get("enabled") is True,
         },
-        "retention": _retention_policy(release_root),
+        "retention": _retention_policy(release_root, adoption=adoption),
     }
     report["report_payload_sha256"] = canonical_json_sha256(report)
     return report

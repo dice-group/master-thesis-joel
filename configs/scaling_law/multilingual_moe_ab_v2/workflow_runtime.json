@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "study_id": "multilingual_moe_ab_v2",
-  "output_root": "outputs/pipeline_runs/h100_ab_v2",
+  "output_root": "outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt2",
   "python_executable": "python",
   "bridge_python_executable": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",
   "seeds": {
@@ -87,6 +87,8 @@
     }
   },
   "data": {
+    "mode": "adopt_k12_migration",
+    "adoption_predecessor_root": "outputs/pipeline_runs/h100_ab_v2_attempt7",
     "runtime_env": {
       "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/huggingface",
       "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/datasets",
@@ -98,6 +100,7 @@
     "language_array": "0-199%32",
     "tokenization_array": "0-199%32",
     "tokenization_array_ranks": 200,
+    "tokenization_plan_verification_workers": 32,
     "tokenization_workers_per_rank": 8,
     "tokenization_partitions_per_language": 1,
     "bootstrap_target_unique_documents": 10000,
@@ -135,7 +138,7 @@
       "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp"
     },
     "experts": [1, 4, 16, 32],
-    "language_counts": [1, 16, 50, 200],
+    "language_counts": [1, 12, 50, 200],
     "micro_batch_size": {
       "A": {"1": 64, "4": 64, "16": 64, "32": 64},
       "B": {"1": 64, "4": 64, "16": 64, "32": 32}
@@ -155,6 +158,7 @@
       {"kind": "mid_ramp_ga2", "ladder": "B", "experts": 32, "language_count": 50, "tokens": 16777216, "global_batch_size": 64}
     ],
     "optimizer": {
+      "peak_learning_rate": 0.0002,
       "adam_beta1": 0.9,
       "adam_beta2": 0.95,
       "adam_eps": 1e-8,

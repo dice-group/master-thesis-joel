@@ -26,15 +26,6 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 from multilingual_megatron.experiments.thesis.ab_v2_spec import validate_ab_v2_spec
-from multilingual_megatron.experiments.thesis.lr_calibration_v2 import (
-    CALIBRATION_TOKENS,
-    MULTIPLIERS,
-    PRIMARY_METRIC,
-    calibration_runs,
-    joint_moe_base_lr,
-    select_multiplier,
-    validate_held_out_gate,
-)
 from multilingual_megatron.pipeline.executor import SlurmExecutor
 from multilingual_megatron.repo import find_repo_root
 
@@ -44,7 +35,7 @@ DEFAULT_SPEC = Path("configs/scaling_law/multilingual_moe_ab_v2/study_spec.json"
 DEFAULT_RUNTIME = Path(
     "configs/scaling_law/multilingual_moe_ab_v2/workflow_runtime.json"
 )
-DEFAULT_OUTPUT = Path("outputs/pipeline_runs/h100_ab_v2")
+DEFAULT_OUTPUT = Path("outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt2")
 MANIFEST_NAME = "launch_manifest.json"
 STATE_NAME = "workflow_state.json"
 GPU_ESTIMATE_NAME = "gpu_hour_estimate.json"
@@ -56,7 +47,7 @@ SUBMISSION_PHASES = (
     "corpus",
     "tokenization",
     "sentinel",
-    "calibration",
+    "lr_verification",
     "production",
 )
 RETRYABLE_TERMINAL_STATES = {
@@ -71,13 +62,12 @@ RETRYABLE_TERMINAL_STATES = {
     "REVOKED",
 }
 EXPERTS = (1, 4, 16, 32)
-LANGUAGE_COUNTS = (1, 16, 50, 200)
+LANGUAGE_COUNTS = (1, 12, 50, 200)
 LADDERS = ("A", "B")
 VALIDATION_CANDIDATE_FRACTION = 0.30
 VALIDATION_TARGET_FRACTION = 0.20
-TUNING_EXPERTS = frozenset({1, 16})
-HELDOUT_EXPERTS = frozenset({4, 32})
-BOUNDARY_MULTIPLIERS = (0.5, 2.0)
+FIXED_PEAK_LEARNING_RATE = 2e-4
+PRIMARY_METRIC = "equal_language_atlas_tao_adjusted_loss"
 EXPECTED_MICRO_BATCH_SIZE = {
     "A": {"1": 64, "4": 64, "16": 64, "32": 64},
     "B": {"1": 64, "4": 64, "16": 64, "32": 32},
@@ -100,10 +90,10 @@ LEARNING_RATE_RE = re.compile(r"\blearning rate:\s*([^\s|]+)", re.IGNORECASE)
 SKIPPED_RE = re.compile(r"\bnumber of skipped iterations:\s*(\d+)", re.IGNORECASE)
 NAN_ITER_RE = re.compile(r"\bnumber of nan iterations:\s*(\d+)", re.IGNORECASE)
 OPTIONAL_DEPENDENCY_PREFIX = "[bridge_optional_dependencies] "
-LR_STABILITY_TOKENS = 167_772_160
-LR_STABILITY_WARMUP_TOKENS = 130_023_424
-LR_STABILITY_WARMUP_STEPS = 1_984
-LR_STABILITY_CELLS = (
+FIXED_LR_SCHEDULE_PROBE_TOKENS = 167_772_160
+FIXED_LR_SCHEDULE_WARMUP_TOKENS = 130_023_424
+FIXED_LR_SCHEDULE_WARMUP_STEPS = 1_984
+FIXED_LR_SCHEDULE_PROBE_CELLS = (
     ("A", 1, 1),
     ("A", 1, 200),
     ("B", 32, 1),
@@ -155,6 +145,23 @@ def _load_object(path: Path) -> dict[str, Any]:
     return payload
 
 
+def _fixed_peak_learning_rate(spec: Mapping[str, Any]) -> float:
+    policy = spec.get("training_policy")
+    if not isinstance(policy, Mapping):
+        raise WorkflowError("study spec training_policy must be an object")
+    try:
+        value = float(policy["peak_learning_rate"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise WorkflowError(
+            "study spec must declare training_policy.peak_learning_rate"
+        ) from exc
+    if not math.isclose(
+        value, FIXED_PEAK_LEARNING_RATE, rel_tol=0.0, abs_tol=0.0
+    ):
+        raise WorkflowError("A/B-v2 peak learning rate must be fixed at 2e-4")
+    return value
+
+
 def _canonical_bytes(payload: Any) -> bytes:
     return json.dumps(
         payload,
@@ -204,11 +211,6 @@ def _rel_or_abs(path: Path) -> str:
         return str(path.resolve().relative_to(REPO_ROOT))
     except ValueError:
         return str(path.resolve())
-
-
-def _job_id_part(value: float) -> str:
-    exponent = math.log2(float(value))
-    return ("p" if exponent >= 0 else "m") + str(abs(exponent)).replace(".", "p")
 
 
 def _language_map(k: int) -> str:
@@ -282,7 +284,6 @@ def _contract_files(spec_path: Path, runtime_path: Path) -> tuple[Path, ...]:
         runtime_path,
         Path(__file__).resolve(),
         _abs("src/multilingual_megatron/experiments/thesis/ab_v2_spec.py"),
-        _abs("src/multilingual_megatron/experiments/thesis/lr_calibration_v2.py"),
         _abs("configs/data_sources/fineweb2_v2_1_1_source_lock.json"),
         *(_abs(_language_map(k)) for k in LANGUAGE_COUNTS),
         _abs(
@@ -319,6 +320,21 @@ def _contract_files(spec_path: Path, runtime_path: Path) -> tuple[Path, ...]:
         ),
         _abs(
             "src/multilingual_megatron/pipeline/stages/tokenization/tools/run_megatron_preprocess.py"
+        ),
+        _abs(
+            "src/multilingual_megatron/experiments/thesis/migrate_ab_v2_k12_corpus.py"
+        ),
+        _abs(
+            "src/multilingual_megatron/experiments/thesis/k12_migration_workflow.py"
+        ),
+        _abs(
+            "src/multilingual_megatron/experiments/thesis/smoke_ab_v2_megatron_data.py"
+        ),
+        _abs(
+            "src/multilingual_megatron/pipeline/backends/megatron_bridge/scaling_registry.py"
+        ),
+        _abs(
+            "src/multilingual_megatron/pipeline/stages/sampling/tools/multilingual_moe_scaling.py"
         ),
         _abs("src/multilingual_megatron/pipeline/executor.py"),
         _abs("src/multilingual_megatron/pipeline/stages/training/batch_policy.py"),
@@ -450,6 +466,20 @@ def _data_jobs(
         resource="cpu",
         outputs=(paths.control / "storage_preflight.json",),
     )
+    if data.get("mode") == "adopt_k12_migration":
+        audit = _add_job(
+            jobs,
+            job_id="data_audit_gate",
+            stage="data",
+            action="data_audit",
+            resource="cpu",
+            dependencies=(storage,),
+            outputs=(
+                paths.control / "data_audit.json",
+                paths.control / DATA_ARTIFACT_SEAL_NAME,
+            ),
+        )
+        return _add_megatron_data_smoke(jobs, paths, dependency=audit)
     source = _add_job(
         jobs,
         job_id="data_source_lock",
@@ -617,7 +647,7 @@ def _data_jobs(
         job_id="data_tokenize_plan",
         stage="data",
         action="presplit_tokenize_plan",
-        resource="cpu",
+        resource="cpu_largemem",
         dependencies=(finalizer,),
         outputs=(paths.tokenization_work / "plan" / "summary.json",),
     )
@@ -659,7 +689,21 @@ def _data_jobs(
             paths.control / DATA_ARTIFACT_SEAL_NAME,
         ),
     )
-    return gate_id
+    return _add_megatron_data_smoke(jobs, paths, dependency=gate_id)
+
+
+def _add_megatron_data_smoke(
+    jobs: list[dict[str, Any]], paths: Paths, *, dependency: str
+) -> str:
+    return _add_job(
+        jobs,
+        job_id="data_megatron_reader_smoke",
+        stage="data",
+        action="megatron_data_smoke",
+        resource="cpu_largemem",
+        dependencies=(dependency,),
+        outputs=(paths.control / "megatron_data_smoke.json",),
+    )
 
 
 def _sentinel_jobs(
@@ -668,6 +712,7 @@ def _sentinel_jobs(
     data_gate: str,
     runtime: Mapping[str, Any],
     paths: Paths,
+    peak_lr: float,
 ) -> str:
     sentinels: list[str] = []
     sentinel_by_probe: dict[tuple[str, int, str], str] = {}
@@ -700,6 +745,7 @@ def _sentinel_jobs(
                 "global_batch_size": global_batch_size,
                 "micro_batch_size": micro_batch_size,
                 "gradient_accumulation_steps": global_batch_size // micro_batch_size,
+                "peak_lr": peak_lr,
             },
             outputs=(
                 paths.jobs
@@ -738,7 +784,6 @@ def _sentinel_jobs(
                     "experts": experts,
                     "K": 50,
                     "purpose": "sentinel_integration",
-                    "conditional": False,
                     "integration_languages": [SENTINEL_INTEGRATION_LANGUAGE],
                 },
                 outputs=(paths.jobs / eval_id / "evaluation_manifest.json",),
@@ -773,237 +818,92 @@ def _sentinel_jobs(
     )
 
 
-def _lr_jobs(
+def _fixed_lr_verification_jobs(
     jobs: list[dict[str, Any]],
     *,
     sentinel_gate: str,
     paths: Paths,
+    peak_lr: float,
 ) -> str:
-    tuning_eval: list[str] = []
-    heldout_eval: list[str] = []
-    training_jobs: list[str] = []
-    for run in calibration_runs():
-        train_id = f"lr_train_{run.run_id}"
-        _add_job(
-            jobs,
-            job_id=train_id,
-            stage="lr_calibration",
-            action="lr_candidate_train",
-            resource="h100",
-            dependencies=(sentinel_gate,),
-            arguments={
-                "ladder": run.ladder,
-                "experts": run.experts,
-                "K": run.language_count,
-                "multiplier": run.multiplier,
-                "peak_lr": run.peak_lr,
-                "tokens": run.token_budget,
-                "role": run.role,
-                "conditional": False,
-            },
-            outputs=(paths.jobs / train_id / "result.json",),
-            gpu_tokens=run.token_budget,
-        )
-        training_jobs.append(train_id)
-        eval_id = f"lr_eval_{run.run_id}"
-        _add_job(
-            jobs,
-            job_id=eval_id,
-            stage="lr_calibration",
-            action="per_language_eval",
-            resource="h100",
-            dependencies=(train_id,),
-            arguments={
-                "training_job_id": train_id,
-                "ladder": run.ladder,
-                "experts": run.experts,
-                "K": run.language_count,
-                "multiplier": run.multiplier,
-                "purpose": "lr_calibration",
-                "conditional": False,
-            },
-            outputs=(paths.jobs / eval_id / "evaluation_manifest.json",),
-        )
-        (tuning_eval if run.experts in TUNING_EXPERTS else heldout_eval).append(eval_id)
-
-    selection_initial = _add_job(
-        jobs,
-        job_id="lr_selection_initial",
-        stage="lr_calibration",
-        action="lr_select",
-        resource="cpu",
-        dependencies=tuple(tuning_eval),
-        arguments={"evaluation_jobs": tuning_eval, "phase": "initial"},
-        outputs=(paths.control / "lr_selection_initial.json",),
-    )
-
-    boundary_tuning_eval: list[str] = []
-    boundary_heldout_eval: list[str] = []
-    for multiplier in BOUNDARY_MULTIPLIERS:
-        for ladder in LADDERS:
-            for experts in EXPERTS:
-                train_id = f"lr_boundary_train_{ladder.lower()}_e{experts}_{_job_id_part(multiplier)}"
-                tokens = CALIBRATION_TOKENS[ladder]
-                peak_lr = (
-                    joint_moe_base_lr(
-                        n_nonembed=(27_262_976 if ladder == "A" else 92_012_544),
-                        experts=experts,
-                    )
-                    * multiplier
-                )
-                _add_job(
-                    jobs,
-                    job_id=train_id,
-                    stage="lr_calibration",
-                    action="lr_candidate_train",
-                    resource="h100",
-                    dependencies=(selection_initial,),
-                    arguments={
-                        "ladder": ladder,
-                        "experts": experts,
-                        "K": 50,
-                        "multiplier": multiplier,
-                        "peak_lr": peak_lr,
-                        "tokens": tokens,
-                        "role": "tuning"
-                        if experts in TUNING_EXPERTS
-                        else "held_out_validation",
-                        "conditional": True,
-                    },
-                    outputs=(paths.jobs / train_id / "result.json",),
-                    gpu_tokens=tokens,
-                )
-                training_jobs.append(train_id)
-                eval_id = train_id.replace("_train_", "_eval_", 1)
-                _add_job(
-                    jobs,
-                    job_id=eval_id,
-                    stage="lr_calibration",
-                    action="per_language_eval",
-                    resource="h100",
-                    dependencies=(train_id,),
-                    arguments={
-                        "training_job_id": train_id,
-                        "ladder": ladder,
-                        "experts": experts,
-                        "K": 50,
-                        "multiplier": multiplier,
-                        "purpose": "lr_boundary",
-                        "conditional": True,
-                    },
-                    outputs=(paths.jobs / eval_id / "evaluation_manifest.json",),
-                )
-                (
-                    boundary_tuning_eval
-                    if experts in TUNING_EXPERTS
-                    else boundary_heldout_eval
-                ).append(eval_id)
-
-    final_selection = _add_job(
-        jobs,
-        job_id="lr_selection_final",
-        stage="lr_calibration",
-        action="lr_select",
-        resource="cpu",
-        dependencies=tuple([*tuning_eval, *boundary_tuning_eval]),
-        arguments={
-            "evaluation_jobs": [*tuning_eval, *boundary_tuning_eval],
-            "phase": "final",
-        },
-        outputs=(paths.control / "lr_selection_final.json",),
-    )
-    heldout_gate = _add_job(
-        jobs,
-        job_id="lr_heldout_gate",
-        stage="lr_calibration",
-        action="lr_heldout_gate",
-        resource="cpu",
-        dependencies=tuple([final_selection, *heldout_eval, *boundary_heldout_eval]),
-        arguments={"evaluation_jobs": [*heldout_eval, *boundary_heldout_eval]},
-        outputs=(paths.control / "lr_heldout_gate.json",),
-    )
-    stability_jobs: list[str] = []
-    for ladder, experts, k in LR_STABILITY_CELLS:
-        probe_id = f"lr_stability_{ladder.lower()}_e{experts}_k{k:03d}"
-        stability_jobs.append(
+    probe_jobs: list[str] = []
+    for ladder, experts, k in FIXED_LR_SCHEDULE_PROBE_CELLS:
+        probe_id = f"fixed_lr_schedule_probe_{ladder.lower()}_e{experts}_k{k:03d}"
+        probe_jobs.append(
             _add_job(
                 jobs,
                 job_id=probe_id,
-                stage="lr_calibration",
-                action="lr_stability_probe",
+                stage="lr_verification",
+                action="fixed_lr_schedule_probe",
                 resource="h100",
-                dependencies=(heldout_gate,),
+                dependencies=(sentinel_gate,),
                 arguments={
                     "ladder": ladder,
                     "experts": experts,
                     "K": k,
-                    "tokens": LR_STABILITY_TOKENS,
-                    "purpose": "post_calibration_selected_lr_cross_k_early_schedule_stress",
+                    "peak_lr": peak_lr,
+                    "tokens": FIXED_LR_SCHEDULE_PROBE_TOKENS,
+                    "purpose": "fixed_lr_cross_k_early_schedule_verification",
+                    "learning_rate_policy": "fixed_across_all_cells",
                     "fit_observation": False,
                     "constant_after_warmup": True,
-                    "warmup_tokens": LR_STABILITY_WARMUP_TOKENS,
-                    "warmup_steps": LR_STABILITY_WARMUP_STEPS,
+                    "warmup_tokens": FIXED_LR_SCHEDULE_WARMUP_TOKENS,
+                    "warmup_steps": FIXED_LR_SCHEDULE_WARMUP_STEPS,
                     "total_steps": 2_560,
                     "global_batch_size": 32,
                     "micro_batch_size": 32,
                     "gradient_accumulation_steps": 1,
                     "data_tier": f"K{k}",
-                    "selected_multiplier_source": "lr_selection_final",
                 },
                 outputs=(paths.jobs / probe_id / "result.json",),
-                gpu_tokens=LR_STABILITY_TOKENS,
+                gpu_tokens=FIXED_LR_SCHEDULE_PROBE_TOKENS,
             )
         )
-        training_jobs.append(probe_id)
-    stability_gate = _add_job(
+    verification_gate = _add_job(
         jobs,
-        job_id="lr_stability_gate",
-        stage="lr_calibration",
-        action="lr_stability_gate",
+        job_id="fixed_lr_schedule_gate",
+        stage="lr_verification",
+        action="fixed_lr_schedule_gate",
         resource="cpu",
-        dependencies=tuple(stability_jobs),
+        dependencies=tuple(probe_jobs),
         arguments={
-            "stability_jobs": stability_jobs,
+            "probe_jobs": probe_jobs,
+            "peak_lr": peak_lr,
             "protocol": (
-                "selected peak LR; exact 130,023,424-token linear warmup then "
+                "fixed 2e-4 peak LR; exact 130,023,424-token linear warmup then "
                 "constant stable window; architecture extremes crossed with K "
-                "extremes; stress evidence only"
+                "extremes; verification only"
             ),
             "fit_observation": False,
+            "selection_mutation_allowed": False,
         },
-        outputs=(paths.control / "lr_stability_gate.json",),
+        outputs=(paths.control / "fixed_lr_schedule_gate.json",),
     )
-    return _add_job(
+    _add_job(
         jobs,
-        job_id="retention_prune_lr_candidates",
-        stage="retention",
+        job_id="retention_prune_fixed_lr_schedule_probes",
+        stage="lr_verification",
         action="checkpoint_prune",
         resource="cpu",
-        dependencies=(stability_gate,),
+        dependencies=(verification_gate,),
         arguments={
-            "source_jobs": training_jobs,
-            "evidence_jobs": [
-                "lr_selection_initial",
-                "lr_selection_final",
-                heldout_gate,
-                stability_gate,
-                *tuning_eval,
-                *heldout_eval,
-                *boundary_tuning_eval,
-                *boundary_heldout_eval,
-            ],
-            "retention_scope": (
-                "all_lr_candidate_and_cross_k_stress_checkpoints_after_locked_lr_gates"
-            ),
+            "source_jobs": probe_jobs,
+            "evidence_jobs": [verification_gate],
+            "retention_scope": "fixed_lr_schedule_probe_checkpoints_after_gate",
         },
-        outputs=(paths.control / "prune" / "retention_prune_lr_candidates.json",),
+        outputs=(
+            paths.control
+            / "prune"
+            / "retention_prune_fixed_lr_schedule_probes.json",
+        ),
     )
+    return verification_gate
 
 
 def _production_jobs(
     jobs: list[dict[str, Any]],
     *,
-    lr_gate: str,
+    lr_verification_gate: str,
+    peak_lr: float,
     runtime: Mapping[str, Any],
     paths: Paths,
 ) -> str:
@@ -1023,13 +923,14 @@ def _production_jobs(
                     stage="production",
                     action="production_train",
                     resource="h100",
-                    dependencies=(lr_gate,),
+                    dependencies=(lr_verification_gate,),
                     arguments={
                         "role": "trunk",
                         "ladder": ladder,
                         "experts": experts,
                         "K": k,
                         "D": d_max,
+                        "peak_lr": peak_lr,
                     },
                     outputs=(paths.jobs / trunk_id / "result.json",),
                     gpu_tokens=int(0.8 * d_max),
@@ -1050,6 +951,7 @@ def _production_jobs(
                             "experts": experts,
                             "K": k,
                             "D": int(d_tokens),
+                            "peak_lr": peak_lr,
                         },
                         outputs=(paths.jobs / branch_id / "result.json",),
                         gpu_tokens=int(0.2 * int(d_tokens)),
@@ -1069,7 +971,6 @@ def _production_jobs(
                             "K": k,
                             "D": int(d_tokens),
                             "purpose": "production",
-                            "conditional": False,
                         },
                         outputs=(paths.jobs / eval_id / "evaluation_manifest.json",),
                     )
@@ -1148,6 +1049,39 @@ def _validate_dag(jobs: Sequence[Mapping[str, Any]]) -> None:
         visit(job_id)
 
 
+def _validate_fixed_lr_contract(
+    jobs: Sequence[Mapping[str, Any]], *, peak_lr: float
+) -> None:
+    training_actions = {
+        "training_sentinel",
+        "fixed_lr_schedule_probe",
+        "production_train",
+    }
+    forbidden_actions = {
+        "lr_candidate_train",
+        "lr_select",
+        "lr_heldout_gate",
+        "lr_stability_probe",
+        "lr_stability_gate",
+    }
+    for row in jobs:
+        action = str(row.get("action", ""))
+        if action in forbidden_actions:
+            raise WorkflowError(f"obsolete LR calibration action remains: {action}")
+        if action not in training_actions:
+            continue
+        try:
+            job_lr = float(row["arguments"]["peak_lr"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise WorkflowError(
+                f"training job {row.get('job_id')} lacks an explicit peak_lr"
+            ) from exc
+        if not math.isclose(job_lr, peak_lr, rel_tol=0.0, abs_tol=0.0):
+            raise WorkflowError(
+                f"training job {row.get('job_id')} does not use fixed peak_lr={peak_lr}"
+            )
+
+
 def _topological(jobs: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     by_id = {str(row["job_id"]): row for row in jobs}
     ordered: list[Mapping[str, Any]] = []
@@ -1185,10 +1119,7 @@ def _gpu_estimate(
             continue
         tokens = int(row["gpu_tokens"])
         hours = tokens / float(throughput[ladder][experts]) / 3600.0
-        # Conditional boundary rows are a worst-case reserve, not guaranteed use.
-        conditional = bool(arguments.get("conditional", False))
-        if not conditional:
-            by_stage[str(row["stage"])] += hours
+        by_stage[str(row["stage"])] += hours
         rows.append(
             {
                 "job_id": row["job_id"],
@@ -1196,7 +1127,6 @@ def _gpu_estimate(
                 "tokens": tokens,
                 "tokens_per_second": float(throughput[ladder][experts]),
                 "gpu_hours": hours,
-                "conditional": conditional,
             }
         )
 
@@ -1204,15 +1134,10 @@ def _gpu_estimate(
     # the 20M cap this is a conservative upper bound; actual short languages are
     # smaller and collect() later replaces it with measured token counts.
     validation_tokens_by_k = {
-        1: 200 * 20_000_000,
-        16: 16 * 20_000_000,
-        50: 50 * 20_000_000,
-        200: 200 * 20_000_000,
+        k: (200 if k == 1 else k) * 20_000_000 for k in LANGUAGE_COUNTS
     }
     production_eval_tokens = 0
-    lr_eval_tokens = 0
     sentinel_eval_tokens = 0
-    conditional_lr_eval_tokens: defaultdict[float, int] = defaultdict(int)
     for row in jobs:
         if row.get("action") != "per_language_eval":
             continue
@@ -1227,74 +1152,34 @@ def _gpu_estimate(
             production_eval_tokens += tokens
         elif arguments.get("purpose") == "sentinel_integration":
             sentinel_eval_tokens += tokens
-        elif bool(arguments.get("conditional", False)):
-            conditional_lr_eval_tokens[float(arguments["multiplier"])] += tokens
-        else:
-            lr_eval_tokens += tokens
     validation_tps = float(
         runtime["historical_validation_forward_tokens_per_second_prior"]
     )
     production_eval_hours = production_eval_tokens / validation_tps / 3600.0
-    lr_eval_hours = lr_eval_tokens / validation_tps / 3600.0
     sentinel_eval_hours = sentinel_eval_tokens / validation_tps / 3600.0
-    conditional_lr_eval_tokens_reserve = max(
-        conditional_lr_eval_tokens.values(), default=0
-    )
-    conditional_lr_eval_hours = (
-        conditional_lr_eval_tokens_reserve / validation_tps / 3600.0
-    )
     by_stage["validation"] += production_eval_hours
-    by_stage["lr_validation"] += lr_eval_hours
     by_stage["sentinel_validation"] += sentinel_eval_hours
 
-    conditional_training_hours_by_multiplier: defaultdict[float, float] = defaultdict(
-        float
-    )
-    for item in rows:
-        if item["conditional"]:
-            source = next(row for row in jobs if row["job_id"] == item["job_id"])
-            conditional_training_hours_by_multiplier[
-                float(source["arguments"]["multiplier"])
-            ] += float(item["gpu_hours"])
-    conditional_training_hours = max(
-        conditional_training_hours_by_multiplier.values(), default=0.0
-    )
-    by_stage["lr_calibration_conditional_reserve"] += conditional_training_hours
-    by_stage["lr_validation_conditional_reserve"] += conditional_lr_eval_hours
-
     base_hours = (
-        sum(item["gpu_hours"] for item in rows if not item["conditional"])
+        sum(item["gpu_hours"] for item in rows)
         + production_eval_hours
-        + lr_eval_hours
         + sentinel_eval_hours
     )
-    conditional_hours = conditional_training_hours + conditional_lr_eval_hours
-    worst_case = base_hours + conditional_hours
-    validation_worst_case_hours = (
-        production_eval_hours
-        + lr_eval_hours
-        + sentinel_eval_hours
-        + conditional_lr_eval_hours
-    )
+    validation_worst_case_hours = production_eval_hours + sentinel_eval_hours
     limit = float(runtime["gpu_hour_limit"])
     return {
         "schema_version": 1,
         "method": "historical_single_h100_tokens_per_second_plus_validation_upper_bound",
         "role": "static_historical_prior_only; sentinel_gate_recomputes_from_measured_throughput",
         "base_estimated_gpu_hours": base_hours,
-        "conditional_boundary_reserve_gpu_hours": conditional_hours,
-        "conditional_boundary_training_reserve_gpu_hours": conditional_training_hours,
-        "conditional_boundary_validation_reserve_gpu_hours": conditional_lr_eval_hours,
         "validation_worst_case_gpu_hours": validation_worst_case_hours,
-        "worst_case_estimated_gpu_hours": worst_case,
+        "worst_case_estimated_gpu_hours": base_hours,
         "gpu_hour_limit": limit,
-        "go_no_go": "go" if worst_case <= limit else "hold",
+        "go_no_go": "go" if base_hours <= limit else "hold",
         "by_stage_gpu_hours": {key: value for key, value in sorted(by_stage.items())},
         "validation_upper_bound_tokens": {
             "production": production_eval_tokens,
-            "lr_initial": lr_eval_tokens,
             "sentinel_integration": sentinel_eval_tokens,
-            "lr_conditional_one_outward_direction": conditional_lr_eval_tokens_reserve,
         },
         "job_estimates": rows,
     }
@@ -1376,17 +1261,8 @@ def _planned_checkpoint_count_for_job(
 ) -> int:
     action = str(row.get("action", ""))
     arguments = row.get("arguments", {})
-    if action in {"training_sentinel", "lr_stability_probe"}:
+    if action in {"training_sentinel", "fixed_lr_schedule_probe"}:
         return 1
-    if action == "lr_candidate_train":
-        return int(
-            _full_state_checkpoint_count(
-                runtime,
-                ladder=str(arguments["ladder"]),
-                experts=int(arguments["experts"]),
-                horizons=[int(arguments["tokens"])],
-            )["total"]
-        )
     if action == "production_train":
         ladder = str(arguments["ladder"])
         plan = _full_state_checkpoint_count(
@@ -1434,39 +1310,19 @@ def _storage_estimate(
         for experts in EXPERTS
     }
     sentinel_peak = 0
-    lr_initial_peak = 0
-    lr_conditional_by_multiplier: defaultdict[float, int] = defaultdict(int)
-    lr_checkpoint_counts: dict[str, Any] = {}
+    lr_verification_peak = 0
     for row in jobs:
         arguments = row.get("arguments", {})
         if row.get("action") == "training_sentinel":
             sentinel_peak += checkpoint_bytes[
                 (str(arguments["ladder"]), int(arguments["experts"]))
             ]
-        if row.get("action") == "lr_stability_probe":
-            # The four post-selection K-extreme probes remain resident until
-            # their joint fail-closed stability gate has completed.
-            lr_initial_peak += checkpoint_bytes[
+        if row.get("action") == "fixed_lr_schedule_probe":
+            # All four K-extreme probes remain resident until their joint
+            # fail-closed schedule-verification gate has completed.
+            lr_verification_peak += checkpoint_bytes[
                 (str(arguments["ladder"]), int(arguments["experts"]))
             ]
-        if row.get("action") == "lr_candidate_train":
-            ladder = str(arguments["ladder"])
-            experts = int(arguments["experts"])
-            plan_count = _full_state_checkpoint_count(
-                runtime,
-                ladder=ladder,
-                experts=experts,
-                horizons=[int(arguments["tokens"])],
-            )
-            lr_checkpoint_counts[f"{ladder}/E{experts}"] = plan_count
-            cell_bytes = plan_count["total"] * checkpoint_bytes[(ladder, experts)]
-            if bool(arguments.get("conditional", False)):
-                lr_conditional_by_multiplier[float(arguments["multiplier"])] += (
-                    cell_bytes
-                )
-            else:
-                lr_initial_peak += cell_bytes
-    lr_peak = lr_initial_peak + max(lr_conditional_by_multiplier.values(), default=0)
 
     # Conservative scheduler-independent peak: every trunk endpoint and every
     # WSD branch endpoint exists before its per-cell retention barrier runs.
@@ -1486,7 +1342,7 @@ def _storage_estimate(
                 * plan_count["total"]
                 * checkpoint_bytes[(ladder, experts)]
             )
-    checkpoint_peak = max(sentinel_peak, lr_peak, production_peak)
+    checkpoint_peak = max(sentinel_peak, lr_verification_peak, production_peak)
     required_free = checkpoint_peak + non_checkpoint + free_headroom
     return {
         "schema_version": 1,
@@ -1500,10 +1356,16 @@ def _storage_estimate(
         },
         "phase_checkpoint_peak_bytes": {
             "sentinel": sentinel_peak,
-            "lr_calibration": lr_peak,
+            "lr_verification": lr_verification_peak,
             "production": production_peak,
         },
-        "lr_checkpoint_counts_per_candidate": lr_checkpoint_counts,
+        "fixed_lr_schedule_probe_checkpoint_count": len(
+            [
+                row
+                for row in jobs
+                if row.get("action") == "fixed_lr_schedule_probe"
+            ]
+        ),
         "production_checkpoint_counts_per_cell": production_checkpoint_counts,
         "checkpoint_peak_bytes": checkpoint_peak,
         "retained_data_and_other_artifacts_reserve_bytes": non_checkpoint,
@@ -1529,6 +1391,7 @@ def build_manifest(
     validate_ab_v2_spec(repo_root=REPO_ROOT, spec_path=spec_path)
     spec = _load_object(spec_path)
     runtime = _load_object(runtime_path)
+    peak_lr = _fixed_peak_learning_rate(spec)
     if runtime.get("schema_version") != 1 or runtime.get("study_id") != spec.get(
         "study_id"
     ):
@@ -1539,6 +1402,32 @@ def build_manifest(
         raise WorkflowError(
             "runtime data and spec validation policy must both be objects"
         )
+    runtime_optimizer = runtime.get("training", {}).get("optimizer")
+    if not isinstance(runtime_optimizer, dict):
+        raise WorkflowError("runtime training.optimizer must be an object")
+    try:
+        runtime_peak_lr = float(runtime_optimizer["peak_learning_rate"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise WorkflowError(
+            "runtime optimizer must mirror the fixed peak learning rate"
+        ) from exc
+    if not math.isclose(runtime_peak_lr, peak_lr, rel_tol=0.0, abs_tol=0.0):
+        raise WorkflowError(
+            "runtime optimizer peak_learning_rate differs from the study-spec fixed LR"
+        )
+    data_mode = str(runtime_data.get("mode", "fresh"))
+    if data_mode not in {"fresh", "adopt_k12_migration"}:
+        raise WorkflowError(f"unsupported A/B-v2 data mode: {data_mode}")
+    adoption_predecessor_root: Path | None = None
+    if data_mode == "adopt_k12_migration":
+        raw_predecessor = runtime_data.get("adoption_predecessor_root")
+        if not isinstance(raw_predecessor, str) or not raw_predecessor.strip():
+            raise WorkflowError(
+                "adopt_k12_migration requires data.adoption_predecessor_root"
+            )
+        adoption_predecessor_root = _abs(raw_predecessor)
+        if adoption_predecessor_root == output_root:
+            raise WorkflowError("K12 successor output must differ from its predecessor")
     candidate_fraction = runtime_data.get("validation_candidate_fraction")
     target_fraction = runtime_data.get("validation_target_fraction")
     spec_candidate_fraction = validation_policy.get(
@@ -1659,23 +1548,32 @@ def build_manifest(
     jobs: list[dict[str, Any]] = []
     data_gate = _data_jobs(jobs, paths, runtime)
     sentinel_gate = _sentinel_jobs(
-        jobs, data_gate=data_gate, runtime=runtime, paths=paths
+        jobs,
+        data_gate=data_gate,
+        runtime=runtime,
+        paths=paths,
+        peak_lr=peak_lr,
     )
-    lr_gate = _lr_jobs(jobs, sentinel_gate=sentinel_gate, paths=paths)
-    _production_jobs(jobs, lr_gate=lr_gate, runtime=runtime, paths=paths)
+    lr_verification_gate = _fixed_lr_verification_jobs(
+        jobs,
+        sentinel_gate=sentinel_gate,
+        paths=paths,
+        peak_lr=peak_lr,
+    )
+    _production_jobs(
+        jobs,
+        lr_verification_gate=lr_verification_gate,
+        peak_lr=peak_lr,
+        runtime=runtime,
+        paths=paths,
+    )
+    _validate_fixed_lr_contract(jobs, peak_lr=peak_lr)
     _validate_dag(jobs)
 
     counts = Counter(str(row["stage"]) for row in jobs)
     role_counts = {
-        "initial_lr_candidates": sum(
-            row["action"] == "lr_candidate_train"
-            and not row["arguments"].get("conditional", False)
-            for row in jobs
-        ),
-        "boundary_candidate_slots": sum(
-            row["action"] == "lr_candidate_train"
-            and row["arguments"].get("conditional", False)
-            for row in jobs
+        "fixed_lr_schedule_probes": sum(
+            row["action"] == "fixed_lr_schedule_probe" for row in jobs
         ),
         "production_trunks": sum(
             row["job_id"].startswith("prod_trunk_") for row in jobs
@@ -1688,8 +1586,7 @@ def build_manifest(
         ),
     }
     if role_counts != {
-        "initial_lr_candidates": 24,
-        "boundary_candidate_slots": 16,
+        "fixed_lr_schedule_probes": 4,
         "production_trunks": 32,
         "production_branches": 176,
         "production_evaluations": 176,
@@ -1718,8 +1615,23 @@ def build_manifest(
         "repo_root": str(REPO_ROOT),
         "spec_path": str(spec_path),
         "runtime_path": str(runtime_path),
-        "fresh_data_only": True,
+        "fresh_data_only": data_mode == "fresh",
+        "data_materialization": {
+            "mode": data_mode,
+            "predecessor_root": (
+                str(adoption_predecessor_root)
+                if adoption_predecessor_root is not None
+                else None
+            ),
+            "contract": (
+                "hash-verified K12 migration into a distinct successor root; canonical "
+                "scientific audit and new workflow-bound seal required before H100"
+                if data_mode == "adopt_k12_migration"
+                else "fresh end-to-end v2 corpus construction"
+            ),
+        },
         "nested_slurm_forbidden": True,
+        "fixed_peak_learning_rate": peak_lr,
         "fixed_input_sha256": _fixed_hashes(spec_path, runtime_path),
         "git_provenance": _git_provenance(),
         "stage_counts": dict(sorted(counts.items())),
@@ -1826,6 +1738,15 @@ def validate_manifest(
     jobs = payload.get("jobs")
     if not isinstance(jobs, list):
         raise WorkflowError("workflow manifest has no jobs list")
+    try:
+        peak_lr = float(payload["fixed_peak_learning_rate"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise WorkflowError("workflow manifest lacks fixed_peak_learning_rate") from exc
+    if not math.isclose(
+        peak_lr, FIXED_PEAK_LEARNING_RATE, rel_tol=0.0, abs_tol=0.0
+    ):
+        raise WorkflowError("workflow manifest peak learning rate must be 2e-4")
+    _validate_fixed_lr_contract(jobs, peak_lr=peak_lr)
     _validate_dag(jobs)
     if verify_inputs:
         for raw_path, digest in payload.get("fixed_input_sha256", {}).items():
@@ -2052,15 +1973,13 @@ def _submission_phase(job: Mapping[str, Any]) -> str:
         "data_tokenize_workers",
         "data_tokenize_merge",
         "data_audit_gate",
+        "data_megatron_reader_smoke",
     }:
         return "tokenization"
     if job.get("stage") == "sentinel" or job_id == "retention_prune_sentinels":
         return "sentinel"
-    if (
-        job.get("stage") == "lr_calibration"
-        or job_id == "retention_prune_lr_candidates"
-    ):
-        return "calibration"
+    if job.get("stage") == "lr_verification":
+        return "lr_verification"
     if job.get("stage") in {"production", "validation", "summary"} or job_id.startswith(
         "retention_prune_"
     ):
@@ -2760,8 +2679,7 @@ def _logical_h100_runtime(
     job_id = str(job["job_id"])
     if action in {
         "training_sentinel",
-        "lr_candidate_train",
-        "lr_stability_probe",
+        "fixed_lr_schedule_probe",
         "production_train",
     }:
         result = _load_object(paths.jobs / job_id / "result.json")
@@ -3306,33 +3224,13 @@ def _array_task_output_path(
     return output
 
 
-def _not_required_boundary(manifest: Mapping[str, Any], job: Mapping[str, Any]) -> bool:
-    if not bool(job.get("arguments", {}).get("conditional", False)):
-        return False
-    selection_path = (
-        Path(str(manifest["output_root"])) / "control" / "lr_selection_initial.json"
-    )
-    selection = _load_object(selection_path)
-    selection_unhashed = dict(selection)
-    embedded_hash = selection_unhashed.pop("selection_sha256", None)
-    if embedded_hash != _payload_sha256(selection_unhashed):
-        raise WorkflowError("initial LR selection payload hash mismatch")
-    if selection.get("selection_status") not in {"locked", "expand_boundary"}:
-        raise WorkflowError("initial LR selection has an invalid decision status")
-    _verified_receipt_evidence(manifest, "lr_selection_initial")
-    required = selection.get("required_outward_multiplier")
-    multiplier = float(job["arguments"]["multiplier"])
-    return required is None or not math.isclose(
-        float(required), multiplier, rel_tol=0.0, abs_tol=1e-12
-    )
-
-
 def _guard_sealed_corpus_retry(job: Mapping[str, Any], paths: Paths) -> None:
     """Refuse destructive recovery of a data producer after corpus sealing."""
 
     if (
         os.getenv("PROOF_AB_V2_RETRY_FAILED") == "1"
         and job.get("stage") == "data"
+        and job.get("action") != "megatron_data_smoke"
         and (paths.control / DATA_ARTIFACT_SEAL_NAME).exists()
     ):
         raise WorkflowError(
@@ -3377,31 +3275,6 @@ def execute_job(manifest_path: Path, job_id: str) -> None:
         Path(os.environ["TRITON_CACHE_DIR"]).mkdir(parents=True, exist_ok=True)
         Path(os.environ["TRITON_HOME"]).mkdir(parents=True, exist_ok=True)
 
-    if _not_required_boundary(manifest, job):
-        job_root = paths.jobs / job_id
-        job_root.mkdir(parents=True, exist_ok=True)
-        marker = job_root / (
-            "evaluation_manifest.json"
-            if job["action"] == "per_language_eval"
-            else "result.json"
-        )
-        payload = {
-            "schema_version": 1,
-            "status": "not_required",
-            "job_id": job_id,
-            "multiplier": job["arguments"]["multiplier"],
-        }
-        _atomic_json(marker, payload)
-        if job["resource"] == "h100":
-            _verify_data_artifact_seal(manifest, paths)
-        _write_receipt(
-            manifest=manifest,
-            job=job,
-            status="not_required",
-            output_hashes={_rel_or_abs(marker): _file_sha256(marker)},
-        )
-        return
-
     direct = _direct_command(job, paths, runtime)
     if direct is not None:
         _run(direct)
@@ -3415,8 +3288,7 @@ def execute_job(manifest_path: Path, job_id: str) -> None:
         _run_presplit_tokenization(job, paths, runtime)
     elif job["action"] in {
         "training_sentinel",
-        "lr_candidate_train",
-        "lr_stability_probe",
+        "fixed_lr_schedule_probe",
         "production_train",
     }:
         _run_training_job(manifest, job, paths, runtime)
@@ -3424,18 +3296,16 @@ def execute_job(manifest_path: Path, job_id: str) -> None:
         _run_validation_job(manifest, job, paths, runtime)
     elif job["action"] == "data_audit":
         _run_data_audit(manifest, paths)
+    elif job["action"] == "megatron_data_smoke":
+        _run_megatron_data_smoke(manifest, paths, runtime)
     elif job["action"] == "storage_preflight":
         _run_storage_preflight(manifest, paths, runtime)
     elif job["action"] == "checkpoint_prune":
         _run_checkpoint_prune(manifest, job, paths)
     elif job["action"] == "sentinel_gate":
         _run_sentinel_gate(manifest, job, paths, runtime)
-    elif job["action"] == "lr_select":
-        _run_lr_selection(manifest, job, paths)
-    elif job["action"] == "lr_heldout_gate":
-        _run_lr_heldout_gate(manifest, job, paths)
-    elif job["action"] == "lr_stability_gate":
-        _run_lr_stability_gate(manifest, job, paths)
+    elif job["action"] == "fixed_lr_schedule_gate":
+        _run_fixed_lr_schedule_gate(manifest, job, paths)
     elif job["action"] == "final_summary":
         _run_final_summary(manifest, job, paths)
     else:
@@ -3476,6 +3346,8 @@ def _run_presplit_tokenization(
                 str(paths.tokenization_work / "plan"),
                 "--array-ranks",
                 str(data["tokenization_array_ranks"]),
+                "--verification-workers",
+                str(data["tokenization_plan_verification_workers"]),
             ]
         )
     elif job["action"] == "presplit_tokenize_worker":
@@ -3524,9 +3396,8 @@ def _run_training_job(
 ) -> None:
     """Materialize a one-run local profile and execute it inside this allocation.
 
-    The detailed profile builder is kept below so every production job records
-    the exact resolved config it ran.  LR candidates run their 0.8D trunk and
-    final-20% branch in the same allocation.
+    The detailed profile builder is kept below so every training job records
+    the exact resolved config it ran.
     """
 
     args = dict(job["arguments"])
@@ -3535,44 +3406,8 @@ def _run_training_job(
     base: dict[str, Any] = {}
     peak_lr = _peak_lr_for_job(manifest, args)
 
-    if job["action"] == "lr_candidate_train":
-        horizon = int(args["tokens"])
-        trunk_result = _execute_training_role(
-            base=base,
-            runtime=runtime,
-            paths=paths,
-            job_root=job_root / "trunk",
-            ladder=str(args["ladder"]),
-            experts=int(args["experts"]),
-            k=int(args["K"]),
-            horizons=[horizon],
-            role="trunk",
-            d_tokens=horizon,
-            peak_lr=peak_lr,
-            parent_checkpoint_root=None,
-        )
-        parent = _branch_parent_for_horizon(trunk_result, horizon)
-        result = _execute_training_role(
-            base=base,
-            runtime=runtime,
-            paths=paths,
-            job_root=job_root / "branch",
-            ladder=str(args["ladder"]),
-            experts=int(args["experts"]),
-            k=int(args["K"]),
-            horizons=[horizon],
-            role="branch",
-            d_tokens=horizon,
-            peak_lr=peak_lr,
-            parent_checkpoint_root=parent,
-        )
-        result["role_end_to_end_seconds"] = result["end_to_end_seconds"]
-        result["end_to_end_seconds"] = float(
-            trunk_result["end_to_end_seconds"]
-        ) + float(result["role_end_to_end_seconds"])
-        result["trunk"] = trunk_result
-    elif job["action"] in {"training_sentinel", "lr_stability_probe"}:
-        is_stability = job["action"] == "lr_stability_probe"
+    if job["action"] in {"training_sentinel", "fixed_lr_schedule_probe"}:
+        is_schedule_probe = job["action"] == "fixed_lr_schedule_probe"
         result = _execute_sentinel_profile(
             base=base,
             runtime=runtime,
@@ -3584,9 +3419,11 @@ def _run_training_job(
             tokens=int(args["tokens"]),
             global_batch_size=int(args["global_batch_size"]),
             peak_lr=peak_lr,
-            probe_role="lr_stability_stress" if is_stability else "sentinel",
+            probe_role=(
+                "fixed_lr_schedule_verification" if is_schedule_probe else "sentinel"
+            ),
             selected_lr_warmup_steps=(
-                LR_STABILITY_WARMUP_STEPS if is_stability else None
+                FIXED_LR_SCHEDULE_WARMUP_STEPS if is_schedule_probe else None
             ),
         )
     else:
@@ -3621,44 +3458,20 @@ def _run_training_job(
 
 
 def _peak_lr_for_job(manifest: Mapping[str, Any], args: Mapping[str, Any]) -> float:
-    if "peak_lr" in args:
-        return float(args["peak_lr"])
-    ladder = str(args["ladder"])
-    experts = int(args["experts"])
-    n_nonembed = 27_262_976 if ladder == "A" else 92_012_544
-    if "sentinel_kind" in args:
-        return joint_moe_base_lr(n_nonembed=n_nonembed, experts=experts)
-    control = Path(str(manifest["output_root"])) / "control"
-    selection_path = control / "lr_selection_final.json"
-    gate_path = control / "lr_heldout_gate.json"
-    selection = _load_object(selection_path)
-    gate = _load_object(gate_path)
-    selection_unhashed = dict(selection)
-    selection_hash = selection_unhashed.pop("selection_sha256", None)
-    if selection_hash != _payload_sha256(selection_unhashed):
-        raise WorkflowError("final LR selection payload hash mismatch")
-    if selection.get("selection_status") not in {
-        "locked",
-        "locked_after_one_extension",
-    }:
-        raise WorkflowError("production requires a locked final LR selection")
-    gate_unhashed = dict(gate)
-    gate_hash = gate_unhashed.pop("gate_sha256", None)
-    if gate_hash != _payload_sha256(gate_unhashed) or gate.get("status") != "ready":
-        raise WorkflowError("production requires a hash-valid ready LR held-out gate")
-    multiplier = float(selection.get("selected_multiplier", math.nan))
-    gate_multiplier = float(gate.get("selected_multiplier", math.nan))
-    if (
-        not math.isfinite(multiplier)
-        or multiplier <= 0
-        or not math.isclose(multiplier, gate_multiplier, rel_tol=0.0, abs_tol=0.0)
-    ):
+    try:
+        manifest_lr = float(manifest["fixed_peak_learning_rate"])
+        job_lr = float(args["peak_lr"])
+    except (KeyError, TypeError, ValueError) as exc:
         raise WorkflowError(
-            "LR selection and held-out gate multiplier lineage mismatch"
+            "every H100 training job must declare the fixed peak learning rate"
+        ) from exc
+    if not math.isclose(
+        manifest_lr, FIXED_PEAK_LEARNING_RATE, rel_tol=0.0, abs_tol=0.0
+    ) or not math.isclose(job_lr, manifest_lr, rel_tol=0.0, abs_tol=0.0):
+        raise WorkflowError(
+            "training job peak learning rate differs from the manifest-fixed 2e-4"
         )
-    _verified_receipt_evidence(manifest, "lr_selection_final")
-    _verified_receipt_evidence(manifest, "lr_heldout_gate")
-    return joint_moe_base_lr(n_nonembed=n_nonembed, experts=experts) * multiplier
+    return job_lr
 
 
 def _training_overrides(
@@ -4205,7 +4018,20 @@ def _parse_sentinel_health(
                 )
                 for value in learning_rates
             ):
-                errors.append("logged warmup learning rates exceed the selected peak")
+                errors.append("logged warmup learning rates exceed the fixed peak")
+            if any(
+                current > following
+                and not math.isclose(
+                    current,
+                    following,
+                    rel_tol=5e-6,
+                    abs_tol=1e-12,
+                )
+                for current, following in zip(
+                    learning_rates, learning_rates[1:], strict=False
+                )
+            ):
+                errors.append("logged fixed-LR warmup is not monotonic")
             if not math.isclose(
                 learning_rates[-1],
                 expected_learning_rate,
@@ -4213,7 +4039,20 @@ def _parse_sentinel_health(
                 abs_tol=1e-12,
             ):
                 errors.append(
-                    "selected peak LR was not reached before the stable window ended"
+                    "fixed peak LR was not reached before the stable window ended"
+                )
+            plateau = learning_rates[-3:]
+            if len(plateau) < 3 or any(
+                not math.isclose(
+                    value,
+                    expected_learning_rate,
+                    rel_tol=5e-6,
+                    abs_tol=1e-12,
+                )
+                for value in plateau
+            ):
+                errors.append(
+                    "fixed peak LR was not stable for three logged observations"
                 )
         elif any(
             not math.isclose(
@@ -4225,7 +4064,7 @@ def _parse_sentinel_health(
             for value in learning_rates
         ):
             errors.append(
-                "logged learning rate differs from the selected constant peak: "
+                "logged learning rate differs from the fixed constant peak: "
                 f"expected {expected_learning_rate}, observed {learning_rates}"
             )
 
@@ -4449,7 +4288,11 @@ def _execute_sentinel_profile(**kwargs: Any) -> dict[str, Any]:
             "--run-id",
             run_id,
             "--attempt-id",
-            "ab_v2_lr_stability" if selected_lr_warmup_steps else "ab_v2_sentinel",
+            (
+                "ab_v2_fixed_lr_schedule_probe"
+                if selected_lr_warmup_steps
+                else "ab_v2_sentinel"
+            ),
         ]
     )
     manifests = list((kwargs["job_root"] / "runs").rglob("training_run_manifest.json"))
@@ -4501,7 +4344,9 @@ def _execute_sentinel_profile(**kwargs: Any) -> dict[str, Any]:
         "constant_after_warmup": selected_lr_warmup_steps is not None,
         "warmup_steps": selected_lr_warmup_steps,
         "warmup_tokens": (
-            LR_STABILITY_WARMUP_TOKENS if selected_lr_warmup_steps is not None else None
+            FIXED_LR_SCHEDULE_WARMUP_TOKENS
+            if selected_lr_warmup_steps is not None
+            else None
         ),
         "resolved_pipeline_config": str(config_path.resolve()),
         "resolved_pipeline_config_sha256": _file_sha256(config_path),
@@ -4688,7 +4533,7 @@ def build_workflow_evaluation_spec(
         "required_languages": required_languages,
         "cohorts": {
             "english": _languages_from_map(_abs(_language_map(1))),
-            "k16": _languages_from_map(_abs(_language_map(16))),
+            "k12": _languages_from_map(_abs(_language_map(12))),
             "k50": _languages_from_map(_abs(_language_map(50))),
         },
         "checkpoint": {
@@ -4719,7 +4564,6 @@ def _stat_identity(path: Path) -> dict[str, int]:
     stat_result = path.lstat()
     return {
         "size": int(stat_result.st_size),
-        "device": int(stat_result.st_dev),
         "inode": int(stat_result.st_ino),
         "mtime_ns": int(stat_result.st_mtime_ns),
         "ctime_ns": int(stat_result.st_ctime_ns),
@@ -4867,7 +4711,6 @@ def _write_data_artifact_seal(
             "large_artifact_consumer_check": "stat_identity_no_rehash",
             "stat_fields": [
                 "size",
-                "device",
                 "inode",
                 "mtime_ns",
                 "ctime_ns",
@@ -4972,6 +4815,91 @@ def _run_data_audit(manifest: Mapping[str, Any], paths: Paths) -> None:
     _write_data_artifact_seal(manifest, paths)
 
 
+def _run_megatron_data_smoke(
+    manifest: Mapping[str, Any], paths: Paths, runtime: Mapping[str, Any]
+) -> None:
+    """Open every K tier and validation prefix with Megatron's real reader."""
+
+    _verify_data_artifact_seal(manifest, paths)
+    output = paths.control / "megatron_data_smoke.json"
+    _run(
+        [
+            str(runtime["bridge_python_executable"]),
+            "-m",
+            "multilingual_megatron.experiments.thesis.smoke_ab_v2_megatron_data",
+            "--tokenized-root",
+            str(paths.tokenized),
+            "--output",
+            str(output),
+        ]
+    )
+    report = _load_object(output)
+    expected = report.get("report_payload_sha256")
+    candidate = dict(report)
+    candidate.pop("report_payload_sha256", None)
+    if (
+        report.get("pass") is not True
+        or report.get("status") != "passed"
+        or expected != _payload_sha256(candidate)
+    ):
+        raise WorkflowError("Megatron indexed-dataset reader smoke did not pass")
+    _verify_data_artifact_seal(manifest, paths)
+
+
+def _verify_k12_migration_completion(
+    paths: Paths, runtime: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Require the complete, receipt-backed CPU migration before A/B-v2 starts."""
+
+    from multilingual_megatron.experiments.thesis import k12_migration_workflow
+
+    control = paths.root / "control" / "k12_migration"
+    launch_path = control / k12_migration_workflow.MANIFEST_NAME
+    completion_path = paths.control / "migration_complete.json"
+    migration_status = k12_migration_workflow.status(launch_path)
+    if migration_status.get("complete") is not True:
+        raise WorkflowError("K12 CPU migration lacks complete receipt evidence")
+
+    migration_manifest = _load_object(launch_path)
+    completion = _load_object(completion_path)
+    completion_hash = completion.get("payload_sha256")
+    candidate = dict(completion)
+    candidate.pop("payload_sha256", None)
+    predecessor = _abs(str(runtime["data"]["adoption_predecessor_root"]))
+    if (
+        completion_hash != _payload_sha256(candidate)
+        or completion.get("status") != "complete"
+        or completion.get("workflow_id") != k12_migration_workflow.WORKFLOW_ID
+        or completion.get("manifest_sha256")
+        != migration_manifest.get("manifest_sha256")
+        or migration_status.get("manifest_sha256")
+        != migration_manifest.get("manifest_sha256")
+        or Path(str(migration_manifest.get("output_root", ""))).resolve()
+        != paths.root.resolve()
+        or Path(str(migration_manifest.get("predecessor_root", ""))).resolve()
+        != predecessor.resolve()
+    ):
+        raise WorkflowError("K12 migration completion/root/hash binding is invalid")
+    expected_counts = {
+        "changed_physical": 15,
+        "increased_physical": 11,
+        "decreased_physical": 4,
+        "acquisition": 9,
+        "delta_finalize": 15,
+        "reused_physical": 185,
+        "exposure_changed": 16,
+    }
+    if completion.get("transition_counts") != expected_counts:
+        raise WorkflowError("K12 migration completion has unexpected transition counts")
+    return {
+        "launch_manifest": str(launch_path),
+        "launch_manifest_sha256": migration_manifest["manifest_sha256"],
+        "completion": str(completion_path),
+        "completion_payload_sha256": completion_hash,
+        "all_receipts_complete": True,
+    }
+
+
 def _run_storage_preflight(
     manifest: Mapping[str, Any], paths: Paths, runtime: Mapping[str, Any]
 ) -> None:
@@ -4998,12 +4926,76 @@ def _run_storage_preflight(
         paths.tokenization_work,
         paths.tokenized,
     )
-    stale_or_partial = [str(path) for path in fresh_data_paths if path.exists()]
-    if stale_or_partial:
-        errors.append(
-            "fresh v2 resampling requires absent sampled/tokenized outputs; found: "
-            + ", ".join(stale_or_partial[:8])
-        )
+    data = runtime.get("data")
+    if not isinstance(data, dict):
+        raise WorkflowError("runtime data configuration is missing")
+    data_mode = str(data.get("mode", "fresh"))
+    stale_or_partial: list[str] = []
+    missing_adopted: list[str] = []
+    invalid_adopted: list[str] = []
+    adoption_manifest = paths.root / "corpus" / "k12_migration" / "adoption_manifest.json"
+    migration_manifest = paths.root / "control" / "k12_migration" / "launch_manifest.json"
+    migration_complete = paths.control / "migration_complete.json"
+    migration_evidence: dict[str, Any] | None = None
+    if data_mode == "fresh":
+        stale_or_partial = [str(path) for path in fresh_data_paths if path.exists()]
+        if stale_or_partial:
+            errors.append(
+                "fresh v2 resampling requires absent sampled/tokenized outputs; found: "
+                + ", ".join(stale_or_partial[:8])
+            )
+    elif data_mode == "adopt_k12_migration":
+        required_adopted = {
+            paths.bootstrap: "directory",
+            paths.sentence_root: "directory",
+            paths.tokenizer_acquisition_plan: "file",
+            paths.tokenizer_bootstrap: "directory",
+            paths.tokenizer: "directory",
+            paths.calibration: "file",
+            paths.sampling_plan: "file",
+            paths.production_bootstrap: "directory",
+            paths.release: "directory",
+            paths.tokenization_work: "directory",
+            paths.tokenized: "directory",
+            adoption_manifest: "file",
+            migration_manifest: "file",
+            migration_complete: "file",
+        }
+        missing_adopted = [
+            str(path) for path in required_adopted if not path.exists()
+        ]
+        invalid_adopted = [
+            str(path)
+            for path, kind in required_adopted.items()
+            if path.exists()
+            and (
+                (kind == "file" and not path.is_file())
+                or (kind == "directory" and not path.is_dir())
+            )
+        ]
+        if missing_adopted:
+            errors.append(
+                "K12 adoption requires a fully materialized successor corpus; missing: "
+                + ", ".join(missing_adopted[:8])
+            )
+        if invalid_adopted:
+            errors.append(
+                "K12 adoption contains invalid artifact types: "
+                + ", ".join(invalid_adopted[:8])
+            )
+        declared = manifest.get("data_materialization")
+        if not isinstance(declared, dict) or declared.get("mode") != data_mode:
+            errors.append("manifest/runtime K12 data-materialization mode mismatch")
+        predecessor = data.get("adoption_predecessor_root")
+        if not isinstance(predecessor, str) or not _abs(predecessor).is_dir():
+            errors.append("K12 adoption predecessor root is unavailable")
+        if not missing_adopted and not invalid_adopted:
+            try:
+                migration_evidence = _verify_k12_migration_completion(paths, runtime)
+            except Exception as exc:
+                errors.append(f"K12 migration completion verification failed: {exc}")
+    else:
+        errors.append(f"unsupported data materialization mode: {data_mode}")
     if minimum_data_reserve < 3 * 1024**4:
         errors.append("retained data reserve is below 3 TiB")
     if available < required:
@@ -5019,9 +5011,16 @@ def _run_storage_preflight(
         "projected_remaining_bytes": available - required,
         "storage_estimate_sha256": _payload_sha256(estimate),
         "storage_estimate": estimate,
-        "fresh_data_preflight": {
+        "data_materialization_preflight": {
+            "mode": data_mode,
             "required_absent_paths": [str(path) for path in fresh_data_paths],
             "existing_paths": stale_or_partial,
+            "adoption_manifest": str(adoption_manifest),
+            "migration_manifest": str(migration_manifest),
+            "migration_complete": str(migration_complete),
+            "migration_completion_evidence": migration_evidence,
+            "missing_adopted_paths": missing_adopted,
+            "invalid_adopted_paths": invalid_adopted,
             "source_lock_metadata_reuse": "allowed_only_after_pinned_hash_revalidation",
         },
     }
@@ -5320,7 +5319,6 @@ def _measured_sentinel_projection(
             )
 
     base_training_hours = 0.0
-    conditional_training_hours: defaultdict[float, float] = defaultdict(float)
     training_rows = 0
     for row in manifest["jobs"]:
         if row.get("resource") != "h100" or int(row.get("gpu_tokens", 0) or 0) <= 0:
@@ -5341,11 +5339,7 @@ def _measured_sentinel_projection(
             + checkpoint_count * conservative_checkpoint_overhead[(ladder, experts)]
         ) / 3600.0
         training_rows += 1
-        if bool(arguments.get("conditional", False)):
-            conditional_training_hours[float(arguments["multiplier"])] += hours
-        else:
-            base_training_hours += hours
-    conditional_reserve = max(conditional_training_hours.values(), default=0.0)
+        base_training_hours += hours
     measured_validation_tps: defaultdict[str, list[float]] = defaultdict(list)
     measured_setup_seconds: defaultdict[str, list[float]] = defaultdict(list)
     measured_residual_per_language_seconds: defaultdict[str, list[float]] = defaultdict(
@@ -5378,13 +5372,9 @@ def _measured_sentinel_projection(
         )
 
     validation_tokens_by_k = {
-        1: 200 * 20_000_000,
-        16: 16 * 20_000_000,
-        50: 50 * 20_000_000,
-        200: 200 * 20_000_000,
+        k: (200 if k == 1 else k) * 20_000_000 for k in LANGUAGE_COUNTS
     }
     base_validation_hours = 0.0
-    conditional_validation_hours: defaultdict[float, float] = defaultdict(float)
     validation_rows = 0
     for row in manifest["jobs"]:
         if row.get("action") != "per_language_eval":
@@ -5407,20 +5397,9 @@ def _measured_sentinel_projection(
             + language_count * conservative_residual_per_language_seconds[ladder]
         ) / 3600.0
         validation_rows += 1
-        if bool(arguments.get("conditional", False)):
-            conditional_validation_hours[float(arguments["multiplier"])] += hours
-        else:
-            base_validation_hours += hours
-    conditional_validation_reserve = max(
-        conditional_validation_hours.values(), default=0.0
-    )
-    validation_upper = base_validation_hours + conditional_validation_reserve
-    total = (
-        base_training_hours
-        + conditional_reserve
-        + base_validation_hours
-        + conditional_validation_reserve
-    )
+        base_validation_hours += hours
+    validation_upper = base_validation_hours
+    total = base_training_hours + base_validation_hours
     limit = float(runtime["gpu_hour_limit"])
     return {
         "schema_version": 1,
@@ -5458,7 +5437,6 @@ def _measured_sentinel_projection(
         "training_jobs_counted": training_rows,
         "validation_jobs_counted": validation_rows,
         "base_training_gpu_hours": base_training_hours,
-        "conditional_boundary_training_reserve_gpu_hours": conditional_reserve,
         "measured_validation_tokens_per_second": {
             ladder: sorted(values) for ladder, values in measured_validation_tps.items()
         },
@@ -5475,7 +5453,6 @@ def _measured_sentinel_projection(
             conservative_residual_per_language_seconds
         ),
         "base_validation_gpu_hours": base_validation_hours,
-        "conditional_boundary_validation_reserve_gpu_hours": conditional_validation_reserve,
         "validation_upper_bound_gpu_hours": validation_upper,
         "projected_worst_case_gpu_hours": total,
         "gpu_hour_limit": limit,
@@ -5935,88 +5912,13 @@ def _validate_full_evaluation_artifacts(path: Path) -> dict[str, Any]:
     }
 
 
-def _run_lr_selection(
+def _run_fixed_lr_schedule_gate(
     manifest: Mapping[str, Any], job: Mapping[str, Any], paths: Paths
 ) -> None:
-    observations: list[dict[str, Any]] = []
-    multipliers = set(MULTIPLIERS)
-    for eval_job_id in job["arguments"]["evaluation_jobs"]:
-        source_job = _job(manifest, eval_job_id)
-        eval_path = paths.jobs / eval_job_id / "evaluation_manifest.json"
-        payload = _load_object(eval_path)
-        if payload.get("status") == "not_required":
-            continue
-        args = source_job["arguments"]
-        multiplier = float(args["multiplier"])
-        multipliers.add(multiplier)
-        observations.append(
-            {
-                "ladder": args["ladder"],
-                "experts": args["experts"],
-                "multiplier": multiplier,
-                PRIMARY_METRIC: _metric_from_eval(eval_path),
-            }
-        )
-    phase = str(job["arguments"]["phase"])
-    chosen_multipliers = (
-        MULTIPLIERS if phase == "initial" else tuple(sorted(multipliers))
-    )
-    selection = select_multiplier(
-        observations=observations,
-        multipliers=chosen_multipliers,
-        lock_boundary_after_extension=(phase == "final"),
-    )
-    _atomic_json(paths.control / f"lr_selection_{phase}.json", selection)
+    """Gate four fixed-LR architecture/K extreme schedule probes.
 
-
-def _run_lr_heldout_gate(
-    manifest: Mapping[str, Any], job: Mapping[str, Any], paths: Paths
-) -> None:
-    selection = _load_object(paths.control / "lr_selection_final.json")
-    observations: list[dict[str, Any]] = []
-    for eval_job_id in job["arguments"]["evaluation_jobs"]:
-        source = _job(manifest, eval_job_id)
-        args = source["arguments"]
-        if int(args["experts"]) not in HELDOUT_EXPERTS:
-            continue
-        path = paths.jobs / eval_job_id / "evaluation_manifest.json"
-        payload = _load_object(path)
-        if payload.get("status") == "not_required":
-            continue
-        observations.append(
-            {
-                "ladder": args["ladder"],
-                "experts": args["experts"],
-                "multiplier": args["multiplier"],
-                PRIMARY_METRIC: _metric_from_eval(path),
-            }
-        )
-    candidate_multipliers = tuple(
-        sorted(float(value) for value in selection["mean_within_cell_excess_loss"])
-    )
-    try:
-        gate = validate_held_out_gate(
-            observations=observations,
-            selection=selection,
-            multipliers=candidate_multipliers,
-        )
-    except ValueError as exc:
-        raise WorkflowError(f"LR held-out gate input is invalid: {exc}") from exc
-    _atomic_json(paths.control / "lr_heldout_gate.json", gate)
-    if gate["status"] != "ready":
-        raise WorkflowError(
-            "LR held-out gate blocked production: "
-            + "; ".join(gate["systematic_failure_reasons"])
-        )
-
-
-def _run_lr_stability_gate(
-    manifest: Mapping[str, Any], job: Mapping[str, Any], paths: Paths
-) -> None:
-    """Gate four selected-LR architecture/K extreme stress probes.
-
-    These runs are deliberately not fit observations and cannot alter the LR
-    choice.  They exercise the exact early production GBS and warmup schedule
+    These runs are deliberately not fit observations or LR selection inputs.
+    They verify the frozen 2e-4 LR and exact early production warmup schedule
     on both K extremes before production is allowed to start.
     """
 
@@ -6025,11 +5927,11 @@ def _run_lr_stability_gate(
     )
 
     runtime = _load_object(Path(str(manifest["runtime_path"])))
-    expected_cells = set(LR_STABILITY_CELLS)
+    expected_cells = set(FIXED_LR_SCHEDULE_PROBE_CELLS)
     observed_cells: set[tuple[str, int, int]] = set()
     errors: list[str] = []
     results: dict[str, Any] = {}
-    for source_job_id in job["arguments"]["stability_jobs"]:
+    for source_job_id in job["arguments"]["probe_jobs"]:
         source = _job(manifest, source_job_id)
         args = source.get("arguments", {})
         cell = (
@@ -6054,17 +5956,18 @@ def _run_lr_stability_gate(
         if payload.get("status") != "complete" or payload.get("arguments") != args:
             errors.append(f"{source_job_id} is not a complete exact frozen probe")
         expected_args = {
-            "tokens": LR_STABILITY_TOKENS,
+            "peak_lr": FIXED_PEAK_LEARNING_RATE,
+            "tokens": FIXED_LR_SCHEDULE_PROBE_TOKENS,
+            "learning_rate_policy": "fixed_across_all_cells",
             "fit_observation": False,
             "constant_after_warmup": True,
-            "warmup_tokens": LR_STABILITY_WARMUP_TOKENS,
-            "warmup_steps": LR_STABILITY_WARMUP_STEPS,
+            "warmup_tokens": FIXED_LR_SCHEDULE_WARMUP_TOKENS,
+            "warmup_steps": FIXED_LR_SCHEDULE_WARMUP_STEPS,
             "total_steps": 2_560,
             "global_batch_size": 32,
             "micro_batch_size": 32,
             "gradient_accumulation_steps": 1,
             "data_tier": f"K{cell[2]}",
-            "selected_multiplier_source": "lr_selection_final",
         }
         for key, expected in expected_args.items():
             if args.get(key) != expected:
@@ -6074,10 +5977,10 @@ def _run_lr_stability_gate(
                 )
         if (
             payload.get("fit_observation") is not False
-            or payload.get("role") != "lr_stability_stress"
+            or payload.get("role") != "fixed_lr_schedule_verification"
             or payload.get("constant_after_warmup") is not True
-            or payload.get("warmup_steps") != LR_STABILITY_WARMUP_STEPS
-            or payload.get("warmup_tokens") != LR_STABILITY_WARMUP_TOKENS
+            or payload.get("warmup_steps") != FIXED_LR_SCHEDULE_WARMUP_STEPS
+            or payload.get("warmup_tokens") != FIXED_LR_SCHEDULE_WARMUP_TOKENS
         ):
             errors.append(
                 f"{source_job_id} result could be mistaken for a fit observation"
@@ -6087,14 +5990,14 @@ def _run_lr_stability_gate(
             expected_peak_lr = _peak_lr_for_job(manifest, args)
             observed_peak_lr = float(payload.get("peak_lr", math.nan))
         except (TypeError, ValueError, WorkflowError) as exc:
-            errors.append(f"{source_job_id} selected LR lineage failed: {exc}")
+            errors.append(f"{source_job_id} fixed LR lineage failed: {exc}")
             expected_peak_lr = math.nan
         else:
             if not math.isclose(
                 observed_peak_lr, expected_peak_lr, rel_tol=0.0, abs_tol=0.0
             ):
                 errors.append(
-                    f"{source_job_id} did not use the locked selected peak LR"
+                    f"{source_job_id} did not use the manifest-fixed peak LR"
                 )
 
         tier_manifest = (
@@ -6127,7 +6030,7 @@ def _run_lr_stability_gate(
                 "scheduler.lr_decay_style=constant",
                 "scheduler.lr_warmup_fraction=null",
                 "scheduler.lr_warmup_samples=0",
-                f"scheduler.lr_warmup_iters={LR_STABILITY_WARMUP_STEPS}",
+                f"scheduler.lr_warmup_iters={FIXED_LR_SCHEDULE_WARMUP_STEPS}",
             }
             if (
                 train.get("global_batch_size") != 32
@@ -6181,14 +6084,14 @@ def _run_lr_stability_gate(
         if (
             step != 2_560
             or samples != 81_920
-            or payload.get("actual_end_tokens") != LR_STABILITY_TOKENS
+            or payload.get("actual_end_tokens") != FIXED_LR_SCHEDULE_PROBE_TOKENS
             or not state.valid_full_state
         ):
             errors.append(f"{source_job_id} exact full-state endpoint is invalid")
 
     if observed_cells != expected_cells:
         errors.append(
-            f"stress cells differ from frozen cross: {sorted(observed_cells)} != "
+            f"schedule-probe cells differ from frozen cross: {sorted(observed_cells)} != "
             f"{sorted(expected_cells)}"
         )
     gate = {
@@ -6200,9 +6103,11 @@ def _run_lr_stability_gate(
         "results": results,
     }
     gate["gate_sha256"] = _payload_sha256(gate)
-    _atomic_json(paths.control / "lr_stability_gate.json", gate)
+    _atomic_json(paths.control / "fixed_lr_schedule_gate.json", gate)
     if errors:
-        raise WorkflowError("LR K-extreme stability gate failed: " + "; ".join(errors))
+        raise WorkflowError(
+            "fixed-LR K-extreme schedule gate failed: " + "; ".join(errors)
+        )
 
 
 def _run_final_summary(

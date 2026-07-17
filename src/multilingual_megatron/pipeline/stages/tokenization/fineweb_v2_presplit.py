@@ -37,6 +37,7 @@ import subprocess
 import sys
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -207,43 +208,55 @@ def _source_items(
     corpus_path: Path,
     corpus: Mapping[str, Any],
     expected_languages: set[str],
+    verification_workers: int = 1,
 ) -> list[dict[str, Any]]:
     raw_languages = corpus.get("languages")
     if not isinstance(raw_languages, dict) or set(map(str, raw_languages)) != expected_languages:
         raise PresplitTokenizationError("corpus and maximum-tier language sets differ")
-    items: list[dict[str, Any]] = []
-    for language in sorted(expected_languages):
+    if not 1 <= verification_workers <= 64:
+        raise PresplitTokenizationError(
+            "verification_workers must be between 1 and 64"
+        )
+
+    def verify_item(pair: tuple[str, str]) -> dict[str, Any]:
+        language, split = pair
         raw_language = raw_languages.get(language)
         if not isinstance(raw_language, dict):
             raise PresplitTokenizationError(f"corpus languages.{language} must be an object")
-        for split in _SPLITS:
-            raw_split = raw_language.get(split)
-            if not isinstance(raw_split, dict) or raw_split.get("status") != "ready":
-                raise PresplitTokenizationError(f"corpus {language}/{split} is not ready")
-            source, source_hash, source_size = _verified_file(
-                corpus_path.parent,
-                raw_split.get("output"),
-                field=f"corpus languages.{language}.{split}.output",
-                expected_suffix=".jsonl",
-            )
-            documents = raw_split.get("emitted_documents")
-            tokens = raw_split.get("selected_tokens")
-            if not isinstance(documents, int) or isinstance(documents, bool) or documents <= 0:
-                raise PresplitTokenizationError(f"corpus {language}/{split} emitted_documents is invalid")
-            if not isinstance(tokens, int) or isinstance(tokens, bool) or tokens <= 0:
-                raise PresplitTokenizationError(f"corpus {language}/{split} selected_tokens is invalid")
-            items.append(
-                {
-                    "language": language,
-                    "split": split,
-                    "source_path": str(source),
-                    "source_sha256": source_hash,
-                    "source_size_bytes": source_size,
-                    "expected_documents": documents,
-                    "expected_tokens_including_eod": tokens,
-                }
-            )
-    return items
+        raw_split = raw_language.get(split)
+        if not isinstance(raw_split, dict) or raw_split.get("status") != "ready":
+            raise PresplitTokenizationError(f"corpus {language}/{split} is not ready")
+        source, source_hash, source_size = _verified_file(
+            corpus_path.parent,
+            raw_split.get("output"),
+            field=f"corpus languages.{language}.{split}.output",
+            expected_suffix=".jsonl",
+        )
+        documents = raw_split.get("emitted_documents")
+        tokens = raw_split.get("selected_tokens")
+        if not isinstance(documents, int) or isinstance(documents, bool) or documents <= 0:
+            raise PresplitTokenizationError(f"corpus {language}/{split} emitted_documents is invalid")
+        if not isinstance(tokens, int) or isinstance(tokens, bool) or tokens <= 0:
+            raise PresplitTokenizationError(f"corpus {language}/{split} selected_tokens is invalid")
+        return {
+            "language": language,
+            "split": split,
+            "source_path": str(source),
+            "source_sha256": source_hash,
+            "source_size_bytes": source_size,
+            "expected_documents": documents,
+            "expected_tokens_including_eod": tokens,
+        }
+
+    pairs = [
+        (language, split)
+        for language in sorted(expected_languages)
+        for split in _SPLITS
+    ]
+    if verification_workers == 1:
+        return [verify_item(pair) for pair in pairs]
+    with ThreadPoolExecutor(max_workers=verification_workers) as executor:
+        return list(executor.map(verify_item, pairs))
 
 
 def _assign_items(items: Sequence[dict[str, Any]], ranks: int) -> list[list[dict[str, Any]]]:
@@ -276,6 +289,7 @@ def build_tokenization_plan(
     tokenizer_model_path: Path,
     plan_dir: Path,
     array_ranks: int,
+    verification_workers: int = 1,
     force: bool = False,
 ) -> dict[str, Any]:
     """Verify all immutable inputs and write deterministic Slurm-array plans."""
@@ -326,6 +340,7 @@ def build_tokenization_plan(
         corpus_path=corpus_manifest_path,
         corpus=corpus,
         expected_languages=expected_languages,
+        verification_workers=int(verification_workers),
     )
     assigned = _assign_items(items, int(array_ranks))
     sampling_provenance = sampling_plan.get("provenance")
@@ -395,6 +410,7 @@ def build_tokenization_plan(
             "physical_pool": "maximum_K_pool_tokenized_once",
             "append_eod": True,
             "token_count": "sum_of_megatron_index_sequence_lengths",
+            "input_sha256_verification_workers": int(verification_workers),
         },
     }
     summary["plan_payload_sha256"] = canonical_json_sha256(summary)
@@ -451,18 +467,42 @@ def _audit_index(prefix: Path) -> dict[str, int]:
     }
 
 
-def _artifact(prefix: Path) -> dict[str, Any]:
-    audit = _audit_index(prefix)
+def _artifact_identity(path: Path) -> tuple[int, int, int, int, int]:
+    stat = path.stat()
+    return (
+        int(stat.st_dev),
+        int(stat.st_ino),
+        int(stat.st_size),
+        int(stat.st_mtime_ns),
+        int(stat.st_ctime_ns),
+    )
+
+
+def _artifact(
+    prefix: Path,
+    *,
+    cache: dict[
+        tuple[tuple[int, int, int, int, int], tuple[int, int, int, int, int]],
+        dict[str, Any],
+    ]
+    | None = None,
+) -> dict[str, Any]:
     bin_path = Path(str(prefix) + ".bin")
     idx_path = Path(str(prefix) + ".idx")
-    return {
-        "prefix": str(prefix.resolve()),
+    cache_key = (_artifact_identity(bin_path), _artifact_identity(idx_path))
+    if cache is not None and cache_key in cache:
+        return {"prefix": str(prefix.resolve()), **cache[cache_key]}
+    audit = _audit_index(prefix)
+    fields = {
         "bin_sha256": sha256_file(bin_path),
         "bin_size_bytes": bin_path.stat().st_size,
         "idx_sha256": sha256_file(idx_path),
         "idx_size_bytes": idx_path.stat().st_size,
         **audit,
     }
+    if cache is not None:
+        cache[cache_key] = fields
+    return {"prefix": str(prefix.resolve()), **fields}
 
 
 PreprocessRunner = Callable[[dict[str, Any], Path, dict[str, Any]], Sequence[Path]]
@@ -577,6 +617,8 @@ def run_tokenization_worker(
     log_interval: int = 1000,
     force: bool = False,
     keep_work_dir: bool = False,
+    reuse_tokenized_root: Path | None = None,
+    reuse_corpus_manifest_path: Path | None = None,
     preprocess_runner: PreprocessRunner | None = None,
 ) -> dict[str, Any]:
     """Tokenize exactly the frozen files assigned to one array rank."""
@@ -622,10 +664,28 @@ def run_tokenization_worker(
         "work_dir": str(rank_root / "_work"),
     }
     runner = preprocess_runner or _default_preprocess_runner
-    results: list[dict[str, Any]] = []
     items = rank_plan.get("items")
     if not isinstance(items, list):
         raise PresplitTokenizationError(f"rank {rank} plan items must be a list")
+    if (reuse_tokenized_root is None) != (reuse_corpus_manifest_path is None):
+        raise PresplitTokenizationError(
+            "reuse_tokenized_root and reuse_corpus_manifest_path must be provided together"
+        )
+    reuse, reuse_lineage = (
+        _reuse_catalog(
+            tokenized_root=reuse_tokenized_root,
+            corpus_manifest_path=reuse_corpus_manifest_path,
+            tokenizer_model_sha256=str(core["tokenizer_model_sha256"]),
+            requested_keys={
+                (str(item.get("language")), str(item.get("split")))
+                for item in items
+                if isinstance(item, dict)
+            },
+        )
+        if reuse_tokenized_root is not None and reuse_corpus_manifest_path is not None
+        else ({}, None)
+    )
+    results: list[dict[str, Any]] = []
     for item in items:
         if not isinstance(item, dict):
             raise PresplitTokenizationError(f"rank {rank} contains an invalid work item")
@@ -635,7 +695,22 @@ def run_tokenization_worker(
         if sha256_file(source) != item.get("source_sha256"):
             raise PresplitTokenizationError(f"rank {rank} source SHA-256 changed: {source}")
         output_prefix = rank_root / "megatron" / str(item["split"]) / str(item["language"])
-        prefixes = [Path(value) for value in runner(item, output_prefix, settings)]
+        reusable = reuse.get((str(item["language"]), str(item["split"])))
+        immutable_fields = (
+            "source_sha256",
+            "source_size_bytes",
+            "expected_documents",
+            "expected_tokens_including_eod",
+        )
+        can_reuse = reusable is not None and all(
+            reusable.get(field) == item.get(field) for field in immutable_fields
+        )
+        if can_reuse:
+            prefixes = _copy_reused_prefixes(
+                rows=reusable["prefix_artifacts"], output_prefix=output_prefix
+            )
+        else:
+            prefixes = [Path(value) for value in runner(item, output_prefix, settings)]
         if not prefixes or len(prefixes) != len(set(map(str, prefixes))):
             raise PresplitTokenizationError(
                 f"{item['language']}/{item['split']} preprocessing returned no unique prefixes"
@@ -657,7 +732,16 @@ def run_tokenization_worker(
                 f"{item['language']}/{item['split']} token count mismatch: "
                 f"expected {item['expected_tokens_including_eod']}, observed {tokens}"
             )
-        results.append({**item, "prefix_artifacts": artifacts})
+        result_item = {
+            **item,
+            "prefix_artifacts": artifacts,
+            "reused_predecessor_prefix": bool(can_reuse),
+        }
+        if can_reuse:
+            result_item["predecessor_prefix_artifacts"] = reusable[
+                "prefix_artifacts"
+            ]
+        results.append(result_item)
     result: dict[str, Any] = {
         "schema": RANK_RESULT_SCHEMA,
         "schema_version": SCHEMA_VERSION,
@@ -673,6 +757,8 @@ def run_tokenization_worker(
             "split_assignment": "preserved_from_finalized_corpus",
             "workers": int(workers),
             "partitions_per_language": int(partitions_per_language),
+            "reuse_enabled": reuse_lineage is not None,
+            "reuse_lineage": reuse_lineage,
         },
         "items": results,
     }
@@ -683,11 +769,20 @@ def run_tokenization_worker(
     return result
 
 
-def _verify_prefix_artifact(raw: Any, *, field: str) -> dict[str, Any]:
+def _verify_prefix_artifact(
+    raw: Any,
+    *,
+    field: str,
+    cache: dict[
+        tuple[tuple[int, int, int, int, int], tuple[int, int, int, int, int]],
+        dict[str, Any],
+    ]
+    | None = None,
+) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise PresplitTokenizationError(f"{field} must be an artifact object")
     prefix = Path(str(raw.get("prefix", ""))).resolve()
-    observed = _artifact(prefix)
+    observed = _artifact(prefix, cache=cache)
     for key in (
         "bin_sha256",
         "bin_size_bytes",
@@ -701,6 +796,241 @@ def _verify_prefix_artifact(raw: Any, *, field: str) -> dict[str, Any]:
         if observed[key] != raw.get(key):
             raise PresplitTokenizationError(f"{field}.{key} changed after worker completion")
     return observed
+
+
+def _reuse_catalog(
+    *,
+    tokenized_root: Path,
+    corpus_manifest_path: Path,
+    tokenizer_model_sha256: str,
+    requested_keys: set[tuple[str, str]],
+) -> tuple[dict[tuple[str, str], dict[str, Any]], dict[str, Any]]:
+    """Load hash-verified predecessor prefixes keyed by language and split."""
+
+    tokenized_root = tokenized_root.resolve()
+    corpus_manifest_path = corpus_manifest_path.resolve()
+    corpus = _load_object(corpus_manifest_path, label="reuse corpus manifest")
+    _verify_payload_hash(corpus, key="manifest_sha256", label="reuse corpus manifest")
+    if corpus.get("ready") is not True or corpus.get("release_status") != "ready":
+        raise PresplitTokenizationError("reuse corpus manifest is not ready")
+    manifest_paths = {
+        "train": tokenized_root / "megatron_data_manifest.json",
+        "validation": tokenized_root / "validation_megatron_data_manifest.json",
+    }
+    manifests = {
+        split: _load_object(path, label=f"reuse {split} manifest")
+        for split, path in manifest_paths.items()
+    }
+    lineages = [manifest.get("lineage") for manifest in manifests.values()]
+    if not all(isinstance(lineage, dict) for lineage in lineages) or lineages[0] != lineages[1]:
+        raise PresplitTokenizationError(
+            "reuse train and validation manifests do not share exact lineage"
+        )
+    lineage = dict(lineages[0])
+    corpus_file_hash = sha256_file(corpus_manifest_path)
+    corpus_payload_hash = str(corpus["manifest_sha256"])
+    if (
+        lineage.get("corpus_manifest_file_sha256") != corpus_file_hash
+        or lineage.get("corpus_manifest_payload_sha256") != corpus_payload_hash
+    ):
+        raise PresplitTokenizationError(
+            "reuse tokenized manifests do not belong to the supplied corpus manifest"
+        )
+    corpus_inputs = corpus.get("inputs")
+    corpus_plan = (
+        corpus_inputs.get("sampling_plan") if isinstance(corpus_inputs, dict) else None
+    )
+    if not isinstance(corpus_plan, dict):
+        raise PresplitTokenizationError("reuse corpus lacks sampling-plan lineage")
+    sampling_plan_path = _resolve_file(
+        corpus_manifest_path.parent,
+        corpus_plan.get("path"),
+        field="reuse corpus inputs.sampling_plan.path",
+    )
+    sampling_plan = _load_object(sampling_plan_path, label="reuse sampling plan")
+    if not verify_plan_hash(sampling_plan):
+        raise PresplitTokenizationError("reuse sampling plan payload hash mismatch")
+    sampling_file_hash = sha256_file(sampling_plan_path)
+    sampling_payload_hash = str(sampling_plan.get("plan_sha256", ""))
+    declared_sampling_file_hash = corpus_plan.get(
+        "file_sha256", corpus_plan.get("sha256")
+    )
+    if (
+        declared_sampling_file_hash != sampling_file_hash
+        or corpus_plan.get("payload_sha256") != sampling_payload_hash
+        or lineage.get("sampling_plan_file_sha256") != sampling_file_hash
+        or lineage.get("sampling_plan_payload_sha256") != sampling_payload_hash
+    ):
+        raise PresplitTokenizationError(
+            "reuse corpus and tokenized manifests disagree on the sampling plan"
+        )
+    if lineage.get("tokenizer_model_sha256") != tokenizer_model_sha256:
+        raise PresplitTokenizationError(
+            "reuse tokenized lineage was built with another tokenizer"
+        )
+    corpus_languages = set(map(str, corpus.get("languages", {})))
+    if not corpus_languages:
+        raise PresplitTokenizationError("reuse corpus has no languages")
+    for split, manifest in manifests.items():
+        if manifest.get("schema") != MANIFEST_SCHEMA:
+            raise PresplitTokenizationError(f"unsupported reuse {split} manifest schema")
+        if set(map(str, manifest.get("languages", []))) != corpus_languages:
+            raise PresplitTokenizationError(
+                f"reuse {split} manifest language coverage differs from its corpus"
+            )
+    provenance: dict[str, Any] = {
+        "schema": "fineweb_ab_v2_presplit_reuse_lineage/v1",
+        "predecessor_tokenized_root": str(tokenized_root),
+        "trusted_predecessor_artifact_root": str(tokenized_root.parent),
+        "predecessor_corpus_manifest": {
+            "path": str(corpus_manifest_path),
+            "file_sha256": corpus_file_hash,
+            "payload_sha256": corpus_payload_hash,
+        },
+        "predecessor_sampling_plan": {
+            "path": str(sampling_plan_path),
+            "file_sha256": sampling_file_hash,
+            "payload_sha256": sampling_payload_hash,
+        },
+        "predecessor_manifests": {
+            split: {
+                "path": str(path.resolve()),
+                "file_sha256": sha256_file(path),
+                "payload_sha256": str(manifests[split]["manifest_payload_sha256"]),
+            }
+            for split, path in manifest_paths.items()
+        },
+        "tokenizer_model_sha256": tokenizer_model_sha256,
+    }
+    provenance["reuse_lineage_sha256"] = canonical_json_sha256(provenance)
+    result: dict[tuple[str, str], dict[str, Any]] = {}
+    for split, manifest in manifests.items():
+        _verify_payload_hash(
+            manifest,
+            key="manifest_payload_sha256",
+            label=f"reuse {split} manifest",
+        )
+        if manifest.get("tokenizer_model_sha256") != tokenizer_model_sha256:
+            raise PresplitTokenizationError(
+                f"reuse {split} manifest was built with another tokenizer"
+            )
+        split_payload = manifest.get("splits", {}).get(split)
+        raw_artifacts = (
+            split_payload.get("prefix_artifacts_by_language")
+            if isinstance(split_payload, dict)
+            else None
+        )
+        if not isinstance(raw_artifacts, dict):
+            raise PresplitTokenizationError(
+                f"reuse {split} manifest lacks per-language prefix artifacts"
+            )
+        for language, rows in raw_artifacts.items():
+            if (str(language), split) not in requested_keys:
+                continue
+            corpus_split = corpus.get("languages", {}).get(language, {}).get(split)
+            if not isinstance(corpus_split, dict) or not isinstance(rows, list) or not rows:
+                raise PresplitTokenizationError(
+                    f"reuse lineage is incomplete for {language}/{split}"
+                )
+            output = corpus_split.get("output")
+            if not isinstance(output, dict):
+                raise PresplitTokenizationError(
+                    f"reuse corpus lacks output identity for {language}/{split}"
+                )
+            source = _resolve_file(
+                corpus_manifest_path.parent,
+                output.get("path"),
+                field=f"reuse corpus {language}/{split}.output.path",
+            )
+            artifacts = [
+                _verify_prefix_artifact(row, field=f"reuse {split} manifest {language}")
+                for row in rows
+            ]
+            for artifact in artifacts:
+                prefix = Path(str(artifact["prefix"])).resolve()
+                try:
+                    prefix.relative_to(tokenized_root.parent)
+                except ValueError as error:
+                    raise PresplitTokenizationError(
+                        f"reuse prefix escapes predecessor artifact root: {prefix}"
+                    ) from error
+                for suffix in ("bin", "idx"):
+                    file_path = Path(f"{prefix}.{suffix}")
+                    if file_path.is_symlink() or file_path.stat().st_mode & 0o222:
+                        raise PresplitTokenizationError(
+                            f"reuse prefix must be an immutable regular file: {file_path}"
+                        )
+            result[(str(language), split)] = {
+                "source_path": str(source),
+                "source_sha256": _require_sha256(
+                    output.get("sha256"),
+                    field=f"reuse corpus {language}/{split}.output.sha256",
+                ),
+                "source_size_bytes": int(output.get("size_bytes", -1)),
+                "expected_documents": int(corpus_split.get("emitted_documents", -1)),
+                "expected_tokens_including_eod": int(corpus_split.get("selected_tokens", -1)),
+                "prefix_artifacts": artifacts,
+            }
+    return result, provenance
+
+
+def _copy_reused_prefixes(
+    *, rows: Sequence[Mapping[str, Any]], output_prefix: Path
+) -> list[Path]:
+    """Copy verified prefixes without changing the sealed predecessor inode."""
+
+    targets: list[Path] = []
+    for index, raw in enumerate(rows):
+        source_prefix = Path(str(raw["prefix"]))
+        target = output_prefix if len(rows) == 1 else Path(f"{output_prefix}_{index:03d}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        for suffix in ("bin", "idx"):
+            source = Path(f"{source_prefix}.{suffix}")
+            destination = Path(f"{target}.{suffix}")
+            if destination.exists() or destination.is_symlink():
+                raise PresplitTokenizationError(f"reuse target already exists: {destination}")
+            source_stat = source.stat()
+            temporary = destination.with_name(f".{destination.name}.partial")
+            try:
+                shutil.copy2(source, temporary)
+                os.chmod(temporary, temporary.stat().st_mode & ~0o222)
+                os.replace(temporary, destination)
+            except OSError as error:
+                temporary.unlink(missing_ok=True)
+                raise PresplitTokenizationError(
+                    f"could not copy reused prefix {source} -> {destination}: {error}"
+                ) from error
+            after = source.stat()
+            if _artifact_identity(source) != (
+                int(source_stat.st_dev),
+                int(source_stat.st_ino),
+                int(source_stat.st_size),
+                int(source_stat.st_mtime_ns),
+                int(source_stat.st_ctime_ns),
+            ) or (after.st_dev, after.st_ino) == (
+                destination.stat().st_dev,
+                destination.stat().st_ino,
+            ):
+                raise PresplitTokenizationError(
+                    f"copy reuse changed or hard-linked its sealed predecessor: {source}"
+                )
+        observed = _artifact(target)
+        for key in (
+            "bin_sha256",
+            "bin_size_bytes",
+            "idx_sha256",
+            "idx_size_bytes",
+            "sequences",
+            "documents",
+            "tokens_including_eod",
+            "dtype_code",
+        ):
+            if observed[key] != raw.get(key):
+                raise PresplitTokenizationError(
+                    f"copied reuse prefix changed field {key}: {source_prefix}"
+                )
+        targets.append(target)
+    return targets
 
 
 def _split_payload(
@@ -770,6 +1100,12 @@ def merge_tokenization_results(
         tokens: dict[str, dict[str, int]] = {split: {} for split in _SPLITS}
         seen_items: set[tuple[str, str]] = set()
         seen_prefixes: set[str] = set()
+        reused_items: set[tuple[str, str]] = set()
+        reuse_lineage: dict[str, Any] | None = None
+        artifact_cache: dict[
+            tuple[tuple[int, int, int, int, int], tuple[int, int, int, int, int]],
+            dict[str, Any],
+        ] = {}
         result_files: list[dict[str, Any]] = []
         for rank in range(int(summary["array_ranks"])):
             result_path = ranks_dir / f"rank_{rank:05d}" / "result.json"
@@ -798,6 +1134,37 @@ def merge_tokenization_results(
                 != "preserved_from_finalized_corpus"
             ):
                 raise PresplitTokenizationError(f"rank {rank} preprocessing contract mismatch")
+            rank_reuse_enabled = preprocessing.get("reuse_enabled")
+            rank_reuse_lineage = preprocessing.get("reuse_lineage")
+            if not isinstance(rank_reuse_enabled, bool):
+                raise PresplitTokenizationError(
+                    f"rank {rank} lacks an explicit reuse-enabled marker"
+                )
+            if rank_reuse_enabled:
+                if not isinstance(rank_reuse_lineage, dict):
+                    raise PresplitTokenizationError(
+                        f"rank {rank} lacks predecessor reuse lineage"
+                    )
+                expected_reuse_hash = _require_sha256(
+                    rank_reuse_lineage.get("reuse_lineage_sha256"),
+                    field=f"rank {rank} reuse_lineage_sha256",
+                )
+                reuse_candidate = dict(rank_reuse_lineage)
+                reuse_candidate.pop("reuse_lineage_sha256", None)
+                if canonical_json_sha256(reuse_candidate) != expected_reuse_hash:
+                    raise PresplitTokenizationError(
+                        f"rank {rank} predecessor reuse lineage hash mismatch"
+                    )
+                if reuse_lineage is None:
+                    reuse_lineage = dict(rank_reuse_lineage)
+                elif reuse_lineage != rank_reuse_lineage:
+                    raise PresplitTokenizationError(
+                        "tokenization ranks use different predecessors"
+                    )
+            elif rank_reuse_lineage is not None:
+                raise PresplitTokenizationError(
+                    f"rank {rank} declares reuse lineage while reuse is disabled"
+                )
             rank_plan_path = _resolve_file(
                 plan_dir,
                 rank_entry.get("path"),
@@ -855,9 +1222,71 @@ def merge_tokenization_results(
                 if not isinstance(raw_artifacts, list) or not raw_artifacts:
                     raise PresplitTokenizationError(f"missing prefix artifacts for {language}/{split}")
                 rows = [
-                    _verify_prefix_artifact(raw, field=f"rank {rank} item {item_index}")
+                    _verify_prefix_artifact(
+                        raw,
+                        field=f"rank {rank} item {item_index}",
+                        cache=artifact_cache,
+                    )
                     for raw in raw_artifacts
                 ]
+                reused = item.get("reused_predecessor_prefix")
+                if not isinstance(reused, bool):
+                    raise PresplitTokenizationError(
+                        f"rank {rank} item {key} lacks an explicit reuse marker"
+                    )
+                predecessor_rows = item.get("predecessor_prefix_artifacts")
+                if reused:
+                    if not rank_reuse_enabled or not isinstance(predecessor_rows, list):
+                        raise PresplitTokenizationError(
+                            f"rank {rank} item {key} has incomplete reuse evidence"
+                        )
+                    verified_predecessor = [
+                        _verify_prefix_artifact(
+                            raw,
+                            field=f"rank {rank} predecessor item {item_index}",
+                            cache=artifact_cache,
+                        )
+                        for raw in predecessor_rows
+                    ]
+                    if len(verified_predecessor) != len(rows):
+                        raise PresplitTokenizationError(
+                            f"rank {rank} item {key} predecessor partition count differs"
+                        )
+                    for current, predecessor in zip(rows, verified_predecessor, strict=True):
+                        for field in (
+                            "bin_sha256",
+                            "bin_size_bytes",
+                            "idx_sha256",
+                            "idx_size_bytes",
+                            "sequences",
+                            "documents",
+                            "tokens_including_eod",
+                            "dtype_code",
+                        ):
+                            if current[field] != predecessor[field]:
+                                raise PresplitTokenizationError(
+                                    f"rank {rank} item {key} reused artifact changed {field}"
+                                )
+                        for suffix in ("bin", "idx"):
+                            current_path = Path(f"{current['prefix']}.{suffix}")
+                            predecessor_path = Path(f"{predecessor['prefix']}.{suffix}")
+                            current_stat = current_path.stat()
+                            predecessor_stat = predecessor_path.stat()
+                            if (
+                                current_stat.st_dev,
+                                current_stat.st_ino,
+                            ) == (
+                                predecessor_stat.st_dev,
+                                predecessor_stat.st_ino,
+                            ):
+                                raise PresplitTokenizationError(
+                                    f"rank {rank} item {key} shares its sealed predecessor inode"
+                                )
+                    reused_items.add(key)
+                elif predecessor_rows is not None:
+                    raise PresplitTokenizationError(
+                        f"rank {rank} item {key} has predecessor artifacts but was rebuilt"
+                    )
                 item_prefixes = {str(row["prefix"]) for row in rows}
                 if len(item_prefixes) != len(rows) or seen_prefixes.intersection(item_prefixes):
                     raise PresplitTokenizationError(
@@ -881,13 +1310,39 @@ def merge_tokenization_results(
                 }
             )
 
-        languages = list(summary["languages"])
+        tiers = summary["tiers"]
+        maximum_tier = str(summary["maximum_tier"])
+        languages = list(tiers[maximum_tier]["languages"])
+        if set(languages) != set(summary["languages"]):
+            raise PresplitTokenizationError(
+                "maximum-tier language membership differs from the physical tokenization pool"
+            )
         expected_items = {(language, split) for language in languages for split in _SPLITS}
         if seen_items != expected_items:
             raise PresplitTokenizationError(
                 f"tokenization result coverage mismatch: missing={sorted(expected_items - seen_items)}, "
                 f"unexpected={sorted(seen_items - expected_items)}"
             )
+        reuse_summary = {
+            "enabled": reuse_lineage is not None,
+            "predecessor": reuse_lineage,
+            "materialization": "verified_content_copy_distinct_inode",
+            "sealed_predecessor_inode_mutation": False,
+            "reused_item_count": len(reused_items),
+            "rebuilt_item_count": len(seen_items - reused_items),
+            "reused_items_by_split": {
+                split: sorted(language for language, item_split in reused_items if item_split == split)
+                for split in _SPLITS
+            },
+            "rebuilt_items_by_split": {
+                split: sorted(
+                    language
+                    for language, item_split in seen_items - reused_items
+                    if item_split == split
+                )
+                for split in _SPLITS
+            },
+        }
         core = summary["core_lineage"]
         common = {
             "schema": MANIFEST_SCHEMA,
@@ -903,6 +1358,7 @@ def merge_tokenization_results(
                 "tokenization_plan_payload_sha256": summary["plan_payload_sha256"],
                 "tokenization_core_lineage_sha256": summary["core_lineage_sha256"],
             },
+            "incremental_tokenization": reuse_summary,
         }
         validation = _split_payload(
             languages=languages,
@@ -928,7 +1384,6 @@ def merge_tokenization_results(
         _write_json(validation_path, validation_manifest)
 
         tier_artifacts: dict[str, dict[str, Any]] = {}
-        tiers = summary["tiers"]
         for tier_name in sorted(tiers, key=_tier_sort_key):
             tier = tiers[tier_name]
             tier_languages = list(tier["languages"])
@@ -967,7 +1422,6 @@ def merge_tokenization_results(
                 "train_prefix_count": len(train["prefixes"]),
             }
 
-        maximum_tier = str(summary["maximum_tier"])
         maximum_path = staging / tier_artifacts[maximum_tier]["path"]
         shutil.copyfile(maximum_path, staging / "megatron_data_manifest.json")
         shutil.copyfile(maximum_path, staging / "dataset_info.json")
@@ -985,6 +1439,7 @@ def merge_tokenization_results(
                 "payload_sha256": validation_manifest["manifest_payload_sha256"],
             },
             "rank_results": result_files,
+            "incremental_tokenization": reuse_summary,
             "exact_counts": {
                 split: {
                     "documents_per_language": documents[split],
@@ -1026,6 +1481,7 @@ def _parser() -> argparse.ArgumentParser:
     plan.add_argument("--tokenizer-model", required=True)
     plan.add_argument("--plan-dir", required=True)
     plan.add_argument("--array-ranks", required=True, type=int)
+    plan.add_argument("--verification-workers", type=int, default=1)
     plan.add_argument("--force", action="store_true")
 
     worker = subparsers.add_parser("worker", help="tokenize one array rank")
@@ -1040,6 +1496,8 @@ def _parser() -> argparse.ArgumentParser:
     worker.add_argument("--log-interval", type=int, default=1000)
     worker.add_argument("--force", action="store_true")
     worker.add_argument("--keep-work-dir", action="store_true")
+    worker.add_argument("--reuse-tokenized-root")
+    worker.add_argument("--reuse-corpus-manifest")
 
     merge = subparsers.add_parser("merge", help="verify ranks and write nested-K manifests")
     merge.add_argument("--plan-dir", required=True)
@@ -1057,6 +1515,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             tokenizer_model_path=Path(args.tokenizer_model),
             plan_dir=Path(args.plan_dir),
             array_ranks=int(args.array_ranks),
+            verification_workers=int(args.verification_workers),
             force=bool(args.force),
         )
         print(
@@ -1079,6 +1538,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             log_interval=int(args.log_interval),
             force=bool(args.force),
             keep_work_dir=bool(args.keep_work_dir),
+            reuse_tokenized_root=(
+                Path(args.reuse_tokenized_root) if args.reuse_tokenized_root else None
+            ),
+            reuse_corpus_manifest_path=(
+                Path(args.reuse_corpus_manifest) if args.reuse_corpus_manifest else None
+            ),
         )
         print(
             f"[OK] presplit tokenization rank={rank} items={len(result['items'])} "

@@ -15,6 +15,8 @@ from multilingual_megatron.pipeline.stages.audit.fineweb_v2_release import (
     _audit_embedded_paths,
     _audit_materialized_inventory_selection,
     _audit_sampling_plan,
+    _sealed_stat,
+    _verify_predecessor_seal_stats,
     _verify_prefix,
 )
 from multilingual_megatron.pipeline.stages.sampling.fineweb_v2_policy import (
@@ -1214,6 +1216,44 @@ class FineWebV2ReleaseAuditTest(unittest.TestCase):
                     {"artifact": {"input_path": str(other)}},
                     release_root=root,
                 )
+            self.assertEqual(
+                _audit_embedded_paths(
+                    {"artifact": {"provenance_path": str(other)}},
+                    release_root=root,
+                    allowed_predecessor_root=root.parent / "h100_ab_v3",
+                ),
+                1,
+            )
+            with self.assertRaisesRegex(ReleaseAuditError, "another pipeline release"):
+                _audit_embedded_paths(
+                    {"artifact": {"input_path": str(other)}},
+                    release_root=root,
+                    allowed_predecessor_root=root.parent / "h100_ab_v3",
+                )
+
+    def test_predecessor_seal_rejects_inode_metadata_drift(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "predecessor"
+            artifact = root / "corpus" / "tokenized" / "fixture.bin"
+            artifact.parent.mkdir(parents=True)
+            artifact.write_bytes(b"immutable")
+            artifact.chmod(0o444)
+            seal = {
+                "files": {
+                    "corpus/tokenized/fixture.bin": {
+                        "stat": _sealed_stat(artifact),
+                        "sha256": sha256_file(artifact),
+                        "rehash_on_verify": False,
+                    }
+                },
+                "directories": {
+                    "corpus/tokenized": {"stat": _sealed_stat(artifact.parent)}
+                },
+            }
+            _verify_predecessor_seal_stats(seal, predecessor_root=root)
+            artifact.chmod(0o400)
+            with self.assertRaisesRegex(ReleaseAuditError, "stat drift"):
+                _verify_predecessor_seal_stats(seal, predecessor_root=root)
 
 
 if __name__ == "__main__":
