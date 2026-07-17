@@ -2258,10 +2258,13 @@ def _audit_corpus_release(
         # Rebuild split membership independently from the finalized JSONL files.
         # SQLite keeps the proof exact without retaining millions of document IDs
         # in RAM.  Its primary key rejects duplicates within a split and any
-        # original ID that appears in both train and validation.
+        # original ID that appears in both train and validation.  Do not place
+        # this disposable index under ``corpus``: a prior passing audit seals
+        # that tree read-only, while a rerun must remain a pure read of it.
+        # ``TemporaryDirectory`` honours TMPDIR, which the Slurm recipe routes
+        # to scratch/node-local storage.
         with tempfile.TemporaryDirectory(
             prefix=f".fineweb-v2-split-audit-{language}-",
-            dir=release_dir.parent,
         ) as temporary_index_dir:
             original_id_index = _create_original_id_index(
                 Path(temporary_index_dir) / "original_ids.sqlite3"
