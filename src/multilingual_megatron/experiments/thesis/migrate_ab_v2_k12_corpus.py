@@ -838,12 +838,14 @@ def prepare_migration(
         "acquisition_array": f"0-{len(transition['acquisition_languages']) - 1}",
         "acquisition_language_order": transition["acquisition_languages"],
         "worker_interface": (
-            "bootstrap_fineweb_v2 --language-map ACQUISITION_MAP --sampling-plan "
-            "SUCCESSOR_PLAN --incremental-from PREDECESSOR_BOOTSTRAP --language-index"
+            "bootstrap_fineweb_v2 --language-map K200_IDENTITY_MAP "
+            "--language-selection-map ACQUISITION_MAP --sampling-plan SUCCESSOR_PLAN "
+            "--incremental-from PREDECESSOR_BOOTSTRAP --language-index"
         ),
         "merge_interface": (
-            "bootstrap_fineweb_v2 --language-map ACQUISITION_MAP --sampling-plan "
-            "SUCCESSOR_PLAN --incremental-from PREDECESSOR_BOOTSTRAP --merge-summary"
+            "bootstrap_fineweb_v2 --language-map K200_IDENTITY_MAP "
+            "--language-selection-map ACQUISITION_MAP --sampling-plan SUCCESSOR_PLAN "
+            "--incremental-from PREDECESSOR_BOOTSTRAP --merge-summary"
         ),
         "required_result": "exactly-nine-language hash-valid bootstrap manifest",
     }

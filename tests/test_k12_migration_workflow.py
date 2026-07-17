@@ -464,6 +464,10 @@ class K12MigrationWorkflowTests(unittest.TestCase):
             for command in commands:
                 self.assertEqual(
                     command[command.index("--language-map") + 1],
+                    str(workflow._language_map(200)),
+                )
+                self.assertEqual(
+                    command[command.index("--language-selection-map") + 1],
                     str(workflow._paths_from_manifest(fixture.manifest).acquisition_map),
                 )
                 self.assertEqual(

@@ -513,6 +513,69 @@ class FineWebV2BootstrapTest(unittest.TestCase):
             self.assertEqual(kwargs["rehydration_weights_path"], weights)
             self.assertEqual(kwargs["source_inventory_path"], inventory)
 
+    def test_language_selection_map_must_be_a_subset_of_identity_map(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            _, _, language_map = self._fixture_config(root)
+            selection_map = root / "selection-map.json"
+            _write_json(
+                selection_map,
+                {
+                    "schema_version": 2,
+                    "language_set_id": "invalid-selection",
+                    "0": {"languages": ["hau_Latn"]},
+                },
+            )
+            with self.assertRaisesRegex(ValueError, "not a subset"):
+                bootstrap._load_language_selection(
+                    language_map_path=language_map,
+                    language_selection_map_path=selection_map,
+                )
+
+    def test_language_index_uses_selection_order_but_preserves_identity_map(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            lock, weights, language_map = self._fixture_config(
+                root, languages=("eng_Latn", "deu_Latn")
+            )
+            selection_map = root / "selection-map.json"
+            _write_json(
+                selection_map,
+                {
+                    "schema_version": 2,
+                    "language_set_id": "ordered-selection",
+                    "0": {"languages": ["deu_Latn", "eng_Latn"]},
+                },
+            )
+            argv = [
+                "bootstrap_fineweb_v2",
+                "--source-lock",
+                str(lock),
+                "--rehydration-weights",
+                str(weights),
+                "--language-map",
+                str(language_map),
+                "--language-selection-map",
+                str(selection_map),
+                "--output-dir",
+                str(root / "output"),
+                "--language-index",
+                "0",
+            ]
+            with (
+                patch.object(sys, "argv", argv),
+                patch.object(
+                    bootstrap,
+                    "bootstrap_language",
+                    return_value={"report_payload_sha256": "a" * 64},
+                ) as worker,
+            ):
+                self.assertEqual(bootstrap.main(), 0)
+            kwargs = worker.call_args.kwargs
+            self.assertEqual(kwargs["language"], "deu_Latn")
+            self.assertEqual(kwargs["language_map_path"], language_map)
+            self.assertEqual(kwargs["language_selection_map_path"], selection_map)
+
     def test_exact_language_thresholds_are_applied_after_split(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -1049,6 +1112,163 @@ class FineWebV2BootstrapTest(unittest.TestCase):
                 retained["run_config"]["settings"]["target_unique_documents"],
                 20,
             )
+            self.assertNotIn(
+                "language_selection_map_sha256", retained["run_config"]
+            )
+
+    def test_incremental_selection_keeps_identity_map_hash_and_binds_selector(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            lock, weights, language_map = self._fixture_config(
+                root,
+                languages=("deu_Latn", "fra_Latn"),
+                thresholds={
+                    "deu_Latn": {"1": 1},
+                    "fra_Latn": {"1": 1},
+                },
+            )
+            selection_map = root / "selection-map.json"
+            _write_json(
+                selection_map,
+                {
+                    "schema_version": 2,
+                    "language_set_id": "incremental-selection",
+                    "0": {"languages": ["deu_Latn"]},
+                },
+            )
+            self._write_parquet(
+                root,
+                "deu_Latn",
+                [
+                    {
+                        "id": f"doc-{index}",
+                        "text": f"incremental selected document {index}",
+                        "url": "",
+                        "minhash_cluster_size": 1,
+                    }
+                    for index in range(50)
+                ],
+            )
+            predecessor_root = root / "bootstrap-v1"
+            bootstrap_language(
+                language="deu_Latn",
+                source_lock_path=lock,
+                rehydration_weights_path=weights,
+                language_map_path=language_map,
+                output_root=predecessor_root,
+                settings=self._small_settings(documents=20),
+                local_input_path=root / "input",
+            )
+
+            successor_root = root / "bootstrap-v2"
+            report = bootstrap_language(
+                language="deu_Latn",
+                source_lock_path=lock,
+                rehydration_weights_path=weights,
+                language_map_path=language_map,
+                language_selection_map_path=selection_map,
+                output_root=successor_root,
+                settings=self._small_settings(documents=40),
+                local_input_path=root / "input",
+                incremental_from_root=predecessor_root,
+            )
+            self.assertEqual(
+                report["run_config"]["language_map_sha256"], _sha256(language_map)
+            )
+            self.assertEqual(
+                report["run_config"]["language_selection_map_sha256"],
+                _sha256(selection_map),
+            )
+            with self.assertRaisesRegex(
+                RuntimeError, "language_selection_map_sha256"
+            ):
+                bootstrap.merge_bootstrap_release(
+                    source_lock_path=lock,
+                    rehydration_weights_path=weights,
+                    language_map_path=language_map,
+                    output_root=successor_root,
+                    source_inventory_path=(
+                        weights.parent / "fineweb2-language-distribution.csv"
+                    ),
+                    incremental_from_root=predecessor_root,
+                )
+            summary = bootstrap.merge_bootstrap_release(
+                source_lock_path=lock,
+                rehydration_weights_path=weights,
+                language_map_path=language_map,
+                language_selection_map_path=selection_map,
+                output_root=successor_root,
+                source_inventory_path=(
+                    weights.parent / "fineweb2-language-distribution.csv"
+                ),
+                incremental_from_root=predecessor_root,
+            )
+            self.assertEqual(summary["languages"], ["deu_Latn"])
+            manifest = json.loads(
+                (successor_root / "bootstrap_manifest.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(
+                manifest["provenance"]["language_map_sha256"], _sha256(language_map)
+            )
+            self.assertEqual(
+                manifest["provenance"]["language_selection_map_sha256"],
+                _sha256(selection_map),
+            )
+
+    def test_incremental_still_rejects_selector_used_as_identity_map(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            lock, weights, language_map = self._fixture_config(
+                root,
+                languages=("deu_Latn", "fra_Latn"),
+                thresholds={
+                    "deu_Latn": {"1": 1},
+                    "fra_Latn": {"1": 1},
+                },
+            )
+            subset_identity = root / "subset-identity.json"
+            _write_json(
+                subset_identity,
+                {
+                    "schema_version": 2,
+                    "language_set_id": "wrong-identity",
+                    "0": {"languages": ["deu_Latn"]},
+                },
+            )
+            self._write_parquet(
+                root,
+                "deu_Latn",
+                [
+                    {
+                        "id": f"doc-{index}",
+                        "text": f"identity mismatch document {index}",
+                        "url": "",
+                        "minhash_cluster_size": 1,
+                    }
+                    for index in range(30)
+                ],
+            )
+            predecessor_root = root / "bootstrap-v1"
+            bootstrap_language(
+                language="deu_Latn",
+                source_lock_path=lock,
+                rehydration_weights_path=weights,
+                language_map_path=language_map,
+                output_root=predecessor_root,
+                settings=self._small_settings(documents=20),
+                local_input_path=root / "input",
+            )
+            with self.assertRaisesRegex(RuntimeError, "language_map_sha256"):
+                bootstrap_language(
+                    language="deu_Latn",
+                    source_lock_path=lock,
+                    rehydration_weights_path=weights,
+                    language_map_path=subset_identity,
+                    output_root=root / "bootstrap-v2",
+                    settings=self._small_settings(documents=25),
+                    local_input_path=root / "input",
+                    incremental_from_root=predecessor_root,
+                )
 
     def test_array_tasks_only_write_language_dirs_then_merge_once(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -1113,6 +1333,12 @@ class FineWebV2BootstrapTest(unittest.TestCase):
                 self.assertEqual(bootstrap.main(), 0)
             self.assertTrue((output / "bootstrap_summary.json").is_file())
             self.assertTrue((output / "bootstrap_manifest.json").is_file())
+            manifest = json.loads(
+                (output / "bootstrap_manifest.json").read_text(encoding="utf-8")
+            )
+            self.assertNotIn(
+                "language_selection_map_sha256", manifest["provenance"]
+            )
 
     def test_bootstrap_manifest_is_consumed_by_finalizer_end_to_end(self) -> None:
         try:

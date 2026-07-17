@@ -35,7 +35,7 @@ DEFAULT_SPEC = Path("configs/scaling_law/multilingual_moe_ab_v2/study_spec.json"
 DEFAULT_RUNTIME = Path(
     "configs/scaling_law/multilingual_moe_ab_v2/workflow_runtime.json"
 )
-DEFAULT_OUTPUT = Path("outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt2")
+DEFAULT_OUTPUT = Path("outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3")
 MANIFEST_NAME = "launch_manifest.json"
 STATE_NAME = "workflow_state.json"
 GPU_ESTIMATE_NAME = "gpu_hour_estimate.json"

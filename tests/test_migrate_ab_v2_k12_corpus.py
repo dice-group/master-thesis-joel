@@ -760,6 +760,14 @@ class MigrateABV2K12CorpusTest(unittest.TestCase):
                 (output / "migration-plan.json").read_text(encoding="utf-8")
             )
             self.assertEqual(prepared["execution_contract"]["acquisition_array"], "0-8")
+            self.assertIn(
+                "--language-selection-map ACQUISITION_MAP",
+                prepared["execution_contract"]["worker_interface"],
+            )
+            self.assertIn(
+                "--language-map K200_IDENTITY_MAP",
+                prepared["execution_contract"]["merge_interface"],
+            )
 
     def test_end_to_end_merge_is_immutable_and_uses_correct_sources(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

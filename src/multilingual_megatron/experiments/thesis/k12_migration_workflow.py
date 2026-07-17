@@ -38,7 +38,7 @@ DEFAULT_RUNTIME = Path(
     "configs/scaling_law/multilingual_moe_ab_v2/workflow_runtime.json"
 )
 DEFAULT_PREDECESSOR = Path("outputs/pipeline_runs/h100_ab_v2_attempt7")
-DEFAULT_OUTPUT = Path("outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt2")
+DEFAULT_OUTPUT = Path("outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3")
 WORKFLOW_ID = "multilingual_moe_ab_v2_k12_migration"
 SCHEMA_VERSION = 1
 MANIFEST_NAME = "launch_manifest.json"
@@ -1013,10 +1013,22 @@ def _verify_completion_artifact(
         if payload.get("status") != "complete":
             raise K12MigrationWorkflowError(f"{action} migration receipt is incomplete")
     elif action == "acquisition_preflight":
-        if payload.get("languages") != list(ACQUISITION_LANGUAGES):
+        if (
+            payload.get("languages") != list(ACQUISITION_LANGUAGES)
+            or payload.get("language_map_sha256") != sha256_file(_language_map(200))
+            or payload.get("language_selection_map_sha256")
+            != sha256_file(_paths_from_manifest(manifest).acquisition_map)
+        ):
             raise K12MigrationWorkflowError("acquisition preflight coverage changed")
     elif action == "acquisition_merge":
-        if set(payload.get("languages", {})) != set(ACQUISITION_LANGUAGES):
+        provenance = payload.get("provenance")
+        if (
+            set(payload.get("languages", {})) != set(ACQUISITION_LANGUAGES)
+            or not isinstance(provenance, dict)
+            or provenance.get("language_map_sha256") != sha256_file(_language_map(200))
+            or provenance.get("language_selection_map_sha256")
+            != sha256_file(_paths_from_manifest(manifest).acquisition_map)
+        ):
             raise K12MigrationWorkflowError("incremental bootstrap coverage changed")
     elif action == "finalizer_worker":
         if payload.get("status") != "complete" or int(payload.get("rank", -1)) != task:
@@ -1233,6 +1245,8 @@ def _bootstrap_args(manifest: Mapping[str, Any]) -> list[str]:
         "--source-inventory",
         str(paths.corpus / "source_lock" / "fineweb2-language-distribution.csv"),
         "--language-map",
+        str(_language_map(200)),
+        "--language-selection-map",
         str(paths.acquisition_map),
         "--output-dir",
         str(paths.incremental_bootstrap),

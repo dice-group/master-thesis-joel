@@ -545,6 +545,26 @@ def _load_languages(language_map_path: Path) -> tuple[str, ...]:
     return tuple(languages)
 
 
+def _load_language_selection(
+    *,
+    language_map_path: Path,
+    language_selection_map_path: Path | None,
+) -> tuple[str, ...]:
+    """Resolve an optional execution subset without changing corpus identity."""
+
+    identity_languages = _load_languages(language_map_path)
+    if language_selection_map_path is None:
+        return identity_languages
+    selected_languages = _load_languages(language_selection_map_path)
+    missing = sorted(set(selected_languages) - set(identity_languages))
+    if missing:
+        raise ValueError(
+            "Language selection map is not a subset of the identity language map: "
+            + ", ".join(missing)
+        )
+    return selected_languages
+
+
 def _source_identity(source_lock: Mapping[str, Any], language: str) -> SourceIdentity:
     is_english = language == "eng_Latn"
     source_key = "english_corpus" if is_english else "non_english_corpus"
@@ -1204,6 +1224,7 @@ def bootstrap_language(
     production_target: Mapping[str, Any] | None = None,
     tokenizer_sentence_acquisition_target: Mapping[str, Any] | None = None,
     incremental_from_root: Path | None = None,
+    language_selection_map_path: Path | None = None,
 ) -> dict[str, Any]:
     """Create or hash-verify one language bootstrap."""
 
@@ -1212,9 +1233,17 @@ def bootstrap_language(
     source_lock_path = source_lock_path.resolve()
     rehydration_weights_path = rehydration_weights_path.resolve()
     language_map_path = language_map_path.resolve()
+    resolved_selection_map = (
+        language_selection_map_path.resolve()
+        if language_selection_map_path is not None
+        else None
+    )
     output_root = output_root.resolve()
 
-    languages = _load_languages(language_map_path)
+    languages = _load_language_selection(
+        language_map_path=language_map_path,
+        language_selection_map_path=resolved_selection_map,
+    )
     if language not in languages:
         raise ValueError(f"Language {language!r} is not present in {language_map_path}")
     source_lock = _load_object(source_lock_path)
@@ -1346,6 +1375,11 @@ def bootstrap_language(
         "rehydration_policy_source": rehydration_policy_source,
         "rehydration_thresholds_sha256": canonical_json_sha256(thresholds),
         "language_map_sha256": sha256_file(language_map_path),
+        **(
+            {"language_selection_map_sha256": sha256_file(resolved_selection_map)}
+            if resolved_selection_map is not None
+            else {}
+        ),
         "source_inventory_sha256": source_inventory_sha256,
         "paths_manifest_sha256": str(paths_manifest["manifest_sha256"]),
         "settings": settings_payload,
@@ -1866,6 +1900,7 @@ def preflight_paths(
     output_root: Path,
     seed: int,
     selected_languages: Sequence[str] | None = None,
+    language_selection_map_path: Path | None = None,
     local_input_path: Path | None = None,
 ) -> dict[str, Any]:
     """Freeze ordered path manifests without opening any Parquet data."""
@@ -1875,8 +1910,24 @@ def preflight_paths(
     output_root = output_root.resolve()
     source_lock = _load_object(source_lock_path)
     map_languages = _load_languages(language_map_path)
-    languages = tuple(selected_languages) if selected_languages is not None else map_languages
-    if not languages or not set(languages).issubset(map_languages):
+    selection_languages = _load_language_selection(
+        language_map_path=language_map_path,
+        language_selection_map_path=(
+            language_selection_map_path.resolve()
+            if language_selection_map_path is not None
+            else None
+        ),
+    )
+    languages = (
+        tuple(selected_languages)
+        if selected_languages is not None
+        else selection_languages
+    )
+    if (
+        not languages
+        or not set(languages).issubset(map_languages)
+        or not set(languages).issubset(selection_languages)
+    ):
         raise ValueError("Preflight languages must be a non-empty subset of the language map")
     resolved_local_input = local_input_path.resolve() if local_input_path is not None else None
     rehydration_coverage = _preflight_rehydration_coverage(
@@ -1936,6 +1987,15 @@ def preflight_paths(
         ],
         "rehydration_coverage": rehydration_coverage,
         "language_map_sha256": sha256_file(language_map_path),
+        **(
+            {
+                "language_selection_map_sha256": sha256_file(
+                    language_selection_map_path.resolve()
+                )
+            }
+            if language_selection_map_path is not None
+            else {}
+        ),
         "seed": int(seed),
         "languages": list(languages),
         "paths_manifest_sha256": manifests,
@@ -1953,6 +2013,7 @@ def merge_bootstrap_release(
     language_map_path: Path,
     output_root: Path,
     selected_languages: Sequence[str] | None = None,
+    language_selection_map_path: Path | None = None,
     source_inventory_path: Path | None = None,
     sampling_plan_path: Path | None = None,
     tokenizer_acquisition_plan_path: Path | None = None,
@@ -1965,8 +2026,25 @@ def merge_bootstrap_release(
     language_map_path = language_map_path.resolve()
     output_root = output_root.resolve()
     map_languages = _load_languages(language_map_path)
-    languages = tuple(selected_languages) if selected_languages is not None else map_languages
-    if not languages or not set(languages).issubset(map_languages):
+    resolved_selection_map = (
+        language_selection_map_path.resolve()
+        if language_selection_map_path is not None
+        else None
+    )
+    selection_languages = _load_language_selection(
+        language_map_path=language_map_path,
+        language_selection_map_path=resolved_selection_map,
+    )
+    languages = (
+        tuple(selected_languages)
+        if selected_languages is not None
+        else selection_languages
+    )
+    if (
+        not languages
+        or not set(languages).issubset(map_languages)
+        or not set(languages).issubset(selection_languages)
+    ):
         raise ValueError("Merge languages must be a non-empty subset of the language map")
 
     expected_source_lock_hash = sha256_file(source_lock_path)
@@ -1998,6 +2076,13 @@ def merge_bootstrap_release(
             "source_lock_sha256": expected_source_lock_hash,
             "rehydration_weights_sha256": expected_weights_hash,
             "language_map_sha256": expected_language_map_hash,
+            # Legacy reports omit this key, which is equivalent to no selector.
+            # Reports created with a selector must never be merged without it.
+            "language_selection_map_sha256": (
+                sha256_file(resolved_selection_map)
+                if resolved_selection_map is not None
+                else None
+            ),
             "source_inventory_sha256": inventory_hash,
         }
         drift = [key for key, value in expected.items() if config.get(key) != value]
@@ -2138,6 +2223,15 @@ def merge_bootstrap_release(
             "source_lock_sha256": expected_source_lock_hash,
             "rehydration_weights_sha256": expected_weights_hash,
             "language_map_sha256": expected_language_map_hash,
+            **(
+                {
+                    "language_selection_map_sha256": sha256_file(
+                        resolved_selection_map
+                    )
+                }
+                if resolved_selection_map is not None
+                else {}
+            ),
             "sampling_plan_file_sha256": (
                 sha256_file(sampling_plan_path) if sampling_plan_path is not None else None
             ),
@@ -2239,8 +2333,16 @@ def bootstrap_release(
     tokenizer_acquisition_plan_path: Path | None = None,
     production_safety_margin: float = 1.10,
     incremental_from_root: Path | None = None,
+    language_selection_map_path: Path | None = None,
 ) -> dict[str, Any]:
-    languages = _load_languages(language_map_path.resolve())
+    languages = _load_language_selection(
+        language_map_path=language_map_path.resolve(),
+        language_selection_map_path=(
+            language_selection_map_path.resolve()
+            if language_selection_map_path is not None
+            else None
+        ),
+    )
     if selected_language == "all":
         selected = languages
     elif selected_language in languages:
@@ -2305,6 +2407,7 @@ def bootstrap_release(
             production_target=production_target,
             tokenizer_sentence_acquisition_target=tokenizer_target,
             incremental_from_root=incremental_from_root,
+            language_selection_map_path=language_selection_map_path,
         )
     return merge_bootstrap_release(
         source_lock_path=source_lock_path,
@@ -2316,6 +2419,7 @@ def bootstrap_release(
         sampling_plan_path=sampling_plan_path,
         tokenizer_acquisition_plan_path=tokenizer_acquisition_plan_path,
         incremental_from_root=incremental_from_root,
+        language_selection_map_path=language_selection_map_path,
     )
 
 
@@ -2331,6 +2435,14 @@ def main() -> int:
         ),
     )
     parser.add_argument("--language-map", required=True)
+    parser.add_argument(
+        "--language-selection-map",
+        help=(
+            "Optional versioned-v2 execution subset of --language-map. It controls "
+            "preflight, array-index, and merge coverage without changing the immutable "
+            "corpus language-map identity."
+        ),
+    )
     parser.add_argument("--output-dir", required=True)
     parser.add_argument(
         "--language",
@@ -2427,6 +2539,9 @@ def main() -> int:
         Path(args.source_inventory) if args.source_inventory else None
     )
     language_map_path = Path(args.language_map)
+    language_selection_map_path = (
+        Path(args.language_selection_map) if args.language_selection_map else None
+    )
     output_root = Path(args.output_dir)
     sampling_plan_path = Path(args.sampling_plan) if args.sampling_plan else None
     tokenizer_acquisition_plan_path = (
@@ -2443,7 +2558,14 @@ def main() -> int:
             parser.error(
                 "--metadata-preflight is mutually exclusive with merge/array-task modes"
             )
-        map_languages = _load_languages(language_map_path.resolve())
+        map_languages = _load_language_selection(
+            language_map_path=language_map_path.resolve(),
+            language_selection_map_path=(
+                language_selection_map_path.resolve()
+                if language_selection_map_path is not None
+                else None
+            ),
+        )
         preflight_languages = (
             map_languages if args.language == "all" else (str(args.language),)
         )
@@ -2485,6 +2607,7 @@ def main() -> int:
             output_root=output_root,
             seed=args.seed,
             selected_languages=preflight_languages,
+            language_selection_map_path=language_selection_map_path,
             local_input_path=Path(args.input_path) if args.input_path else None,
         )
         print(json.dumps(summary, indent=2, sort_keys=True))
@@ -2493,7 +2616,14 @@ def main() -> int:
     if args.merge_summary:
         if args.language_index is not None:
             parser.error("--merge-summary and --language-index are mutually exclusive")
-        map_languages = _load_languages(language_map_path.resolve())
+        map_languages = _load_language_selection(
+            language_map_path=language_map_path.resolve(),
+            language_selection_map_path=(
+                language_selection_map_path.resolve()
+                if language_selection_map_path is not None
+                else None
+            ),
+        )
         merge_languages = (
             map_languages if args.language == "all" else (str(args.language),)
         )
@@ -2503,6 +2633,7 @@ def main() -> int:
             language_map_path=language_map_path,
             output_root=output_root,
             selected_languages=merge_languages,
+            language_selection_map_path=language_selection_map_path,
             source_inventory_path=source_inventory_path,
             sampling_plan_path=sampling_plan_path,
             tokenizer_acquisition_plan_path=tokenizer_acquisition_plan_path,
@@ -2522,7 +2653,14 @@ def main() -> int:
                     "negative/default --language-index requires SLURM_ARRAY_TASK_ID"
                 )
             index = int(raw_array_index)
-        map_languages = _load_languages(language_map_path.resolve())
+        map_languages = _load_language_selection(
+            language_map_path=language_map_path.resolve(),
+            language_selection_map_path=(
+                language_selection_map_path.resolve()
+                if language_selection_map_path is not None
+                else None
+            ),
+        )
         if not 0 <= index < len(map_languages):
             parser.error(
                 f"language index {index} is outside [0, {len(map_languages) - 1}]"
@@ -2571,6 +2709,7 @@ def main() -> int:
             production_target=production_target,
             tokenizer_sentence_acquisition_target=tokenizer_target,
             incremental_from_root=incremental_root,
+            language_selection_map_path=language_selection_map_path,
         )
         print(
             json.dumps(
@@ -2598,6 +2737,7 @@ def main() -> int:
         tokenizer_acquisition_plan_path=tokenizer_acquisition_plan_path,
         production_safety_margin=args.production_safety_margin,
         incremental_from_root=incremental_root,
+        language_selection_map_path=language_selection_map_path,
     )
     print(json.dumps(summary, indent=2, sort_keys=True))
     return 0
