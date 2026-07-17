@@ -1812,7 +1812,13 @@ def _job_env(
     runtime: Mapping[str, Any],
 ) -> dict[str, str]:
     env = {
-        "PYTHONPATH": "src:.",
+        # The CPU reader smoke imports Megatron's real IndexedDataset class.
+        # Bridge training adds this path inside its runner, but the standalone
+        # smoke has to expose the vendored package before it starts Python.
+        "PYTHONPATH": (
+            f"{REPO_ROOT / 'external' / 'Megatron-Bridge' / '3rdparty' / 'Megatron-LM'}:"
+            "src:."
+        ),
         "PROOF_PIPELINE_REPO_ROOT": str(REPO_ROOT),
         "PROOF_PIPELINE_STRUCTURED_LOGS": "1",
         "PROOF_AB_V2_MANIFEST_SHA256": str(manifest["manifest_sha256"]),
@@ -1873,11 +1879,13 @@ def _archive_terminal_pre_gpu_attempt_for_replan(
     """Preserve a terminal pre-GPU failure before replacing its manifest.
 
     A manifest normally remains immutable once it has a submission state.  The
-    narrow recovery exception covers only the scalar CPU gates before the
-    workflow writes a new data seal or allocates a GPU.  A source-level repair
-    changes the manifest's frozen code hash, so preserve every diagnostic
-    artifact under ``superseded_pre_gpu_attempts`` and rerun those cheap gates
-    from the new manifest.  Every later stage remains immutable.
+    narrow recovery exception covers only the scalar CPU gates before any GPU
+    allocation.  A source-level repair changes the manifest's frozen code
+    hash, so preserve every diagnostic artifact under
+    ``superseded_pre_gpu_attempts`` and rerun those cheap gates from the new
+    manifest.  A passing sealed audit may be superseded only when its sole
+    dependent reader smoke has terminally failed; the corpus remains sealed
+    and no H100 job has been submitted.  Every later stage remains immutable.
     """
 
     state = _load_object(state_path)
@@ -1914,15 +1922,31 @@ def _archive_terminal_pre_gpu_attempt_for_replan(
         )
     receipts_dir = output_root / "control" / "receipts"
     receipt_paths = list(receipts_dir.glob("*.json")) if receipts_dir.exists() else []
-    if any(not path.name.startswith("storage_preflight") for path in receipt_paths):
+    receipt_names = {path.name for path in receipt_paths}
+    allowed_receipts = {"storage_preflight.json", "data_audit_gate.json"}
+    if not receipt_names <= allowed_receipts:
         raise WorkflowError(
-            "cannot force-replan after an audit/reader receipt exists; preserve the frozen workflow"
+            "cannot force-replan after an unexpected pre-GPU receipt exists; preserve the frozen workflow"
         )
-    if (output_root / "control" / DATA_ARTIFACT_SEAL_NAME).exists():
-        raise WorkflowError(
-            "cannot force-replan after a data artifact seal exists; preserve the frozen workflow"
+    seal_path = output_root / "control" / DATA_ARTIFACT_SEAL_NAME
+    sealed_reader_recovery = seal_path.exists() or "data_audit_gate.json" in receipt_names
+    if sealed_reader_recovery:
+        audit_state = _normalized_slurm_state(
+            observed_by_job.get("data_audit_gate", {}).get("state")
         )
-
+        reader_state = _normalized_slurm_state(
+            observed_by_job.get("data_megatron_reader_smoke", {}).get("state")
+        )
+        if (
+            not seal_path.is_file()
+            or "data_audit_gate.json" not in receipt_names
+            or audit_state != "COMPLETED"
+            or reader_state not in RETRYABLE_TERMINAL_STATES
+        ):
+            raise WorkflowError(
+                "cannot force-replan a sealed corpus unless a completed audit and "
+                "its failed reader smoke are the only terminal pre-GPU evidence"
+            )
     archive = (
         output_root
         / "control"
@@ -1937,6 +1961,7 @@ def _archive_terminal_pre_gpu_attempt_for_replan(
         (output_root / "control" / "storage_preflight.json", archive / "storage_preflight.json"),
         (output_root / "control" / "data_audit.json", archive / "data_audit.json"),
         (output_root / "control" / "megatron_data_smoke.json", archive / "megatron_data_smoke.json"),
+        (seal_path, archive / DATA_ARTIFACT_SEAL_NAME),
         (receipts_dir, archive / "receipts"),
         (output_root / "control" / "sbatch", archive / "sbatch"),
         (output_root / "control" / "submitted_sbatch", archive / "submitted_sbatch"),
@@ -1954,7 +1979,11 @@ def _archive_terminal_pre_gpu_attempt_for_replan(
         archive / "supersession.json",
         {
             "schema_version": 1,
-            "reason": "terminal_pre_gpu_data_gate_failure_before_data_seal",
+            "reason": (
+                "terminal_reader_smoke_failure_after_sealed_audit_before_any_gpu"
+                if sealed_reader_recovery
+                else "terminal_pre_gpu_data_gate_failure_before_data_seal"
+            ),
             "prior_manifest_sha256": state.get("manifest_sha256"),
             "pre_gpu_jobs": {
                 job_id: {

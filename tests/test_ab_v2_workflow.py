@@ -17,6 +17,7 @@ from multilingual_megatron.experiments.thesis.ab_v2_workflow import (
     _branch_parent_for_horizon,
     _direct_command,
     _fixed_peak_learning_rate,
+    _job_env,
     _guard_sealed_corpus_retry,
     _measured_sentinel_projection,
     _metric_from_eval,
@@ -142,6 +143,56 @@ class AbV2WorkflowTest(unittest.TestCase):
             self.assertFalse(manifest_path.exists())
             self.assertFalse(state_path.exists())
 
+    def test_sealed_reader_failure_replan_preserves_audit_and_seal(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "ab_v2"
+            control = root / "control"
+            manifest_path = control / "launch_manifest.json"
+            state_path = control / "workflow_state.json"
+            receipts = control / "receipts"
+            receipts.mkdir(parents=True)
+            manifest_path.write_text('{"manifest_sha256":"old"}\n', encoding="utf-8")
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "manifest_sha256": "old",
+                        "jobs": {
+                            "storage_preflight": {"slurm_job_id": "111"},
+                            "data_audit_gate": {"slurm_job_id": "222"},
+                            "data_megatron_reader_smoke": {"slurm_job_id": "333"},
+                        },
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            (receipts / "storage_preflight.json").write_text("{}\n", encoding="utf-8")
+            (receipts / "data_audit_gate.json").write_text("{}\n", encoding="utf-8")
+            (control / "data_audit.json").write_text("{}\n", encoding="utf-8")
+            (control / "data_artifact_seal.json").write_text("{}\n", encoding="utf-8")
+            with patch(
+                "multilingual_megatron.experiments.thesis.ab_v2_workflow._query_states",
+                return_value={
+                    "111": {"state": "COMPLETED", "exit_code": "0:0"},
+                    "222": {"state": "COMPLETED", "exit_code": "0:0"},
+                    "333": {"state": "FAILED", "exit_code": "2:0"},
+                },
+            ):
+                archive = _archive_terminal_pre_gpu_attempt_for_replan(
+                    output_root=root,
+                    manifest_path=manifest_path,
+                    state_path=state_path,
+                )
+            self.assertTrue((archive / "data_audit.json").is_file())
+            self.assertTrue((archive / "data_artifact_seal.json").is_file())
+            self.assertTrue((archive / "receipts/data_audit_gate.json").is_file())
+            supersession = json.loads((archive / "supersession.json").read_text())
+            self.assertEqual(
+                supersession["reason"],
+                "terminal_reader_smoke_failure_after_sealed_audit_before_any_gpu",
+            )
+
     def test_fixed_peak_lr_is_spec_bound_and_job_explicit(self) -> None:
         spec = json.loads((REPO_ROOT / DEFAULT_SPEC).read_text(encoding="utf-8"))
         self.assertEqual(_fixed_peak_learning_rate(spec), 2e-4)
@@ -156,6 +207,16 @@ class AbV2WorkflowTest(unittest.TestCase):
             _peak_lr_for_job(manifest, {"peak_lr": 3e-4})
         with self.assertRaisesRegex(Exception, "must declare"):
             _peak_lr_for_job(manifest, {})
+
+    def test_data_job_env_exposes_vendored_megatron_lm(self) -> None:
+        runtime = json.loads((REPO_ROOT / DEFAULT_RUNTIME).read_text(encoding="utf-8"))
+        env = _job_env(
+            {"manifest_sha256": "test"}, {"resource": "cpu"}, runtime
+        )
+        self.assertEqual(
+            env["PYTHONPATH"].split(":", 1)[0],
+            str(REPO_ROOT / "external/Megatron-Bridge/3rdparty/Megatron-LM"),
+        )
 
         with tempfile.TemporaryDirectory() as tmp:
             runtime = json.loads(
