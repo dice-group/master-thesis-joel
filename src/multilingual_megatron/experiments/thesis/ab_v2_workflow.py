@@ -3660,7 +3660,7 @@ def execute_job(manifest_path: Path, job_id: str) -> None:
     if job["resource"] == "h100":
         # Close the preflight-to-use window before any successful H100 receipt
         # can become dependency evidence for a downstream job.
-        _verify_data_artifact_seal(manifest, paths)
+        _verify_workflow_data(manifest, paths)
     output_hashes = _declared_output_hashes(job)
     output_hashes.update(_array_task_output_hashes(job, paths, task))
     _write_receipt(
