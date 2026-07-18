@@ -13,10 +13,12 @@ its evaluator omitted the training recipe's Transformer Engine fused
 cross-entropy setting. That changed the execution path and made the old
 `265k--301k` validation-throughput evidence inapplicable to production.
 
-Do not submit the full production graph yet. Re-measure the full validation
-cost using the corrected evaluator, select the fastest numerically equivalent
-evaluation microbatch, and then apply the `500` H100 GPU-hour gate to the
-combined training-plus-validation projection.
+The corrected configuration is ready for the staged production launch. A
+fresh workflow reuses—not recreates—the sealed K12 corpus. Its initial CPU
+gate verifies the source workflow manifest, audit, artifact seal, and immutable
+file identities; the real Megatron reader then opens every train and validation
+prefix. Production can only be released after a fresh sentinel projection stays
+at or below `500` H100 GPU-hours.
 
 The production performance recipe remains:
 
@@ -162,11 +164,23 @@ language, saving about `29` H100-hours over the frozen 20,328 language
 evaluations. Unit tests prove array and scalar paths produce identical metric
 artifacts; full-English H100 runs prove the end-to-end result.
 
-Using measured forward throughput, the measured evaluator setup/residual, the
-actual A/B job graph, and conservative synchronous-checkpoint/startup
-allowances, the production forecast is about `496` H100 GPU-hours. The runtime
-gate is therefore set to `500` H100 GPU-hours. This is a bound for the A/B-v2
-workflow only; it excludes already completed diagnostic optimization probes.
+The launch gate now uses the exact token counts from the sealed validation
+manifest rather than the loose `20M × language-count` cap. Its static forecast
+is `494.40` H100 GPU-hours:
+
+| Component | H100 GPU-hours |
+| --- | ---: |
+| Training forward work | 363.63 |
+| Synchronous checkpoints | 2.21 |
+| Training startup/control-plane allowance | 5.50 |
+| Validation forward work | 120.65 |
+| Validation setup + vectorized metric residual | 2.42 |
+| **Total** | **494.40** |
+
+The production runtime then repeats the estimate from fresh sentinel
+measurements with a 1% throughput safety margin. It fails closed if that total
+exceeds `500` H100 GPU-hours. This bound is for the A/B-v2 workflow only and
+excludes already completed diagnostic optimization probes.
 
 Sources: `outputs/pipeline_runs/h100_ab_v2_validation_te_mbs224_vectorized_20260718/`,
 `outputs/pipeline_runs/h100_ab_v2_validation_te_a_e32_mbs288_vectorized_20260718/`,

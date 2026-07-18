@@ -219,55 +219,69 @@ def _language_map(k: int) -> str:
 
 @dataclass(frozen=True, slots=True)
 class Paths:
+    """Workflow-owned outputs plus an optional immutable corpus source.
+
+    A production relaunch must never need to reconstruct an already audited
+    corpus merely because its training/evaluation implementation changed.  In
+    that case ``root`` remains the new workflow root (jobs, receipts, logs,
+    Triton caches), while every corpus read resolves below ``data_root``.
+    """
+
     root: Path
+
+    data_root: Path | None = None
+
+    @property
+    def corpus_root(self) -> Path:
+        return self.data_root if self.data_root is not None else self.root
 
     @property
     def source_lock(self) -> Path:
-        return self.root / "corpus" / "source_lock"
+        return self.corpus_root / "corpus" / "source_lock"
 
     @property
     def bootstrap(self) -> Path:
-        return self.root / "corpus" / "bootstrap"
+        return self.corpus_root / "corpus" / "bootstrap"
 
     @property
     def sentence_root(self) -> Path:
-        return self.root / "corpus" / "tokenizer_sentences"
+        return self.corpus_root / "corpus" / "tokenizer_sentences"
 
     @property
     def tokenizer_acquisition_plan(self) -> Path:
-        return self.root / "corpus" / "tokenizer_sentence_acquisition_plan.json"
+        return self.corpus_root / "corpus" / "tokenizer_sentence_acquisition_plan.json"
 
     @property
     def tokenizer_bootstrap(self) -> Path:
-        return self.root / "corpus" / "tokenizer_bootstrap"
+        return self.corpus_root / "corpus" / "tokenizer_bootstrap"
 
     @property
     def tokenizer(self) -> Path:
-        return self.root / "corpus" / "tokenizer" / "sp_unigram_64k"
+        return self.corpus_root / "corpus" / "tokenizer" / "sp_unigram_64k"
 
     @property
     def calibration(self) -> Path:
-        return self.root / "corpus" / "token_calibration.json"
+        return self.corpus_root / "corpus" / "token_calibration.json"
 
     @property
     def sampling_plan(self) -> Path:
-        return self.root / "corpus" / "sampling_plan_32b.json"
+        return self.corpus_root / "corpus" / "sampling_plan_32b.json"
 
     @property
     def production_bootstrap(self) -> Path:
-        return self.root / "corpus" / "production_bootstrap"
+        return self.corpus_root / "corpus" / "production_bootstrap"
 
     @property
     def release(self) -> Path:
-        return self.root / "corpus" / "release_32b"
+        return self.corpus_root / "corpus" / "release_32b"
 
     @property
     def tokenized(self) -> Path:
-        return self.root / "corpus" / "tokenized"
+        return self.corpus_root / "corpus" / "tokenized"
 
     @property
     def tokenization_work(self) -> Path:
-        return self.root / "corpus" / "tokenization_work"
+        return self.corpus_root / "corpus" / "tokenization_work"
 
     @property
     def jobs(self) -> Path:
@@ -276,6 +290,26 @@ class Paths:
     @property
     def control(self) -> Path:
         return self.root / "control"
+
+
+def _paths_for_manifest(manifest: Mapping[str, Any]) -> Paths:
+    """Resolve the immutable corpus source without moving workflow outputs."""
+
+    output_root = Path(str(manifest["output_root"])).resolve()
+    materialization = manifest.get("data_materialization")
+    if not isinstance(materialization, Mapping):
+        # Kept for narrow unit-level runner tests that construct only the
+        # fields needed to exercise receipt ordering.
+        return Paths(output_root)
+    if materialization.get("mode") != "reuse_sealed_k12":
+        return Paths(output_root)
+    sealed = materialization.get("sealed_corpus")
+    if not isinstance(sealed, Mapping) or not isinstance(sealed.get("root"), str):
+        raise WorkflowError("sealed-corpus reuse manifest lacks its source root")
+    source_root = Path(str(sealed["root"])).resolve()
+    if source_root == output_root:
+        raise WorkflowError("sealed corpus source must differ from the workflow root")
+    return Paths(output_root, data_root=source_root)
 
 
 def _contract_files(spec_path: Path, runtime_path: Path) -> tuple[Path, ...]:
@@ -466,17 +500,33 @@ def _data_jobs(
         resource="cpu",
         outputs=(paths.control / "storage_preflight.json",),
     )
-    if data.get("mode") == "adopt_k12_migration":
+    if data.get("mode") in {"adopt_k12_migration", "reuse_sealed_k12"}:
         audit = _add_job(
             jobs,
-            job_id="data_audit_gate",
+            job_id=(
+                "data_reuse_gate"
+                if data.get("mode") == "reuse_sealed_k12"
+                else "data_audit_gate"
+            ),
             stage="data",
-            action="data_audit",
+            action=(
+                "reuse_sealed_data_verify"
+                if data.get("mode") == "reuse_sealed_k12"
+                else "data_audit"
+            ),
             resource="cpu",
             dependencies=(storage,),
             outputs=(
-                paths.control / "data_audit.json",
-                paths.control / DATA_ARTIFACT_SEAL_NAME,
+                (
+                    paths.control / "data_reuse_evidence.json"
+                    if data.get("mode") == "reuse_sealed_k12"
+                    else paths.control / "data_audit.json"
+                ),
+                *(
+                    ()
+                    if data.get("mode") == "reuse_sealed_k12"
+                    else (paths.control / DATA_ARTIFACT_SEAL_NAME,)
+                ),
             ),
         )
         return _add_megatron_data_smoke(jobs, paths, dependency=audit)
@@ -1103,12 +1153,105 @@ def _topological(jobs: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     return ordered
 
 
+def _validation_tokens_by_k(
+    paths: Paths,
+) -> tuple[dict[int, int], dict[int, int], int, str]:
+    """Read exact scored-token panels from the sealed validation manifest."""
+
+    validation_manifest = paths.tokenized / "validation_megatron_data_manifest.json"
+    if not validation_manifest.is_file():
+        # Planning a truly fresh corpus necessarily precedes tokenization. It
+        # retains the historical cap-only estimate; production sealed-corpus
+        # reuse is required to resolve this to exact materialized tokens.
+        tokens = {k: (200 if k == 1 else k) * 20_000_000 for k in LANGUAGE_COUNTS}
+        counts = {k: (200 if k == 1 else k) for k in LANGUAGE_COUNTS}
+        return tokens, counts, 20_000_000, "unmaterialized_validation_cap_upper_bound"
+    payload = _load_object(validation_manifest)
+    try:
+        descriptors = payload["splits"]["validation"]["prefix_artifacts_by_language"]
+    except (KeyError, TypeError) as exc:
+        raise WorkflowError("sealed validation manifest lacks language prefix descriptors") from exc
+    if not isinstance(descriptors, Mapping):
+        raise WorkflowError("sealed validation language descriptors must be an object")
+
+    language_tokens: dict[str, int] = {}
+    for language, raw_rows in descriptors.items():
+        if not isinstance(raw_rows, list) or not raw_rows:
+            raise WorkflowError(f"sealed validation set has no prefix rows for {language}")
+        try:
+            language_tokens[str(language)] = sum(
+                int(row["tokens_including_eod"]) for row in raw_rows
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise WorkflowError(
+                f"sealed validation prefix rows lack exact token counts for {language}"
+            ) from exc
+
+    tokens_by_k: dict[int, int] = {}
+    language_counts: dict[int, int] = {}
+    for k in LANGUAGE_COUNTS:
+        languages = _languages_from_map(_abs(_language_map(200 if k == 1 else k)))
+        missing = [language for language in languages if language not in language_tokens]
+        if missing:
+            raise WorkflowError(
+                f"sealed validation data is missing K{k} languages: {missing[:4]}"
+            )
+        tokens_by_k[k] = sum(language_tokens[language] for language in languages)
+        language_counts[k] = len(languages)
+    try:
+        english_tokens = language_tokens[SENTINEL_INTEGRATION_LANGUAGE]
+    except KeyError as exc:
+        raise WorkflowError("sealed validation set lacks the English integration panel") from exc
+    return tokens_by_k, language_counts, english_tokens, _file_sha256(validation_manifest)
+
+
+def _performance_budget(runtime: Mapping[str, Any]) -> Mapping[str, Any]:
+    budget = runtime.get("performance_budget")
+    if not isinstance(budget, Mapping):
+        # Compatibility for focused pure-function tests.  build_manifest
+        # requires the explicit evidence-backed object for real launches.
+        return {
+            "training_noncheckpoint_overhead_seconds_per_job": 0.0,
+            "checkpoint_overhead_seconds": {"A": 0.0, "B": 0.0},
+            "evaluation_setup_seconds": {"A": 0.0, "B": 0.0},
+            "evaluation_residual_seconds_per_language": {"A": 0.0, "B": 0.0},
+        }
+    required = {
+        "training_noncheckpoint_overhead_seconds_per_job",
+        "checkpoint_overhead_seconds",
+        "evaluation_setup_seconds",
+        "evaluation_residual_seconds_per_language",
+    }
+    if set(budget) < required:
+        raise WorkflowError("performance_budget lacks a required component")
+    return budget
+
+
 def _gpu_estimate(
-    jobs: Sequence[Mapping[str, Any]], runtime: Mapping[str, Any]
+    jobs: Sequence[Mapping[str, Any]], runtime: Mapping[str, Any], paths: Paths
 ) -> dict[str, Any]:
+    """Fail closed on a measured, exact-token, end-to-end H100 forecast."""
+
     throughput = runtime["throughput_tokens_per_second"]
-    by_stage: defaultdict[str, float] = defaultdict(float)
+    evaluation_throughput = runtime.get("evaluation_throughput_tokens_per_second")
+    if not isinstance(evaluation_throughput, Mapping):
+        raise WorkflowError("runtime lacks evaluator throughput evidence")
+    budget = _performance_budget(runtime)
+    checkpoint_overhead = budget["checkpoint_overhead_seconds"]
+    evaluation_setup = budget["evaluation_setup_seconds"]
+    evaluation_residual = budget["evaluation_residual_seconds_per_language"]
+    noncheckpoint_seconds = float(
+        budget["training_noncheckpoint_overhead_seconds_per_job"]
+    )
+    if not math.isfinite(noncheckpoint_seconds) or noncheckpoint_seconds < 0:
+        raise WorkflowError("training non-checkpoint overhead must be finite and non-negative")
+    validation_tokens_by_k, validation_language_counts, english_tokens, validation_sha256 = (
+        _validation_tokens_by_k(paths)
+    )
+
+    by_component: defaultdict[str, float] = defaultdict(float)
     rows: list[dict[str, Any]] = []
+    training_jobs = 0
     for row in jobs:
         if row["resource"] != "h100" or int(row.get("gpu_tokens", 0)) <= 0:
             continue
@@ -1116,68 +1259,84 @@ def _gpu_estimate(
         ladder = str(arguments.get("ladder", ""))
         experts = str(arguments.get("experts", ""))
         if ladder not in throughput or experts not in throughput[ladder]:
-            continue
+            raise WorkflowError(f"missing training throughput for {row['job_id']}")
+        if ladder not in checkpoint_overhead:
+            raise WorkflowError(f"missing checkpoint overhead for {ladder}")
         tokens = int(row["gpu_tokens"])
-        hours = tokens / float(throughput[ladder][experts]) / 3600.0
-        by_stage[str(row["stage"])] += hours
+        forward_hours = tokens / float(throughput[ladder][experts]) / 3600.0
+        checkpoint_count = _planned_checkpoint_count_for_job(row, runtime)
+        checkpoint_hours = checkpoint_count * float(checkpoint_overhead[ladder]) / 3600.0
+        control_hours = noncheckpoint_seconds / 3600.0
+        by_component["training_forward"] += forward_hours
+        by_component["training_checkpoint"] += checkpoint_hours
+        by_component["training_control_plane"] += control_hours
+        training_jobs += 1
         rows.append(
             {
                 "job_id": row["job_id"],
                 "stage": row["stage"],
                 "tokens": tokens,
                 "tokens_per_second": float(throughput[ladder][experts]),
-                "gpu_hours": hours,
+                "checkpoint_count": checkpoint_count,
+                "forward_gpu_hours": forward_hours,
+                "checkpoint_gpu_hours": checkpoint_hours,
+                "control_plane_gpu_hours": control_hours,
             }
         )
 
-    # Each final checkpoint is evaluated on the declared validation panel.  At
-    # the 20M cap this is a conservative upper bound; actual short languages are
-    # smaller and collect() later replaces it with measured token counts.
-    validation_tokens_by_k = {
-        k: (200 if k == 1 else k) * 20_000_000 for k in LANGUAGE_COUNTS
-    }
     production_eval_tokens = 0
     sentinel_eval_tokens = 0
+    evaluation_jobs = 0
     for row in jobs:
         if row.get("action") != "per_language_eval":
             continue
         arguments = row.get("arguments", {})
+        ladder = str(arguments.get("ladder", ""))
+        experts = str(arguments.get("experts", ""))
+        if ladder not in evaluation_throughput or experts not in evaluation_throughput[ladder]:
+            raise WorkflowError(f"missing evaluator throughput for {row['job_id']}")
+        if ladder not in evaluation_setup or ladder not in evaluation_residual:
+            raise WorkflowError(f"missing evaluator overhead evidence for {ladder}")
+        integration = arguments.get("purpose") == "sentinel_integration"
         k = int(arguments.get("K", 0) or 0)
-        tokens = (
-            20_000_000
-            if arguments.get("purpose") == "sentinel_integration"
-            else validation_tokens_by_k.get(k, 0)
+        tokens = english_tokens if integration else validation_tokens_by_k[k]
+        language_count = 1 if integration else validation_language_counts[k]
+        forward_hours = (
+            tokens / float(evaluation_throughput[ladder][experts]) / 3600.0
         )
-        if row.get("stage") == "validation":
-            production_eval_tokens += tokens
-        elif arguments.get("purpose") == "sentinel_integration":
+        overhead_hours = (
+            float(evaluation_setup[ladder])
+            + language_count * float(evaluation_residual[ladder])
+        ) / 3600.0
+        by_component["validation_forward"] += forward_hours
+        by_component["validation_overhead"] += overhead_hours
+        if integration:
             sentinel_eval_tokens += tokens
-    validation_tps = float(
-        runtime["historical_validation_forward_tokens_per_second_prior"]
-    )
-    production_eval_hours = production_eval_tokens / validation_tps / 3600.0
-    sentinel_eval_hours = sentinel_eval_tokens / validation_tps / 3600.0
-    by_stage["validation"] += production_eval_hours
-    by_stage["sentinel_validation"] += sentinel_eval_hours
+        else:
+            production_eval_tokens += tokens
+        evaluation_jobs += 1
 
-    base_hours = (
-        sum(item["gpu_hours"] for item in rows)
-        + production_eval_hours
-        + sentinel_eval_hours
-    )
-    validation_worst_case_hours = production_eval_hours + sentinel_eval_hours
+    base_hours = sum(by_component.values())
     limit = float(runtime["gpu_hour_limit"])
     return {
-        "schema_version": 1,
-        "method": "historical_single_h100_tokens_per_second_plus_validation_upper_bound",
-        "role": "static_historical_prior_only; sentinel_gate_recomputes_from_measured_throughput",
+        "schema_version": 2,
+        "method": "sealed_exact_validation_tokens_plus_verified_h100_end_to_end_overheads",
+        "role": "production-submit gate; measured sentinel gate recomputes this forecast before production",
         "base_estimated_gpu_hours": base_hours,
-        "validation_worst_case_gpu_hours": validation_worst_case_hours,
         "worst_case_estimated_gpu_hours": base_hours,
         "gpu_hour_limit": limit,
         "go_no_go": "go" if base_hours <= limit else "hold",
-        "by_stage_gpu_hours": {key: value for key, value in sorted(by_stage.items())},
-        "validation_upper_bound_tokens": {
+        "by_component_gpu_hours": dict(sorted(by_component.items())),
+        "training_jobs_counted": training_jobs,
+        "evaluation_jobs_counted": evaluation_jobs,
+        "validation_exact_token_manifest_sha256": validation_sha256,
+        "validation_exact_tokens_by_K": {
+            str(k): value for k, value in sorted(validation_tokens_by_k.items())
+        },
+        "validation_language_counts_by_K": {
+            str(k): value for k, value in sorted(validation_language_counts.items())
+        },
+        "validation_tokens": {
             "production": production_eval_tokens,
             "sentinel_integration": sentinel_eval_tokens,
         },
@@ -1405,6 +1564,9 @@ def build_manifest(
     runtime_optimizer = runtime.get("training", {}).get("optimizer")
     if not isinstance(runtime_optimizer, dict):
         raise WorkflowError("runtime training.optimizer must be an object")
+    if not isinstance(runtime.get("performance_budget"), Mapping):
+        raise WorkflowError("production runtime requires an explicit performance_budget")
+    _performance_budget(runtime)
     try:
         runtime_peak_lr = float(runtime_optimizer["peak_learning_rate"])
     except (KeyError, TypeError, ValueError) as exc:
@@ -1416,7 +1578,7 @@ def build_manifest(
             "runtime optimizer peak_learning_rate differs from the study-spec fixed LR"
         )
     data_mode = str(runtime_data.get("mode", "fresh"))
-    if data_mode not in {"fresh", "adopt_k12_migration"}:
+    if data_mode not in {"fresh", "adopt_k12_migration", "reuse_sealed_k12"}:
         raise WorkflowError(f"unsupported A/B-v2 data mode: {data_mode}")
     adoption_predecessor_root: Path | None = None
     if data_mode == "adopt_k12_migration":
@@ -1428,6 +1590,37 @@ def build_manifest(
         adoption_predecessor_root = _abs(raw_predecessor)
         if adoption_predecessor_root == output_root:
             raise WorkflowError("K12 successor output must differ from its predecessor")
+    sealed_corpus: dict[str, Any] | None = None
+    if data_mode == "reuse_sealed_k12":
+        raw_source = runtime_data.get("sealed_corpus_root")
+        if not isinstance(raw_source, str) or not raw_source.strip():
+            raise WorkflowError("reuse_sealed_k12 requires data.sealed_corpus_root")
+        source_root = _abs(raw_source)
+        if source_root == output_root:
+            raise WorkflowError("sealed corpus source must differ from the new workflow root")
+        source_manifest_path = source_root / "control" / MANIFEST_NAME
+        source_seal_path = source_root / "control" / DATA_ARTIFACT_SEAL_NAME
+        if not source_manifest_path.is_file() or not source_seal_path.is_file():
+            raise WorkflowError("sealed corpus source lacks its manifest or data seal")
+        source_manifest = _load_object(source_manifest_path)
+        source_seal = _load_object(source_seal_path)
+        if source_manifest.get("output_root") != str(source_root):
+            raise WorkflowError("sealed corpus source manifest has another output root")
+        if source_seal.get("workflow_manifest_sha256") != source_manifest.get(
+            "manifest_sha256"
+        ):
+            raise WorkflowError("sealed corpus source seal is not bound to its manifest")
+        sealed_corpus = {
+            "root": str(source_root),
+            "launch_manifest": str(source_manifest_path),
+            "launch_manifest_sha256": _file_sha256(source_manifest_path),
+            "workflow_manifest_sha256": source_manifest.get("manifest_sha256"),
+            "data_seal": str(source_seal_path),
+            "data_seal_sha256": _file_sha256(source_seal_path),
+            "data_seal_payload_sha256": source_seal.get("seal_payload_sha256"),
+        }
+        source_paths = Paths(source_root)
+        _verify_data_artifact_seal(source_manifest, source_paths)
     candidate_fraction = runtime_data.get("validation_candidate_fraction")
     target_fraction = runtime_data.get("validation_target_fraction")
     spec_candidate_fraction = validation_policy.get(
@@ -1544,7 +1737,10 @@ def build_manifest(
                 "every A/B-v2 resource must activate the absolute frozen Bridge environment"
             )
 
-    paths = Paths(output_root)
+    paths = Paths(
+        output_root,
+        data_root=(Path(str(sealed_corpus["root"])) if sealed_corpus else None),
+    )
     jobs: list[dict[str, Any]] = []
     data_gate = _data_jobs(jobs, paths, runtime)
     sentinel_gate = _sentinel_jobs(
@@ -1627,8 +1823,14 @@ def build_manifest(
                 "hash-verified K12 migration into a distinct successor root; canonical "
                 "scientific audit and new workflow-bound seal required before H100"
                 if data_mode == "adopt_k12_migration"
-                else "fresh end-to-end v2 corpus construction"
+                else (
+                    "source K12 corpus remains immutable; every data consumer verifies the "
+                    "source workflow manifest and data-artifact seal before use"
+                    if data_mode == "reuse_sealed_k12"
+                    else "fresh end-to-end v2 corpus construction"
+                )
             ),
+            "sealed_corpus": sealed_corpus,
         },
         "nested_slurm_forbidden": True,
         "fixed_peak_learning_rate": peak_lr,
@@ -1680,7 +1882,7 @@ def build_manifest(
         },
         "jobs": jobs,
     }
-    estimate = _gpu_estimate(jobs, runtime)
+    estimate = _gpu_estimate(jobs, runtime, paths)
     manifest["gpu_hour_estimate"] = estimate
     manifest["storage_estimate"] = _storage_estimate(jobs, runtime)
     manifest["manifest_sha256"] = _payload_sha256(manifest)
@@ -2084,6 +2286,14 @@ def _submission_phase(job: Mapping[str, Any]) -> str:
         "data_bootstrap_merge",
         "data_tokenizer_acquisition_plan",
     }:
+        return "pilot"
+    if job_id == "data_reuse_gate" or (
+        job_id == "data_megatron_reader_smoke"
+        and any(
+            str(dependency) == "data_reuse_gate"
+            for dependency in job.get("dependencies", [])
+        )
+    ):
         return "pilot"
     if job_id in {
         "data_tokenizer_metadata_preflight",
@@ -3386,7 +3596,7 @@ def execute_job(manifest_path: Path, job_id: str) -> None:
         # its large output merely because a sibling failed.
         _verified_receipt_evidence(manifest, job_id, array_task=task)
         return
-    paths = Paths(Path(str(manifest["output_root"])))
+    paths = _paths_for_manifest(manifest)
     _guard_sealed_corpus_retry(job, paths)
     for dependency in job.get("dependencies", []):
         dependency_job = _job(manifest, str(dependency))
@@ -3398,7 +3608,7 @@ def execute_job(manifest_path: Path, job_id: str) -> None:
         _quarantine_retry_owned_outputs(manifest, job)
     runtime = _load_object(Path(str(manifest["runtime_path"])))
     if job["resource"] == "h100":
-        _verify_data_artifact_seal(manifest, paths)
+        _verify_workflow_data(manifest, paths)
         allocation = os.getenv("SLURM_JOB_ID", "local")
         os.environ["TRITON_CACHE_DIR"] = str(
             paths.root / "runtime" / "triton" / job_id / allocation
@@ -3430,6 +3640,8 @@ def execute_job(manifest_path: Path, job_id: str) -> None:
         _run_validation_job(manifest, job, paths, runtime)
     elif job["action"] == "data_audit":
         _run_data_audit(manifest, paths)
+    elif job["action"] == "reuse_sealed_data_verify":
+        _run_reuse_sealed_data_verify(manifest, paths)
     elif job["action"] == "megatron_data_smoke":
         _run_megatron_data_smoke(manifest, paths, runtime)
     elif job["action"] == "storage_preflight":
@@ -4997,6 +5209,73 @@ def _verify_data_artifact_seal(
     }
 
 
+def _sealed_corpus_reuse_evidence(
+    manifest: Mapping[str, Any], paths: Paths
+) -> dict[str, Any]:
+    """Verify the source seal that a production relaunch is allowed to read.
+
+    The source corpus remains owned by its completed K12 workflow.  This check
+    binds the new workflow to that old workflow's manifest, audit, seal, and
+    immutable-stat identities; it deliberately never creates a second seal or
+    changes permissions below the source root.
+    """
+
+    materialization = manifest.get("data_materialization")
+    if not isinstance(materialization, Mapping) or materialization.get("mode") != "reuse_sealed_k12":
+        raise WorkflowError("sealed-corpus verification requested for another data mode")
+    sealed = materialization.get("sealed_corpus")
+    if not isinstance(sealed, Mapping):
+        raise WorkflowError("sealed-corpus reuse metadata is missing")
+    source_root = paths.corpus_root.resolve()
+    if source_root == paths.root.resolve():
+        raise WorkflowError("sealed-corpus source unexpectedly aliases workflow outputs")
+    if str(source_root) != sealed.get("root"):
+        raise WorkflowError("sealed-corpus source path differs from the frozen manifest")
+    source_manifest_path = source_root / "control" / MANIFEST_NAME
+    if not source_manifest_path.is_file() or _file_sha256(source_manifest_path) != sealed.get(
+        "launch_manifest_sha256"
+    ):
+        raise WorkflowError("sealed-corpus source launch manifest identity changed")
+    source_manifest = _load_object(source_manifest_path)
+    if source_manifest.get("manifest_sha256") != sealed.get("workflow_manifest_sha256"):
+        raise WorkflowError("sealed-corpus source workflow manifest payload changed")
+    if str(source_manifest.get("output_root", "")) != str(source_root):
+        raise WorkflowError("sealed-corpus source manifest points at another root")
+    source_paths = Paths(source_root)
+    seal = _verify_data_artifact_seal(source_manifest, source_paths)
+    if seal["sha256"] != sealed.get("data_seal_sha256"):
+        raise WorkflowError("sealed-corpus data seal file identity changed")
+    if seal["seal_payload_sha256"] != sealed.get("data_seal_payload_sha256"):
+        raise WorkflowError("sealed-corpus data seal payload changed")
+    return {
+        "source_root": str(source_root),
+        "source_launch_manifest": str(source_manifest_path),
+        "source_launch_manifest_sha256": sealed["launch_manifest_sha256"],
+        "source_workflow_manifest_sha256": source_manifest["manifest_sha256"],
+        "source_data_seal": seal,
+    }
+
+
+def _verify_workflow_data(manifest: Mapping[str, Any], paths: Paths) -> dict[str, Any]:
+    materialization = manifest.get("data_materialization")
+    if isinstance(materialization, Mapping) and materialization.get("mode") == "reuse_sealed_k12":
+        return _sealed_corpus_reuse_evidence(manifest, paths)
+    return _verify_data_artifact_seal(manifest, paths)
+
+
+def _run_reuse_sealed_data_verify(
+    manifest: Mapping[str, Any], paths: Paths
+) -> None:
+    evidence = {
+        "schema_version": 1,
+        "status": "complete",
+        "workflow_manifest_sha256": manifest["manifest_sha256"],
+        "reused_corpus": _sealed_corpus_reuse_evidence(manifest, paths),
+    }
+    evidence["evidence_sha256"] = _payload_sha256(evidence)
+    _atomic_json(paths.control / "data_reuse_evidence.json", evidence)
+
+
 def _run_data_audit(manifest: Mapping[str, Any], paths: Paths) -> None:
     from multilingual_megatron.pipeline.stages.audit.fineweb_v2_release import (
         write_release_audit,
@@ -5021,7 +5300,7 @@ def _run_megatron_data_smoke(
 ) -> None:
     """Open every K tier and validation prefix with Megatron's real reader."""
 
-    _verify_data_artifact_seal(manifest, paths)
+    _verify_workflow_data(manifest, paths)
     output = paths.control / "megatron_data_smoke.json"
     _run(
         [
@@ -5142,9 +5421,9 @@ def _run_storage_preflight(
     stale_or_partial: list[str] = []
     missing_adopted: list[str] = []
     invalid_adopted: list[str] = []
-    adoption_manifest = paths.root / "corpus" / "k12_migration" / "adoption_manifest.json"
-    migration_manifest = paths.root / "control" / "k12_migration" / "launch_manifest.json"
-    migration_complete = paths.root / "control" / "k12_migration" / "migration_complete.json"
+    adoption_manifest = paths.corpus_root / "corpus" / "k12_migration" / "adoption_manifest.json"
+    migration_manifest = paths.corpus_root / "control" / "k12_migration" / "launch_manifest.json"
+    migration_complete = paths.corpus_root / "control" / "k12_migration" / "migration_complete.json"
     migration_evidence: dict[str, Any] | None = None
     if data_mode == "fresh":
         stale_or_partial = [str(path) for path in fresh_data_paths if path.exists()]
@@ -5203,6 +5482,14 @@ def _run_storage_preflight(
                 migration_evidence = _verify_k12_migration_completion(paths, runtime)
             except Exception as exc:
                 errors.append(f"K12 migration completion verification failed: {exc}")
+    elif data_mode == "reuse_sealed_k12":
+        declared = manifest.get("data_materialization")
+        if not isinstance(declared, dict) or declared.get("mode") != data_mode:
+            errors.append("manifest/runtime sealed-corpus reuse mode mismatch")
+        try:
+            migration_evidence = _sealed_corpus_reuse_evidence(manifest, paths)
+        except Exception as exc:
+            errors.append(f"sealed-corpus source verification failed: {exc}")
     else:
         errors.append(f"unsupported data materialization mode: {data_mode}")
     if minimum_data_reserve < 3 * 1024**4:
@@ -5228,6 +5515,7 @@ def _run_storage_preflight(
             "migration_manifest": str(migration_manifest),
             "migration_complete": str(migration_complete),
             "migration_completion_evidence": migration_evidence,
+            "sealed_corpus_root": str(paths.corpus_root),
             "missing_adopted_paths": missing_adopted,
             "invalid_adopted_paths": invalid_adopted,
             "source_lock_metadata_reuse": "allowed_only_after_pinned_hash_revalidation",
@@ -5447,10 +5735,27 @@ def _measured_sentinel_projection(
     factor = float(runtime.get("sentinel_throughput_safety_factor", 0.0))
     if not math.isfinite(factor) or not 0.0 < factor <= 1.0:
         raise WorkflowError("sentinel_throughput_safety_factor must be in (0, 1]")
-    measured: defaultdict[tuple[str, int], list[float]] = defaultdict(list)
-    measured_checkpoint_overhead: defaultdict[tuple[str, int], list[float]] = (
-        defaultdict(list)
+    budget = _performance_budget(runtime)
+    noncheckpoint_seconds = float(
+        budget["training_noncheckpoint_overhead_seconds_per_job"]
     )
+    checkpoint_budget = budget["checkpoint_overhead_seconds"]
+    if not math.isfinite(noncheckpoint_seconds) or noncheckpoint_seconds < 0:
+        raise WorkflowError("training non-checkpoint overhead must be finite and non-negative")
+    if isinstance(manifest.get("output_root"), str):
+        paths = _paths_for_manifest(manifest)
+        validation_tokens_by_k, validation_language_counts, _english_tokens, validation_sha256 = (
+            _validation_tokens_by_k(paths)
+        )
+    else:
+        validation_tokens_by_k = {
+            k: (200 if k == 1 else k) * 20_000_000 for k in LANGUAGE_COUNTS
+        }
+        validation_language_counts = {
+            k: (200 if k == 1 else k) for k in LANGUAGE_COUNTS
+        }
+        validation_sha256 = "unmaterialized_validation_cap_upper_bound"
+    measured: defaultdict[tuple[str, int], list[float]] = defaultdict(list)
     measured_by_probe: dict[str, float] = {}
     for source_job, payload in sentinel_payloads.items():
         arguments = payload.get("arguments")
@@ -5472,23 +5777,6 @@ def _measured_sentinel_projection(
             raise WorkflowError(f"{source_job} has invalid measured token throughput")
         measured[(ladder, experts)].append(tokens_per_second)
         measured_by_probe[source_job] = tokens_per_second
-        end_to_end_seconds = float(payload.get("end_to_end_seconds", math.nan))
-        actual_tokens = int(payload.get("actual_end_tokens", 0) or 0)
-        if (
-            not math.isfinite(end_to_end_seconds)
-            or end_to_end_seconds <= 0
-            or actual_tokens <= 0
-        ):
-            raise WorkflowError(
-                f"{source_job} lacks end-to-end/checkpoint timing evidence"
-            )
-        forward_seconds = actual_tokens / tokens_per_second
-        overhead_seconds = end_to_end_seconds - forward_seconds
-        if not math.isfinite(overhead_seconds) or overhead_seconds < 0:
-            raise WorkflowError(
-                f"{source_job} end-to-end runtime is below measured forward time"
-            )
-        measured_checkpoint_overhead[(ladder, experts)].append(overhead_seconds)
 
     conservative: dict[tuple[str, int], float] = {}
     conservative_checkpoint_overhead: dict[tuple[str, int], float] = {}
@@ -5502,15 +5790,14 @@ def _measured_sentinel_projection(
         if not ladder_values:
             raise WorkflowError(f"no measured sentinel throughput for ladder {ladder}")
         slowest = min(ladder_values)
-        ladder_overheads = [
-            value
-            for (cell_ladder, _), values in measured_checkpoint_overhead.items()
-            if cell_ladder == ladder
-            for value in values
-        ]
-        if not ladder_overheads:
-            raise WorkflowError(f"no measured checkpoint overhead for ladder {ladder}")
-        largest_overhead = max(ladder_overheads)
+        try:
+            budgeted_checkpoint_seconds = float(checkpoint_budget[ladder])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise WorkflowError(
+                f"runtime lacks a checkpoint-overhead allowance for ladder {ladder}"
+            ) from exc
+        if not math.isfinite(budgeted_checkpoint_seconds) or budgeted_checkpoint_seconds < 0:
+            raise WorkflowError(f"invalid checkpoint-overhead allowance for ladder {ladder}")
         for experts in EXPERTS:
             direct = (
                 min(measured[(ladder, experts)])
@@ -5518,13 +5805,8 @@ def _measured_sentinel_projection(
                 else slowest
             )
             conservative[(ladder, experts)] = factor * direct
-            direct_overhead = (
-                max(measured_checkpoint_overhead[(ladder, experts)])
-                if measured_checkpoint_overhead.get((ladder, experts))
-                else largest_overhead
-            )
             conservative_checkpoint_overhead[(ladder, experts)] = (
-                direct_overhead / factor
+                budgeted_checkpoint_seconds / factor
             )
 
     base_training_hours = 0.0
@@ -5549,6 +5831,10 @@ def _measured_sentinel_projection(
         ) / 3600.0
         training_rows += 1
         base_training_hours += hours
+    control_plane_hours = (
+        training_rows * noncheckpoint_seconds / factor / 3600.0
+    )
+    base_training_hours += control_plane_hours
     measured_validation_tps: defaultdict[str, list[float]] = defaultdict(list)
     measured_setup_seconds: defaultdict[str, list[float]] = defaultdict(list)
     measured_residual_per_language_seconds: defaultdict[str, list[float]] = defaultdict(
@@ -5580,9 +5866,6 @@ def _measured_sentinel_projection(
             max(measured_residual_per_language_seconds[ladder]) / factor
         )
 
-    validation_tokens_by_k = {
-        k: (200 if k == 1 else k) * 20_000_000 for k in LANGUAGE_COUNTS
-    }
     base_validation_hours = 0.0
     validation_rows = 0
     for row in manifest["jobs"]:
@@ -5599,7 +5882,7 @@ def _measured_sentinel_projection(
             language_count = 1
         else:
             tokens = validation_tokens_by_k[int(arguments["K"])]
-            language_count = 200 if int(arguments["K"]) == 1 else int(arguments["K"])
+            language_count = validation_language_counts[int(arguments["K"])]
         hours = (
             tokens / conservative_validation_tps[ladder]
             + conservative_setup_seconds[ladder]
@@ -5611,13 +5894,13 @@ def _measured_sentinel_projection(
     total = base_training_hours + base_validation_hours
     limit = float(runtime["gpu_hour_limit"])
     return {
-        "schema_version": 1,
-        "method": "measured_sentinel_median_tps_with_same_ladder_slowest_fallback",
+        "schema_version": 2,
+        "method": "measured_sentinel_tps_with_exact_sealed_validation_tokens",
         "mapping_rule": (
             "use the measured cell TPS when present; otherwise use the slowest measured "
             "training sentinel in the same ladder; validation uses the slowest measured "
-            "full-English TPS and largest setup overhead in each ladder; multiply every TPS "
-            "by the safety factor and divide setup throughput-equivalent by it"
+            "full-English TPS and largest setup overhead in each ladder; every forward TPS "
+            "is multiplied by the safety factor, while fixed control overhead is divided by it"
         ),
         "safety_factor": factor,
         "measured_tokens_per_second": {
@@ -5627,12 +5910,7 @@ def _measured_sentinel_projection(
         "measured_training_tokens_per_second_by_probe": dict(
             sorted(measured_by_probe.items())
         ),
-        "measured_checkpoint_overhead_seconds": {
-            f"{ladder}/E{experts}": sorted(values)
-            for (ladder, experts), values in sorted(
-                measured_checkpoint_overhead.items()
-            )
-        },
+        "checkpoint_overhead_evidence": dict(checkpoint_budget),
         "conservative_checkpoint_overhead_seconds": {
             f"{ladder}/E{experts}": value
             for (ladder, experts), value in sorted(
@@ -5644,6 +5922,7 @@ def _measured_sentinel_projection(
             for (ladder, experts), value in sorted(conservative.items())
         },
         "training_jobs_counted": training_rows,
+        "training_control_plane_gpu_hours": control_plane_hours,
         "validation_jobs_counted": validation_rows,
         "base_training_gpu_hours": base_training_hours,
         "measured_validation_tokens_per_second": {
@@ -5662,6 +5941,10 @@ def _measured_sentinel_projection(
             conservative_residual_per_language_seconds
         ),
         "base_validation_gpu_hours": base_validation_hours,
+        "validation_exact_token_manifest_sha256": validation_sha256,
+        "validation_exact_tokens_by_K": {
+            str(k): value for k, value in sorted(validation_tokens_by_k.items())
+        },
         "validation_upper_bound_gpu_hours": validation_upper,
         "projected_worst_case_gpu_hours": total,
         "gpu_hour_limit": limit,

@@ -527,10 +527,10 @@ class AbV2WorkflowTest(unittest.TestCase):
             },
         )
         self.assertFalse(manifest["fresh_data_only"])
-        self.assertEqual(manifest["data_materialization"]["mode"], "adopt_k12_migration")
+        self.assertEqual(manifest["data_materialization"]["mode"], "reuse_sealed_k12")
         self.assertTrue(
-            manifest["data_materialization"]["predecessor_root"].endswith(
-                "/outputs/pipeline_runs/h100_ab_v2_attempt7"
+            manifest["data_materialization"]["sealed_corpus"]["root"].endswith(
+                "/outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3"
             )
         )
         self.assertTrue(manifest["nested_slurm_forbidden"])
@@ -540,10 +540,25 @@ class AbV2WorkflowTest(unittest.TestCase):
             manifest["gpu_hour_estimate"]["gpu_hour_limit"],
         )
         by_id = {row["job_id"]: row for row in manifest["jobs"]}
-        self.assertEqual(by_id["data_audit_gate"]["dependencies"], ["storage_preflight"])
+        self.assertEqual(by_id["data_reuse_gate"]["dependencies"], ["storage_preflight"])
         self.assertEqual(
-            by_id["data_megatron_reader_smoke"]["dependencies"], ["data_audit_gate"]
+            by_id["data_megatron_reader_smoke"]["dependencies"], ["data_reuse_gate"]
         )
+        self.assertEqual(by_id["data_reuse_gate"]["action"], "reuse_sealed_data_verify")
+        self.assertEqual(
+            by_id["data_reuse_gate"]["outputs"],
+            [str(output / "control" / "data_reuse_evidence.json")],
+        )
+        estimate = manifest["gpu_hour_estimate"]
+        self.assertEqual(
+            estimate["method"],
+            "sealed_exact_validation_tokens_plus_verified_h100_end_to_end_overheads",
+        )
+        self.assertLessEqual(
+            estimate["worst_case_estimated_gpu_hours"], estimate["gpu_hour_limit"]
+        )
+        self.assertEqual(estimate["validation_exact_tokens_by_K"]["1"], 3_050_230_549)
+        self.assertEqual(estimate["validation_tokens"]["production"], 320_186_939_820)
         self.assertNotIn("data_tokenize_plan", by_id)
         self.assertNotIn("data_finalize", by_id)
         self.assertEqual(
