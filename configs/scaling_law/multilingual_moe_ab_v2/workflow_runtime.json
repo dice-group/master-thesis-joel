@@ -144,7 +144,7 @@
       "B": {"1": 64, "4": 64, "16": 64, "32": 32}
     },
     "evaluation_micro_batch_size": {
-      "A": {"1": 64, "4": 64, "16": 64, "32": 288},
+      "A": {"1": 64, "4": 288, "16": 288, "32": 288},
       "B": {"1": 64, "4": 64, "16": 64, "32": 224}
     },
     "checkpoint_horizons_tokens": {
@@ -176,14 +176,14 @@
     "B": {"1": 341488.96, "4": 311909.10, "16": 293472.15, "32": 246491.77}
   },
   "evaluation_throughput_tokens_per_second": {
-    "A": {"1": 884654.389, "4": 884654.389, "16": 884654.389, "32": 884654.389},
-    "B": {"1": 647487.751, "4": 647487.751, "16": 647487.751, "32": 647487.751}
+    "A": {"1": 1337486.454, "4": 992464.289, "16": 992464.289, "32": 884654.389},
+    "B": {"1": 825780.826, "4": 592165.547, "16": 592165.547, "32": 647487.751}
   },
   "performance_budget": {
     "training_noncheckpoint_overhead_seconds_per_job": 90.0,
     "checkpoint_overhead_seconds": {"A": 11.0, "B": 25.0},
-    "evaluation_setup_seconds": {"A": 2.5, "B": 3.7},
-    "evaluation_residual_seconds_per_language": {"A": 0.4, "B": 0.4},
+    "evaluation_setup_seconds": {"A": 3.1, "B": 3.7},
+    "evaluation_residual_seconds_per_language": {"A": 0.7, "B": 0.75},
     "evidence": "2026-07-18 H100 long-run recheck and transformer-engine validation microbatch benchmarks"
   },
   "sentinel_throughput_safety_factor": 0.99,

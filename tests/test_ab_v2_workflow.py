@@ -1818,15 +1818,34 @@ class AbV2WorkflowTest(unittest.TestCase):
         }
         manifest["jobs"].extend(
             [
-                {"job_id": "integration_a", "arguments": {"ladder": "A"}},
-                {"job_id": "integration_b", "arguments": {"ladder": "B"}},
+                {
+                    "job_id": "integration_a",
+                    "arguments": {"ladder": "A", "experts": 1},
+                },
+                {
+                    "job_id": "integration_b",
+                    "arguments": {"ladder": "B", "experts": 32},
+                },
             ]
         )
         projection = _measured_sentinel_projection(
             manifest,
             sentinels,
             integrations,
-            {"sentinel_throughput_safety_factor": 0.8, "gpu_hour_limit": 1e9},
+            {
+                "sentinel_throughput_safety_factor": 0.8,
+                "gpu_hour_limit": 1e9,
+                "evaluation_throughput_tokens_per_second": {
+                    "A": {"1": 200.0, "4": 200.0, "16": 200.0, "32": 200.0},
+                    "B": {"1": 100.0, "4": 100.0, "16": 100.0, "32": 100.0},
+                },
+                "performance_budget": {
+                    "training_noncheckpoint_overhead_seconds_per_job": 0.0,
+                    "checkpoint_overhead_seconds": {"A": 0.0, "B": 0.0},
+                    "evaluation_setup_seconds": {"A": 0.0, "B": 0.0},
+                    "evaluation_residual_seconds_per_language": {"A": 0.0, "B": 0.0},
+                },
+            },
         )
         expected_eval_seconds = 12 * 20_000_000 / 160.0 + 12.5 + 12 * 2.5
         self.assertAlmostEqual(

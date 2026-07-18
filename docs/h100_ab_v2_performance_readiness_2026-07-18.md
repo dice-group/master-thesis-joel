@@ -150,11 +150,25 @@ Sources: `outputs/pipeline_runs/h100_ab_v2_validation_te_mbs32_20260718/`,
 
 ### Promoted production evaluation execution
 
-The final measured settings are A/E32 `MBS=288` at `884,654` forward tokens/s
-and B/E32 `MBS=224` at `647,488` forward tokens/s. Both retain the exact
-target-token count and pass the loss-equivalence contract. Their H100 memory
-peaks are `85.2` and `84.4` GiB, respectively; larger B batches are therefore
-not promoted.
+Microbatch promotion is cell-specific. The largest safe batch is not always
+the fastest: dense models and B/E16 lose throughput at the larger candidate.
+Every compared run uses the same full-English checkpoint and exact target-token
+panel; all pairs pass the token-count and loss-equivalence contracts.
+
+| Cell | Retained MBS | Forward tok/s | Evidence and rationale |
+| --- | ---: | ---: | --- |
+| A/E1 | 64 | 1,357,814 | MBS288 is slower (1,337,486) |
+| A/E4 | 288 | 992,464 or better | Conservative E16 bound; same shape with fewer expert matrices |
+| A/E16 | 288 | 992,464 | Faster than MBS64 (741,649) |
+| A/E32 | 288 | 884,654 | Exact-loss promotion; 85.2 GiB peak |
+| B/E1 | 64 | 825,781 | MBS224 is slower (816,193) |
+| B/E4 | 64 | 592,166 or better | Conservative E16 bound; same shape with fewer expert matrices |
+| B/E16 | 64 | 592,166 | Faster than MBS224 (531,511) |
+| B/E32 | 224 | 647,488 | Exact-loss promotion; 84.4 GiB peak |
+
+The A/E4 and B/E4 entries deliberately use the slower E16 rate rather than an
+unmeasured extrapolation. The production budget therefore remains conservative
+even before the workflow repeats its cell-aware guard from fresh sentinels.
 
 The old post-forward metric path spent about `5.5` seconds per language in a
 Python token loop. It was replaced with a vectorized NumPy implementation that
@@ -165,22 +179,26 @@ evaluations. Unit tests prove array and scalar paths produce identical metric
 artifacts; full-English H100 runs prove the end-to-end result.
 
 The launch gate now uses the exact token counts from the sealed validation
-manifest rather than the loose `20M × language-count` cap. Its static forecast
-is `494.40` H100 GPU-hours:
+manifest rather than the loose `20M × language-count` cap. It uses the
+per-cell validation rates above, and its static forecast is about `489.33`
+H100 GPU-hours:
 
 | Component | H100 GPU-hours |
 | --- | ---: |
 | Training forward work | 363.63 |
 | Synchronous checkpoints | 2.21 |
 | Training startup/control-plane allowance | 5.50 |
-| Validation forward work | 120.65 |
-| Validation setup + vectorized metric residual | 2.42 |
-| **Total** | **494.40** |
+| Validation forward work | 113.73 |
+| Validation setup + vectorized metric residual | 2.26 |
+| **Total** | **489.33** |
 
 The production runtime then repeats the estimate from fresh sentinel
-measurements with a 1% throughput safety margin. It fails closed if that total
-exceeds `500` H100 GPU-hours. This bound is for the A/B-v2 workflow only and
-excludes already completed diagnostic optimization probes.
+measurements with a 1% throughput safety margin. For every cell it takes the
+lower of the fresh and preflight validation throughput, and the larger of the
+fresh and preflight setup/residual allowances. The expected guarded projection
+is about `494.27` H100 GPU-hours; submission fails closed if it exceeds `500`.
+This bound is for the A/B-v2 workflow only and excludes already completed
+diagnostic optimization probes.
 
 Sources: `outputs/pipeline_runs/h100_ab_v2_validation_te_mbs224_vectorized_20260718/`,
 `outputs/pipeline_runs/h100_ab_v2_validation_te_a_e32_mbs288_vectorized_20260718/`,

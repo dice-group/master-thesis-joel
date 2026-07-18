@@ -5835,7 +5835,10 @@ def _measured_sentinel_projection(
         training_rows * noncheckpoint_seconds / factor / 3600.0
     )
     base_training_hours += control_plane_hours
-    measured_validation_tps: defaultdict[str, list[float]] = defaultdict(list)
+    evaluation_throughput = runtime.get("evaluation_throughput_tokens_per_second")
+    if not isinstance(evaluation_throughput, Mapping):
+        raise WorkflowError("runtime lacks per-cell evaluator throughput evidence")
+    measured_validation_tps: defaultdict[tuple[str, int], list[float]] = defaultdict(list)
     measured_setup_seconds: defaultdict[str, list[float]] = defaultdict(list)
     measured_residual_per_language_seconds: defaultdict[str, list[float]] = defaultdict(
         list
@@ -5843,27 +5846,71 @@ def _measured_sentinel_projection(
     for eval_job_id, result in integration_results.items():
         source = _job(manifest, eval_job_id)
         ladder = str(source["arguments"]["ladder"])
-        measured_validation_tps[ladder].append(float(result["tokens_per_second"]))
+        experts = int(source["arguments"].get("experts", 0) or 0)
+        if experts not in EXPERTS:
+            raise WorkflowError(
+                f"{eval_job_id} lacks a supported expert count for evaluator timing"
+            )
+        measured_tps = float(result["tokens_per_second"])
+        if not math.isfinite(measured_tps) or measured_tps <= 0:
+            raise WorkflowError(f"{eval_job_id} has invalid evaluator throughput")
+        measured_validation_tps[(ladder, experts)].append(measured_tps)
         measured_setup_seconds[ladder].append(float(result["setup_seconds"]))
         measured_residual_per_language_seconds[ladder].append(
             float(result["residual_per_language_seconds"])
         )
-    conservative_validation_tps: dict[str, float] = {}
+    conservative_validation_tps: dict[tuple[str, int], float] = {}
     conservative_setup_seconds: dict[str, float] = {}
     conservative_residual_per_language_seconds: dict[str, float] = {}
     for ladder in LADDERS:
-        if not measured_validation_tps[ladder] or not measured_setup_seconds[ladder]:
+        if not measured_setup_seconds[ladder]:
             raise WorkflowError(
                 f"no measured evaluator integration timing for ladder {ladder}"
             )
-        conservative_validation_tps[ladder] = factor * min(
-            measured_validation_tps[ladder]
-        )
+        try:
+            configured_ladder_tps = evaluation_throughput[ladder]
+            budgeted_setup_seconds = float(budget["evaluation_setup_seconds"][ladder])
+            budgeted_residual_seconds = float(
+                budget["evaluation_residual_seconds_per_language"][ladder]
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise WorkflowError(
+                f"runtime lacks evaluator budget evidence for ladder {ladder}"
+            ) from exc
+        if not isinstance(configured_ladder_tps, Mapping):
+            raise WorkflowError(
+                f"runtime lacks per-expert evaluator throughput evidence for {ladder}"
+            )
+        if not math.isfinite(budgeted_setup_seconds) or budgeted_setup_seconds < 0:
+            raise WorkflowError(f"invalid evaluator setup allowance for ladder {ladder}")
+        if not math.isfinite(budgeted_residual_seconds) or budgeted_residual_seconds < 0:
+            raise WorkflowError(
+                f"invalid evaluator residual allowance for ladder {ladder}"
+            )
+        for experts in EXPERTS:
+            try:
+                configured_tps = float(configured_ladder_tps[str(experts)])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise WorkflowError(
+                    f"runtime lacks evaluator throughput evidence for {ladder}/E{experts}"
+                ) from exc
+            if not math.isfinite(configured_tps) or configured_tps <= 0:
+                raise WorkflowError(
+                    f"invalid evaluator throughput allowance for {ladder}/E{experts}"
+                )
+            direct = measured_validation_tps.get((ladder, experts), [])
+            conservative_validation_tps[(ladder, experts)] = factor * min(
+                [configured_tps, *direct]
+            )
         conservative_setup_seconds[ladder] = (
-            max(measured_setup_seconds[ladder]) / factor
+            max(budgeted_setup_seconds, max(measured_setup_seconds[ladder])) / factor
         )
         conservative_residual_per_language_seconds[ladder] = (
-            max(measured_residual_per_language_seconds[ladder]) / factor
+            max(
+                budgeted_residual_seconds,
+                max(measured_residual_per_language_seconds[ladder]),
+            )
+            / factor
         )
 
     base_validation_hours = 0.0
@@ -5873,7 +5920,8 @@ def _measured_sentinel_projection(
             continue
         arguments = row.get("arguments", {})
         ladder = str(arguments.get("ladder", ""))
-        if ladder not in conservative_validation_tps:
+        experts = int(arguments.get("experts", 0) or 0)
+        if (ladder, experts) not in conservative_validation_tps:
             raise WorkflowError(
                 f"cannot map measured evaluator throughput to {row['job_id']}"
             )
@@ -5884,7 +5932,7 @@ def _measured_sentinel_projection(
             tokens = validation_tokens_by_k[int(arguments["K"])]
             language_count = validation_language_counts[int(arguments["K"])]
         hours = (
-            tokens / conservative_validation_tps[ladder]
+            tokens / conservative_validation_tps[(ladder, experts)]
             + conservative_setup_seconds[ladder]
             + language_count * conservative_residual_per_language_seconds[ladder]
         ) / 3600.0
@@ -5898,8 +5946,9 @@ def _measured_sentinel_projection(
         "method": "measured_sentinel_tps_with_exact_sealed_validation_tokens",
         "mapping_rule": (
             "use the measured cell TPS when present; otherwise use the slowest measured "
-            "training sentinel in the same ladder; validation uses the slowest measured "
-            "full-English TPS and largest setup overhead in each ladder; every forward TPS "
+            "training sentinel in the same ladder; validation uses the lower of each "
+            "cell's fresh full-English TPS and its preflight benchmark TPS, plus the "
+            "larger of the fresh or preflight setup/residual allowances; every forward TPS "
             "is multiplied by the safety factor, while fixed control overhead is divided by it"
         ),
         "safety_factor": factor,
@@ -5926,9 +5975,13 @@ def _measured_sentinel_projection(
         "validation_jobs_counted": validation_rows,
         "base_training_gpu_hours": base_training_hours,
         "measured_validation_tokens_per_second": {
-            ladder: sorted(values) for ladder, values in measured_validation_tps.items()
+            f"{ladder}/E{experts}": sorted(values)
+            for (ladder, experts), values in sorted(measured_validation_tps.items())
         },
-        "conservative_validation_tokens_per_second": conservative_validation_tps,
+        "conservative_validation_tokens_per_second": {
+            f"{ladder}/E{experts}": value
+            for (ladder, experts), value in sorted(conservative_validation_tps.items())
+        },
         "measured_validation_setup_seconds": {
             ladder: sorted(values) for ladder, values in measured_setup_seconds.items()
         },
