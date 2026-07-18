@@ -5323,7 +5323,10 @@ def _run_megatron_data_smoke(
         or expected != _payload_sha256(candidate)
     ):
         raise WorkflowError("Megatron indexed-dataset reader smoke did not pass")
-    _verify_data_artifact_seal(manifest, paths)
+    # Reuse mode deliberately keeps the seal in the immutable source corpus,
+    # not in this workflow-output root.  Recheck the complete source contract
+    # after opening the actual indexed prefixes.
+    _verify_workflow_data(manifest, paths)
 
 
 def _verify_k12_migration_completion(

@@ -31,6 +31,7 @@ from multilingual_megatron.experiments.thesis.ab_v2_workflow import (
     _resolve_segment_plan_path,
     _run_checkpoint_prune,
     _run_fixed_lr_schedule_gate,
+    _run_megatron_data_smoke,
     _run_presplit_tokenization,
     _run_sentinel_gate,
     _run_storage_preflight,
@@ -362,6 +363,34 @@ class AbV2WorkflowTest(unittest.TestCase):
             self.assertEqual(verify.call_count, 2)
             receipt = root / "control" / "receipts" / "probe.json"
             self.assertTrue(receipt.is_file())
+
+    def test_reused_corpus_reader_smoke_rechecks_source_contract(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = Paths(Path(tmp) / "workflow", data_root=Path(tmp) / "source")
+            manifest = {"data_materialization": {"mode": "reuse_sealed_k12"}}
+
+            def fake_run(command: list[str]) -> None:
+                output = Path(command[command.index("--output") + 1])
+                payload = {"pass": True, "status": "passed"}
+                payload["report_payload_sha256"] = _payload_sha256(payload)
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(json.dumps(payload) + "\n", encoding="utf-8")
+
+            with (
+                patch(
+                    "multilingual_megatron.experiments.thesis.ab_v2_workflow._run",
+                    side_effect=fake_run,
+                ),
+                patch(
+                    "multilingual_megatron.experiments.thesis.ab_v2_workflow._verify_workflow_data"
+                ) as verify,
+            ):
+                _run_megatron_data_smoke(
+                    manifest,
+                    paths,
+                    {"bridge_python_executable": "python"},
+                )
+            self.assertEqual(verify.call_count, 2)
 
     def test_retry_refuses_to_mutate_an_already_sealed_corpus(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
