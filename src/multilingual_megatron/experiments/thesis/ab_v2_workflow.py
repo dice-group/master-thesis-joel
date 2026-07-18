@@ -4719,8 +4719,14 @@ def build_workflow_evaluation_spec(
             "expected_model": expected_model,
         },
         "sequence_length": 2048,
+        # Evaluation has no backward/optimizer state. Keep its independently
+        # benchmarked execution microbatch separate from the frozen training
+        # batch-ramp microbatch; it does not change any token denominator or
+        # optimizer update.
         "eval_micro_batch_size": int(
-            runtime["training"]["micro_batch_size"][ladder][str(experts)]
+            runtime["training"].get(
+                "evaluation_micro_batch_size", runtime["training"]["micro_batch_size"]
+            )[ladder][str(experts)]
         ),
         "require_moe_routing_diagnostics": True,
         "context_token_id": 2,

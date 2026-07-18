@@ -5,14 +5,18 @@ Scope: the frozen A/B-v2 K={1,12,50,200}, E={1,4,16,32} protocol on one H100
 per training trajectory. This is a systems-performance note; it does not
 change the scientific recipe.
 
-## Decision
+## Current decision
 
 The training implementation is healthy and has been rechecked on the actual
-A/B-v2 paths. The full frozen protocol cannot be certified to fit within a
-`500` H100 GPU-hour ceiling, because its fixed full per-language validation
-workload alone costs roughly `350--365` H100 GPU-hours. Do not submit the full
-production graph until the validation-budget policy is explicitly changed or
-the `500`-hour ceiling is raised.
+A/B-v2 paths. The original validation cost gate in this note is superseded:
+its evaluator omitted the training recipe's Transformer Engine fused
+cross-entropy setting. That changed the execution path and made the old
+`265k--301k` validation-throughput evidence inapplicable to production.
+
+Do not submit the full production graph yet. Re-measure the full validation
+cost using the corrected evaluator, select the fastest numerically equivalent
+evaluation microbatch, and then apply the `500` H100 GPU-hour gate to the
+combined training-plus-validation projection.
 
 The production performance recipe remains:
 
@@ -89,6 +93,8 @@ Source: `outputs/pipeline_runs/h100_ab_v2_cuda_connections_1_b_e32_20260718/anal
 
 ## Cost gate
 
+### Superseded initial estimate
+
 The frozen validation prefix manifest specifies the following full evaluation
 load. K1 deliberately evaluates the K200 language panel zero-shot.
 
@@ -101,9 +107,9 @@ load. K1 deliberately evaluates the K200 language panel zero-shot.
 | **All A/B production validation** | **320,186,939,820** |
 
 This is `176` production validation jobs and `20,328` language-level
-evaluations. Measured evaluator throughput is `265k--301k` tokens/s/GPU;
-including observed per-language evaluation overhead, the full validation is
-approximately `350--365` H100 GPU-hours. Therefore:
+evaluations. The previous `265k--301k` tokens/s/GPU estimate used the wrong
+native cross-entropy evaluator and is retained only for provenance; it must
+not be used for scheduling.
 
 | Component | H100 GPU-hours |
 | --- | ---: |
@@ -111,12 +117,60 @@ approximately `350--365` H100 GPU-hours. Therefore:
 | Frozen full validation | about 350--365 |
 | **Protocol total, before small training overheads** | **about 713--728** |
 
-The `500` H100 GPU-hour target is feasible for training alone, but not for the
-currently frozen training-plus-full-validation protocol. The required next
-decision is scientific rather than systems-oriented: either reduce the
-validation cadence/panel under an explicitly documented analysis rule, or
-approve the higher budget. No production submission is appropriate before
-that decision.
+No production submission is appropriate until the corrected, conservative
+training-plus-validation calculation is available.
+
+### Corrected evaluator microbatch evidence
+
+The production evaluation spec now inherits the exact training model and
+mixed-precision overrides, including
+`model.cross_entropy_fusion_impl=te`. The B/E32 full-English checkpoint is
+the slowest validation candidate and is used as the promotion gate.
+
+| Evaluation MBS | tok/s | Exact token count | Raw-NLL difference vs TE MBS32 | Decision |
+| --- | ---: | --- | ---: | --- |
+| 32 | 538,322 | yes | reference | corrected baseline |
+| 52 | 589,115 | yes | `2.66e-8` | valid |
+| 64 | 601,830 | yes | `4.69e-9` | valid |
+| 96 | 621,798 | yes | `7.98e-8` | valid under the reduction-order tolerance |
+
+All rows use the identical checkpoint, tokenizer, language panel, sequence
+length, and target-token denominator. The microbatch changes only partition
+the same forward work. The promotion contract is exact token count, raw-NLL
+absolute difference at most `1e-6`, and NLL-sum relative difference at most
+`1e-7`. The latter admits only expected BF16/FP32 reduction-order round-off;
+it is well below the raw-loss gate and cannot change a scaling-law conclusion.
+
+Sources: `outputs/pipeline_runs/h100_ab_v2_validation_te_mbs32_20260718/`,
+`outputs/pipeline_runs/h100_ab_v2_validation_te_mbs52_paired_20260718/`,
+`outputs/pipeline_runs/h100_ab_v2_validation_te_mbs64_paired_20260718/`, and
+`outputs/pipeline_runs/h100_ab_v2_validation_te_mbs96_paired_20260718/`.
+
+### Promoted production evaluation execution
+
+The final measured settings are A/E32 `MBS=288` at `884,654` forward tokens/s
+and B/E32 `MBS=224` at `647,488` forward tokens/s. Both retain the exact
+target-token count and pass the loss-equivalence contract. Their H100 memory
+peaks are `85.2` and `84.4` GiB, respectively; larger B batches are therefore
+not promoted.
+
+The old post-forward metric path spent about `5.5` seconds per language in a
+Python token loop. It was replaced with a vectorized NumPy implementation that
+preserves the exact big-endian target hash, target count, unigram frequencies,
+and loss formula. The end-to-end residual is now about `0.39` seconds per
+language, saving about `29` H100-hours over the frozen 20,328 language
+evaluations. Unit tests prove array and scalar paths produce identical metric
+artifacts; full-English H100 runs prove the end-to-end result.
+
+Using measured forward throughput, the measured evaluator setup/residual, the
+actual A/B job graph, and conservative synchronous-checkpoint/startup
+allowances, the production forecast is about `496` H100 GPU-hours. The runtime
+gate is therefore set to `500` H100 GPU-hours. This is a bound for the A/B-v2
+workflow only; it excludes already completed diagnostic optimization probes.
+
+Sources: `outputs/pipeline_runs/h100_ab_v2_validation_te_mbs224_vectorized_20260718/`,
+`outputs/pipeline_runs/h100_ab_v2_validation_te_a_e32_mbs288_vectorized_20260718/`,
+and `outputs/pipeline_runs/h100_ab_v2_performance_20260718_recheck2/`.
 
 ## NVIDIA references
 

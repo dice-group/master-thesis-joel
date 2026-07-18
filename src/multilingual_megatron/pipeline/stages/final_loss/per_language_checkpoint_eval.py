@@ -34,7 +34,7 @@ from .validation_metrics import (
     LanguageLoss,
     UnigramReference,
     build_validation_report,
-    compute_language_losses,
+    compute_language_losses_from_array,
     validate_fixed_cohorts,
 )
 
@@ -714,6 +714,15 @@ class ExactLanguageDataset(torch.utils.data.Dataset):
             if token_id not in self.special_token_ids:
                 yield token_id
 
+    def non_special_target_ids(self) -> np.ndarray:
+        """Materialize the exact scored targets for vectorized metric reduction."""
+
+        targets = self.stream.read(0, self.stream.total_tokens)
+        if not self.special_token_ids:
+            return targets
+        special = np.asarray(tuple(sorted(self.special_token_ids)), dtype=targets.dtype)
+        return targets[~np.isin(targets, special)]
+
 
 def _open_indexed_sources(prefixes: Sequence[str]) -> list[SequenceSource]:
     from megatron.core.datasets.indexed_dataset import IndexedDataset
@@ -927,10 +936,10 @@ def run_per_language_checkpoint_evaluation(config: Any, forward_step_func: Any, 
                     vocab_size=spec.vocab_size,
                     tokenizer_model_sha256=spec.tokenizer_model_sha256,
                 )
-                observation = compute_language_losses(
+                observation = compute_language_losses_from_array(
                     language=language,
                     nll_sum=nll_sum,
-                    target_token_ids=dataset.iter_non_special_targets(),
+                    target_token_ids=dataset.non_special_target_ids(),
                     unigram=unigram,
                 )
                 if observation.token_count != backend_token_count:

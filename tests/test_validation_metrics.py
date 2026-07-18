@@ -5,6 +5,8 @@ import sys
 import unittest
 from pathlib import Path
 
+import numpy as np
+
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = REPO_ROOT / "src"
@@ -17,6 +19,7 @@ from multilingual_megatron.pipeline.stages.final_loss.validation_metrics import 
     UnigramReference,
     build_validation_report,
     compute_language_losses,
+    compute_language_losses_from_array,
     verify_report_hash,
 )
 
@@ -184,6 +187,28 @@ class ValidationMetricsTest(unittest.TestCase):
                 target_token_ids=[2],
                 unigram=reference,
             )
+
+    def test_vectorized_loss_reduction_preserves_exact_statistics_and_hashes(self) -> None:
+        reference = UnigramReference.from_counts(
+            language="eng_Latn",
+            vocab_size=8,
+            counts={0: 5, 1: 2, 3: 1},
+            special_token_ids=[6, 7],
+        )
+        targets = [0, 3, 1, 0, 2, 2, 5, 1, 0]
+        generic = compute_language_losses(
+            language="eng_Latn",
+            nll_sum=27.5,
+            target_token_ids=targets,
+            unigram=reference,
+        )
+        vectorized = compute_language_losses_from_array(
+            language="eng_Latn",
+            nll_sum=27.5,
+            target_token_ids=np.asarray(targets, dtype=np.int64),
+            unigram=reference,
+        )
+        self.assertEqual(generic.to_dict(), vectorized.to_dict())
 
 
 if __name__ == "__main__":

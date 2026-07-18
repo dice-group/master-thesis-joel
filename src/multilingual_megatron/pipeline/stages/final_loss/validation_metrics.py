@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Iterable, Mapping, Sequence
 
+import numpy as np
+
 
 UNIGRAM_SCHEMA = "multilingual_validation_unigram/v1"
 LANGUAGE_LOSS_SCHEMA = "multilingual_validation_language_loss/v1"
@@ -262,6 +264,82 @@ def compute_language_losses(
     if token_count == 0:
         raise ValueError("target_token_ids must contain at least one evaluated token")
 
+    return _finalize_language_loss(
+        language=language,
+        nll_sum=nll_sum,
+        frequencies=frequencies,
+        token_count=token_count,
+        target_hash=token_hasher.hexdigest(),
+        unigram=unigram,
+    )
+
+
+def compute_language_losses_from_array(
+    *,
+    language: str,
+    nll_sum: float,
+    target_token_ids: np.ndarray,
+    unigram: UnigramReference,
+) -> LanguageLoss:
+    """Vectorized equivalent of :func:`compute_language_losses`.
+
+    The evaluator already has language targets in indexed NumPy arrays.  This
+    path retains the exact per-token big-endian hash and the same sorted
+    frequency reduction, while avoiding a Python loop over every validation
+    token.  Callers must still remove special targets before invoking it.
+    """
+
+    language = _language(language)
+    if language != unigram.language:
+        raise ValueError(
+            f"language {language!r} does not match unigram language {unigram.language!r}"
+        )
+    nll_sum = _finite_float(nll_sum, field_name="nll_sum")
+    if nll_sum < 0:
+        raise ValueError("nll_sum must be non-negative")
+    target_ids = np.asarray(target_token_ids)
+    if target_ids.ndim != 1 or not np.issubdtype(target_ids.dtype, np.integer):
+        raise ValueError("target_token_ids must be a one-dimensional integer array")
+    if target_ids.size == 0:
+        raise ValueError("target_token_ids must contain at least one evaluated token")
+    if int(target_ids.min()) < 0 or int(target_ids.max()) >= unigram.vocab_size:
+        raise ValueError("target token ID is outside vocabulary")
+    if unigram.special_token_ids and np.isin(
+        target_ids, np.asarray(unigram.special_token_ids, dtype=target_ids.dtype)
+    ).any():
+        raise ValueError("target token ID is special; mask it before summing NLL")
+
+    unique_ids, counts = np.unique(target_ids, return_counts=True)
+    frequencies = {
+        int(token_id): int(frequency)
+        for token_id, frequency in zip(unique_ids.tolist(), counts.tolist(), strict=True)
+    }
+    token_hasher = hashlib.sha256()
+    token_hasher.update(b"multilingual_validation_target_ids/v1\0")
+    token_hasher.update(np.asarray(target_ids, dtype=">u8").tobytes(order="C"))
+    return _finalize_language_loss(
+        language=language,
+        nll_sum=nll_sum,
+        frequencies=frequencies,
+        token_count=int(target_ids.size),
+        target_hash=token_hasher.hexdigest(),
+        unigram=unigram,
+    )
+
+
+def _finalize_language_loss(
+    *,
+    language: str,
+    nll_sum: float,
+    frequencies: Mapping[int, int],
+    token_count: int,
+    target_hash: str,
+    unigram: UnigramReference,
+) -> LanguageLoss:
+    """Derive the frozen raw and adjusted metrics from verified statistics."""
+
+    if token_count <= 0:
+        raise ValueError("target_token_ids must contain at least one evaluated token")
     log_denominator = math.log(unigram.smoothed_token_count)
     log_probability_terms: list[float] = []
     unseen_target_token_count = 0
@@ -276,7 +354,6 @@ def compute_language_losses(
     adjusted_nll_sum = math.fsum((nll_sum, unigram_log_probability_sum))
     raw_nll = nll_sum / token_count
     adjusted_loss = adjusted_nll_sum / token_count
-    target_hash = token_hasher.hexdigest()
     input_hash = _sha256(
         {
             "schema": LANGUAGE_LOSS_SCHEMA,

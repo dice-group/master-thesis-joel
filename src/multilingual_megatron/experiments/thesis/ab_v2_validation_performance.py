@@ -35,6 +35,12 @@ DEFAULT_OUTPUT_ROOT = Path(
 )
 SCHEMA_VERSION = 1
 EVALUATION_MICROBATCH = 64
+RAW_NLL_ABS_TOLERANCE = 1e-6
+# Batch partitioning changes the order of BF16/FP32 partial reductions. Keep
+# this guard far below any scientifically material loss change while allowing
+# expected numerical round-off. Raw mean loss and exact token count remain
+# independent, stricter semantic checks.
+NLL_SUM_RELATIVE_TOLERANCE = 1e-7
 NSYS_BIN = "/opt/software/pc2/EB-SW/software/CUDA/12.6.0/bin/nsys"
 
 
@@ -82,7 +88,10 @@ def _verify_hash(payload: Mapping[str, Any], *, label: str) -> None:
 
 
 def _validated_source(
-    source_manifest_path: Path, source_eval_spec_path: Path
+    source_manifest_path: Path,
+    source_eval_spec_path: Path,
+    *,
+    experts: int,
 ) -> tuple[dict[str, Any], dict[str, Any], workflow.Paths, dict[str, Any], dict[str, Any]]:
     source = _load(source_manifest_path)
     try:
@@ -106,8 +115,13 @@ def _validated_source(
     languages = source_spec.get("required_languages")
     if languages != [workflow.SENTINEL_INTEGRATION_LANGUAGE]:
         raise ValidationPerformanceError("probe must use the exact full-English integration sentinel")
-    if int(source_spec.get("eval_micro_batch_size", 0)) != 32:
-        raise ValidationPerformanceError("source evaluator baseline must be the frozen B/E32 MBS32 run")
+    if int(source_spec.get("eval_micro_batch_size", 0)) < 1:
+        raise ValidationPerformanceError("source evaluator baseline lacks a positive microbatch")
+    expected_model = source_spec.get("model_recipe", {}).get("expected_model", {})
+    if expected_model.get("num_moe_experts") != experts:
+        raise ValidationPerformanceError(
+            "source evaluator model does not match requested expert count"
+        )
     return source, runtime, paths, source_spec, baseline
 
 
@@ -117,19 +131,27 @@ def plan(
     source_eval_spec: Path,
     output_root: Path,
     eval_micro_batch_size: int = EVALUATION_MICROBATCH,
+    ladder: str = "B",
+    experts: int = 32,
     reference_evaluation_manifest: Path | None = None,
-    raw_nll_abs_tolerance: float = 1e-6,
-    nll_sum_relative_tolerance: float = 1e-8,
+    raw_nll_abs_tolerance: float = RAW_NLL_ABS_TOLERANCE,
+    nll_sum_relative_tolerance: float = NLL_SUM_RELATIVE_TOLERANCE,
     nsys: bool = False,
     force: bool = False,
 ) -> Path:
     source_manifest = _abs(source_manifest)
     source_eval_spec = _abs(source_eval_spec)
     output_root = _abs(output_root)
-    if eval_micro_batch_size < 32:
-        raise ValidationPerformanceError("evaluation microbatch must be at least the frozen baseline 32")
+    ladder = str(ladder).upper()
+    experts = int(experts)
+    if ladder not in {"A", "B"}:
+        raise ValidationPerformanceError(f"unknown ladder {ladder}")
+    if experts not in workflow.EXPERTS or experts <= 1:
+        raise ValidationPerformanceError("validation performance probe requires a configured MoE expert count")
+    if eval_micro_batch_size < 1:
+        raise ValidationPerformanceError("evaluation microbatch must be positive")
     source, runtime, source_paths, source_spec, source_baseline = _validated_source(
-        source_manifest, source_eval_spec
+        source_manifest, source_eval_spec, experts=experts
     )
     reference_path = (
         _abs(reference_evaluation_manifest)
@@ -146,9 +168,19 @@ def plan(
             raise ValidationPerformanceError(
                 "explicit reference evaluator does not use the training TE cross-entropy contract"
             )
+        source_expected = source_spec.get("model_recipe", {}).get("expected_model", {})
+        reference_expected = reference_spec.get("model_recipe", {}).get(
+            "expected_model", {}
+        )
+        for key in ("num_layers", "hidden_size", "ffn_hidden_size", "num_moe_experts"):
+            if source_expected.get(key) != reference_expected.get(key):
+                raise ValidationPerformanceError(
+                    "explicit reference evaluator model does not match the candidate"
+                )
     if raw_nll_abs_tolerance <= 0 or nll_sum_relative_tolerance <= 0:
         raise ValidationPerformanceError("numerical-equivalence tolerances must be positive")
-    probe_id = f"b_e32_eng_mbs{eval_micro_batch_size}"
+    baseline_mbs = int(source_spec["eval_micro_batch_size"])
+    probe_id = f"{ladder.lower()}_e{experts}_eng_mbs{eval_micro_batch_size}"
     payload: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "kind": "ab_v2_validation_microbatch_probe",
@@ -185,10 +217,10 @@ def plan(
         "probes": [
             {
                 "id": probe_id,
-                "ladder": "B",
-                "experts": 32,
+                "ladder": ladder,
+                "experts": experts,
                 "language": workflow.SENTINEL_INTEGRATION_LANGUAGE,
-                "baseline_eval_micro_batch_size": 32,
+                "baseline_eval_micro_batch_size": baseline_mbs,
                 "eval_micro_batch_size": int(eval_micro_batch_size),
                 "numerical_contract": {
                     "token_count_must_match": True,
@@ -351,7 +383,9 @@ def execute(*, manifest_path: Path, probe_id: str) -> Path:
     manifest = _load(manifest_path)
     _verify_hash(manifest, label="validation performance manifest")
     source, runtime, source_paths, source_spec, source_baseline = _validated_source(
-        Path(str(manifest["source_manifest"])), Path(str(manifest["source_eval_spec"]))
+        Path(str(manifest["source_manifest"])),
+        Path(str(manifest["source_eval_spec"])),
+        experts=int(manifest["probes"][0]["experts"]),
     )
     if source["manifest_sha256"] != manifest["source_manifest_sha256"]:
         raise ValidationPerformanceError("source A/B-v2 manifest changed since planning")
@@ -552,9 +586,17 @@ def _parser() -> argparse.ArgumentParser:
     plan_parser.add_argument("--source-eval-spec", type=Path, default=DEFAULT_SOURCE_EVAL_SPEC)
     plan_parser.add_argument("--output-root", type=Path, default=DEFAULT_OUTPUT_ROOT)
     plan_parser.add_argument("--eval-micro-batch-size", type=int, default=EVALUATION_MICROBATCH)
+    plan_parser.add_argument("--ladder", choices=("A", "B"), default="B")
+    plan_parser.add_argument("--experts", type=int, default=32)
     plan_parser.add_argument("--reference-evaluation-manifest", type=Path, default=None)
-    plan_parser.add_argument("--raw-nll-abs-tolerance", type=float, default=1e-6)
-    plan_parser.add_argument("--nll-sum-relative-tolerance", type=float, default=1e-8)
+    plan_parser.add_argument(
+        "--raw-nll-abs-tolerance", type=float, default=RAW_NLL_ABS_TOLERANCE
+    )
+    plan_parser.add_argument(
+        "--nll-sum-relative-tolerance",
+        type=float,
+        default=NLL_SUM_RELATIVE_TOLERANCE,
+    )
     plan_parser.add_argument("--nsys", action="store_true")
     plan_parser.add_argument("--force", action="store_true")
     for name in ("submit", "collect"):
@@ -578,6 +620,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     source_eval_spec=args.source_eval_spec,
                     output_root=args.output_root,
                     eval_micro_batch_size=args.eval_micro_batch_size,
+                    ladder=args.ladder,
+                    experts=int(args.experts),
                     reference_evaluation_manifest=args.reference_evaluation_manifest,
                     raw_nll_abs_tolerance=float(args.raw_nll_abs_tolerance),
                     nll_sum_relative_tolerance=float(args.nll_sum_relative_tolerance),
