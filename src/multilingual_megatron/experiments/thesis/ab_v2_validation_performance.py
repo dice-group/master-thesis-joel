@@ -150,6 +150,10 @@ def plan(
             "languages": source_spec["required_languages"],
             "tokenizer": "sealed shared 64k unigram SentencePiece",
             "sequence_length": source_spec["sequence_length"],
+            "model_execution_contract": (
+                "inherit the same model/mixed-precision overrides as training; "
+                "evaluation-only loader/checkpoint/data settings remain sealed separately"
+            ),
             "purpose": (
                 "diagnostic-only Nsight Systems capture; no performance-promotion evidence"
                 if nsys
@@ -324,7 +328,7 @@ def execute(*, manifest_path: Path, probe_id: str) -> Path:
     manifest_path = _abs(manifest_path)
     manifest = _load(manifest_path)
     _verify_hash(manifest, label="validation performance manifest")
-    source, runtime, _paths, source_spec, baseline = _validated_source(
+    source, runtime, source_paths, source_spec, baseline = _validated_source(
         Path(str(manifest["source_manifest"])), Path(str(manifest["source_eval_spec"]))
     )
     if source["manifest_sha256"] != manifest["source_manifest_sha256"]:
@@ -351,6 +355,24 @@ def execute(*, manifest_path: Path, probe_id: str) -> Path:
         candidate_spec["run_id"] = f"validation-performance-{probe_id}"
         candidate_spec["output_dir"] = str(job_root / "evaluation")
         candidate_spec["eval_micro_batch_size"] = int(probe["eval_micro_batch_size"])
+        candidate_model = candidate_spec["model_recipe"]
+        candidate_model["overrides"] = workflow._evaluation_model_overrides(  # noqa: SLF001
+            experts=int(probe["experts"]),
+            model_seed=int(runtime["seeds"]["model"]),
+            tokenizer_model=source_paths.tokenizer / "tokenizer.model",
+        )
+        expected_model = candidate_model["expected_model"]
+        expected_model["cross_entropy_loss_fusion"] = True
+        expected_model["cross_entropy_fusion_impl"] = "te"
+        if int(probe["experts"]) > 1:
+            expected_model.update(
+                {
+                    "moe_grouped_gemm": True,
+                    "moe_permute_fusion": True,
+                    "moe_router_fusion": True,
+                    "moe_token_dispatcher_type": "allgather",
+                }
+            )
         candidate_spec_path = job_root / "evaluation_spec.json"
         _write(candidate_spec_path, candidate_spec)
         command = [

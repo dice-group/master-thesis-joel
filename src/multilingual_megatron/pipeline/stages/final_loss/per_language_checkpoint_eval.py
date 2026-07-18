@@ -244,7 +244,7 @@ def load_evaluation_spec(path: Path) -> EvaluationSpec:
     recipe_overrides = tuple(str(item).strip() for item in raw_overrides)
     if len(recipe_overrides) != len(set(recipe_overrides)):
         raise ValueError("model_recipe.overrides must not contain duplicates")
-    allowed_override_prefixes = ("model.", "mixed_precision.")
+    allowed_override_prefixes = ("model.", "mixed_precision=")
     if any(
         not item.lstrip("+").startswith(allowed_override_prefixes)
         for item in recipe_overrides

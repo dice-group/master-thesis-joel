@@ -3696,6 +3696,30 @@ def _training_overrides(
     return overrides
 
 
+def _evaluation_model_overrides(
+    *, experts: int, model_seed: int, tokenizer_model: Path
+) -> list[str]:
+    """Reuse the training model execution contract for checkpoint evaluation.
+
+    Evaluation must not silently fall back to a recipe default that differs
+    from the checkpoint's training recipe, notably native rather than
+    Transformer-Engine cross entropy. Optimizer, data-loader, checkpoint,
+    tokenizer, and RNG overrides remain evaluation-owned concerns and are
+    therefore intentionally excluded.
+    """
+
+    return [
+        override
+        for override in _training_overrides(
+            experts=experts,
+            peak_lr=FIXED_PEAK_LEARNING_RATE,
+            model_seed=model_seed,
+            tokenizer_model=tokenizer_model,
+        )
+        if override.startswith("model.") or override.startswith("mixed_precision=")
+    ]
+
+
 def _profile_payload(
     *,
     base: Mapping[str, Any],
@@ -4665,29 +4689,25 @@ def build_workflow_evaluation_spec(
         "seq_length": 2048,
         "vocab_size": 64000,
         "num_moe_experts": None if experts == 1 else experts,
+        "cross_entropy_loss_fusion": True,
+        "cross_entropy_fusion_impl": "te",
     }
-    model_overrides = ["model.cuda_graph_impl=none"]
+    model_overrides = _evaluation_model_overrides(
+        experts=experts,
+        model_seed=int(runtime["seeds"]["model"]),
+        tokenizer_model=paths.tokenizer / "tokenizer.model",
+    )
     if experts > 1:
         expected_model.update(
             {
                 "moe_router_topk": 1,
                 "moe_expert_capacity_factor": None,
                 "moe_pad_expert_input_to_capacity": False,
+                "moe_grouped_gemm": True,
+                "moe_permute_fusion": True,
+                "moe_router_fusion": True,
+                "moe_token_dispatcher_type": "allgather",
             }
-        )
-        model_overrides.extend(
-            [
-                f"model.num_moe_experts={experts}",
-                "model.moe_router_topk=1",
-                "model.moe_router_pre_softmax=true",
-                "model.moe_aux_loss_coeff=0.01",
-                "model.moe_z_loss_coeff=0.001",
-                "model.moe_router_dtype=fp32",
-                "model.moe_expert_capacity_factor=null",
-                "model.moe_pad_expert_input_to_capacity=false",
-                "model.moe_grouped_gemm=true",
-                "model.moe_token_dispatcher_type=allgather",
-            ]
         )
     spec = {
         "schema": "multilingual_per_language_checkpoint_eval/v1",

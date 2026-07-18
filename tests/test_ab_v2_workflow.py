@@ -1604,6 +1604,11 @@ class AbV2WorkflowTest(unittest.TestCase):
         self.assertEqual(len(loaded.required_languages), 12)
         self.assertEqual(loaded.eval_micro_batch_size, 64)
         self.assertIsNone(loaded.model_contract["num_moe_experts"])
+        self.assertEqual(loaded.model_contract["cross_entropy_fusion_impl"], "te")
+        self.assertIn(
+            "model.cross_entropy_fusion_impl=te", loaded.recipe_overrides
+        )
+        self.assertIn("model.cuda_graph_impl=none", loaded.recipe_overrides)
 
     def test_metric_reader_verifies_manifest_and_report_hashes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
