@@ -4401,6 +4401,39 @@ def _execute_sentinel_profile(**kwargs: Any) -> dict[str, Any]:
             else None
         ),
     )
+    # Performance experiments may supply explicit, recorded implementation
+    # overrides without changing the frozen A/B-v2 runtime.  Production callers
+    # never pass this field, so their resolved configuration is unchanged.
+    performance_overrides = kwargs.get("performance_overrides")
+    if performance_overrides is not None:
+        if not isinstance(performance_overrides, Mapping):
+            raise WorkflowError("performance_overrides must be a mapping")
+        env_overrides = performance_overrides.get("env", {})
+        training_overrides = performance_overrides.get("training", [])
+        if not isinstance(env_overrides, Mapping) or not isinstance(
+            training_overrides, list
+        ):
+            raise WorkflowError(
+                "performance_overrides requires env mapping and training list"
+            )
+        config_env = config.get("env")
+        training = config.get("training")
+        if not isinstance(config_env, dict) or not isinstance(training, dict):
+            raise WorkflowError("sentinel profile lacks mutable performance config")
+        config_env.update({str(key): str(value) for key, value in env_overrides.items()})
+        existing = list(training.get("overrides", []))
+        replacement_keys = {
+            str(value).split("=", 1)[0]
+            for value in training_overrides
+            if isinstance(value, str) and "=" in value
+        }
+        if len(replacement_keys) != len(training_overrides):
+            raise WorkflowError("every performance training override must be key=value")
+        training["overrides"] = [
+            value
+            for value in existing
+            if str(value).split("=", 1)[0] not in replacement_keys
+        ] + [str(value) for value in training_overrides]
     config_path = kwargs["job_root"] / "resolved_pipeline_config.json"
     _atomic_json(config_path, config)
     started = time.perf_counter()
