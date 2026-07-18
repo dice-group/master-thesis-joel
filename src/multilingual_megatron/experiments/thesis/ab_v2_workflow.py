@@ -4416,8 +4416,11 @@ def _execute_sentinel_profile(**kwargs: Any) -> dict[str, Any]:
             raise WorkflowError(
                 "performance_overrides requires env mapping and training list"
             )
-        config_env = config.get("env")
-        training = config.get("training")
+        profiles = config.get("profiles")
+        profile = profiles.get("ab_v2_job") if isinstance(profiles, dict) else None
+        runtime_config = profile.get("runtime") if isinstance(profile, dict) else None
+        config_env = runtime_config.get("env") if isinstance(runtime_config, dict) else None
+        training = profile.get("training") if isinstance(profile, dict) else None
         if not isinstance(config_env, dict) or not isinstance(training, dict):
             raise WorkflowError("sentinel profile lacks mutable performance config")
         config_env.update({str(key): str(value) for key, value in env_overrides.items()})
