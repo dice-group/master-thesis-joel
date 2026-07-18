@@ -180,23 +180,24 @@ artifacts; full-English H100 runs prove the end-to-end result.
 
 The launch gate now uses the exact token counts from the sealed validation
 manifest rather than the loose `20M × language-count` cap. It uses the
-per-cell validation rates above, and its static forecast is about `489.33`
-H100 GPU-hours:
+per-cell validation rates above, and its static forecast is `489.36` H100
+GPU-hours:
 
 | Component | H100 GPU-hours |
 | --- | ---: |
 | Training forward work | 363.63 |
 | Synchronous checkpoints | 2.21 |
 | Training startup/control-plane allowance | 5.50 |
-| Validation forward work | 113.73 |
-| Validation setup + vectorized metric residual | 2.26 |
-| **Total** | **489.33** |
+| Validation forward work | 113.75 |
+| Validation setup + vectorized metric residual | 4.28 |
+| **Total** | **489.36** |
 
 The production runtime then repeats the estimate from fresh sentinel
 measurements with a 1% throughput safety margin. For every cell it takes the
 lower of the fresh and preflight validation throughput, and the larger of the
 fresh and preflight setup/residual allowances. The expected guarded projection
-is about `494.27` H100 GPU-hours; submission fails closed if it exceeds `500`.
+is `494.31` H100 GPU-hours if the fresh measurements match the preflight
+benchmarks; submission fails closed if it exceeds `500`.
 This bound is for the A/B-v2 workflow only and excludes already completed
 diagnostic optimization probes.
 
