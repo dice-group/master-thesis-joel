@@ -148,6 +148,37 @@ def _nsys_probe_rows(runtime: Mapping[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def _cuda_connections_one_probe_rows(runtime: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Return a paired B/E32 system-only environment test.
+
+    Current NVIDIA H100 guidance uses CUDA_DEVICE_MAX_CONNECTIONS=1, whereas
+    the frozen study recipe inherited the cluster-local value 8.  This one-cell
+    test is deliberately clean (not profiled) and changes no numerical or
+    scientific setting.  It must beat the matched eager-BF16 baseline before
+    any broader confirmation is considered.
+    """
+
+    micro_batch = int(runtime["training"]["micro_batch_size"]["B"]["32"])
+    return [
+        {
+            "id": "cuda_connections_1_b_e32",
+            "kind": "paired_cuda_device_max_connections_1",
+            "ladder": "B",
+            "experts": 32,
+            "K": 50,
+            "tokens": LONG_PROBE_TOKENS,
+            "global_batch_size": 128,
+            "micro_batch_size": micro_batch,
+            "gradient_accumulation_steps": 128 // micro_batch,
+            "performance_overrides": {
+                "env": {"CUDA_DEVICE_MAX_CONNECTIONS": "1"},
+                "training": [],
+                "launch": {},
+            },
+        }
+    ]
+
+
 def _source_context(source_manifest_path: Path) -> tuple[dict[str, Any], dict[str, Any], workflow.Paths]:
     source = _load(source_manifest_path)
     try:
@@ -184,6 +215,9 @@ def plan(
     elif mode == "nsys":
         kind = "ab_v2_nsys_diagnostic"
         rows = _nsys_probe_rows(runtime)
+    elif mode == "cuda_connections_1":
+        kind = "ab_v2_paired_cuda_connections_test"
+        rows = _cuda_connections_one_probe_rows(runtime)
     else:
         raise PerformanceError(f"unknown performance plan mode {mode!r}")
     payload: dict[str, Any] = {
@@ -207,7 +241,11 @@ def plan(
             "purpose": (
                 "systems measurement only; no fit observations"
                 if mode == "plateau"
-                else "diagnostic-only Nsight Systems capture; never speed-promotion evidence"
+                else (
+                    "diagnostic-only Nsight Systems capture; never speed-promotion evidence"
+                    if mode == "nsys"
+                    else "paired system-only CUDA_DEVICE_MAX_CONNECTIONS test; no fit observations"
+                )
             ),
         },
         "probes": rows,
@@ -293,6 +331,7 @@ def execute(*, manifest_path: Path, probe_id: str) -> Path:
     if manifest.get("kind") not in {
         "ab_v2_long_performance_recheck",
         "ab_v2_nsys_diagnostic",
+        "ab_v2_paired_cuda_connections_test",
     }:
         raise PerformanceError("unexpected performance manifest kind")
     source, runtime, source_paths = _source_context(Path(str(manifest["source_manifest"])))
@@ -453,7 +492,11 @@ def _parser() -> argparse.ArgumentParser:
     plan_parser = children.add_parser("plan")
     plan_parser.add_argument("--source-manifest", type=Path, default=DEFAULT_SOURCE_MANIFEST)
     plan_parser.add_argument("--output-root", type=Path, default=DEFAULT_OUTPUT_ROOT)
-    plan_parser.add_argument("--mode", choices=("plateau", "nsys"), default="plateau")
+    plan_parser.add_argument(
+        "--mode",
+        choices=("plateau", "nsys", "cuda_connections_1"),
+        default="plateau",
+    )
     plan_parser.add_argument("--force", action="store_true")
     for command in ("submit", "collect"):
         child = children.add_parser(command)
