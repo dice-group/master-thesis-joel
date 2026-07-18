@@ -121,8 +121,8 @@ def plan(
     source_manifest = _abs(source_manifest)
     source_eval_spec = _abs(source_eval_spec)
     output_root = _abs(output_root)
-    if eval_micro_batch_size <= 32:
-        raise ValidationPerformanceError("candidate eval microbatch must exceed the frozen baseline 32")
+    if eval_micro_batch_size < 32:
+        raise ValidationPerformanceError("evaluation microbatch must be at least the frozen baseline 32")
     source, runtime, source_paths, source_spec, baseline = _validated_source(
         source_manifest, source_eval_spec
     )
