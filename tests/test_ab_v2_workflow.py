@@ -194,6 +194,54 @@ class AbV2WorkflowTest(unittest.TestCase):
                 "terminal_reader_smoke_failure_after_sealed_audit_before_any_gpu",
             )
 
+    def test_reused_corpus_reader_failure_replan_preserves_source_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "ab_v2"
+            control = root / "control"
+            manifest_path = control / "launch_manifest.json"
+            state_path = control / "workflow_state.json"
+            receipts = control / "receipts"
+            receipts.mkdir(parents=True)
+            manifest_path.write_text('{"manifest_sha256":"old"}\n', encoding="utf-8")
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "manifest_sha256": "old",
+                        "jobs": {
+                            "storage_preflight": {"slurm_job_id": "111"},
+                            "data_reuse_gate": {"slurm_job_id": "222"},
+                            "data_megatron_reader_smoke": {"slurm_job_id": "333"},
+                        },
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            (receipts / "storage_preflight.json").write_text("{}\n", encoding="utf-8")
+            (receipts / "data_reuse_gate.json").write_text("{}\n", encoding="utf-8")
+            (control / "data_reuse_evidence.json").write_text("{}\n", encoding="utf-8")
+            with patch(
+                "multilingual_megatron.experiments.thesis.ab_v2_workflow._query_states",
+                return_value={
+                    "111": {"state": "COMPLETED", "exit_code": "0:0"},
+                    "222": {"state": "COMPLETED", "exit_code": "0:0"},
+                    "333": {"state": "FAILED", "exit_code": "2:0"},
+                },
+            ):
+                archive = _archive_terminal_pre_gpu_attempt_for_replan(
+                    output_root=root,
+                    manifest_path=manifest_path,
+                    state_path=state_path,
+                )
+            self.assertTrue((archive / "data_reuse_evidence.json").is_file())
+            self.assertTrue((archive / "receipts/data_reuse_gate.json").is_file())
+            supersession = json.loads((archive / "supersession.json").read_text())
+            self.assertEqual(
+                supersession["reason"],
+                "terminal_reader_smoke_failure_after_reused_sealed_corpus_gate",
+            )
+
     def test_fixed_peak_lr_is_spec_bound_and_job_explicit(self) -> None:
         spec = json.loads((REPO_ROOT / DEFAULT_SPEC).read_text(encoding="utf-8"))
         self.assertEqual(_fixed_peak_learning_rate(spec), 2e-4)

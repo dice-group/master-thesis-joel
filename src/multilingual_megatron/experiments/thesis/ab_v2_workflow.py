@@ -2095,6 +2095,7 @@ def _archive_terminal_pre_gpu_attempt_for_replan(
     allowed_jobs = {
         "storage_preflight",
         "data_audit_gate",
+        "data_reuse_gate",
         "data_megatron_reader_smoke",
     }
     if not isinstance(jobs, dict) or not jobs or not set(jobs) <= allowed_jobs:
@@ -2125,13 +2126,18 @@ def _archive_terminal_pre_gpu_attempt_for_replan(
     receipts_dir = output_root / "control" / "receipts"
     receipt_paths = list(receipts_dir.glob("*.json")) if receipts_dir.exists() else []
     receipt_names = {path.name for path in receipt_paths}
-    allowed_receipts = {"storage_preflight.json", "data_audit_gate.json"}
+    allowed_receipts = {
+        "storage_preflight.json",
+        "data_audit_gate.json",
+        "data_reuse_gate.json",
+    }
     if not receipt_names <= allowed_receipts:
         raise WorkflowError(
             "cannot force-replan after an unexpected pre-GPU receipt exists; preserve the frozen workflow"
         )
     seal_path = output_root / "control" / DATA_ARTIFACT_SEAL_NAME
     sealed_reader_recovery = seal_path.exists() or "data_audit_gate.json" in receipt_names
+    reused_reader_recovery = "data_reuse_gate.json" in receipt_names
     if sealed_reader_recovery:
         audit_state = _normalized_slurm_state(
             observed_by_job.get("data_audit_gate", {}).get("state")
@@ -2149,6 +2155,21 @@ def _archive_terminal_pre_gpu_attempt_for_replan(
                 "cannot force-replan a sealed corpus unless a completed audit and "
                 "its failed reader smoke are the only terminal pre-GPU evidence"
             )
+    if reused_reader_recovery:
+        reuse_state = _normalized_slurm_state(
+            observed_by_job.get("data_reuse_gate", {}).get("state")
+        )
+        reader_state = _normalized_slurm_state(
+            observed_by_job.get("data_megatron_reader_smoke", {}).get("state")
+        )
+        if (
+            reuse_state != "COMPLETED"
+            or reader_state not in RETRYABLE_TERMINAL_STATES
+        ):
+            raise WorkflowError(
+                "cannot force-replan a reused sealed corpus unless its completed "
+                "reuse gate and failed reader smoke are the only terminal pre-GPU evidence"
+            )
     archive = (
         output_root
         / "control"
@@ -2162,6 +2183,7 @@ def _archive_terminal_pre_gpu_attempt_for_replan(
         (output_root / "control" / GPU_ESTIMATE_NAME, archive / GPU_ESTIMATE_NAME),
         (output_root / "control" / "storage_preflight.json", archive / "storage_preflight.json"),
         (output_root / "control" / "data_audit.json", archive / "data_audit.json"),
+        (output_root / "control" / "data_reuse_evidence.json", archive / "data_reuse_evidence.json"),
         (output_root / "control" / "megatron_data_smoke.json", archive / "megatron_data_smoke.json"),
         (seal_path, archive / DATA_ARTIFACT_SEAL_NAME),
         (receipts_dir, archive / "receipts"),
@@ -2169,6 +2191,7 @@ def _archive_terminal_pre_gpu_attempt_for_replan(
         (output_root / "control" / "submitted_sbatch", archive / "submitted_sbatch"),
         (output_root / "logs" / "storage_preflight.controller.log", archive / "storage_preflight.controller.log"),
         (output_root / "logs" / "data_audit_gate.controller.log", archive / "data_audit_gate.controller.log"),
+        (output_root / "logs" / "data_reuse_gate.controller.log", archive / "data_reuse_gate.controller.log"),
         (output_root / "logs" / "data_megatron_reader_smoke.controller.log", archive / "data_megatron_reader_smoke.controller.log"),
     )
     moved: list[str] = []
@@ -2184,7 +2207,11 @@ def _archive_terminal_pre_gpu_attempt_for_replan(
             "reason": (
                 "terminal_reader_smoke_failure_after_sealed_audit_before_any_gpu"
                 if sealed_reader_recovery
-                else "terminal_pre_gpu_data_gate_failure_before_data_seal"
+                else (
+                    "terminal_reader_smoke_failure_after_reused_sealed_corpus_gate"
+                    if reused_reader_recovery
+                    else "terminal_pre_gpu_data_gate_failure_before_data_seal"
+                )
             ),
             "prior_manifest_sha256": state.get("manifest_sha256"),
             "pre_gpu_jobs": {
