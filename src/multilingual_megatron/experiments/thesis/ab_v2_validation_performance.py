@@ -117,6 +117,9 @@ def plan(
     source_eval_spec: Path,
     output_root: Path,
     eval_micro_batch_size: int = EVALUATION_MICROBATCH,
+    reference_evaluation_manifest: Path | None = None,
+    raw_nll_abs_tolerance: float = 1e-6,
+    nll_sum_relative_tolerance: float = 1e-8,
     nsys: bool = False,
     force: bool = False,
 ) -> Path:
@@ -125,9 +128,26 @@ def plan(
     output_root = _abs(output_root)
     if eval_micro_batch_size < 32:
         raise ValidationPerformanceError("evaluation microbatch must be at least the frozen baseline 32")
-    source, runtime, source_paths, source_spec, baseline = _validated_source(
+    source, runtime, source_paths, source_spec, source_baseline = _validated_source(
         source_manifest, source_eval_spec
     )
+    reference_path = (
+        _abs(reference_evaluation_manifest)
+        if reference_evaluation_manifest is not None
+        else Path(str(source_spec["output_dir"])) / "evaluation_manifest.json"
+    )
+    reference = _load(reference_path)
+    if reference.get("status") != "complete":
+        raise ValidationPerformanceError("reference evaluator result is not complete")
+    if reference_evaluation_manifest is not None:
+        reference_spec = _load(Path(str(reference.get("spec", {}).get("path", ""))))
+        reference_overrides = reference_spec.get("model_recipe", {}).get("overrides", [])
+        if "model.cross_entropy_fusion_impl=te" not in reference_overrides:
+            raise ValidationPerformanceError(
+                "explicit reference evaluator does not use the training TE cross-entropy contract"
+            )
+    if raw_nll_abs_tolerance <= 0 or nll_sum_relative_tolerance <= 0:
+        raise ValidationPerformanceError("numerical-equivalence tolerances must be positive")
     probe_id = f"b_e32_eng_mbs{eval_micro_batch_size}"
     payload: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
@@ -140,10 +160,12 @@ def plan(
         "source_output_root": str(source_paths.root),
         "source_eval_spec": str(source_eval_spec),
         "source_eval_spec_sha256": workflow._file_sha256(source_eval_spec),  # noqa: SLF001
-        "baseline_evaluation_manifest": str(
+        "source_baseline_evaluation_manifest": str(
             Path(str(source_spec["output_dir"])) / "evaluation_manifest.json"
         ),
-        "baseline_evaluation_manifest_sha256": workflow._payload_sha256(baseline),  # noqa: SLF001
+        "source_baseline_evaluation_manifest_sha256": workflow._payload_sha256(source_baseline),  # noqa: SLF001
+        "reference_evaluation_manifest": str(reference_path),
+        "reference_evaluation_manifest_sha256": workflow._payload_sha256(reference),  # noqa: SLF001
         "data_artifact_seal": str(source_paths.control / workflow.DATA_ARTIFACT_SEAL_NAME),
         "scientific_recipe": {
             "checkpoint": source_spec["checkpoint"],
@@ -170,8 +192,8 @@ def plan(
                 "eval_micro_batch_size": int(eval_micro_batch_size),
                 "numerical_contract": {
                     "token_count_must_match": True,
-                    "raw_nll_abs_tolerance": 1e-6,
-                    "nll_sum_relative_tolerance": 1e-8,
+                    "raw_nll_abs_tolerance": raw_nll_abs_tolerance,
+                    "nll_sum_relative_tolerance": nll_sum_relative_tolerance,
                 },
             }
         ],
@@ -328,7 +350,7 @@ def execute(*, manifest_path: Path, probe_id: str) -> Path:
     manifest_path = _abs(manifest_path)
     manifest = _load(manifest_path)
     _verify_hash(manifest, label="validation performance manifest")
-    source, runtime, source_paths, source_spec, baseline = _validated_source(
+    source, runtime, source_paths, source_spec, source_baseline = _validated_source(
         Path(str(manifest["source_manifest"])), Path(str(manifest["source_eval_spec"]))
     )
     if source["manifest_sha256"] != manifest["source_manifest_sha256"]:
@@ -337,8 +359,13 @@ def execute(*, manifest_path: Path, probe_id: str) -> Path:
         raise ValidationPerformanceError("source runtime changed since planning")
     if workflow._file_sha256(Path(str(manifest["source_eval_spec"]))) != manifest["source_eval_spec_sha256"]:  # noqa: SLF001
         raise ValidationPerformanceError("source evaluator spec changed since planning")
-    if workflow._payload_sha256(baseline) != manifest["baseline_evaluation_manifest_sha256"]:  # noqa: SLF001
+    if workflow._payload_sha256(source_baseline) != manifest["source_baseline_evaluation_manifest_sha256"]:  # noqa: SLF001
         raise ValidationPerformanceError("source evaluator result changed since planning")
+    reference = _load(Path(str(manifest["reference_evaluation_manifest"])))
+    if reference.get("status") != "complete":
+        raise ValidationPerformanceError("reference evaluator result is not complete")
+    if workflow._payload_sha256(reference) != manifest["reference_evaluation_manifest_sha256"]:  # noqa: SLF001
+        raise ValidationPerformanceError("reference evaluator result changed since planning")
     probe = _probe(manifest, probe_id)
     output_root = Path(str(manifest["output_root"]))
     job_root = output_root / "jobs" / probe_id
@@ -404,7 +431,7 @@ def execute(*, manifest_path: Path, probe_id: str) -> Path:
         if candidate_manifest.get("status") != "complete":
             raise ValidationPerformanceError("candidate evaluator did not complete")
         comparison = _numerical_comparison(
-            baseline=baseline,
+            baseline=reference,
             candidate=candidate_manifest,
             language=str(probe["language"]),
             contract=probe["numerical_contract"],
@@ -525,6 +552,9 @@ def _parser() -> argparse.ArgumentParser:
     plan_parser.add_argument("--source-eval-spec", type=Path, default=DEFAULT_SOURCE_EVAL_SPEC)
     plan_parser.add_argument("--output-root", type=Path, default=DEFAULT_OUTPUT_ROOT)
     plan_parser.add_argument("--eval-micro-batch-size", type=int, default=EVALUATION_MICROBATCH)
+    plan_parser.add_argument("--reference-evaluation-manifest", type=Path, default=None)
+    plan_parser.add_argument("--raw-nll-abs-tolerance", type=float, default=1e-6)
+    plan_parser.add_argument("--nll-sum-relative-tolerance", type=float, default=1e-8)
     plan_parser.add_argument("--nsys", action="store_true")
     plan_parser.add_argument("--force", action="store_true")
     for name in ("submit", "collect"):
@@ -548,6 +578,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                     source_eval_spec=args.source_eval_spec,
                     output_root=args.output_root,
                     eval_micro_batch_size=args.eval_micro_batch_size,
+                    reference_evaluation_manifest=args.reference_evaluation_manifest,
+                    raw_nll_abs_tolerance=float(args.raw_nll_abs_tolerance),
+                    nll_sum_relative_tolerance=float(args.nll_sum_relative_tolerance),
                     nsys=bool(args.nsys),
                     force=args.force,
                 )
