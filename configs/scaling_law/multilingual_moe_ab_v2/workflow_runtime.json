@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "study_id": "multilingual_moe_ab_v2",
-  "output_root": "outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_optimized_v2",
+  "output_root": "outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_optimized_v3",
   "python_executable": "python",
   "bridge_python_executable": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",
   "seeds": {
