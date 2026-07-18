@@ -245,7 +245,10 @@ def _render_script(manifest: Mapping[str, Any], runtime: Mapping[str, Any]) -> N
         trace = nsys.get("trace")
         if not isinstance(trace, list) or not all(isinstance(item, str) for item in trace):
             raise ValidationPerformanceError("nsys trace must be a list of strings")
-        profile_dir = output_root / "jobs" / probe_id / "nsys"
+        # ``execute`` owns and atomically creates ``jobs/<probe>``.  Keep the
+        # diagnostic trace outside that directory so rendering an sbatch file
+        # cannot make the execution claim the probe was already started.
+        profile_dir = output_root / "nsys" / probe_id
         profile_dir.mkdir(parents=True, exist_ok=True)
         command = [
             str(nsys["bin"]),
