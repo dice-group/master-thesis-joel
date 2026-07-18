@@ -1227,12 +1227,246 @@ def _performance_budget(runtime: Mapping[str, Any]) -> Mapping[str, Any]:
     return budget
 
 
+def _canonical_batch_ramp_policy(*, horizons: Sequence[int]) -> dict[str, Any]:
+    """Return the one production batch policy used by jobs and cost gates.
+
+    Keeping this policy construction in one place prevents a budget estimate
+    from silently treating the first 1B-token ramp as a GBS128-only run.
+    """
+
+    return {
+        "enabled": True,
+        "mode": "token_ramp",
+        "planning_method": "joint_moe_full_state_wsd_v2",
+        "target_global_batch_size": 128,
+        "schedule": [
+            {"start_tokens": 0, "end_tokens": 500_000_000, "global_batch_size": 32},
+            {
+                "start_tokens": 500_000_000,
+                "end_tokens": 1_000_000_000,
+                "global_batch_size": 64,
+            },
+            {"start_tokens": 1_000_000_000, "end_tokens": 0, "global_batch_size": 128},
+        ],
+        "warmup_tokens": 130_000_000,
+        "decay_fraction": 0.2,
+        "dataset_horizon_tokens": int(max(horizons)),
+        "checkpoint_horizons_tokens": [int(value) for value in horizons],
+        "plan_role": "trunk",
+        "seq_length": 2048,
+        "data_parallel_size": 1,
+    }
+
+
+def _training_work_segments_for_job(
+    row: Mapping[str, Any], runtime: Mapping[str, Any]
+) -> list[dict[str, int]]:
+    """Split an H100 training job into the exact planned batch-rate segments."""
+
+    tokens = int(row.get("gpu_tokens", 0) or 0)
+    if tokens <= 0:
+        return []
+    action = str(row.get("action", ""))
+    arguments = row.get("arguments", {})
+    if not isinstance(arguments, Mapping):
+        raise WorkflowError(f"{row.get('job_id')} has non-object arguments")
+    if action != "production_train":
+        global_batch_size = int(arguments.get("global_batch_size", 128))
+        if global_batch_size <= 0:
+            raise WorkflowError(f"{row.get('job_id')} has an invalid global batch size")
+        return [{"global_batch_size": global_batch_size, "tokens": tokens}]
+
+    try:
+        ladder = str(arguments["ladder"])
+        experts = int(arguments["experts"])
+        role = str(arguments["role"])
+        d_tokens = int(arguments["D"])
+        horizons = [
+            int(value)
+            for value in runtime["training"]["checkpoint_horizons_tokens"][ladder]
+        ]
+        plateau_mbs = int(runtime["training"]["micro_batch_size"][ladder][str(experts)])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise WorkflowError(
+            f"{row.get('job_id')} lacks the production batch-ramp contract"
+        ) from exc
+    if role not in {"trunk", "branch"}:
+        raise WorkflowError(f"{row.get('job_id')} has unsupported production role {role!r}")
+
+    from multilingual_megatron.pipeline.stages.training.batch_policy import (
+        build_joint_moe_full_state_wsd_v2_plan,
+    )
+
+    plan = build_joint_moe_full_state_wsd_v2_plan(
+        policy=_canonical_batch_ramp_policy(horizons=horizons),
+        plateau_micro_batch_size=plateau_mbs,
+        data_parallel_size=1,
+    )
+    if role == "trunk":
+        source_segments = plan["trunk"]["segments"]
+    else:
+        branch = next(
+            (
+                item
+                for item in plan["branches"]
+                if int(item["target_tokens"]) == d_tokens
+            ),
+            None,
+        )
+        if branch is None:
+            raise WorkflowError(
+                f"{row.get('job_id')} branch D={d_tokens} is absent from its endpoint plan"
+            )
+        source_segments = branch["segments"]
+    segments = [
+        {
+            "global_batch_size": int(segment["global_batch_size"]),
+            "tokens": int(segment["target_end_tokens"])
+            - int(segment["target_start_tokens"]),
+        }
+        for segment in source_segments
+    ]
+    if any(segment["tokens"] <= 0 for segment in segments) or sum(
+        segment["tokens"] for segment in segments
+    ) != tokens:
+        raise WorkflowError(
+            f"{row.get('job_id')} batch segments do not exactly cover declared gpu_tokens"
+        )
+    return segments
+
+
+def _scheduled_training_tokens_per_second(
+    runtime: Mapping[str, Any], *, ladder: str, experts: int, global_batch_size: int
+) -> float:
+    """Read one measured throughput value from the frozen batch-rate matrix."""
+
+    matrix = runtime.get("training_throughput_tokens_per_second_by_global_batch_size")
+    if not isinstance(matrix, Mapping):
+        raise WorkflowError(
+            "production runtime lacks measured per-global-batch training throughput"
+        )
+    try:
+        value = float(matrix[str(int(global_batch_size))][ladder][str(int(experts))])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise WorkflowError(
+            "runtime lacks measured training throughput for "
+            f"GBS{global_batch_size} {ladder}/E{experts}"
+        ) from exc
+    if not math.isfinite(value) or value <= 0:
+        raise WorkflowError(
+            f"invalid measured training throughput for GBS{global_batch_size} {ladder}/E{experts}"
+        )
+    return value
+
+
+def _validate_training_throughput_schedule(runtime: Mapping[str, Any]) -> None:
+    """Fail closed unless every rate used by the frozen production ramp exists."""
+
+    for global_batch_size in (32, 64, 128):
+        for ladder in LADDERS:
+            for experts in EXPERTS:
+                _scheduled_training_tokens_per_second(
+                    runtime,
+                    ladder=ladder,
+                    experts=experts,
+                    global_batch_size=global_batch_size,
+                )
+
+
+def _verify_training_throughput_evidence(runtime: Mapping[str, Any]) -> None:
+    """Bind the frozen schedule-rate matrix to complete long-run artifacts."""
+
+    evidence = _performance_budget(runtime).get("training_throughput_evidence")
+    if not isinstance(evidence, Mapping):
+        raise WorkflowError("performance budget lacks training throughput evidence")
+
+    def load_report(*, label: str) -> Mapping[str, Any]:
+        descriptor = evidence.get(label)
+        if not isinstance(descriptor, Mapping):
+            raise WorkflowError(f"training throughput evidence lacks {label}")
+        try:
+            report_path = _abs(str(descriptor["report"]))
+            expected_file_hash = str(descriptor["file_sha256"])
+            expected_payload_hash = str(descriptor["payload_sha256"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise WorkflowError(f"{label} throughput evidence lacks report identities") from exc
+        if not report_path.is_file() or _file_sha256(report_path) != expected_file_hash:
+            raise WorkflowError(f"{label} long-throughput report identity mismatch")
+        report = _load_object(report_path)
+        if (
+            report.get("status") != "complete"
+            or report.get("payload_sha256") != expected_payload_hash
+        ):
+            raise WorkflowError(f"{label} long-throughput report is not complete and pinned")
+        candidate = dict(report)
+        candidate.pop("payload_sha256", None)
+        if _payload_sha256(candidate) != expected_payload_hash:
+            raise WorkflowError(f"{label} long-throughput report payload hash mismatch")
+        return report
+
+    gbs32_report = load_report(label="GBS32")
+    gbs128_report = load_report(label="GBS128")
+    gbs64_evidence = evidence.get("GBS64")
+    if not isinstance(gbs64_evidence, Mapping):
+        raise WorkflowError("training throughput evidence lacks GBS64 rationale")
+    if _abs(str(gbs64_evidence.get("B/E32_report", ""))) != _abs(
+        str(evidence["GBS128"].get("report", ""))
+    ):
+        raise WorkflowError("GBS64 B/E32 evidence must reference the pinned long report")
+
+    def rows_by_cell(report: Mapping[str, Any], *, global_batch_size: int) -> dict[tuple[str, int], float]:
+        values: dict[tuple[str, int], float] = {}
+        rows = report.get("rows")
+        if not isinstance(rows, list):
+            raise WorkflowError("long-throughput report lacks row records")
+        for row in rows:
+            if not isinstance(row, Mapping) or int(row.get("GBS", 0) or 0) != global_batch_size:
+                continue
+            try:
+                key = (str(row["ladder"]), int(row["experts"]))
+                value = float(row["median_tokens_per_second"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise WorkflowError("long-throughput report contains an invalid cell") from exc
+            if row.get("status") != "complete" or not math.isfinite(value) or value <= 0:
+                raise WorkflowError("long-throughput report contains a non-complete cell")
+            values[key] = value
+        return values
+
+    gbs32_cells = rows_by_cell(gbs32_report, global_batch_size=32)
+    gbs128_cells = rows_by_cell(gbs128_report, global_batch_size=128)
+    gbs64_cells = rows_by_cell(gbs128_report, global_batch_size=64)
+    expected_cells = {(ladder, experts) for ladder in LADDERS for experts in EXPERTS}
+    if set(gbs32_cells) != expected_cells or set(gbs128_cells) != expected_cells:
+        raise WorkflowError("long-throughput reports do not cover all production cells")
+    if set(gbs64_cells) != {("B", 32)}:
+        raise WorkflowError("pinned GBS64 report must contain only the direct B/E32 probe")
+
+    for ladder, experts in sorted(expected_cells):
+        measured32 = _scheduled_training_tokens_per_second(
+            runtime, ladder=ladder, experts=experts, global_batch_size=32
+        )
+        if not math.isclose(measured32, gbs32_cells[(ladder, experts)], rel_tol=0.0, abs_tol=1e-9):
+            raise WorkflowError(f"GBS32 rate does not match its long evidence for {ladder}/E{experts}")
+        rate128 = _scheduled_training_tokens_per_second(
+            runtime, ladder=ladder, experts=experts, global_batch_size=128
+        )
+        rate64 = _scheduled_training_tokens_per_second(
+            runtime, ladder=ladder, experts=experts, global_batch_size=64
+        )
+        if rate128 > gbs128_cells[(ladder, experts)]:
+            raise WorkflowError(f"GBS128 rate exceeds its long evidence for {ladder}/E{experts}")
+        if (ladder, experts) == ("B", 32):
+            if not math.isclose(rate64, gbs64_cells[(ladder, experts)], rel_tol=0.0, abs_tol=1e-9):
+                raise WorkflowError("GBS64 B/E32 rate does not match its direct long evidence")
+        elif rate64 > rate128:
+            raise WorkflowError(f"GBS64 rate is not conservative for {ladder}/E{experts}")
+
+
 def _gpu_estimate(
     jobs: Sequence[Mapping[str, Any]], runtime: Mapping[str, Any], paths: Paths
 ) -> dict[str, Any]:
     """Fail closed on a measured, exact-token, end-to-end H100 forecast."""
 
-    throughput = runtime["throughput_tokens_per_second"]
     evaluation_throughput = runtime.get("evaluation_throughput_tokens_per_second")
     if not isinstance(evaluation_throughput, Mapping):
         raise WorkflowError("runtime lacks evaluator throughput evidence")
@@ -1258,12 +1492,31 @@ def _gpu_estimate(
         arguments = row.get("arguments", {})
         ladder = str(arguments.get("ladder", ""))
         experts = str(arguments.get("experts", ""))
-        if ladder not in throughput or experts not in throughput[ladder]:
-            raise WorkflowError(f"missing training throughput for {row['job_id']}")
         if ladder not in checkpoint_overhead:
             raise WorkflowError(f"missing checkpoint overhead for {ladder}")
-        tokens = int(row["gpu_tokens"])
-        forward_hours = tokens / float(throughput[ladder][experts]) / 3600.0
+        segments = _training_work_segments_for_job(row, runtime)
+        if not segments:
+            raise WorkflowError(f"missing training work segments for {row['job_id']}")
+        segment_estimates: list[dict[str, Any]] = []
+        forward_hours = 0.0
+        for segment in segments:
+            global_batch_size = int(segment["global_batch_size"])
+            tokens_per_second = _scheduled_training_tokens_per_second(
+                runtime,
+                ladder=ladder,
+                experts=int(experts),
+                global_batch_size=global_batch_size,
+            )
+            segment_hours = int(segment["tokens"]) / tokens_per_second / 3600.0
+            forward_hours += segment_hours
+            segment_estimates.append(
+                {
+                    "global_batch_size": global_batch_size,
+                    "tokens": int(segment["tokens"]),
+                    "tokens_per_second": tokens_per_second,
+                    "forward_gpu_hours": segment_hours,
+                }
+            )
         checkpoint_count = _planned_checkpoint_count_for_job(row, runtime)
         checkpoint_hours = checkpoint_count * float(checkpoint_overhead[ladder]) / 3600.0
         control_hours = noncheckpoint_seconds / 3600.0
@@ -1275,8 +1528,8 @@ def _gpu_estimate(
             {
                 "job_id": row["job_id"],
                 "stage": row["stage"],
-                "tokens": tokens,
-                "tokens_per_second": float(throughput[ladder][experts]),
+                "tokens": sum(segment["tokens"] for segment in segments),
+                "batch_rate_segments": segment_estimates,
                 "checkpoint_count": checkpoint_count,
                 "forward_gpu_hours": forward_hours,
                 "checkpoint_gpu_hours": checkpoint_hours,
@@ -1319,8 +1572,8 @@ def _gpu_estimate(
     base_hours = sum(by_component.values())
     limit = float(runtime["gpu_hour_limit"])
     return {
-        "schema_version": 2,
-        "method": "sealed_exact_validation_tokens_plus_verified_h100_end_to_end_overheads",
+        "schema_version": 3,
+        "method": "sealed_exact_validation_tokens_plus_batch-schedule-aware_verified_h100_end_to_end_overheads",
         "role": "production-submit gate; measured sentinel gate recomputes this forecast before production",
         "base_estimated_gpu_hours": base_hours,
         "worst_case_estimated_gpu_hours": base_hours,
@@ -1375,28 +1628,7 @@ def _full_state_checkpoint_count(
         build_joint_moe_full_state_wsd_v2_plan,
     )
 
-    policy = {
-        "enabled": True,
-        "mode": "token_ramp",
-        "planning_method": "joint_moe_full_state_wsd_v2",
-        "target_global_batch_size": 128,
-        "schedule": [
-            {"start_tokens": 0, "end_tokens": 500_000_000, "global_batch_size": 32},
-            {
-                "start_tokens": 500_000_000,
-                "end_tokens": 1_000_000_000,
-                "global_batch_size": 64,
-            },
-            {"start_tokens": 1_000_000_000, "end_tokens": 0, "global_batch_size": 128},
-        ],
-        "warmup_tokens": 130_000_000,
-        "decay_fraction": 0.2,
-        "dataset_horizon_tokens": int(max(horizons)),
-        "checkpoint_horizons_tokens": [int(value) for value in horizons],
-        "plan_role": "trunk",
-        "seq_length": 2048,
-        "data_parallel_size": 1,
-    }
+    policy = _canonical_batch_ramp_policy(horizons=horizons)
     plan = build_joint_moe_full_state_wsd_v2_plan(
         policy=policy,
         plateau_micro_batch_size=int(
@@ -1567,6 +1799,8 @@ def build_manifest(
     if not isinstance(runtime.get("performance_budget"), Mapping):
         raise WorkflowError("production runtime requires an explicit performance_budget")
     _performance_budget(runtime)
+    _validate_training_throughput_schedule(runtime)
+    _verify_training_throughput_evidence(runtime)
     try:
         runtime_peak_lr = float(runtime_optimizer["peak_learning_rate"])
     except (KeyError, TypeError, ValueError) as exc:
@@ -4074,30 +4308,8 @@ def _profile_payload(
         )
         train["batch_policy"] = {"enabled": False}
     else:
-        train["batch_policy"] = {
-            "enabled": True,
-            "mode": "token_ramp",
-            "planning_method": "joint_moe_full_state_wsd_v2",
-            "target_global_batch_size": 128,
-            "schedule": [
-                {"start_tokens": 0, "end_tokens": 500_000_000, "global_batch_size": 32},
-                {
-                    "start_tokens": 500_000_000,
-                    "end_tokens": 1_000_000_000,
-                    "global_batch_size": 64,
-                },
-                {
-                    "start_tokens": 1_000_000_000,
-                    "end_tokens": 0,
-                    "global_batch_size": 128,
-                },
-            ],
-            "warmup_tokens": 130_000_000,
-            "decay_fraction": 0.2,
-            "dataset_horizon_tokens": max(horizons),
-            "checkpoint_horizons_tokens": list(horizons),
-            "plan_role": role,
-        }
+        train["batch_policy"] = _canonical_batch_ramp_policy(horizons=horizons)
+        train["batch_policy"]["plan_role"] = role
         if role == "branch":
             train["batch_policy"].update(
                 {
@@ -5808,7 +6020,13 @@ def _measured_sentinel_projection(
         measured[(ladder, experts)].append(tokens_per_second)
         measured_by_probe[source_job] = tokens_per_second
 
-    conservative: dict[tuple[str, int], float] = {}
+    has_scheduled_throughput = isinstance(
+        runtime.get("training_throughput_tokens_per_second_by_global_batch_size"),
+        Mapping,
+    )
+    if has_scheduled_throughput:
+        _validate_training_throughput_schedule(runtime)
+    conservative: dict[tuple[str, int, int], float] = {}
     conservative_checkpoint_overhead: dict[tuple[str, int], float] = {}
     for ladder in LADDERS:
         ladder_values = [
@@ -5829,12 +6047,22 @@ def _measured_sentinel_projection(
         if not math.isfinite(budgeted_checkpoint_seconds) or budgeted_checkpoint_seconds < 0:
             raise WorkflowError(f"invalid checkpoint-overhead allowance for ladder {ladder}")
         for experts in EXPERTS:
-            direct = (
-                min(measured[(ladder, experts)])
-                if measured.get((ladder, experts))
-                else slowest
-            )
-            conservative[(ladder, experts)] = factor * direct
+            for global_batch_size in (32, 64, 128):
+                direct = (
+                    _scheduled_training_tokens_per_second(
+                        runtime,
+                        ladder=ladder,
+                        experts=experts,
+                        global_batch_size=global_batch_size,
+                    )
+                    if has_scheduled_throughput
+                    else (
+                        min(measured[(ladder, experts)])
+                        if measured.get((ladder, experts))
+                        else slowest
+                    )
+                )
+                conservative[(ladder, experts, global_batch_size)] = factor * direct
             conservative_checkpoint_overhead[(ladder, experts)] = (
                 budgeted_checkpoint_seconds / factor
             )
@@ -5847,16 +6075,25 @@ def _measured_sentinel_projection(
         arguments = row.get("arguments", {})
         ladder = str(arguments.get("ladder", ""))
         experts = int(arguments.get("experts", 0) or 0)
-        tps = conservative.get((ladder, experts))
-        if tps is None:
-            raise WorkflowError(f"cannot map measured throughput to {row['job_id']}")
+        segments = _training_work_segments_for_job(row, runtime)
+        if not segments:
+            raise WorkflowError(f"cannot map training work to {row['job_id']}")
         checkpoint_count = _planned_checkpoint_count_for_job(row, runtime)
         if checkpoint_count <= 0:
             raise WorkflowError(
                 f"cannot count planned full-state checkpoints for {row['job_id']}"
             )
+        forward_seconds = 0.0
+        for segment in segments:
+            global_batch_size = int(segment["global_batch_size"])
+            tps = conservative.get((ladder, experts, global_batch_size))
+            if tps is None:
+                raise WorkflowError(
+                    f"cannot map GBS{global_batch_size} throughput to {row['job_id']}"
+                )
+            forward_seconds += int(segment["tokens"]) / tps
         hours = (
-            int(row["gpu_tokens"]) / tps
+            forward_seconds
             + checkpoint_count * conservative_checkpoint_overhead[(ladder, experts)]
         ) / 3600.0
         training_rows += 1
@@ -5972,11 +6209,15 @@ def _measured_sentinel_projection(
     total = base_training_hours + base_validation_hours
     limit = float(runtime["gpu_hour_limit"])
     return {
-        "schema_version": 2,
-        "method": "measured_sentinel_tps_with_exact_sealed_validation_tokens",
+        "schema_version": 3,
+        "method": "long_preflight_batch_schedule_tps_with_exact_sealed_validation_tokens",
         "mapping_rule": (
-            "use the measured cell TPS when present; otherwise use the slowest measured "
-            "training sentinel in the same ladder; validation uses the lower of each "
+            "when the runtime supplies a long-preflight batch-rate matrix, charge every "
+            "training segment at its matching GBS32/64/128 TPS; short sentinels remain "
+            "a functional health gate and are recorded but are never extrapolated across "
+            "the production token budget. Without that matrix, use the measured cell TPS "
+            "when present or the slowest sentinel in the same ladder for compatibility. "
+            "Validation uses the lower of each "
             "cell's fresh full-English TPS and its preflight benchmark TPS, plus the "
             "larger of the fresh or preflight setup/residual allowances; every forward TPS "
             "is multiplied by the safety factor, while fixed control overhead is divided by it"
@@ -5996,9 +6237,14 @@ def _measured_sentinel_projection(
                 conservative_checkpoint_overhead.items()
             )
         },
-        "conservative_tokens_per_second": {
-            f"{ladder}/E{experts}": value
-            for (ladder, experts), value in sorted(conservative.items())
+        "training_throughput_source": (
+            "long_preflight_batch_schedule"
+            if has_scheduled_throughput
+            else "short_sentinel_compatibility_fallback"
+        ),
+        "conservative_tokens_per_second_by_global_batch_size": {
+            f"GBS{global_batch_size}/{ladder}/E{experts}": value
+            for (ladder, experts, global_batch_size), value in sorted(conservative.items())
         },
         "training_jobs_counted": training_rows,
         "training_control_plane_gpu_hours": control_plane_hours,

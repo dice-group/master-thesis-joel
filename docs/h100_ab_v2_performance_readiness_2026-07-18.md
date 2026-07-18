@@ -178,10 +178,13 @@ language, saving about `29` H100-hours over the frozen 20,328 language
 evaluations. Unit tests prove array and scalar paths produce identical metric
 artifacts; full-English H100 runs prove the end-to-end result.
 
-The launch gate now uses the exact token counts from the sealed validation
-manifest rather than the loose `20M × language-count` cap. It uses the
-per-cell validation rates above, and its static forecast is `489.36` H100
-GPU-hours:
+The initial launch gate used the exact token counts from the sealed validation
+manifest rather than the loose `20M × language-count` cap. It used the
+per-cell validation rates above and a GBS128-only training estimate. That
+`489.36` H100 GPU-hour figure is retained as provenance but is superseded by
+the batch-schedule-aware estimate below.
+
+Historic GBS128-only components:
 
 | Component | H100 GPU-hours |
 | --- | ---: |
@@ -192,18 +195,46 @@ GPU-hours:
 | Validation setup + vectorized metric residual | 4.28 |
 | **Total** | **489.36** |
 
-The production runtime then repeats the estimate from fresh sentinel
-measurements with a 1% throughput safety margin. For every cell it takes the
-lower of the fresh and preflight validation throughput, and the larger of the
-fresh and preflight setup/residual allowances. The expected guarded projection
-is `494.31` H100 GPU-hours if the fresh measurements match the preflight
-benchmarks; submission fails closed if it exceeds `500`.
+### Batch-ramp correction and final budget evidence
+
+The frozen training policy uses GBS32 through 0.5B tokens, GBS64 through 1B
+tokens, then GBS128. The old estimate incorrectly charged all training tokens
+at GBS128. Eight fresh 134,217,728-token probes now measure the actual GBS32
+rate for each production cell. They all have finite loss, zero token drops,
+and 12 stable final-window observations.
+
+| Cell | GBS32 tok/s | MFU |
+| --- | ---: | ---: |
+| A/E1 | 633,198 | 26.28% |
+| A/E4 | 530,227 | 22.00% |
+| A/E16 | 462,661 | 19.16% |
+| A/E32 | 395,868 | 16.43% |
+| B/E1 | 332,501 | 32.27% |
+| B/E4 | 282,849 | 27.45% |
+| B/E16 | 246,052 | 23.74% |
+| B/E32 | 209,984 | 20.24% |
+
+Source: `outputs/pipeline_runs/h100_ab_v2_performance_20260718_ramp32/analysis/long_performance_recheck.json`
+(payload SHA-256 `53f98d97…b8203242`). GBS128 uses the lower of the prior and
+fresh long-run values. GBS64 uses that same conservative GBS128 rate whenever
+the execution is MBS64/GA1; B/E32 uses its directly measured MBS32/GA2 rate
+of `200,815` tok/s. No unmeasured speedup is assumed.
+
+The new gate generates the job's exact trunk/branch batch segments from the
+same canonical policy used by the launcher. It yields `492.33` H100
+GPU-hours: `366.60` training forward, `7.71` training checkpoint/control,
+`113.75` validation forward, and `4.28` validation overhead. Replaying the
+fresh functional sentinels with a 1% safety factor yields `497.38` H100
+GPU-hours. The v3 workflow must repeat this last gate with its own fresh
+sentinels and will not submit production if it exceeds `500`.
+
 This bound is for the A/B-v2 workflow only and excludes already completed
 diagnostic optimization probes.
 
 Sources: `outputs/pipeline_runs/h100_ab_v2_validation_te_mbs224_vectorized_20260718/`,
 `outputs/pipeline_runs/h100_ab_v2_validation_te_a_e32_mbs288_vectorized_20260718/`,
-and `outputs/pipeline_runs/h100_ab_v2_performance_20260718_recheck2/`.
+`outputs/pipeline_runs/h100_ab_v2_performance_20260718_post_sentinel/`, and
+`outputs/pipeline_runs/h100_ab_v2_performance_20260718_ramp32/`.
 
 ## NVIDIA references
 

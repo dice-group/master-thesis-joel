@@ -35,6 +35,7 @@ from multilingual_megatron.experiments.thesis.ab_v2_workflow import (
     _run_presplit_tokenization,
     _run_sentinel_gate,
     _run_storage_preflight,
+    _training_work_segments_for_job,
     _verify_data_artifact_seal,
     _verified_receipt_evidence,
     _write_data_artifact_seal,
@@ -629,7 +630,33 @@ class AbV2WorkflowTest(unittest.TestCase):
         estimate = manifest["gpu_hour_estimate"]
         self.assertEqual(
             estimate["method"],
-            "sealed_exact_validation_tokens_plus_verified_h100_end_to_end_overheads",
+            "sealed_exact_validation_tokens_plus_batch-schedule-aware_verified_h100_end_to_end_overheads",
+        )
+        estimates_by_job = {
+            row["job_id"]: row for row in estimate["job_estimates"]
+        }
+        self.assertEqual(
+            estimates_by_job["prod_trunk_a_e1_k001"]["batch_rate_segments"][:3],
+            [
+                {
+                    "global_batch_size": 32,
+                    "tokens": 400_000_000,
+                    "tokens_per_second": 633_198.07,
+                    "forward_gpu_hours": 400_000_000 / 633_198.07 / 3600.0,
+                },
+                {
+                    "global_batch_size": 32,
+                    "tokens": 100_000_000,
+                    "tokens_per_second": 633_198.07,
+                    "forward_gpu_hours": 100_000_000 / 633_198.07 / 3600.0,
+                },
+                {
+                    "global_batch_size": 64,
+                    "tokens": 300_000_000,
+                    "tokens_per_second": 664_244.27,
+                    "forward_gpu_hours": 300_000_000 / 664_244.27 / 3600.0,
+                },
+            ],
         )
         self.assertLessEqual(
             estimate["worst_case_estimated_gpu_hours"], estimate["gpu_hour_limit"]
@@ -1929,6 +1956,51 @@ class AbV2WorkflowTest(unittest.TestCase):
             projection["base_validation_gpu_hours"], expected_eval_seconds / 3600.0
         )
         self.assertEqual(projection["validation_jobs_counted"], 1)
+
+    def test_production_cost_segments_match_the_canonical_batch_ramp(self) -> None:
+        runtime = json.loads((REPO_ROOT / DEFAULT_RUNTIME).read_text(encoding="utf-8"))
+        trunk = {
+            "job_id": "prod_trunk_a_e1_k012",
+            "action": "production_train",
+            "gpu_tokens": 6_400_000_000,
+            "arguments": {
+                "role": "trunk",
+                "ladder": "A",
+                "experts": 1,
+                "K": 12,
+                "D": 8_000_000_000,
+            },
+        }
+        branch = {
+            "job_id": "prod_branch_a_e1_k012_d500000000",
+            "action": "production_train",
+            "gpu_tokens": 100_000_000,
+            "arguments": {
+                "role": "branch",
+                "ladder": "A",
+                "experts": 1,
+                "K": 12,
+                "D": 500_000_000,
+            },
+        }
+
+        trunk_segments = _training_work_segments_for_job(trunk, runtime)
+        branch_segments = _training_work_segments_for_job(branch, runtime)
+
+        self.assertEqual(sum(item["tokens"] for item in trunk_segments), 6_400_000_000)
+        self.assertEqual(
+            [(item["global_batch_size"], item["tokens"]) for item in trunk_segments],
+            [
+                (32, 400_000_000),
+                (32, 100_000_000),
+                (64, 300_000_000),
+                (64, 200_000_000),
+                (128, 600_000_000),
+                (128, 1_600_000_000),
+                (128, 3_200_000_000),
+            ],
+        )
+        self.assertEqual(branch_segments, [{"global_batch_size": 32, "tokens": 100_000_000}])
 
     def test_script_preview_directory_exactly_matches_manifest(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
