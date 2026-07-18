@@ -14,7 +14,6 @@ import argparse
 import copy
 import csv
 import json
-import math
 import subprocess
 import sys
 from pathlib import Path
@@ -29,6 +28,8 @@ DEFAULT_SOURCE_MANIFEST = Path(
 DEFAULT_OUTPUT_ROOT = Path("outputs/pipeline_runs/h100_ab_v2_performance_20260718")
 SCHEMA_VERSION = 1
 LONG_PROBE_TOKENS = 134_217_728
+NSYS_PROBE_TOKENS = 67_108_864
+NSYS_BIN = "/opt/software/pc2/EB-SW/software/CUDA/12.6.0/bin/nsys"
 
 
 class PerformanceError(RuntimeError):
@@ -72,7 +73,7 @@ def _verify_hash(payload: Mapping[str, Any], *, label: str) -> None:
         raise PerformanceError(f"{label} payload hash mismatch")
 
 
-def _probe_rows(runtime: Mapping[str, Any]) -> list[dict[str, Any]]:
+def _plateau_probe_rows(runtime: Mapping[str, Any]) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     mbs = runtime["training"]["micro_batch_size"]
     for ladder in ("A", "B"):
@@ -109,6 +110,44 @@ def _probe_rows(runtime: Mapping[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
+def _nsys_probe_rows(runtime: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Return one diagnostic-only profile for the measured slowest A/B cell.
+
+    B/E32 is deliberately the only target: it carries the largest training
+    cost and had the lowest stable throughput in the prior H100 confirmation.
+    The outer Nsight wrapper is enabled through the normal training launch
+    contract and capture is limited to post-warm-up steps 180--210.
+    """
+
+    micro_batch = int(runtime["training"]["micro_batch_size"]["B"]["32"])
+    return [
+        {
+            "id": "nsys_b_e32",
+            "kind": "nsys_diagnostic_only",
+            "ladder": "B",
+            "experts": 32,
+            "K": 50,
+            "tokens": NSYS_PROBE_TOKENS,
+            "global_batch_size": 128,
+            "micro_batch_size": micro_batch,
+            "gradient_accumulation_steps": 128 // micro_batch,
+            "performance_overrides": {
+                "env": {},
+                "training": [
+                    "profiling.use_nsys_profiler=true",
+                    "profiling.profile_step_start=180",
+                    "profiling.profile_step_end=210",
+                ],
+                "launch": {
+                    "nsys_profile": True,
+                    "nsys_bin": NSYS_BIN,
+                    "nsys_trace": ["cuda", "nvtx", "osrt", "cublas", "cudnn"],
+                },
+            },
+        }
+    ]
+
+
 def _source_context(source_manifest_path: Path) -> tuple[dict[str, Any], dict[str, Any], workflow.Paths]:
     source = _load(source_manifest_path)
     try:
@@ -133,14 +172,23 @@ def _source_context(source_manifest_path: Path) -> tuple[dict[str, Any], dict[st
     return source, runtime, paths
 
 
-def plan(*, source_manifest: Path, output_root: Path, force: bool = False) -> Path:
+def plan(
+    *, source_manifest: Path, output_root: Path, mode: str = "plateau", force: bool = False
+) -> Path:
     source_manifest = _abs(source_manifest)
     output_root = _abs(output_root)
     source, runtime, source_paths = _source_context(source_manifest)
-    rows = _probe_rows(runtime)
+    if mode == "plateau":
+        kind = "ab_v2_long_performance_recheck"
+        rows = _plateau_probe_rows(runtime)
+    elif mode == "nsys":
+        kind = "ab_v2_nsys_diagnostic"
+        rows = _nsys_probe_rows(runtime)
+    else:
+        raise PerformanceError(f"unknown performance plan mode {mode!r}")
     payload: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
-        "kind": "ab_v2_long_performance_recheck",
+        "kind": kind,
         "output_root": str(output_root),
         "source_manifest": str(source_manifest),
         "source_manifest_sha256": source["manifest_sha256"],
@@ -156,7 +204,11 @@ def plan(*, source_manifest: Path, output_root: Path, force: bool = False) -> Pa
             "peak_learning_rate": 2e-4,
             "top_k": 1,
             "dropless": True,
-            "purpose": "systems measurement only; no fit observations",
+            "purpose": (
+                "systems measurement only; no fit observations"
+                if mode == "plateau"
+                else "diagnostic-only Nsight Systems capture; never speed-promotion evidence"
+            ),
         },
         "probes": rows,
     }
@@ -238,7 +290,10 @@ def execute(*, manifest_path: Path, probe_id: str) -> Path:
     manifest_path = _abs(manifest_path)
     manifest = _load(manifest_path)
     _verify_hash(manifest, label="performance manifest")
-    if manifest.get("kind") != "ab_v2_long_performance_recheck":
+    if manifest.get("kind") not in {
+        "ab_v2_long_performance_recheck",
+        "ab_v2_nsys_diagnostic",
+    }:
         raise PerformanceError("unexpected performance manifest kind")
     source, runtime, source_paths = _source_context(Path(str(manifest["source_manifest"])))
     if source.get("manifest_sha256") != manifest.get("source_manifest_sha256"):
@@ -398,6 +453,7 @@ def _parser() -> argparse.ArgumentParser:
     plan_parser = children.add_parser("plan")
     plan_parser.add_argument("--source-manifest", type=Path, default=DEFAULT_SOURCE_MANIFEST)
     plan_parser.add_argument("--output-root", type=Path, default=DEFAULT_OUTPUT_ROOT)
+    plan_parser.add_argument("--mode", choices=("plateau", "nsys"), default="plateau")
     plan_parser.add_argument("--force", action="store_true")
     for command in ("submit", "collect"):
         child = children.add_parser(command)
@@ -414,7 +470,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         if args.command == "plan":
-            print(plan(source_manifest=args.source_manifest, output_root=args.output_root, force=args.force))
+            print(
+                plan(
+                    source_manifest=args.source_manifest,
+                    output_root=args.output_root,
+                    mode=args.mode,
+                    force=args.force,
+                )
+            )
         elif args.command == "submit":
             print(json.dumps(submit(manifest_path=args.manifest, dry_run=args.dry_run), indent=2))
         elif args.command == "execute":
