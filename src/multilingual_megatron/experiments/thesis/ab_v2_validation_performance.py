@@ -35,6 +35,7 @@ DEFAULT_OUTPUT_ROOT = Path(
 )
 SCHEMA_VERSION = 1
 EVALUATION_MICROBATCH = 64
+NSYS_BIN = "/opt/software/pc2/EB-SW/software/CUDA/12.6.0/bin/nsys"
 
 
 class ValidationPerformanceError(RuntimeError):
@@ -116,6 +117,7 @@ def plan(
     source_eval_spec: Path,
     output_root: Path,
     eval_micro_batch_size: int = EVALUATION_MICROBATCH,
+    nsys: bool = False,
     force: bool = False,
 ) -> Path:
     source_manifest = _abs(source_manifest)
@@ -148,7 +150,11 @@ def plan(
             "languages": source_spec["required_languages"],
             "tokenizer": "sealed shared 64k unigram SentencePiece",
             "sequence_length": source_spec["sequence_length"],
-            "purpose": "systems-only validation microbatch probe; no panel or metric change",
+            "purpose": (
+                "diagnostic-only Nsight Systems capture; no performance-promotion evidence"
+                if nsys
+                else "systems-only validation microbatch probe; no panel or metric change"
+            ),
         },
         "probes": [
             {
@@ -166,6 +172,16 @@ def plan(
             }
         ],
     }
+    if nsys:
+        payload["nsys"] = {
+            "bin": NSYS_BIN,
+            "trace": ["cuda", "nvtx", "cublas", "cudnn"],
+            "delay_seconds": 20,
+            "duration_seconds": 20,
+            "sample": "none",
+            "cpuctxsw": "none",
+            "trace_fork_before_exec": True,
+        }
     payload = _with_hash(payload)
     manifest_path = output_root / "control" / "validation_performance_manifest.json"
     if manifest_path.exists():
@@ -222,6 +238,28 @@ def _render_script(manifest: Mapping[str, Any], runtime: Mapping[str, Any]) -> N
         "--probe",
         probe_id,
     ]
+    nsys = manifest.get("nsys")
+    if nsys is not None:
+        if not isinstance(nsys, dict):
+            raise ValidationPerformanceError("nsys manifest stanza must be an object")
+        trace = nsys.get("trace")
+        if not isinstance(trace, list) or not all(isinstance(item, str) for item in trace):
+            raise ValidationPerformanceError("nsys trace must be a list of strings")
+        profile_dir = output_root / "jobs" / probe_id / "nsys"
+        profile_dir.mkdir(parents=True, exist_ok=True)
+        command = [
+            str(nsys["bin"]),
+            "profile",
+            "--force-overwrite=true",
+            f"--output={profile_dir / 'profile'}",
+            f"--trace={','.join(trace)}",
+            f"--sample={nsys['sample']}",
+            f"--cpuctxsw={nsys['cpuctxsw']}",
+            f"--delay={int(nsys['delay_seconds'])}",
+            f"--duration={int(nsys['duration_seconds'])}",
+            f"--trace-fork-before-exec={'true' if nsys['trace_fork_before_exec'] else 'false'}",
+            *command,
+        ]
     script = executor._build_job_script(  # noqa: SLF001
         command,
         env,
@@ -462,6 +500,7 @@ def _parser() -> argparse.ArgumentParser:
     plan_parser.add_argument("--source-eval-spec", type=Path, default=DEFAULT_SOURCE_EVAL_SPEC)
     plan_parser.add_argument("--output-root", type=Path, default=DEFAULT_OUTPUT_ROOT)
     plan_parser.add_argument("--eval-micro-batch-size", type=int, default=EVALUATION_MICROBATCH)
+    plan_parser.add_argument("--nsys", action="store_true")
     plan_parser.add_argument("--force", action="store_true")
     for name in ("submit", "collect"):
         child = children.add_parser(name)
@@ -484,6 +523,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     source_eval_spec=args.source_eval_spec,
                     output_root=args.output_root,
                     eval_micro_batch_size=args.eval_micro_batch_size,
+                    nsys=bool(args.nsys),
                     force=args.force,
                 )
             )
