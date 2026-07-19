@@ -7395,7 +7395,11 @@ def _run_fixed_lr_schedule_gate(
             }
             if (
                 train.get("global_batch_size") != 32
-                or train.get("micro_batch_size") != 32
+                # The fixed-LR probes deliberately hold the *global* batch at
+                # 32, but retain each architecture's validated physical
+                # micro-batch/gradient-accumulation layout.  Requiring 32 here
+                # would reject valid MoE probes such as C/E32 (MBS=8, GA=2).
+                or train.get("micro_batch_size") != expected_mbs
                 or train.get("train_iters") != 2_560
                 or train.get("batch_policy") != {"enabled": False}
                 or not required_overrides.issubset(set(overrides))
