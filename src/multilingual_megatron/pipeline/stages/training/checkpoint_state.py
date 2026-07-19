@@ -134,10 +134,18 @@ def inspect_full_state_checkpoint(
         key.startswith(("decoder.", "embedding.", "output_layer."))
         for key in metadata_keys
     )
+    # Megatron stores the ordinary optimizer state under ``optimizer.*``.
+    # With the distributed optimizer enabled it instead nests the sharded
+    # states below entries such as ``chained_0.optimizer.distributed.*``.
+    # Require the explicit optimizer namespace in either representation; do
+    # not accept a merely non-empty ``common[\"optimizer\"]`` marker.
+    has_optimizer_metadata = any(
+        key.startswith("optimizer.") or ".optimizer." in key for key in metadata_keys
+    )
     has_optimizer = (
         isinstance(common.get("optimizer"), dict)
         and bool(common["optimizer"])
-        and any(key.startswith("optimizer.") for key in metadata_keys)
+        and has_optimizer_metadata
     )
     has_rng = any(key.startswith("rng_state/") for key in metadata_keys)
     scheduler_state = common.get("opt_param_scheduler")

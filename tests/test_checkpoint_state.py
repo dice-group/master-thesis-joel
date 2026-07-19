@@ -81,6 +81,27 @@ class CheckpointStateTest(unittest.TestCase):
         "multilingual_megatron.pipeline.stages.training.checkpoint_state._distributed_metadata_keys",
         return_value={
             "embedding.word_embeddings.weight",
+            "chained_0.optimizer.distributed.dp_group_idx_0.gbuf_idx_0.dtype_(torch.bfloat16, torch.float32).bucket_idx_0.exp_avg",
+            "rng_state/shard_0.0_1.1",
+        },
+    )
+    def test_distributed_optimizer_checkpoint_passes(self, _metadata) -> None:
+        """Megatron sharded optimizer tensors are a full resume state."""
+
+        with tempfile.TemporaryDirectory() as tmp:
+            checkpoint_root = self._checkpoint(Path(tmp))
+            result = inspect_full_state_checkpoint(
+                checkpoint_root=checkpoint_root,
+                expected_step=12,
+                expected_consumed_samples=384,
+            )
+        self.assertTrue(result.valid_full_state)
+        self.assertTrue(result.has_optimizer_state)
+
+    @patch(
+        "multilingual_megatron.pipeline.stages.training.checkpoint_state._distributed_metadata_keys",
+        return_value={
+            "embedding.word_embeddings.weight",
             "optimizer.state.exp_avg.embedding.word_embeddings.weight",
             "rng_state/shard_0.0_1.1",
         },
