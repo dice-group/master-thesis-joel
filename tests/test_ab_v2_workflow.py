@@ -13,9 +13,11 @@ from multilingual_megatron.experiments.thesis.ab_v2_workflow import (
     DEFAULT_SPEC,
     Paths,
     _archive_terminal_pre_gpu_attempt_for_replan,
+    _archive_terminal_sentinel_startup_attempt_for_replan,
     _array_accounting_rollup,
     _branch_parent_for_horizon,
     _direct_command,
+    _execute_sentinel_profile,
     _fixed_peak_learning_rate,
     _job_env,
     _guard_sealed_corpus_retry,
@@ -39,6 +41,7 @@ from multilingual_megatron.experiments.thesis.ab_v2_workflow import (
     _verify_data_artifact_seal,
     _verified_receipt_evidence,
     _write_data_artifact_seal,
+    WorkflowError,
     build_manifest,
     build_workflow_evaluation_spec,
     execute_job,
@@ -102,6 +105,48 @@ def _write_test_receipt(
 
 
 class AbV2WorkflowTest(unittest.TestCase):
+    def test_sentinel_profile_uses_runtime_configurable_profile_name(self) -> None:
+        """C reuses this path with ``c_v1_job`` rather than ``ab_v2_job``."""
+
+        runtime = {
+            "workflow_profile_name": "c_v1_job",
+            "workflow_attempt_id": "c_v1",
+        }
+        config = {
+            "profiles": {
+                "c_v1_job": {
+                    "runtime": {"env": {}},
+                    "training": {"overrides": [], "launch": {}},
+                }
+            }
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            calls: list[list[str]] = []
+            with (
+                patch(
+                    "multilingual_megatron.experiments.thesis.ab_v2_workflow._profile_payload",
+                    return_value=(config, "sentinel_probe"),
+                ),
+                patch(
+                    "multilingual_megatron.experiments.thesis.ab_v2_workflow._run",
+                    side_effect=lambda command: calls.append(list(command)),
+                ),
+            ):
+                with self.assertRaisesRegex(WorkflowError, "did not produce"):
+                    _execute_sentinel_profile(
+                        base={},
+                        runtime=runtime,
+                        paths=None,
+                        job_root=Path(directory),
+                        ladder="C",
+                        experts=1,
+                        k=50,
+                        tokens=16_777_216,
+                        peak_lr=2e-4,
+                        global_batch_size=32,
+                    )
+        self.assertEqual(calls[0][calls[0].index("--profile") + 1], "c_v1_job")
+
     def test_failed_pre_gpu_replan_archives_only_pre_gpu_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "ab_v2"
@@ -144,6 +189,103 @@ class AbV2WorkflowTest(unittest.TestCase):
             self.assertTrue((archive / "supersession.json").is_file())
             self.assertFalse(manifest_path.exists())
             self.assertFalse(state_path.exists())
+
+    def test_sentinel_startup_replan_requires_no_training_artifact(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "c_v1"
+            control = root / "control"
+            manifest_path = control / "launch_manifest.json"
+            state_path = control / "workflow_state.json"
+            receipts = control / "receipts"
+            receipts.mkdir(parents=True)
+            manifest_path.write_text(
+                json.dumps(
+                    {
+                        "manifest_sha256": "old",
+                        "jobs": [
+                            {"job_id": "storage_preflight", "action": "storage_preflight"},
+                            {"job_id": "data_reuse_gate", "action": "reuse_sealed_data_verify"},
+                            {"job_id": "data_megatron_reader_smoke", "action": "megatron_data_smoke"},
+                            {
+                                "job_id": "sentinel_train",
+                                "action": "training_sentinel",
+                                "stage": "sentinel",
+                                "resource": "h100",
+                            },
+                            {
+                                "job_id": "sentinel_eval",
+                                "action": "per_language_eval",
+                                "stage": "sentinel",
+                                "resource": "h100",
+                            },
+                            {
+                                "job_id": "sentinel_gate",
+                                "action": "sentinel_gate",
+                                "stage": "sentinel",
+                                "resource": "cpu",
+                            },
+                        ],
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "manifest_sha256": "old",
+                        "jobs": {
+                            "storage_preflight": {"slurm_job_id": "111"},
+                            "data_reuse_gate": {"slurm_job_id": "222"},
+                            "data_megatron_reader_smoke": {"slurm_job_id": "333"},
+                            "sentinel_train": {"slurm_job_id": "444"},
+                            "sentinel_eval": {"slurm_job_id": "555"},
+                            "sentinel_gate": {"slurm_job_id": "666"},
+                        },
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            for name in (
+                "storage_preflight.json",
+                "data_reuse_gate.json",
+                "data_megatron_reader_smoke.json",
+            ):
+                (receipts / name).write_text("{}\n", encoding="utf-8")
+            (root / "jobs" / "sentinel_train").mkdir(parents=True)
+            (root / "jobs" / "sentinel_train" / "resolved_pipeline_config.json").write_text(
+                "{}\n", encoding="utf-8"
+            )
+            (root / "logs").mkdir(parents=True)
+            (root / "logs" / "sentinel_train.log").write_text("NameError\n", encoding="utf-8")
+            with patch(
+                "multilingual_megatron.experiments.thesis.ab_v2_workflow._query_states",
+                return_value={
+                    "111": {"state": "COMPLETED", "exit_code": "0:0"},
+                    "222": {"state": "COMPLETED", "exit_code": "0:0"},
+                    "333": {"state": "COMPLETED", "exit_code": "0:0"},
+                    "444": {"state": "FAILED", "exit_code": "1:0"},
+                    "555": {"state": "CANCELLED", "exit_code": "0:0"},
+                    "666": {"state": "CANCELLED", "exit_code": "0:0"},
+                },
+            ):
+                archive = _archive_terminal_sentinel_startup_attempt_for_replan(
+                    output_root=root,
+                    manifest_path=manifest_path,
+                    state_path=state_path,
+                )
+            supersession = json.loads((archive / "supersession.json").read_text())
+            self.assertEqual(
+                supersession["reason"],
+                "terminal_sentinel_startup_failure_before_any_training_artifact",
+            )
+            self.assertTrue((archive / "logs" / "sentinel_train.log").is_file())
+            self.assertTrue(
+                (archive / "jobs" / "sentinel_train" / "resolved_pipeline_config.json").is_file()
+            )
+            self.assertFalse(manifest_path.exists())
 
     def test_sealed_reader_failure_replan_preserves_audit_and_seal(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
