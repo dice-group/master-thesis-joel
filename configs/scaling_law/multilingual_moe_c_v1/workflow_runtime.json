@@ -25,7 +25,8 @@
       "extra_sbatch_flags": [
         "--export=NIL",
         "--nodes=1",
-        "--ntasks-per-node=1"
+        "--ntasks-per-node=1",
+        "--exclude=gpu1004"
       ]
     }
   },
