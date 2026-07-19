@@ -142,7 +142,63 @@ def _load_object(path: Path) -> dict[str, Any]:
         raise WorkflowError(f"invalid JSON file {path}: {exc}") from exc
     if not isinstance(payload, dict):
         raise WorkflowError(f"expected a JSON object: {path}")
-    return payload
+    inherited = payload.pop("inherits", None)
+    if inherited is None:
+        return payload
+    if isinstance(inherited, Mapping):
+        inherited = inherited.get("spec_path")
+    if not isinstance(inherited, str) or not inherited.strip():
+        raise WorkflowError(f"JSON inheritance path must be a non-empty string: {path}")
+    parent_path = Path(inherited)
+    if not parent_path.is_absolute():
+        parent_path = path.parent / parent_path
+    parent = _load_object(parent_path.resolve())
+    return _merge_inherited_object(parent, payload, source=path)
+
+
+def _merge_inherited_object(
+    base: Mapping[str, Any], overlay: Mapping[str, Any], *, source: Path
+) -> dict[str, Any]:
+    """Apply the small, explicit config-inheritance format used by later ladders.
+
+    ``{"__replace__": value}`` replaces a mapping/list rather than recursively
+    merging it.  This keeps a C-only axis from accidentally retaining A/B
+    entries while preserving the shared corpus/runtime policy by default.
+    """
+
+    merged = {str(key): value for key, value in base.items()}
+    for key, value in overlay.items():
+        if isinstance(value, Mapping) and set(value) == {"__replace__"}:
+            merged[str(key)] = value["__replace__"]
+            continue
+        existing = merged.get(str(key))
+        if isinstance(existing, Mapping) and isinstance(value, Mapping):
+            merged[str(key)] = _merge_inherited_object(existing, value, source=source)
+            continue
+        merged[str(key)] = value
+    return merged
+
+
+def _is_h100_resource(resource: object) -> bool:
+    """Recognize one- and multi-GPU H100 resource classes."""
+
+    return str(resource).startswith("h100")
+
+
+def _workflow_profile_name(runtime: Mapping[str, Any]) -> str:
+    """Return the immutable local pipeline profile name for this study ladder."""
+
+    value = runtime.get("workflow_profile_name", "ab_v2_job")
+    if not isinstance(value, str) or not value.strip():
+        raise WorkflowError("runtime workflow_profile_name must be a non-empty string")
+    return value
+
+
+def _workflow_attempt_id(runtime: Mapping[str, Any], *, role: str) -> str:
+    value = runtime.get("workflow_attempt_id", "ab_v2")
+    if not isinstance(value, str) or not value.strip():
+        raise WorkflowError("runtime workflow_attempt_id must be a non-empty string")
+    return f"{value}_{role}"
 
 
 def _fixed_peak_learning_rate(spec: Mapping[str, Any]) -> float:
@@ -774,10 +830,21 @@ def _sentinel_jobs(
         kind = str(raw["kind"])
         global_batch_size = int(raw["global_batch_size"])
         plateau_mbs = int(runtime["training"]["micro_batch_size"][ladder][str(experts)])
-        micro_batch_size = min(plateau_mbs, global_batch_size)
-        if global_batch_size % micro_batch_size:
+        data_parallel_size = _training_data_parallel_size(
+            runtime, ladder=ladder, experts=experts
+        )
+        from multilingual_megatron.pipeline.stages.training.batch_policy import (
+            derive_segment_micro_batch_size,
+        )
+
+        micro_batch_size = derive_segment_micro_batch_size(
+            plateau_micro_batch_size=plateau_mbs,
+            global_batch_size=global_batch_size,
+            data_parallel_size=data_parallel_size,
+        )
+        if global_batch_size % (micro_batch_size * data_parallel_size):
             raise WorkflowError(
-                f"invalid sentinel GBS/MBS for {kind}/{ladder}/E{experts}"
+                f"invalid sentinel GBS/MBS/DP for {kind}/{ladder}/E{experts}"
             )
         sentinel_id = _add_job(
             jobs,
@@ -794,7 +861,9 @@ def _sentinel_jobs(
                 "sentinel_kind": kind,
                 "global_batch_size": global_batch_size,
                 "micro_batch_size": micro_batch_size,
-                "gradient_accumulation_steps": global_batch_size // micro_batch_size,
+                "data_parallel_size": data_parallel_size,
+                "gradient_accumulation_steps": global_batch_size
+                // (micro_batch_size * data_parallel_size),
                 "peak_lr": peak_lr,
             },
             outputs=(
@@ -811,8 +880,23 @@ def _sentinel_jobs(
     # statistic, adjusted-metric, and routing-diagnostic path before spending
     # any LR-calibration GPU hours.  English is a full frozen validation prefix
     # (capped at 20M tokens by the corpus policy), not a synthetic fixture.
+    raw_integration_cells = runtime["training"].get(
+        "integration_sentinel_cells", (("A", 1), ("A", 32), ("B", 32))
+    )
+    if not isinstance(raw_integration_cells, (list, tuple)):
+        raise WorkflowError("training.integration_sentinel_cells must be a sequence")
+    integration_cells: list[tuple[str, int]] = []
+    for cell in raw_integration_cells:
+        if not isinstance(cell, (list, tuple)) or len(cell) != 2:
+            raise WorkflowError("each evaluator integration sentinel cell must be [ladder, experts]")
+        ladder, experts = str(cell[0]), int(cell[1])
+        if ladder not in LADDERS or experts not in EXPERTS:
+            raise WorkflowError(f"invalid evaluator integration sentinel cell {cell!r}")
+        integration_cells.append((ladder, experts))
+    if len(integration_cells) != len(set(integration_cells)):
+        raise WorkflowError("evaluator integration sentinel cells must be unique")
     integration_jobs: list[str] = []
-    for ladder, experts in (("A", 1), ("A", 32), ("B", 32)):
+    for ladder, experts in integration_cells:
         preferred_kind = "early_correctness" if experts == 1 else "plateau_memory_perf"
         training_job_id = sentinel_by_probe.get((ladder, experts, preferred_kind))
         if training_job_id is None:
@@ -874,10 +958,17 @@ def _fixed_lr_verification_jobs(
     sentinel_gate: str,
     paths: Paths,
     peak_lr: float,
+    runtime: Mapping[str, Any],
 ) -> str:
     probe_jobs: list[str] = []
     for ladder, experts, k in FIXED_LR_SCHEDULE_PROBE_CELLS:
         probe_id = f"fixed_lr_schedule_probe_{ladder.lower()}_e{experts}_k{k:03d}"
+        micro_batch_size, data_parallel_size, gradient_accumulation_steps = _batch_layout(
+            runtime,
+            ladder=ladder,
+            experts=experts,
+            global_batch_size=32,
+        )
         probe_jobs.append(
             _add_job(
                 jobs,
@@ -900,8 +991,9 @@ def _fixed_lr_verification_jobs(
                     "warmup_steps": FIXED_LR_SCHEDULE_WARMUP_STEPS,
                     "total_steps": 2_560,
                     "global_batch_size": 32,
-                    "micro_batch_size": 32,
-                    "gradient_accumulation_steps": 1,
+                    "micro_batch_size": micro_batch_size,
+                    "data_parallel_size": data_parallel_size,
+                    "gradient_accumulation_steps": gradient_accumulation_steps,
                     "data_tier": f"K{k}",
                 },
                 outputs=(paths.jobs / probe_id / "result.json",),
@@ -1053,8 +1145,9 @@ def _production_jobs(
             "retained_jobs": retained_jobs,
             "evidence_jobs": [summary_id, *all_evaluations],
             "retention_scope": (
-                "after the complete hash-validated 176-result summary, prune every trunk "
-                "and smaller-D branch; retain 32 largest-D final branches"
+                "after the complete hash-validated "
+                f"{len(all_evaluations)}-result summary, prune every trunk and smaller-D "
+                f"branch; retain {len(retained_jobs)} largest-D final branches"
             ),
         },
         outputs=(
@@ -1078,6 +1171,7 @@ def _validate_dag(jobs: Sequence[Mapping[str, Any]]) -> None:
             "cpu_streaming",
             "cpu_tokenizer",
             "h100",
+            "h100_2",
         }:
             raise WorkflowError(f"{job_id} has invalid resource class {resource!r}")
 
@@ -1227,7 +1321,73 @@ def _performance_budget(runtime: Mapping[str, Any]) -> Mapping[str, Any]:
     return budget
 
 
-def _canonical_batch_ramp_policy(*, horizons: Sequence[int]) -> dict[str, Any]:
+def _training_data_parallel_size(
+    runtime: Mapping[str, Any], *, ladder: str, experts: int
+) -> int:
+    """Return the explicit effective DP degree for one execution cell.
+
+    A/B uses a single GPU for every cell.  Later ladders can introduce
+    expert-parallel ranks, where the global batch still spans the ordinary
+    data-parallel group.  Keeping this in the shared ramp machinery makes the
+    planned MBS/GA, segment receipt, and cost evidence agree with Megatron.
+    """
+
+    configured = runtime.get("training", {}).get(
+        "data_parallel_size_by_ladder_and_experts"
+    )
+    if configured is None:
+        return 1
+    if not isinstance(configured, Mapping):
+        raise WorkflowError(
+            "training.data_parallel_size_by_ladder_and_experts must be an object"
+        )
+    try:
+        value = int(configured[ladder][str(experts)])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise WorkflowError(
+            f"runtime lacks data-parallel degree for {ladder}/E{experts}"
+        ) from exc
+    if value <= 0:
+        raise WorkflowError(f"invalid data-parallel degree for {ladder}/E{experts}")
+    return value
+
+
+def _batch_layout(
+    runtime: Mapping[str, Any],
+    *,
+    ladder: str,
+    experts: int,
+    global_batch_size: int,
+) -> tuple[int, int, int]:
+    """Resolve the exact MBS/DP/GA tuple for one global-batch segment."""
+
+    from multilingual_megatron.pipeline.stages.training.batch_policy import (
+        derive_segment_micro_batch_size,
+    )
+
+    try:
+        plateau_mbs = int(runtime["training"]["micro_batch_size"][ladder][str(experts)])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise WorkflowError(f"runtime lacks plateau MBS for {ladder}/E{experts}") from exc
+    data_parallel_size = _training_data_parallel_size(
+        runtime, ladder=ladder, experts=experts
+    )
+    micro_batch_size = derive_segment_micro_batch_size(
+        plateau_micro_batch_size=plateau_mbs,
+        global_batch_size=global_batch_size,
+        data_parallel_size=data_parallel_size,
+    )
+    divisor = micro_batch_size * data_parallel_size
+    if global_batch_size % divisor:
+        raise WorkflowError(
+            f"GBS {global_batch_size} is not divisible by MBS {micro_batch_size} and DP {data_parallel_size}"
+        )
+    return micro_batch_size, data_parallel_size, global_batch_size // divisor
+
+
+def _canonical_batch_ramp_policy(
+    *, horizons: Sequence[int], data_parallel_size: int = 1
+) -> dict[str, Any]:
     """Return the one production batch policy used by jobs and cost gates.
 
     Keeping this policy construction in one place prevents a budget estimate
@@ -1254,7 +1414,7 @@ def _canonical_batch_ramp_policy(*, horizons: Sequence[int]) -> dict[str, Any]:
         "checkpoint_horizons_tokens": [int(value) for value in horizons],
         "plan_role": "trunk",
         "seq_length": 2048,
-        "data_parallel_size": 1,
+        "data_parallel_size": int(data_parallel_size),
     }
 
 
@@ -1292,15 +1452,20 @@ def _training_work_segments_for_job(
         ) from exc
     if role not in {"trunk", "branch"}:
         raise WorkflowError(f"{row.get('job_id')} has unsupported production role {role!r}")
+    data_parallel_size = _training_data_parallel_size(
+        runtime, ladder=ladder, experts=experts
+    )
 
     from multilingual_megatron.pipeline.stages.training.batch_policy import (
         build_joint_moe_full_state_wsd_v2_plan,
     )
 
     plan = build_joint_moe_full_state_wsd_v2_plan(
-        policy=_canonical_batch_ramp_policy(horizons=horizons),
+        policy=_canonical_batch_ramp_policy(
+            horizons=horizons, data_parallel_size=data_parallel_size
+        ),
         plateau_micro_batch_size=plateau_mbs,
-        data_parallel_size=1,
+        data_parallel_size=data_parallel_size,
     )
     if role == "trunk":
         source_segments = plan["trunk"]["segments"]
@@ -1409,6 +1574,56 @@ def _verify_training_throughput_evidence(runtime: Mapping[str, Any]) -> None:
     gbs64_evidence = evidence.get("GBS64")
     if not isinstance(gbs64_evidence, Mapping):
         raise WorkflowError("training throughput evidence lacks GBS64 rationale")
+    # A later ladder may measure every production batch point directly.  Keep
+    # that stronger evidence path distinct from A/B's deliberately
+    # conservative GBS64 rule, which only benchmarked B/E32 at GA=2.
+    if "report" in gbs64_evidence:
+        gbs64_report = load_report(label="GBS64")
+
+        def direct_rows_by_cell(
+            report: Mapping[str, Any], *, global_batch_size: int
+        ) -> dict[tuple[str, int], float]:
+            values: dict[tuple[str, int], float] = {}
+            rows = report.get("rows")
+            if not isinstance(rows, list):
+                raise WorkflowError("long-throughput report lacks row records")
+            for row in rows:
+                if not isinstance(row, Mapping) or int(row.get("GBS", 0) or 0) != global_batch_size:
+                    continue
+                try:
+                    key = (str(row["ladder"]), int(row["experts"]))
+                    value = float(row["median_tokens_per_second"])
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise WorkflowError("long-throughput report contains an invalid cell") from exc
+                if row.get("status") != "complete" or not math.isfinite(value) or value <= 0:
+                    raise WorkflowError("long-throughput report contains a non-complete cell")
+                values[key] = value
+            return values
+
+        expected_cells = {(ladder, experts) for ladder in LADDERS for experts in EXPERTS}
+        reports = {
+            32: direct_rows_by_cell(gbs32_report, global_batch_size=32),
+            64: direct_rows_by_cell(gbs64_report, global_batch_size=64),
+            128: direct_rows_by_cell(gbs128_report, global_batch_size=128),
+        }
+        if any(set(rows) != expected_cells for rows in reports.values()):
+            raise WorkflowError("direct long-throughput reports do not cover every production cell")
+        for global_batch_size, rows in reports.items():
+            for ladder, experts in sorted(expected_cells):
+                measured = _scheduled_training_tokens_per_second(
+                    runtime,
+                    ladder=ladder,
+                    experts=experts,
+                    global_batch_size=global_batch_size,
+                )
+                if not math.isclose(
+                    measured, rows[(ladder, experts)], rel_tol=0.0, abs_tol=1e-9
+                ):
+                    raise WorkflowError(
+                        f"GBS{global_batch_size} rate does not match direct long evidence "
+                        f"for {ladder}/E{experts}"
+                    )
+        return
     if _abs(str(gbs64_evidence.get("B/E32_report", ""))) != _abs(
         str(evidence["GBS128"].get("report", ""))
     ):
@@ -1487,8 +1702,9 @@ def _gpu_estimate(
     rows: list[dict[str, Any]] = []
     training_jobs = 0
     for row in jobs:
-        if row["resource"] != "h100" or int(row.get("gpu_tokens", 0)) <= 0:
+        if not _is_h100_resource(row["resource"]) or int(row.get("gpu_tokens", 0)) <= 0:
             continue
+        gpu_count = _resource_gpu_count(runtime, str(row["resource"]))
         arguments = row.get("arguments", {})
         ladder = str(arguments.get("ladder", ""))
         experts = str(arguments.get("experts", ""))
@@ -1507,19 +1723,24 @@ def _gpu_estimate(
                 experts=int(experts),
                 global_batch_size=global_batch_size,
             )
-            segment_hours = int(segment["tokens"]) / tokens_per_second / 3600.0
+            wall_hours = int(segment["tokens"]) / tokens_per_second / 3600.0
+            segment_hours = wall_hours * gpu_count
             forward_hours += segment_hours
             segment_estimates.append(
                 {
                     "global_batch_size": global_batch_size,
                     "tokens": int(segment["tokens"]),
-                    "tokens_per_second": tokens_per_second,
+                    "aggregate_tokens_per_second": tokens_per_second,
+                    "gpu_count": gpu_count,
+                    "wall_hours": wall_hours,
                     "forward_gpu_hours": segment_hours,
                 }
             )
         checkpoint_count = _planned_checkpoint_count_for_job(row, runtime)
-        checkpoint_hours = checkpoint_count * float(checkpoint_overhead[ladder]) / 3600.0
-        control_hours = noncheckpoint_seconds / 3600.0
+        checkpoint_hours = (
+            checkpoint_count * float(checkpoint_overhead[ladder]) / 3600.0 * gpu_count
+        )
+        control_hours = noncheckpoint_seconds / 3600.0 * gpu_count
         by_component["training_forward"] += forward_hours
         by_component["training_checkpoint"] += checkpoint_hours
         by_component["training_control_plane"] += control_hours
@@ -1528,6 +1749,8 @@ def _gpu_estimate(
             {
                 "job_id": row["job_id"],
                 "stage": row["stage"],
+                "resource": row["resource"],
+                "gpu_count": gpu_count,
                 "tokens": sum(segment["tokens"] for segment in segments),
                 "batch_rate_segments": segment_estimates,
                 "checkpoint_count": checkpoint_count,
@@ -1551,16 +1774,20 @@ def _gpu_estimate(
         if ladder not in evaluation_setup or ladder not in evaluation_residual:
             raise WorkflowError(f"missing evaluator overhead evidence for {ladder}")
         integration = arguments.get("purpose") == "sentinel_integration"
+        gpu_count = _resource_gpu_count(runtime, str(row["resource"]))
         k = int(arguments.get("K", 0) or 0)
         tokens = english_tokens if integration else validation_tokens_by_k[k]
         language_count = 1 if integration else validation_language_counts[k]
         forward_hours = (
-            tokens / float(evaluation_throughput[ladder][experts]) / 3600.0
+            tokens
+            / float(evaluation_throughput[ladder][experts])
+            / 3600.0
+            * gpu_count
         )
         overhead_hours = (
             float(evaluation_setup[ladder])
             + language_count * float(evaluation_residual[ladder])
-        ) / 3600.0
+        ) / 3600.0 * gpu_count
         by_component["validation_forward"] += forward_hours
         by_component["validation_overhead"] += overhead_hours
         if integration:
@@ -1601,6 +1828,7 @@ def _model_parameter_upper_bound(ladder: str, experts: int) -> int:
     shape = {
         "A": (8, 512, 1536),
         "B": (12, 768, 2304),
+        "C": (16, 1024, 3072),
     }.get(ladder)
     if shape is None or experts not in EXPERTS:
         raise WorkflowError(
@@ -1628,13 +1856,18 @@ def _full_state_checkpoint_count(
         build_joint_moe_full_state_wsd_v2_plan,
     )
 
-    policy = _canonical_batch_ramp_policy(horizons=horizons)
+    data_parallel_size = _training_data_parallel_size(
+        runtime, ladder=ladder, experts=experts
+    )
+    policy = _canonical_batch_ramp_policy(
+        horizons=horizons, data_parallel_size=data_parallel_size
+    )
     plan = build_joint_moe_full_state_wsd_v2_plan(
         policy=policy,
         plateau_micro_batch_size=int(
             runtime["training"]["micro_batch_size"][ladder][str(experts)]
         ),
-        data_parallel_size=1,
+        data_parallel_size=data_parallel_size,
     )
     trunk = len(plan["trunk"]["segments"])
     branches = {
@@ -1937,13 +2170,25 @@ def build_manifest(
         )
     for row in sentinels:
         ladder = str(row["ladder"])
-        experts = str(int(row["experts"]))
+        experts_int = int(row["experts"])
+        experts = str(experts_int)
         gbs = int(row["global_batch_size"])
-        plateau_mbs = int(runtime["training"]["micro_batch_size"][ladder][experts])
-        expected_mbs = min(gbs, plateau_mbs)
-        if gbs not in {32, 64, 128} or gbs % expected_mbs:
+        if gbs not in {32, 64, 128}:
             raise WorkflowError(
                 f"sentinel {ladder}/E{experts}/GBS{gbs} has invalid production batch path"
+            )
+        # Resolve the actual Megatron batch tuple rather than validating only
+        # GBS/MBS.  Expert-parallel C/E32 runs have DP=2, so a configuration
+        # can divide by MBS while still failing the true GBS=MBS*DP*GA rule.
+        mbs, dp, grad_accumulation_steps = _batch_layout(
+            runtime,
+            ladder=ladder,
+            experts=experts_int,
+            global_batch_size=gbs,
+        )
+        if mbs * dp * grad_accumulation_steps != gbs:
+            raise WorkflowError(
+                f"sentinel {ladder}/E{experts}/GBS{gbs} does not resolve to an exact MBS/DP/GA tuple"
             )
     expected_module_init = Path("/etc/profile.d/z00_lmod.sh")
     expected_conda_env = Path(str(runtime["bridge_python_executable"])).parent.parent
@@ -1989,6 +2234,7 @@ def build_manifest(
         sentinel_gate=sentinel_gate,
         paths=paths,
         peak_lr=peak_lr,
+        runtime=runtime,
     )
     _production_jobs(
         jobs,
@@ -2015,13 +2261,23 @@ def build_manifest(
             row["job_id"].startswith("prod_eval_") for row in jobs
         ),
     }
-    if role_counts != {
-        "fixed_lr_schedule_probes": 4,
-        "production_trunks": 32,
-        "production_branches": 176,
-        "production_evaluations": 176,
-    }:
-        raise WorkflowError(f"unexpected A/B-v2 workflow cardinality: {role_counts}")
+    expected_trunks = len(LADDERS) * len(EXPERTS) * len(LANGUAGE_COUNTS)
+    expected_branches = sum(
+        len(runtime["training"]["checkpoint_horizons_tokens"][ladder])
+        * len(EXPERTS)
+        * len(LANGUAGE_COUNTS)
+        for ladder in LADDERS
+    )
+    expected_role_counts = {
+        "fixed_lr_schedule_probes": len(FIXED_LR_SCHEDULE_PROBE_CELLS),
+        "production_trunks": expected_trunks,
+        "production_branches": expected_branches,
+        "production_evaluations": expected_branches,
+    }
+    if role_counts != expected_role_counts:
+        raise WorkflowError(
+            f"unexpected frozen workflow cardinality: {role_counts}; expected {expected_role_counts}"
+        )
 
     phase_jobs: dict[str, list[str]] = {phase: [] for phase in SUBMISSION_PHASES}
     phase_slots: dict[str, int] = {phase: 0 for phase in SUBMISSION_PHASES}
@@ -2040,7 +2296,7 @@ def build_manifest(
 
     manifest: dict[str, Any] = {
         "schema_version": WORKFLOW_SCHEMA_VERSION,
-        "study_id": "multilingual_moe_ab_v2",
+        "study_id": str(spec["study_id"]),
         "output_root": str(output_root),
         "repo_root": str(REPO_ROOT),
         "spec_path": str(spec_path),
@@ -2130,24 +2386,37 @@ def _batch_ramp_accounting(runtime: Mapping[str, Any]) -> dict[str, Any]:
             plateau_mbs = int(
                 runtime["training"]["micro_batch_size"][ladder][str(experts)]
             )
+            data_parallel_size = _training_data_parallel_size(
+                runtime, ladder=ladder, experts=experts
+            )
             segments: list[dict[str, int]] = []
             for gbs in (32, 64, 128):
-                mbs = min(plateau_mbs, gbs)
-                if gbs % mbs:
-                    raise WorkflowError(f"GBS {gbs} is not divisible by MBS {mbs}")
+                from multilingual_megatron.pipeline.stages.training.batch_policy import (
+                    derive_segment_micro_batch_size,
+                )
+
+                mbs = derive_segment_micro_batch_size(
+                    plateau_micro_batch_size=plateau_mbs,
+                    global_batch_size=gbs,
+                    data_parallel_size=data_parallel_size,
+                )
+                if gbs % (mbs * data_parallel_size):
+                    raise WorkflowError(
+                        f"GBS {gbs} is not divisible by MBS {mbs} and DP {data_parallel_size}"
+                    )
                 segments.append(
                     {
                         "global_batch_sequences": gbs,
                         "micro_batch_sequences": mbs,
-                        "gradient_accumulation_steps": gbs // mbs,
+                        "gradient_accumulation_steps": gbs // (mbs * data_parallel_size),
                     }
                 )
             rows[f"{ladder}/E{experts}"] = {
                 "plateau_micro_batch_sequences": plateau_mbs,
+                "data_parallel_size": data_parallel_size,
                 "segments": segments,
             }
     return {
-        "data_parallel_size": 1,
         "sequence_length": 2048,
         "rule": "gradient_accumulation_steps = GBS / (MBS * DP)",
         "cells": rows,
@@ -2227,13 +2496,46 @@ def _resource_executor(runtime: Mapping[str, Any], resource_name: str) -> SlurmE
     )
 
 
+def _resource_gpu_count(runtime: Mapping[str, Any], resource_name: str) -> int:
+    """Parse the requested GPU count from a frozen Slurm resource class."""
+
+    # Focused projection tests intentionally pass only the measurement fields;
+    # the real manifest builder validates the full resource object before this
+    # helper is reached.  Preserve the historical one-H100 default there,
+    # while requiring an explicit GRES for every real or multi-GPU workflow.
+    raw_resources = runtime.get("resources")
+    if not isinstance(raw_resources, Mapping) and resource_name == "h100":
+        return 1
+    try:
+        gres = str(raw_resources[resource_name]["gres"])
+        prefix, family, count = gres.split(":")
+        resolved = int(count)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise WorkflowError(
+            f"resource {resource_name!r} must use gres gpu:<family>:<positive-count>"
+        ) from exc
+    if prefix != "gpu" or not family or resolved <= 0:
+        raise WorkflowError(
+            f"resource {resource_name!r} has invalid GPU GRES {gres!r}"
+        )
+    return resolved
+
+
 def _runner_command(
     manifest_path: Path, job_id: str, python_executable: str = "python"
 ) -> list[str]:
+    workflow_module = "multilingual_megatron.experiments.thesis.ab_v2_workflow"
+    if manifest_path.is_file():
+        payload = _load_object(manifest_path)
+        requested = payload.get("workflow_module")
+        if requested is not None:
+            if not isinstance(requested, str) or not requested.strip():
+                raise WorkflowError("manifest workflow_module must be a non-empty string")
+            workflow_module = requested
     return [
         python_executable,
         "-m",
-        "multilingual_megatron.experiments.thesis.ab_v2_workflow",
+        workflow_module,
         "execute-job",
         "--manifest",
         str(manifest_path.resolve()),
@@ -2260,7 +2562,7 @@ def _job_env(
         "PROOF_AB_V2_MANIFEST_SHA256": str(manifest["manifest_sha256"]),
         "PROOF_EXPECTED_PYTHON_EXECUTABLE": str(runtime["bridge_python_executable"]),
     }
-    if job["resource"] == "h100":
+    if _is_h100_resource(job["resource"]):
         frozen_env = runtime.get("training", {}).get("runtime_env")
         if (
             not isinstance(frozen_env, dict)
@@ -3350,7 +3652,7 @@ def collect_workflow(manifest_path: Path) -> dict[str, Any]:
     logical_evaluation_seconds = 0.0
     for job_id, value in state["jobs"].items():
         job = by_id[job_id]
-        if job.get("resource") != "h100":
+        if not _is_h100_resource(job.get("resource")):
             continue
         slurm_accounting = value.get("slurm_accounting", {})
         task_rows = (
@@ -3868,7 +4170,7 @@ def execute_job(manifest_path: Path, job_id: str) -> None:
     if os.getenv("PROOF_AB_V2_RETRY_FAILED") == "1":
         _quarantine_retry_owned_outputs(manifest, job)
     runtime = _load_object(Path(str(manifest["runtime_path"])))
-    if job["resource"] == "h100":
+    if _is_h100_resource(job["resource"]):
         _verify_workflow_data(manifest, paths)
         allocation = os.getenv("SLURM_JOB_ID", "local")
         os.environ["TRITON_CACHE_DIR"] = str(
@@ -3918,7 +4220,7 @@ def execute_job(manifest_path: Path, job_id: str) -> None:
     else:
         raise WorkflowError(f"unimplemented A/B-v2 workflow action: {job['action']}")
 
-    if job["resource"] == "h100":
+    if _is_h100_resource(job["resource"]):
         # Close the preflight-to-use window before any successful H100 receipt
         # can become dependency evidence for a downstream job.
         _verify_workflow_data(manifest, paths)
@@ -4225,9 +4527,9 @@ def _profile_payload(
     profile["language_map_path"] = str(_abs(_language_map(k)))
     profile["runtime"] = {"env": dict(runtime["training"]["runtime_env"])}
     profile["run_naming"] = {
-        "experiment_tag": "multilingual-moe-ab-v2",
+        "experiment_tag": str(runtime.get("workflow_tag", "multilingual-moe-ab-v2")),
         "language_count_hint": k,
-        "job_name_prefix": "abv2",
+        "job_name_prefix": str(runtime.get("workflow_job_prefix", "abv2")),
     }
     profile["tokenization"] = {
         **dict(profile.get("tokenization", {})),
@@ -4236,7 +4538,10 @@ def _profile_payload(
         "tokenizer_type": "SentencePieceTokenizer",
     }
     recipe = f"{'thesis_dense' if experts == 1 else 'thesis_switch_moe'}_scale_thesis_{ladder.lower()}_pretrain_config"
-    run_id = f"abv2_{role}_{ladder.lower()}_e{experts}_k{k:03d}_d{d_tokens}"
+    run_id = (
+        f"{str(runtime.get('workflow_job_prefix', 'abv2'))}_{role}_"
+        f"{ladder.lower()}_e{experts}_k{k:03d}_d{d_tokens}"
+    )
     mbs = int(runtime["training"]["micro_batch_size"][ladder][str(experts)])
     common: dict[str, Any] = {
         "enabled": True,
@@ -4276,11 +4581,25 @@ def _profile_payload(
                 "scheduler.lr_wsd_decay_iters=null",
             ]
         )
+    data_parallel_size = _training_data_parallel_size(
+        runtime, ladder=ladder, experts=experts
+    )
     selected_gbs = int(sentinel_global_batch_size or 128) if sentinel else 128
-    selected_mbs = min(mbs, selected_gbs) if sentinel else mbs
-    if selected_gbs % selected_mbs:
+    if sentinel:
+        from multilingual_megatron.pipeline.stages.training.batch_policy import (
+            derive_segment_micro_batch_size,
+        )
+
+        selected_mbs = derive_segment_micro_batch_size(
+            plateau_micro_batch_size=mbs,
+            global_batch_size=selected_gbs,
+            data_parallel_size=data_parallel_size,
+        )
+    else:
+        selected_mbs = mbs
+    if selected_gbs % (selected_mbs * data_parallel_size):
         raise WorkflowError(
-            f"GBS {selected_gbs} is not divisible by MBS {selected_mbs}"
+            f"GBS {selected_gbs} is not divisible by MBS {selected_mbs} and DP {data_parallel_size}"
         )
     train: dict[str, Any] = {
         "global_batch_size": selected_gbs,
@@ -4308,7 +4627,12 @@ def _profile_payload(
         )
         train["batch_policy"] = {"enabled": False}
     else:
-        train["batch_policy"] = _canonical_batch_ramp_policy(horizons=horizons)
+        train["batch_policy"] = _canonical_batch_ramp_policy(
+            horizons=horizons,
+            data_parallel_size=_training_data_parallel_size(
+                runtime, ladder=ladder, experts=experts
+            ),
+        )
         train["batch_policy"]["plan_role"] = role
         if role == "branch":
             train["batch_policy"].update(
@@ -4366,7 +4690,7 @@ def _profile_payload(
     return {
         "schema_version": 1,
         "defaults": defaults,
-        "profiles": {"ab_v2_job": profile},
+        "profiles": {_workflow_profile_name(runtime): profile},
     }, run_id
 
 
@@ -4401,8 +4725,16 @@ def _assert_clean_training_profile(
     overrides = profile.get("training", {}).get("overrides")
     if not isinstance(overrides, list):
         raise WorkflowError("resolved A/B-v2 profile lacks training overrides")
+    graph_policy = runtime.get("training", {}).get("cuda_graph_impl_by_experts", {})
+    if graph_policy and not isinstance(graph_policy, Mapping):
+        raise WorkflowError("training.cuda_graph_impl_by_experts must be an object")
+    cuda_graph_impl = str(
+        graph_policy.get(str(experts), "none") if isinstance(graph_policy, Mapping) else "none"
+    )
+    if cuda_graph_impl not in {"none", "transformer_engine"}:
+        raise WorkflowError(f"unsupported CUDA graph implementation {cuda_graph_impl!r}")
     required = {
-        "model.cuda_graph_impl=none",
+        f"model.cuda_graph_impl={cuda_graph_impl}",
         "checkpoint.async_save=false",
         "dataset.persistent_workers=true",
         "dataset.pin_memory=true",
@@ -4459,7 +4791,7 @@ def _execute_training_role(
             "--config",
             str(config_path),
             "--profile",
-            "ab_v2_job",
+            _workflow_profile_name(runtime),
             "--start-at",
             "train",
             "--stop-after",
@@ -4469,7 +4801,7 @@ def _execute_training_role(
             "--run-id",
             run_id,
             "--attempt-id",
-            "ab_v2",
+            _workflow_attempt_id(runtime, role="production"),
         ]
     )
     manifests = list((job_root / "runs").rglob("training_run_manifest.json"))
@@ -4893,7 +5225,11 @@ def _execute_sentinel_profile(**kwargs: Any) -> dict[str, Any]:
                 "performance_overrides requires env/launch mappings and training list"
             )
         profiles = config.get("profiles")
-        profile = profiles.get("ab_v2_job") if isinstance(profiles, dict) else None
+        profile = (
+            profiles.get(_workflow_profile_name(runtime))
+            if isinstance(profiles, dict)
+            else None
+        )
         runtime_config = profile.get("runtime") if isinstance(profile, dict) else None
         config_env = runtime_config.get("env") if isinstance(runtime_config, dict) else None
         training = profile.get("training") if isinstance(profile, dict) else None
@@ -4928,7 +5264,7 @@ def _execute_sentinel_profile(**kwargs: Any) -> dict[str, Any]:
             "--config",
             str(config_path),
             "--profile",
-            "ab_v2_job",
+            _workflow_profile_name(runtime),
             "--start-at",
             "train",
             "--stop-after",
@@ -4938,10 +5274,9 @@ def _execute_sentinel_profile(**kwargs: Any) -> dict[str, Any]:
             "--run-id",
             run_id,
             "--attempt-id",
-            (
-                "ab_v2_fixed_lr_schedule_probe"
-                if selected_lr_warmup_steps
-                else "ab_v2_sentinel"
+            _workflow_attempt_id(
+                runtime,
+                role=("fixed_lr_schedule_probe" if selected_lr_warmup_steps else "sentinel"),
             ),
         ]
     )
@@ -5133,6 +5468,12 @@ def build_workflow_evaluation_spec(
             "hidden_size": 768,
             "ffn_hidden_size": 2304,
             "num_attention_heads": 12,
+        },
+        "C": {
+            "num_layers": 16,
+            "hidden_size": 1024,
+            "ffn_hidden_size": 3072,
+            "num_attention_heads": 16,
         },
     }[ladder]
     expected_model: dict[str, Any] = {
@@ -6070,8 +6411,9 @@ def _measured_sentinel_projection(
     base_training_hours = 0.0
     training_rows = 0
     for row in manifest["jobs"]:
-        if row.get("resource") != "h100" or int(row.get("gpu_tokens", 0) or 0) <= 0:
+        if not _is_h100_resource(row.get("resource")) or int(row.get("gpu_tokens", 0) or 0) <= 0:
             continue
+        gpu_count = _resource_gpu_count(runtime, str(row["resource"]))
         arguments = row.get("arguments", {})
         ladder = str(arguments.get("ladder", ""))
         experts = int(arguments.get("experts", 0) or 0)
@@ -6095,11 +6437,17 @@ def _measured_sentinel_projection(
         hours = (
             forward_seconds
             + checkpoint_count * conservative_checkpoint_overhead[(ladder, experts)]
-        ) / 3600.0
+        ) / 3600.0 * gpu_count
         training_rows += 1
         base_training_hours += hours
-    control_plane_hours = (
-        training_rows * noncheckpoint_seconds / factor / 3600.0
+    control_plane_hours = sum(
+        _resource_gpu_count(runtime, str(row["resource"]))
+        * noncheckpoint_seconds
+        / factor
+        / 3600.0
+        for row in manifest["jobs"]
+        if _is_h100_resource(row.get("resource"))
+        and int(row.get("gpu_tokens", 0) or 0) > 0
     )
     base_training_hours += control_plane_hours
     evaluation_throughput = runtime.get("evaluation_throughput_tokens_per_second")
@@ -6185,6 +6533,7 @@ def _measured_sentinel_projection(
     for row in manifest["jobs"]:
         if row.get("action") != "per_language_eval":
             continue
+        gpu_count = _resource_gpu_count(runtime, str(row["resource"]))
         arguments = row.get("arguments", {})
         ladder = str(arguments.get("ladder", ""))
         experts = int(arguments.get("experts", 0) or 0)
@@ -6202,7 +6551,7 @@ def _measured_sentinel_projection(
             tokens / conservative_validation_tps[(ladder, experts)]
             + conservative_setup_seconds[ladder]
             + language_count * conservative_residual_per_language_seconds[ladder]
-        ) / 3600.0
+        ) / 3600.0 * gpu_count
         validation_rows += 1
         base_validation_hours += hours
     validation_upper = base_validation_hours
@@ -6776,6 +7125,16 @@ def _run_fixed_lr_schedule_gate(
             errors.append(f"{source_job_id} receipt: {exc}")
         if payload.get("status") != "complete" or payload.get("arguments") != args:
             errors.append(f"{source_job_id} is not a complete exact frozen probe")
+        try:
+            expected_mbs, expected_dp, expected_ga = _batch_layout(
+                runtime,
+                ladder=cell[0],
+                experts=cell[1],
+                global_batch_size=32,
+            )
+        except WorkflowError as exc:
+            errors.append(f"{source_job_id} batch layout: {exc}")
+            expected_mbs, expected_dp, expected_ga = -1, -1, -1
         expected_args = {
             "peak_lr": FIXED_PEAK_LEARNING_RATE,
             "tokens": FIXED_LR_SCHEDULE_PROBE_TOKENS,
@@ -6786,8 +7145,9 @@ def _run_fixed_lr_schedule_gate(
             "warmup_steps": FIXED_LR_SCHEDULE_WARMUP_STEPS,
             "total_steps": 2_560,
             "global_batch_size": 32,
-            "micro_batch_size": 32,
-            "gradient_accumulation_steps": 1,
+            "micro_batch_size": expected_mbs,
+            "data_parallel_size": expected_dp,
+            "gradient_accumulation_steps": expected_ga,
             "data_tier": f"K{cell[2]}",
         }
         for key, expected in expected_args.items():
@@ -6839,7 +7199,9 @@ def _run_fixed_lr_schedule_gate(
             errors.append(f"{source_job_id} resolved config identity is invalid")
         else:
             config = _load_object(config_path)
-            profile = config.get("profiles", {}).get("ab_v2_job", {})
+            profile = config.get("profiles", {}).get(
+                _workflow_profile_name(runtime), {}
+            )
             training = profile.get("training", {}) if isinstance(profile, dict) else {}
             train = training.get("train", {}) if isinstance(training, dict) else {}
             runs = training.get("runs", []) if isinstance(training, dict) else []
@@ -6964,18 +7326,19 @@ def _run_final_summary(
                 "sha256": _file_sha256(path),
             }
         )
+    expected_results = len(job["arguments"]["evaluation_jobs"])
     report = {
         "schema_version": 1,
         "status": "failed" if errors else "complete",
-        "expected_results": 176,
+        "expected_results": expected_results,
         "observed_results": len(rows),
         "errors": errors,
         "results": rows,
     }
     _atomic_json(paths.control / "final_summary.json", report)
-    if errors or len(rows) != 176:
+    if errors or len(rows) != expected_results:
         raise WorkflowError(
-            f"final summary incomplete: {len(rows)}/176; errors={len(errors)}"
+            f"final summary incomplete: {len(rows)}/{expected_results}; errors={len(errors)}"
         )
 
 

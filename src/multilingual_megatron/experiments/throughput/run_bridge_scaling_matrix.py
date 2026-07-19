@@ -45,7 +45,14 @@ def _pipeline_env() -> dict[str, str]:
 
 FAILURE_PATTERNS = [
     ("cuda_launch", re.compile(r"Megatron requires CUDA|cuda_available[\"']?\s*:\s*false|cuda_device_count[\"']?\s*:\s*0", re.IGNORECASE)),
-    ("cuda_runtime_mismatch", re.compile(r"bad_cuda13_runtime|libcudart\.so\.13|CUDA/13[^\\n]*libcudart|libcudart[^\\n]*CUDA/13", re.IGNORECASE)),
+    (
+        "cuda_runtime_mismatch",
+        re.compile(
+            r"(?:[\"']?bad_cuda13_runtime[\"']?\s*[:=]\s*(?:true|1)|"
+            r"libcudart\.so\.13|CUDA/13[^\\n]*libcudart|libcudart[^\\n]*CUDA/13)",
+            re.IGNORECASE,
+        ),
+    ),
     ("invalid_parallelism", re.compile(r"num_moe_experts.*must be divisible|expert.*parallel.*size.*not.*divide|experts.*not divisible by.*ranks|expert_model_parallel_size.*invalid|virtual_pipeline_model_parallel_size must be specified", re.IGNORECASE)),
     ("triton_cache", re.compile(r"FileNotFoundError.*(?:\.triton/cache|triton_cache)|_permute_kernel\.json|TRITON_CACHE_DIR", re.IGNORECASE)),
     ("nccl", re.compile(r"NCCL error|NCCL WARN|DistBackendError|NCCL_ERROR|ncclInternalError|ncclInvalidArgument", re.IGNORECASE)),
@@ -749,6 +756,28 @@ def _override_key(item: str) -> str:
     return str(item).strip().split("=", 1)[0].strip()
 
 
+def _dedupe_overrides_keep_last(overrides: list[str]) -> list[str]:
+    """Resolve inherited recipe overrides deterministically.
+
+    Matrices intentionally append study-owned values after a broad base
+    profile.  Megatron reads the first duplicate in a few validation paths, so
+    leaving both values can silently revive a stale base setting.  Retaining
+    the last declaration makes the materialized profile match the matrix's
+    explicit override precedence.
+    """
+
+    last_index = {
+        _override_key(item): index
+        for index, item in enumerate(overrides)
+        if "=" in str(item)
+    }
+    return [
+        item
+        for index, item in enumerate(overrides)
+        if "=" not in str(item) or last_index.get(_override_key(item)) == index
+    ]
+
+
 def _filter_overrides_for_family(overrides: list[str], family: str) -> list[str]:
     if family != "thesis_dense":
         return overrides
@@ -939,6 +968,7 @@ def _materialize_config(
     ) and not _has_override_key(training_overrides, "model.sequence_parallel"):
         parallel_overrides.append("model.sequence_parallel=true")
     training_overrides.extend(parallel_overrides)
+    training_overrides = _dedupe_overrides_keep_last(training_overrides)
 
     run_cfg = {
         "id": row.run_id,
@@ -1037,6 +1067,11 @@ def _materialize_config(
             _render_templates(raw_profile_overrides, row_root=row_root, row=row),
         )
     resolved_profile = _deep_merge(base_profile, profile_override)
+    # A stage may add cluster-specific executor settings (modules, an absolute
+    # environment, export policy).  Reapply the row layout afterwards so that
+    # those settings cannot accidentally reset the requested GPU count or the
+    # Slurm node/task flags for a multi-GPU probe.
+    resolved_profile["executor"] = _resource_override(resolved_profile, row)
     resolved_runtime = resolved_profile.setdefault("runtime", {}).setdefault("env", {})
     if isinstance(resolved_runtime, dict):
         _apply_env_overrides(resolved_runtime, defaults.get("env", {}), row_root=row_root)

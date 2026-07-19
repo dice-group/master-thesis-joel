@@ -155,15 +155,6 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"invalid Megatron-Bridge root: {bridge_root}")
     if int(args.nproc_per_node) <= 0 or int(args.nnodes) <= 0:
         raise SystemExit("nproc-per-node and nnodes must be positive")
-    expected_experts = spec.model_contract.get("num_moe_experts")
-    if (
-        expected_experts is not None
-        and spec.require_moe_routing_diagnostics
-        and int(args.nproc_per_node) * int(args.nnodes) != 1
-    ):
-        raise SystemExit(
-            "A/B-v2 MoE routing diagnostics are validated only for the declared one-GPU topology"
-        )
     if args.recipe and str(args.recipe) != spec.recipe_name:
         raise SystemExit(
             f"--recipe {args.recipe!r} does not match frozen spec recipe {spec.recipe_name!r}"

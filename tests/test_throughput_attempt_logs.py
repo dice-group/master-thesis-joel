@@ -190,6 +190,20 @@ class ThroughputAttemptLogTest(unittest.TestCase):
 
         self.assertEqual(status, "cancelled")
 
+    def test_scaling_runner_does_not_treat_false_cuda_preflight_field_as_failure(self) -> None:
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _classify_failure
+
+        with tempfile.TemporaryDirectory() as tmp:
+            row_root = Path(tmp)
+            (row_root / "cuda_preflight.jsonl").write_text(
+                '{"bad_cuda13_runtime": false, "cuda_available": true}\n',
+                encoding="utf-8",
+            )
+            status = _classify_failure(
+                row_root, exit_code=0, metrics={"median_step_ms": "1000"}
+            )
+        self.assertEqual(status, "ok")
+
     def test_batch_autotune_selection_prefers_highest_near_best_mbs(self) -> None:
         from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import (
             _write_batch_autotune_selection,

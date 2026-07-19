@@ -1,9 +1,12 @@
-"""Process-local MoE routing diagnostics for load-once validation.
+"""Auditable MoE routing diagnostics for load-once validation.
 
-The A/B-v2 jobs use one GPU (TP=PP=EP=DP=1), so a process-local router hook
-is sufficient and avoids modifying vendored Megatron-LM.  The hook observes the
-same logits and final routing map used by the validation forward pass.  It is
-installed only by the explicit per-language evaluator.
+The hook observes the same logits and final routing map used by the validation
+forward pass.  A one-GPU evaluation can report those process-local observations
+directly.  An expert-parallel evaluation must first prove that every rank saw
+the *same* router map; only then is one replica reported.  This intentionally
+does not sum rank-local counts, which would double-count replicated tokens.
+The hook is installed only by the explicit per-language evaluator and does not
+modify vendored Megatron-LM.
 """
 
 from __future__ import annotations
@@ -179,6 +182,111 @@ def _imbalance(counts: torch.Tensor) -> dict[str, float]:
     }
 
 
+def _routing_snapshot() -> dict[str, Any]:
+    """Serialize only discrete routing evidence for rank reconciliation.
+
+    Router logits and auxiliary-loss reductions can have harmless floating-point
+    variation across devices.  Dropped-token evidence is instead determined by
+    the final routing map, so reconciliation deliberately compares only its
+    integer-valued topology and counts.
+    """
+
+    layers: list[dict[str, Any]] = []
+    for layer_index, record in sorted(_RECORDS.items()):
+        layers.append(
+            {
+                "layer_index": int(layer_index),
+                "topk": int(record.topk),
+                "capacity_factor": record.capacity_factor,
+                "pad_to_capacity": bool(record.pad_to_capacity),
+                "expert_token_counts": [
+                    int(round(value))
+                    for value in record.expert_counts.detach().double().cpu().tolist()
+                ],
+                "expected_assignments": int(
+                    round(float(record.expected_assignments.item()))
+                ),
+                "kept_assignments": int(round(float(record.kept_assignments.item()))),
+                "forwarded_tokens": int(round(float(record.forwarded_tokens.item()))),
+            }
+        )
+    return {"layers": layers, "hook_errors": list(_ERRORS)}
+
+
+def _reconcile_rank_snapshots(world_size: int) -> tuple[dict[str, Any], list[str]]:
+    """Prove replicated EP routing evidence or fail closed.
+
+    Expert-parallel ranks normally hold replicated router weights and process
+    the same DP=1 token stream before dispatch.  Reporting one replica is valid
+    only if those rank-local routing snapshots are identical.  Any mismatch is
+    evidence that this assumption did not hold, not an invitation to aggregate
+    counts with an unknown duplication factor.
+    """
+
+    local = _routing_snapshot()
+    if world_size == 1:
+        return (
+            {
+                "mode": "single_process",
+                "world_size": 1,
+                "reference_rank": 0,
+                "replicated_routing_verified": True,
+            },
+            [],
+        )
+
+    snapshots: list[Any] = [None] * world_size
+    try:
+        torch.distributed.all_gather_object(snapshots, local)
+    except Exception as exc:
+        return (
+            {
+                "mode": "unavailable",
+                "world_size": world_size,
+                "reference_rank": 0,
+                "replicated_routing_verified": False,
+            },
+            [f"rank_snapshot_gather_failed:{exc!r}"],
+        )
+
+    errors: list[str] = []
+    rank_zero = snapshots[0]
+    if not isinstance(rank_zero, dict) or not isinstance(rank_zero.get("layers"), list):
+        return (
+            {
+                "mode": "unavailable",
+                "world_size": world_size,
+                "reference_rank": 0,
+                "replicated_routing_verified": False,
+                "rank_snapshot_count": len(snapshots),
+            },
+            ["rank_0:invalid_routing_snapshot"],
+        )
+    reference_layers = rank_zero["layers"]
+    for rank, snapshot in enumerate(snapshots):
+        if not isinstance(snapshot, dict):
+            errors.append(f"rank_{rank}:invalid_routing_snapshot")
+            continue
+        hook_errors = snapshot.get("hook_errors")
+        if not isinstance(hook_errors, list):
+            errors.append(f"rank_{rank}:invalid_hook_error_payload")
+        elif hook_errors:
+            errors.extend(f"rank_{rank}:hook_error:{value}" for value in hook_errors)
+        if snapshot.get("layers") != reference_layers:
+            errors.append(f"rank_{rank}:routing_snapshot_differs_from_rank_0")
+
+    return (
+        {
+            "mode": "replicated_router_map_verified" if not errors else "unavailable",
+            "world_size": world_size,
+            "reference_rank": 0,
+            "replicated_routing_verified": not errors,
+            "rank_snapshot_count": len(snapshots),
+        },
+        errors,
+    )
+
+
 def collect_moe_validation_diagnostics(
     *,
     expected_num_layers: int | None = None,
@@ -191,16 +299,9 @@ def collect_moe_validation_diagnostics(
         if torch.distributed.is_available() and torch.distributed.is_initialized()
         else 1
     )
-    if world_size != 1:
-        reset_moe_validation_diagnostics()
-        return {
-            "schema": DIAGNOSTIC_SCHEMA,
-            "applicable": True,
-            "evidence_available": False,
-            "reason": "A/B-v2 routing diagnostics currently require the declared one-GPU topology",
-            "world_size": world_size,
-        }
+    reconciliation, reconciliation_errors = _reconcile_rank_snapshots(world_size)
     if not _RECORDS:
+        reset_moe_validation_diagnostics()
         return {
             "schema": DIAGNOSTIC_SCHEMA,
             "applicable": True,
@@ -208,6 +309,8 @@ def collect_moe_validation_diagnostics(
             "reason": "no TopKRouter forward calls were observed",
             "world_size": world_size,
             "hook_errors": list(_ERRORS),
+            "rank_reconciliation": reconciliation,
+            "evidence_errors": reconciliation_errors,
         }
 
     layers: list[dict[str, Any]] = []
@@ -215,8 +318,8 @@ def collect_moe_validation_diagnostics(
     total_expected = 0.0
     total_kept = 0.0
     evidence_available = True
-    evidence_errors: list[str] = list(_ERRORS)
-    if _ERRORS:
+    evidence_errors: list[str] = [*list(_ERRORS), *reconciliation_errors]
+    if _ERRORS or reconciliation_errors:
         evidence_available = False
     if expected_num_layers is not None and len(_RECORDS) != expected_num_layers:
         evidence_available = False
@@ -287,7 +390,12 @@ def collect_moe_validation_diagnostics(
         "evidence_available": evidence_available,
         "evidence_errors": evidence_errors,
         "world_size": world_size,
-        "evidence_source": "same-forward TopKRouter final routing map",
+        "evidence_source": (
+            "same-forward TopKRouter final routing map"
+            if world_size == 1
+            else "same-forward TopKRouter final routing map; rank-0 replica after exact EP reconciliation"
+        ),
+        "rank_reconciliation": reconciliation,
         "drop_definition": "expected valid token-topk assignments minus final kept assignments",
         "aux_z_note": (
             "Unweighted diagnostic values recomputed from the same evaluation logits; "
