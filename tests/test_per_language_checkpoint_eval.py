@@ -376,7 +376,7 @@ class PerLanguageCheckpointEvalTest(unittest.TestCase):
         self.assertEqual(report["totals"]["expected_assignments"], 2)
         self.assertEqual(report["totals"]["kept_assignments"], 2)
 
-    def test_moe_diagnostics_fail_closed_when_expert_parallel_router_maps_differ(self) -> None:
+    def test_moe_diagnostics_aggregates_partitioned_rank_local_router_maps(self) -> None:
         reset_moe_validation_diagnostics()
         router = SimpleNamespace(
             layer_number=1,
@@ -408,9 +408,50 @@ class PerLanguageCheckpointEvalTest(unittest.TestCase):
         ):
             report = collect_moe_validation_diagnostics()
 
+        self.assertTrue(report["evidence_available"])
+        self.assertEqual(
+            report["rank_reconciliation"]["mode"],
+            "partitioned_rank_local_routing_aggregated",
+        )
+        self.assertEqual(report["totals"]["expected_assignments"], 4)
+        self.assertEqual(report["totals"]["kept_assignments"], 4)
+        self.assertEqual(report["totals"]["expert_token_counts"], [3, 1])
+
+    def test_moe_diagnostics_fail_closed_when_rank_router_structure_differs(self) -> None:
+        reset_moe_validation_diagnostics()
+        router = SimpleNamespace(
+            layer_number=1,
+            topk=1,
+            score_function="softmax",
+            config=SimpleNamespace(
+                num_moe_experts=2,
+                moe_expert_capacity_factor=None,
+                moe_pad_expert_input_to_capacity=False,
+            ),
+        )
+        _record_router_call(
+            router,
+            torch.tensor([[[3.0, 0.0]], [[0.0, 3.0]]]),
+            torch.tensor([[True, False], [False, True]]),
+            None,
+        )
+
+        def gather(output: list[object], value: object) -> None:
+            incompatible = json.loads(json.dumps(value))
+            incompatible["layers"][0]["topk"] = 2
+            output[:] = [value, incompatible]
+
+        with (
+            patch("torch.distributed.is_available", return_value=True),
+            patch("torch.distributed.is_initialized", return_value=True),
+            patch("torch.distributed.get_world_size", return_value=2),
+            patch("torch.distributed.all_gather_object", side_effect=gather),
+        ):
+            report = collect_moe_validation_diagnostics()
+
         self.assertFalse(report["evidence_available"])
         self.assertIn(
-            "rank_1:routing_snapshot_differs_from_rank_0",
+            "rank_1:routing_structure_differs_from_rank_0",
             report["evidence_errors"],
         )
 

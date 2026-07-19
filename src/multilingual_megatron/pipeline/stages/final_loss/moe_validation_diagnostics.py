@@ -2,11 +2,16 @@
 
 The hook observes the same logits and final routing map used by the validation
 forward pass.  A one-GPU evaluation can report those process-local observations
-directly.  An expert-parallel evaluation must first prove that every rank saw
-the *same* router map; only then is one replica reported.  This intentionally
-does not sum rank-local counts, which would double-count replicated tokens.
-The hook is installed only by the explicit per-language evaluator and does not
-modify vendored Megatron-LM.
+directly.  Multi-rank validation first distinguishes two safe cases:
+
+* identical discrete maps are replicas, so one snapshot is reported; and
+* structurally identical but numerically different maps are partitioned input
+  streams, so their exact integer routing evidence is aggregated.
+
+It fails closed for an ambiguous topology, missing layer, incompatible routing
+structure, hook error, or invalid count relationship.  The hook is installed
+only by the explicit per-language evaluator and does not modify vendored
+Megatron-LM.
 """
 
 from __future__ import annotations
@@ -208,19 +213,84 @@ def _routing_snapshot() -> dict[str, Any]:
                 ),
                 "kept_assignments": int(round(float(record.kept_assignments.item()))),
                 "forwarded_tokens": int(round(float(record.forwarded_tokens.item()))),
+                "z_loss_sum": float(record.z_loss_sum.item()),
+                "aux_loss_weighted_sum": float(record.aux_loss_weighted_sum.item()),
+                "diagnostic_weight": float(record.diagnostic_weight.item()),
+                "aux_loss_coefficient": float(record.aux_loss_coefficient),
+                "z_loss_coefficient": float(record.z_loss_coefficient),
             }
         )
     return {"layers": layers, "hook_errors": list(_ERRORS)}
 
 
-def _reconcile_rank_snapshots(world_size: int) -> tuple[dict[str, Any], list[str]]:
-    """Prove replicated EP routing evidence or fail closed.
+def _layer_structure(layer: Any) -> tuple[Any, ...] | None:
+    """Return only the topology fields that must agree across ranks."""
 
-    Expert-parallel ranks normally hold replicated router weights and process
-    the same DP=1 token stream before dispatch.  Reporting one replica is valid
-    only if those rank-local routing snapshots are identical.  Any mismatch is
-    evidence that this assumption did not hold, not an invitation to aggregate
-    counts with an unknown duplication factor.
+    if not isinstance(layer, dict):
+        return None
+    counts = layer.get("expert_token_counts")
+    if not isinstance(counts, list):
+        return None
+    try:
+        return (
+            int(layer["layer_index"]),
+            int(layer["topk"]),
+            layer.get("capacity_factor"),
+            bool(layer["pad_to_capacity"]),
+            len(counts),
+            float(layer["aux_loss_coefficient"]),
+            float(layer["z_loss_coefficient"]),
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _discrete_layer(layer: Any) -> tuple[Any, ...] | None:
+    """Return the exact count evidence used to detect true replication."""
+
+    structure = _layer_structure(layer)
+    if structure is None or not isinstance(layer, dict):
+        return None
+    try:
+        return (
+            structure,
+            tuple(int(value) for value in layer["expert_token_counts"]),
+            int(layer["expected_assignments"]),
+            int(layer["kept_assignments"]),
+            int(layer["forwarded_tokens"]),
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _valid_layer_counts(layer: Any) -> bool:
+    """Check exact count identities before aggregating rank-local evidence."""
+
+    discrete = _discrete_layer(layer)
+    if discrete is None or not isinstance(layer, dict):
+        return False
+    _structure, counts, expected, kept, forwarded = discrete
+    topk = int(layer["topk"])
+    return (
+        all(value >= 0 for value in counts)
+        and expected >= 0
+        and kept >= 0
+        and forwarded >= 0
+        and expected == forwarded * topk
+        and kept <= expected
+        and sum(counts) == kept
+    )
+
+
+def _reconcile_rank_snapshots(
+    world_size: int,
+) -> tuple[dict[str, Any], list[str], dict[int, dict[str, Any]] | None]:
+    """Return exact deduplicated or partition-aggregated routing evidence.
+
+    Validation may split examples between data-parallel ranks even in an EP2
+    MoE run.  We therefore deduplicate only byte-for-byte-equivalent discrete
+    snapshots.  Otherwise, each rank must have the same router structure and
+    valid integer count identities; their evidence is then summed exactly.
     """
 
     local = _routing_snapshot()
@@ -233,6 +303,7 @@ def _reconcile_rank_snapshots(world_size: int) -> tuple[dict[str, Any], list[str
                 "replicated_routing_verified": True,
             },
             [],
+            {int(layer["layer_index"]): layer for layer in local["layers"]},
         )
 
     snapshots: list[Any] = [None] * world_size
@@ -247,6 +318,7 @@ def _reconcile_rank_snapshots(world_size: int) -> tuple[dict[str, Any], list[str
                 "replicated_routing_verified": False,
             },
             [f"rank_snapshot_gather_failed:{exc!r}"],
+            None,
         )
 
     errors: list[str] = []
@@ -261,8 +333,22 @@ def _reconcile_rank_snapshots(world_size: int) -> tuple[dict[str, Any], list[str
                 "rank_snapshot_count": len(snapshots),
             },
             ["rank_0:invalid_routing_snapshot"],
+            None,
         )
     reference_layers = rank_zero["layers"]
+    reference_structure = [_layer_structure(layer) for layer in reference_layers]
+    if any(value is None for value in reference_structure):
+        return (
+            {
+                "mode": "unavailable",
+                "world_size": world_size,
+                "reference_rank": 0,
+                "replicated_routing_verified": False,
+                "rank_snapshot_count": len(snapshots),
+            },
+            ["rank_0:invalid_routing_structure"],
+            None,
+        )
     for rank, snapshot in enumerate(snapshots):
         if not isinstance(snapshot, dict):
             errors.append(f"rank_{rank}:invalid_routing_snapshot")
@@ -272,18 +358,105 @@ def _reconcile_rank_snapshots(world_size: int) -> tuple[dict[str, Any], list[str
             errors.append(f"rank_{rank}:invalid_hook_error_payload")
         elif hook_errors:
             errors.extend(f"rank_{rank}:hook_error:{value}" for value in hook_errors)
-        if snapshot.get("layers") != reference_layers:
-            errors.append(f"rank_{rank}:routing_snapshot_differs_from_rank_0")
+        layers = snapshot.get("layers")
+        if not isinstance(layers, list):
+            errors.append(f"rank_{rank}:invalid_routing_snapshot")
+            continue
+        if [_layer_structure(layer) for layer in layers] != reference_structure:
+            errors.append(f"rank_{rank}:routing_structure_differs_from_rank_0")
+            continue
+        if not all(_valid_layer_counts(layer) for layer in layers):
+            errors.append(f"rank_{rank}:invalid_routing_count_relationship")
 
+    if errors:
+        return (
+            {
+                "mode": "unavailable",
+                "world_size": world_size,
+                "reference_rank": 0,
+                "replicated_routing_verified": False,
+                "rank_snapshot_count": len(snapshots),
+            },
+            errors,
+            None,
+        )
+
+    reference_discrete = [_discrete_layer(layer) for layer in reference_layers]
+    replicated = all(
+        [_discrete_layer(layer) for layer in snapshot["layers"]] == reference_discrete
+        for snapshot in snapshots
+        if isinstance(snapshot, dict)
+    )
+    if replicated:
+        return (
+            {
+                "mode": "replicated_router_map_verified",
+                "world_size": world_size,
+                "reference_rank": 0,
+                "replicated_routing_verified": True,
+                "rank_snapshot_count": len(snapshots),
+            },
+            [],
+            {int(layer["layer_index"]): layer for layer in reference_layers},
+        )
+
+    aggregated: dict[int, dict[str, Any]] = {}
+    for index, template in enumerate(reference_layers):
+        row = dict(template)
+        row["expert_token_counts"] = [0] * len(template["expert_token_counts"])
+        for key in (
+            "expected_assignments",
+            "kept_assignments",
+            "forwarded_tokens",
+            "z_loss_sum",
+            "aux_loss_weighted_sum",
+            "diagnostic_weight",
+        ):
+            row[key] = 0
+        for snapshot in snapshots:
+            assert isinstance(snapshot, dict)
+            source = snapshot["layers"][index]
+            row["expert_token_counts"] = [
+                int(left) + int(right)
+                for left, right in zip(
+                    row["expert_token_counts"], source["expert_token_counts"], strict=True
+                )
+            ]
+            for key in (
+                "expected_assignments",
+                "kept_assignments",
+                "forwarded_tokens",
+                "z_loss_sum",
+                "aux_loss_weighted_sum",
+                "diagnostic_weight",
+            ):
+                row[key] += source[key]
+        if not _valid_layer_counts(row):
+            errors.append(f"layer_{row['layer_index']}:aggregated_count_relationship_invalid")
+        aggregated[int(row["layer_index"])] = row
+    if errors:
+        return (
+            {
+                "mode": "unavailable",
+                "world_size": world_size,
+                "reference_rank": 0,
+                "replicated_routing_verified": False,
+                "rank_snapshot_count": len(snapshots),
+            },
+            errors,
+            None,
+        )
     return (
         {
-            "mode": "replicated_router_map_verified" if not errors else "unavailable",
+            "mode": "partitioned_rank_local_routing_aggregated",
             "world_size": world_size,
             "reference_rank": 0,
-            "replicated_routing_verified": not errors,
+            "replicated_routing_verified": False,
+            "partitioned_stream_aggregated": True,
             "rank_snapshot_count": len(snapshots),
         },
-        errors,
+        [],
+        aggregated,
     )
 
 
@@ -299,7 +472,9 @@ def collect_moe_validation_diagnostics(
         if torch.distributed.is_available() and torch.distributed.is_initialized()
         else 1
     )
-    reconciliation, reconciliation_errors = _reconcile_rank_snapshots(world_size)
+    reconciliation, reconciliation_errors, reconciled_layers = _reconcile_rank_snapshots(
+        world_size
+    )
     if not _RECORDS:
         reset_moe_validation_diagnostics()
         return {
@@ -327,16 +502,43 @@ def collect_moe_validation_diagnostics(
             f"observed_layers:{len(_RECORDS)}!=expected:{expected_num_layers}"
         )
     for layer_index, record in sorted(_RECORDS.items()):
-        counts = record.expert_counts.detach().double().cpu()
+        reconciled = reconciled_layers.get(layer_index) if reconciled_layers else None
+        counts = (
+            torch.tensor(reconciled["expert_token_counts"], dtype=torch.float64)
+            if reconciled is not None
+            else record.expert_counts.detach().double().cpu()
+        )
         if expected_num_experts is not None and counts.numel() != expected_num_experts:
             evidence_available = False
             evidence_errors.append(
                 f"layer_{layer_index}:observed_experts:{counts.numel()}!=expected:{expected_num_experts}"
             )
-        expected = float(record.expected_assignments.item())
-        kept = float(record.kept_assignments.item())
+        expected = float(
+            reconciled["expected_assignments"]
+            if reconciled is not None
+            else record.expected_assignments.item()
+        )
+        kept = float(
+            reconciled["kept_assignments"]
+            if reconciled is not None
+            else record.kept_assignments.item()
+        )
         dropped = expected - kept
-        weight = float(record.diagnostic_weight.item())
+        weight = float(
+            reconciled["diagnostic_weight"]
+            if reconciled is not None
+            else record.diagnostic_weight.item()
+        )
+        z_loss_sum = float(
+            reconciled["z_loss_sum"]
+            if reconciled is not None
+            else record.z_loss_sum.item()
+        )
+        aux_loss_weighted_sum = float(
+            reconciled["aux_loss_weighted_sum"]
+            if reconciled is not None
+            else record.aux_loss_weighted_sum.item()
+        )
         if record.pad_to_capacity:
             evidence_available = False
             evidence_errors.append(f"layer_{layer_index}:pad_to_capacity_is_not_supported")
@@ -353,7 +555,15 @@ def collect_moe_validation_diagnostics(
                 "topk": record.topk,
                 "capacity_factor": record.capacity_factor,
                 "pad_to_capacity": record.pad_to_capacity,
-                "forwarded_tokens": int(round(float(record.forwarded_tokens.item()))),
+                "forwarded_tokens": int(
+                    round(
+                        float(
+                            reconciled["forwarded_tokens"]
+                            if reconciled is not None
+                            else record.forwarded_tokens.item()
+                        )
+                    )
+                ),
                 "expected_assignments": int(round(expected)),
                 "kept_assignments": int(round(kept)),
                 "dropped_assignments": int(round(dropped)),
@@ -361,19 +571,19 @@ def collect_moe_validation_diagnostics(
                 "expert_token_counts": [int(round(item)) for item in counts.tolist()],
                 "imbalance": _imbalance(counts),
                 "router_z_loss_unweighted": (
-                    float(record.z_loss_sum.item()) / weight if weight else None
+                    z_loss_sum / weight if weight else None
                 ),
                 "router_z_loss_weighted": (
-                    float(record.z_loss_sum.item()) / weight * record.z_loss_coefficient
+                    z_loss_sum / weight * record.z_loss_coefficient
                     if weight
                     else None
                 ),
                 "router_z_loss_coefficient": record.z_loss_coefficient,
                 "switch_aux_loss_unweighted": (
-                    float(record.aux_loss_weighted_sum.item()) / weight if weight else None
+                    aux_loss_weighted_sum / weight if weight else None
                 ),
                 "switch_aux_loss_weighted": (
-                    float(record.aux_loss_weighted_sum.item()) / weight
+                    aux_loss_weighted_sum / weight
                     * record.aux_loss_coefficient
                     if weight
                     else None
@@ -393,7 +603,11 @@ def collect_moe_validation_diagnostics(
         "evidence_source": (
             "same-forward TopKRouter final routing map"
             if world_size == 1
-            else "same-forward TopKRouter final routing map; rank-0 replica after exact EP reconciliation"
+            else (
+                "same-forward TopKRouter final routing map; one of the verified replicated ranks"
+                if reconciliation.get("replicated_routing_verified")
+                else "same-forward TopKRouter final routing map; exact integer evidence aggregated across partitioned validation ranks"
+            )
         ),
         "rank_reconciliation": reconciliation,
         "drop_definition": "expected valid token-topk assignments minus final kept assignments",
