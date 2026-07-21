@@ -7,6 +7,7 @@ from pathlib import Path
 from multilingual_megatron.experiments.thesis import c_v1_workflow
 from multilingual_megatron.experiments.thesis.c_v1_recovery import (
     CANARY_BRANCH_IDS,
+    _declared_outputs,
     _preflight_terminal_states,
     _selected_jobs,
     _submission_plan,
@@ -17,6 +18,20 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 class CV1RecoveryTest(unittest.TestCase):
+    def test_declared_outputs_are_anchored_to_launch_repo(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            launch_repo = Path(tmp) / "launch"
+            output_root = launch_repo / "outputs" / "run"
+            manifest = {
+                "repo_root": str(launch_repo),
+                "output_root": str(output_root),
+            }
+            job = {"outputs": ["outputs/run/jobs/branch/result.json"]}
+            self.assertEqual(
+                _declared_outputs(manifest, job),
+                [output_root / "jobs" / "branch" / "result.json"],
+            )
+
     def test_recovery_selects_only_the_56_retained_k200_jobs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             manifest = c_v1_workflow.build_manifest(
@@ -67,7 +82,7 @@ class CV1RecoveryTest(unittest.TestCase):
                     "outputs": [],
                 }
             ]
-            manifest = {"output_root": str(root)}
+            manifest = {"repo_root": str(root), "output_root": str(root)}
             state = {
                 "jobs": {
                     branches[0]["job_id"]: {"state": "FAILED"},

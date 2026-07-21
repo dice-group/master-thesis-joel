@@ -126,10 +126,15 @@ def _declared_outputs(
     manifest: Mapping[str, Any], job: Mapping[str, Any]
 ) -> list[Path]:
     root = Path(str(manifest["output_root"])).resolve()
+    launch_repo_root = Path(str(manifest["repo_root"])).resolve()
     paths: list[Path] = []
     for raw in job.get("outputs", []):
         path = Path(str(raw))
-        path = path.resolve() if path.is_absolute() else (workflow.REPO_ROOT / path).resolve()
+        path = (
+            path.resolve()
+            if path.is_absolute()
+            else (launch_repo_root / path).resolve()
+        )
         path.relative_to(root)
         paths.append(path)
     return paths
