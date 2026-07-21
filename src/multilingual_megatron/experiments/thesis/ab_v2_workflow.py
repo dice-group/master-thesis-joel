@@ -492,13 +492,10 @@ def _git_snapshot(root: Path) -> dict[str, Any]:
         return completed.stdout
 
     commit = run("rev-parse", "HEAD").decode("ascii").strip()
-    status = run("status", "--porcelain=v1", "--untracked-files=all")
     tracked_diff = run("diff", "--binary", "HEAD", "--")
     return {
         "root": str(root.resolve()),
         "commit": commit,
-        "dirty": bool(status),
-        "status_sha256": hashlib.sha256(status).hexdigest(),
         "tracked_diff_sha256": hashlib.sha256(tracked_diff).hexdigest(),
     }
 
@@ -507,8 +504,33 @@ def _git_provenance() -> dict[str, Any]:
     return {
         "orchestration_repo": _git_snapshot(REPO_ROOT),
         "megatron_bridge_submodule": _git_snapshot(_abs("external/Megatron-Bridge")),
-        "policy": "exact commit plus dirty-status and tracked-diff identities must remain frozen",
+        "policy": (
+            "exact commit plus tracked-diff identities must remain frozen; "
+            "untracked and ignored worktree files are outside execution provenance"
+        ),
     }
+
+
+def _tracked_git_provenance_identity(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Return only execution-relevant Git state.
+
+    Older manifests also contain ``dirty`` and ``status_sha256`` fields. Those
+    fields intentionally do not participate in validation: an unrelated
+    untracked analysis artifact must not stop an already-sealed training DAG.
+    Exact commits and tracked diffs remain frozen.
+    """
+
+    identity: dict[str, Any] = {}
+    for name in ("orchestration_repo", "megatron_bridge_submodule"):
+        raw = payload.get(name)
+        if not isinstance(raw, Mapping):
+            raise WorkflowError(f"git provenance is missing {name}")
+        identity[name] = {
+            "root": raw.get("root"),
+            "commit": raw.get("commit"),
+            "tracked_diff_sha256": raw.get("tracked_diff_sha256"),
+        }
+    return identity
 
 
 def _add_job(
@@ -2463,11 +2485,16 @@ def validate_manifest(
                 raise WorkflowError(
                     f"frozen workflow input changed: {path}; expected {digest}, got {actual_digest}"
                 )
-        if (
-            "git_provenance" in payload
-            and payload.get("git_provenance") != _git_provenance()
-        ):
-            raise WorkflowError("frozen repository/submodule git provenance changed")
+        if "git_provenance" in payload:
+            expected_provenance = payload.get("git_provenance")
+            if not isinstance(expected_provenance, Mapping):
+                raise WorkflowError("workflow manifest git provenance is malformed")
+            if _tracked_git_provenance_identity(
+                expected_provenance
+            ) != _tracked_git_provenance_identity(_git_provenance()):
+                raise WorkflowError(
+                    "frozen tracked repository/submodule git provenance changed"
+                )
     if any("--exclusive" in str(row) for row in jobs):
         raise WorkflowError("workflow manifest contains forbidden --exclusive")
     return {

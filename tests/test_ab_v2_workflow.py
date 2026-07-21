@@ -2357,6 +2357,44 @@ class AbV2WorkflowTest(unittest.TestCase):
             with self.assertRaisesRegex(Exception, "hash mismatch"):
                 validate_manifest(manifest, verify_inputs=False)
 
+    def test_manifest_git_provenance_ignores_legacy_worktree_status(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = build_manifest(
+                spec_path=REPO_ROOT / DEFAULT_SPEC,
+                runtime_path=REPO_ROOT / DEFAULT_RUNTIME,
+                output_root=Path(tmp),
+            )
+            for name in ("orchestration_repo", "megatron_bridge_submodule"):
+                snapshot = manifest["git_provenance"][name]
+                self.assertNotIn("dirty", snapshot)
+                self.assertNotIn("status_sha256", snapshot)
+                # Legacy manifests contain these fields. Their values must not
+                # make unrelated untracked worktree files execution-critical.
+                snapshot["dirty"] = True
+                snapshot["status_sha256"] = "untracked-files-may-change"
+            candidate = dict(manifest)
+            candidate.pop("manifest_sha256")
+            manifest["manifest_sha256"] = _payload_sha256(candidate)
+
+            self.assertGreater(validate_manifest(manifest)["jobs"], 0)
+
+    def test_manifest_git_provenance_still_rejects_tracked_drift(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = build_manifest(
+                spec_path=REPO_ROOT / DEFAULT_SPEC,
+                runtime_path=REPO_ROOT / DEFAULT_RUNTIME,
+                output_root=Path(tmp),
+            )
+            manifest["git_provenance"]["orchestration_repo"][
+                "tracked_diff_sha256"
+            ] = "0" * 64
+            candidate = dict(manifest)
+            candidate.pop("manifest_sha256")
+            manifest["manifest_sha256"] = _payload_sha256(candidate)
+
+            with self.assertRaisesRegex(Exception, "frozen tracked repository"):
+                validate_manifest(manifest)
+
     def test_staged_submit_rejects_completed_array_with_missing_task_receipt(
         self,
     ) -> None:
