@@ -104,6 +104,33 @@ class MegatronBridgeRuntimeEnvTest(unittest.TestCase):
         self.assertIn('export NVSHMEM_DIR="/opt/nvshmem"', script)
         self.assertIn('export NVSHMEM_ENABLE_NIC_PE_MAPPING="1"', script)
 
+    def test_slurm_nil_export_bootstraps_a_deterministic_system_path(self) -> None:
+        from multilingual_megatron.pipeline.executor import SlurmExecutor
+
+        clean_executor = SlurmExecutor(
+            conda_base="none",
+            conda_env="none",
+            modules=[],
+            extra_sbatch_flags=["--export=NIL"],
+        )
+        inherited_executor = SlurmExecutor(
+            conda_base="none",
+            conda_env="none",
+            modules=[],
+        )
+
+        clean_script = clean_executor._build_job_script(
+            ["/bin/true"], {}, "clean-env-test", "clean-env-test.log"
+        )
+        inherited_script = inherited_executor._build_job_script(
+            ["/bin/true"], {}, "inherited-env-test", "inherited-env-test.log"
+        )
+
+        self.assertIn('export PATH="/usr/local/bin:/usr/bin:/bin"', clean_script)
+        self.assertNotIn(
+            'export PATH="/usr/local/bin:/usr/bin:/bin"', inherited_script
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

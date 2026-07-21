@@ -153,6 +153,583 @@ def install_moe_allgather_ep1_topk1_fastpath() -> bool:
     return True
 
 
+def install_moe_alltoall_sync_profiler() -> bool:
+    """Install an opt-in profiler for MoE all-to-all DtoH synchronization.
+
+    This is diagnostic only. It times the study-relevant Python wall-clock cost
+    of the dispatcher metadata synchronization points without editing the
+    Megatron-LM submodule. Keep it opt-in because it adds lightweight Python
+    timing work to every MoE all-to-all dispatcher call.
+    """
+
+    if str(os.environ.get("PROOF_PROFILE_MOE_A2A_SYNC", "")).strip() != "1":
+        return False
+
+    try:
+        import atexit
+        import json
+        import time
+        from collections import defaultdict
+
+        from megatron.core.transformer.moe import token_dispatcher
+    except Exception as exc:  # pragma: no cover - depends on Bridge runtime.
+        print(f"[study_moe_a2a_sync] could not install profiler: {exc}", flush=True)
+        return False
+
+    dispatcher_cls = token_dispatcher.MoEAlltoAllTokenDispatcher
+    current = dispatcher_cls._maybe_dtoh_and_synchronize
+    if getattr(current, "_study_a2a_sync_profiler", False):
+        return True
+
+    original_maybe_dtoh = current
+    raw_points = str(os.environ.get("PROOF_PROFILE_MOE_A2A_SYNC_POINTS", "")).strip()
+    profile_points = {item.strip() for item in raw_points.split(",") if item.strip()}
+    stats: dict[tuple[str, str, str, int, int, int], dict[str, float]] = defaultdict(
+        lambda: {"calls": 0.0, "total_ms": 0.0, "max_ms": 0.0}
+    )
+
+    def _rank() -> int:
+        for name in ("RANK", "SLURM_PROCID", "LOCAL_RANK"):
+            raw = os.environ.get(name)
+            if raw is not None:
+                try:
+                    return int(raw)
+                except ValueError:
+                    continue
+        return -1
+
+    def _profiled_maybe_dtoh(self: Any, point: str, tokens_per_expert: Any = None):
+        dtoh_point = str(getattr(self, "cuda_dtoh_point", ""))
+        sync_point = str(getattr(self, "cuda_sync_point", ""))
+        ep_size = int(getattr(self, "ep_size", 0) or 0)
+        tp_size = int(getattr(self, "tp_size", 0) or 0)
+        num_local_experts = int(getattr(self, "num_local_experts", 0) or 0)
+        measure = point == dtoh_point or point == sync_point
+        if profile_points and point not in profile_points:
+            measure = False
+        if not measure:
+            return original_maybe_dtoh(self, point, tokens_per_expert)
+
+        start = time.perf_counter()
+        result = original_maybe_dtoh(self, point, tokens_per_expert)
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
+        key = (str(point), dtoh_point, sync_point, ep_size, tp_size, num_local_experts)
+        bucket = stats[key]
+        bucket["calls"] += 1.0
+        bucket["total_ms"] += elapsed_ms
+        bucket["max_ms"] = max(bucket["max_ms"], elapsed_ms)
+        return result
+
+    def _emit_summary() -> None:
+        rank = _rank()
+        for (point, dtoh_point, sync_point, ep_size, tp_size, num_local_experts), bucket in sorted(
+            stats.items()
+        ):
+            calls = int(bucket["calls"])
+            if calls <= 0:
+                continue
+            total_ms = float(bucket["total_ms"])
+            payload = {
+                "rank": rank,
+                "point": point,
+                "cuda_dtoh_point": dtoh_point,
+                "cuda_sync_point": sync_point,
+                "ep_size": ep_size,
+                "tp_size": tp_size,
+                "num_local_experts": num_local_experts,
+                "calls": calls,
+                "total_ms": round(total_ms, 3),
+                "mean_ms": round(total_ms / calls, 6),
+                "max_ms": round(float(bucket["max_ms"]), 6),
+            }
+            print(f"[study_moe_a2a_sync] {json.dumps(payload, sort_keys=True)}", flush=True)
+
+    _profiled_maybe_dtoh._study_a2a_sync_profiler = True  # type: ignore[attr-defined]
+    _profiled_maybe_dtoh._study_original = original_maybe_dtoh  # type: ignore[attr-defined]
+    dispatcher_cls._maybe_dtoh_and_synchronize = _profiled_maybe_dtoh
+    atexit.register(_emit_summary)
+    point_note = ",".join(sorted(profile_points)) if profile_points else "dtoh_or_sync_points"
+    print(f"[study_moe_a2a_sync] installed MoE alltoall sync profiler points={point_note}", flush=True)
+    return True
+
+
+def install_moe_alltoall_nccl_stream_patch() -> bool:
+    """Force the standard MoE all-to-all dispatcher onto its async NCCL path.
+
+    This is an opt-in systems probe. It only toggles the dispatcher's existing
+    ``use_nccl_stream`` flag after construction; it does not alter routing,
+    capacity, token dropping, or padding semantics.
+    """
+
+    if str(os.environ.get("PROOF_ENABLE_MOE_A2A_NCCL_STREAM", "")).strip() != "1":
+        return False
+
+    try:
+        from megatron.core.transformer.moe import token_dispatcher
+    except Exception as exc:  # pragma: no cover - depends on Bridge runtime.
+        print(f"[study_moe_a2a_nccl_stream] could not import token_dispatcher: {exc}", flush=True)
+        return False
+
+    dispatcher_cls = token_dispatcher.MoEAlltoAllTokenDispatcher
+    current = dispatcher_cls.__init__
+    if getattr(current, "_study_a2a_nccl_stream_patch", False):
+        return True
+
+    original_init = current
+
+    def _init_with_nccl_stream(self: Any, *args: Any, **kwargs: Any) -> None:
+        original_init(self, *args, **kwargs)
+        self.use_nccl_stream = True
+
+    _init_with_nccl_stream._study_a2a_nccl_stream_patch = True  # type: ignore[attr-defined]
+    _init_with_nccl_stream._study_original = original_init  # type: ignore[attr-defined]
+    dispatcher_cls.__init__ = _init_with_nccl_stream
+    print("[study_moe_a2a_nccl_stream] forcing MoE alltoall use_nccl_stream=True", flush=True)
+    return True
+
+
+def install_moe_alltoall_batched_dispatch_patch() -> bool:
+    """Launch the token/probability dispatch all-to-alls before waiting.
+
+    The standard all-to-all dispatcher sends hidden states and routing
+    probabilities through two consecutive collectives and waits after each one.
+    This opt-in probe preserves split sizes, routing, probability precision, and
+    autograd semantics, but launches both forward dispatch collectives first and
+    then waits on both handles. It targets host/collective scheduling overhead
+    without changing the scientific recipe.
+    """
+
+    if str(os.environ.get("PROOF_ENABLE_MOE_A2A_BATCHED_DISPATCH", "")).strip() != "1":
+        return False
+
+    try:
+        import torch
+
+        from megatron.core.transformer.moe import token_dispatcher
+    except Exception as exc:  # pragma: no cover - depends on Bridge runtime.
+        print(f"[study_moe_a2a_batched_dispatch] could not import token_dispatcher: {exc}", flush=True)
+        return False
+
+    dispatcher_cls = token_dispatcher.MoEAlltoAllTokenDispatcher
+    current = dispatcher_cls.token_dispatch
+    if getattr(current, "_study_a2a_batched_dispatch_patch", False):
+        return True
+
+    original_token_dispatch = current
+
+    def _world_size(group: Any) -> int:
+        size = getattr(group, "size", None)
+        if callable(size):
+            return int(size())
+        return int(torch.distributed.get_world_size(group=group))
+
+    def _output_like(input_tensor: Any, output_split_sizes: Any) -> Any:
+        if output_split_sizes is None:
+            return torch.empty_like(input_tensor)
+        return input_tensor.new_empty(
+            size=[sum(output_split_sizes)] + list(input_tensor.size()[1:]),
+            dtype=input_tensor.dtype,
+            device=torch.cuda.current_device(),
+        )
+
+    class _BatchedDispatchAllToAll(torch.autograd.Function):
+        @staticmethod
+        def forward(ctx, group, tokens, probs, output_split_sizes, input_split_sizes):
+            ctx.group = group
+            ctx.output_split_sizes = output_split_sizes
+            ctx.input_split_sizes = input_split_sizes
+
+            if _world_size(group) == 1:
+                return tokens, probs
+
+            tokens = tokens.contiguous()
+            probs = probs.contiguous()
+            output_tokens = _output_like(tokens, output_split_sizes)
+            output_probs = _output_like(probs, output_split_sizes)
+            token_handle = torch.distributed.all_to_all_single(
+                output_tokens,
+                tokens,
+                output_split_sizes=output_split_sizes,
+                input_split_sizes=input_split_sizes,
+                group=group,
+                async_op=True,
+            )
+            prob_handle = torch.distributed.all_to_all_single(
+                output_probs,
+                probs,
+                output_split_sizes=output_split_sizes,
+                input_split_sizes=input_split_sizes,
+                group=group,
+                async_op=True,
+            )
+            token_handle.wait()
+            prob_handle.wait()
+            return output_tokens, output_probs
+
+        @staticmethod
+        def backward(ctx, grad_tokens, grad_probs):
+            if _world_size(ctx.group) == 1:
+                return None, grad_tokens, grad_probs, None, None
+
+            grad_tokens = grad_tokens.contiguous()
+            grad_probs = grad_probs.contiguous()
+            output_grad_tokens = _output_like(grad_tokens, ctx.input_split_sizes)
+            output_grad_probs = _output_like(grad_probs, ctx.input_split_sizes)
+            token_handle = torch.distributed.all_to_all_single(
+                output_grad_tokens,
+                grad_tokens,
+                output_split_sizes=ctx.input_split_sizes,
+                input_split_sizes=ctx.output_split_sizes,
+                group=ctx.group,
+                async_op=True,
+            )
+            prob_handle = torch.distributed.all_to_all_single(
+                output_grad_probs,
+                grad_probs,
+                output_split_sizes=ctx.input_split_sizes,
+                input_split_sizes=ctx.output_split_sizes,
+                group=ctx.group,
+                async_op=True,
+            )
+            token_handle.wait()
+            prob_handle.wait()
+            return None, output_grad_tokens, output_grad_probs, None, None
+
+    def _token_dispatch_batched(self: Any, permutated_local_input_tokens: Any, permuted_probs: Any):
+        if getattr(self, "shared_experts", None) is not None:
+            return original_token_dispatch(self, permutated_local_input_tokens, permuted_probs)
+
+        self.tokens_per_expert = self._maybe_dtoh_and_synchronize(
+            "before_ep_alltoall", self.tokens_per_expert
+        )
+        return _BatchedDispatchAllToAll.apply(
+            self.ep_group,
+            permutated_local_input_tokens,
+            permuted_probs,
+            self.output_splits,
+            self.input_splits,
+        )
+
+    _token_dispatch_batched._study_a2a_batched_dispatch_patch = True  # type: ignore[attr-defined]
+    _token_dispatch_batched._study_original = original_token_dispatch  # type: ignore[attr-defined]
+    dispatcher_cls.token_dispatch = _token_dispatch_batched
+    print(
+        "[study_moe_a2a_batched_dispatch] batching hidden/probability dispatch alltoalls",
+        flush=True,
+    )
+    return True
+
+
+def install_moe_alltoall_cpu_split_list_patch() -> bool:
+    """Convert MoE all-to-all CPU split metadata to Python lists.
+
+    The standard dropless all-to-all path copies dynamic split tensors to CPU
+    before calling ``torch.distributed.all_to_all_single``. This opt-in probe
+    keeps the same synchronization and routing semantics, but normalizes the
+    small CPU split arrays to plain integer lists before the collective.
+    """
+
+    if str(os.environ.get("PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS", "")).strip() != "1":
+        return False
+
+    try:
+        from megatron.core.transformer.moe import token_dispatcher
+    except Exception as exc:  # pragma: no cover - depends on Bridge runtime.
+        print(f"[study_moe_a2a_split_lists] could not import token_dispatcher: {exc}", flush=True)
+        return False
+
+    dispatcher_cls = token_dispatcher.MoEAlltoAllTokenDispatcher
+    current = dispatcher_cls._maybe_dtoh_and_synchronize
+    if getattr(current, "_study_a2a_cpu_split_list_patch", False):
+        return True
+
+    original_maybe_dtoh = current
+
+    def _to_int_list(value: Any) -> Any:
+        if value is None:
+            return None
+        if isinstance(value, list):
+            return [int(item) for item in value]
+        if isinstance(value, tuple):
+            return [int(item) for item in value]
+        tolist = getattr(value, "tolist", None)
+        if callable(tolist):
+            listed = tolist()
+            if isinstance(listed, list):
+                return [int(item) for item in listed]
+            return int(listed)
+        return value
+
+    def _maybe_dtoh_with_split_lists(self: Any, point: str, tokens_per_expert: Any = None):
+        result = original_maybe_dtoh(self, point, tokens_per_expert)
+        if point == getattr(self, "cuda_sync_point", ""):
+            self.input_splits = _to_int_list(getattr(self, "input_splits", None))
+            self.output_splits = _to_int_list(getattr(self, "output_splits", None))
+            self.output_splits_tp = _to_int_list(getattr(self, "output_splits_tp", None))
+        return result
+
+    _maybe_dtoh_with_split_lists._study_a2a_cpu_split_list_patch = True  # type: ignore[attr-defined]
+    _maybe_dtoh_with_split_lists._study_original = original_maybe_dtoh  # type: ignore[attr-defined]
+    dispatcher_cls._maybe_dtoh_and_synchronize = _maybe_dtoh_with_split_lists
+    print("[study_moe_a2a_split_lists] converting MoE alltoall CPU splits to lists", flush=True)
+    return True
+
+
+def install_moe_alltoall_padded_equal_splits_patch() -> bool:
+    """Pad MoE EP all-to-all-v chunks to equal sizes before communication.
+
+    This opt-in systems probe keeps token routing, expert assignment, token
+    dropping, and expert computation unchanged. It pads only the communication
+    buffers to test whether variable-size all-to-all is the remaining wall for
+    EP-heavy D/E32 rows, then removes the padding immediately after the
+    collective.
+    """
+
+    if str(os.environ.get("PROOF_ENABLE_MOE_A2A_PADDED_EQUAL_SPLITS", "")).strip() != "1":
+        return False
+
+    try:
+        import atexit
+        import json
+        from collections import defaultdict
+
+        import torch
+
+        from megatron.core.transformer.moe import token_dispatcher
+    except Exception as exc:  # pragma: no cover - depends on Bridge runtime.
+        print(f"[study_moe_a2a_padded_equal] could not import token_dispatcher: {exc}", flush=True)
+        return False
+
+    dispatcher_cls = token_dispatcher.MoEAlltoAllTokenDispatcher
+    current = dispatcher_cls.token_dispatch
+    if getattr(current, "_study_a2a_padded_equal_splits_patch", False):
+        return True
+
+    original_token_dispatch = current
+    original_token_combine = dispatcher_cls.token_combine
+    stats: dict[str, dict[str, float]] = defaultdict(
+        lambda: {
+            "calls": 0.0,
+            "input_rows": 0.0,
+            "output_rows": 0.0,
+            "padded_rows": 0.0,
+            "max_chunk": 0.0,
+        }
+    )
+
+    def _world_size(group: Any) -> int:
+        size = getattr(group, "size", None)
+        if callable(size):
+            return int(size())
+        return int(torch.distributed.get_world_size(group=group))
+
+    def _rank() -> int:
+        for name in ("RANK", "SLURM_PROCID", "LOCAL_RANK"):
+            raw = os.environ.get(name)
+            if raw is not None:
+                try:
+                    return int(raw)
+                except ValueError:
+                    continue
+        return -1
+
+    def _to_int_list(value: Any) -> list[int] | None:
+        if value is None:
+            return None
+        if isinstance(value, list):
+            return [int(item) for item in value]
+        if isinstance(value, tuple):
+            return [int(item) for item in value]
+        tolist = getattr(value, "tolist", None)
+        if callable(tolist):
+            listed = tolist()
+            if isinstance(listed, list):
+                return [int(item) for item in listed]
+            return [int(listed)]
+        return [int(value)]
+
+    def _global_chunk_size(input_tensor: Any, group: Any, input_splits: list[int]) -> int:
+        local_max = max(input_splits) if input_splits else 0
+        static_raw = str(os.environ.get("PROOF_MOE_A2A_PADDED_EQUAL_MIN_CHUNK", "")).strip()
+        if static_raw:
+            local_max = max(local_max, int(static_raw))
+        if _world_size(group) <= 1:
+            return local_max
+        max_tensor = torch.tensor([local_max], dtype=torch.long, device=input_tensor.device)
+        torch.distributed.all_reduce(max_tensor, op=torch.distributed.ReduceOp.MAX, group=group)
+        return int(max_tensor.item())
+
+    def _pad_chunks(input_tensor: Any, input_splits: list[int], chunk: int) -> Any:
+        trailing_shape = list(input_tensor.shape[1:])
+        chunks = list(input_tensor.split(input_splits, dim=0))
+        padded_chunks = []
+        for split_size, chunk_tensor in zip(input_splits, chunks):
+            pad_rows = chunk - int(split_size)
+            if pad_rows < 0:
+                raise RuntimeError(
+                    f"padded alltoall chunk {chunk} is smaller than split {split_size}"
+                )
+            if pad_rows:
+                padding = input_tensor.new_zeros([pad_rows] + trailing_shape)
+                chunk_tensor = torch.cat((chunk_tensor, padding), dim=0)
+            padded_chunks.append(chunk_tensor)
+        return torch.cat(padded_chunks, dim=0)
+
+    def _unpad_chunks(output_tensor: Any, output_splits: list[int], chunk: int) -> Any:
+        chunks = output_tensor.split(chunk, dim=0)
+        return torch.cat(
+            [chunk_tensor[: int(split_size)] for split_size, chunk_tensor in zip(output_splits, chunks)],
+            dim=0,
+        )
+
+    def _record(direction: str, input_splits: list[int], output_splits: list[int], chunk: int) -> None:
+        bucket = stats[direction]
+        input_rows = float(sum(input_splits))
+        output_rows = float(sum(output_splits))
+        padded_rows = float(chunk * len(input_splits))
+        bucket["calls"] += 1.0
+        bucket["input_rows"] += input_rows
+        bucket["output_rows"] += output_rows
+        bucket["padded_rows"] += padded_rows
+        bucket["max_chunk"] = max(bucket["max_chunk"], float(chunk))
+
+    def _padded_equal_all_to_all(
+        group: Any,
+        input_tensor: Any,
+        output_splits: Any,
+        input_splits: Any,
+        direction: str,
+        chunk: int | None = None,
+    ) -> tuple[Any, int]:
+        input_split_list = _to_int_list(input_splits)
+        output_split_list = _to_int_list(output_splits)
+        world_size = _world_size(group)
+        if (
+            world_size <= 1
+            or input_split_list is None
+            or output_split_list is None
+            or len(input_split_list) != world_size
+            or len(output_split_list) != world_size
+        ):
+            return (
+                token_dispatcher.all_to_all(
+                    group,
+                    input_tensor,
+                    output_splits,
+                    input_splits,
+                    use_nccl_stream=False,
+                ),
+                0,
+            )
+
+        if chunk is None:
+            chunk = _global_chunk_size(input_tensor, group, input_split_list)
+        packed_input = _pad_chunks(input_tensor.contiguous(), input_split_list, chunk)
+        packed_output = torch.empty_like(packed_input)
+        torch.distributed.all_to_all_single(packed_output, packed_input, group=group)
+        output = _unpad_chunks(packed_output, output_split_list, chunk)
+        _record(direction, input_split_list, output_split_list, chunk)
+        return output, chunk
+
+    class _PaddedEqualAllToAll(torch.autograd.Function):
+        @staticmethod
+        def forward(ctx, group, input_tensor, output_splits, input_splits, direction):
+            output, chunk = _padded_equal_all_to_all(
+                group, input_tensor, output_splits, input_splits, str(direction)
+            )
+            ctx.group = group
+            ctx.output_splits = output_splits
+            ctx.input_splits = input_splits
+            ctx.chunk = chunk
+            ctx.direction = str(direction)
+            return output
+
+        @staticmethod
+        def backward(ctx, grad_output):
+            grad_input, _ = _padded_equal_all_to_all(
+                ctx.group,
+                grad_output,
+                ctx.input_splits,
+                ctx.output_splits,
+                f"{ctx.direction}_backward",
+                chunk=ctx.chunk or None,
+            )
+            return None, grad_input, None, None, None
+
+    def _token_dispatch_padded_equal(
+        self: Any, permutated_local_input_tokens: Any, permuted_probs: Any
+    ):
+        if getattr(self, "shared_experts", None) is not None:
+            return original_token_dispatch(self, permutated_local_input_tokens, permuted_probs)
+
+        self.tokens_per_expert = self._maybe_dtoh_and_synchronize(
+            "before_ep_alltoall", self.tokens_per_expert
+        )
+        global_input_tokens = _PaddedEqualAllToAll.apply(
+            self.ep_group,
+            permutated_local_input_tokens,
+            self.output_splits,
+            self.input_splits,
+            "dispatch_tokens",
+        )
+        global_probs = _PaddedEqualAllToAll.apply(
+            self.ep_group,
+            permuted_probs,
+            self.output_splits,
+            self.input_splits,
+            "dispatch_probs",
+        )
+        return global_input_tokens, global_probs
+
+    def _token_combine_padded_equal(
+        self: Any,
+        hidden_states: Any,
+        async_finish: bool = True,
+        allocate_on_comm_stream: bool = True,
+    ):
+        if getattr(self, "shared_experts", None) is not None:
+            return original_token_combine(self, hidden_states, async_finish, allocate_on_comm_stream)
+        return _PaddedEqualAllToAll.apply(
+            self.ep_group,
+            hidden_states,
+            self.input_splits,
+            self.output_splits,
+            "combine_tokens",
+        )
+
+    def _emit_summary() -> None:
+        rank = _rank()
+        for direction, bucket in sorted(stats.items()):
+            calls = int(bucket["calls"])
+            if calls <= 0:
+                continue
+            input_rows = float(bucket["input_rows"])
+            padded_rows = float(bucket["padded_rows"])
+            payload = {
+                "rank": rank,
+                "direction": direction,
+                "calls": calls,
+                "input_rows": int(input_rows),
+                "output_rows": int(bucket["output_rows"]),
+                "padded_rows": int(padded_rows),
+                "padding_overhead_pct": round(
+                    ((padded_rows / input_rows) - 1.0) * 100.0 if input_rows else 0.0, 3
+                ),
+                "max_chunk": int(bucket["max_chunk"]),
+            }
+            print(f"[study_moe_a2a_padded_equal] {json.dumps(payload, sort_keys=True)}", flush=True)
+
+    _token_dispatch_padded_equal._study_a2a_padded_equal_splits_patch = True  # type: ignore[attr-defined]
+    _token_dispatch_padded_equal._study_original = original_token_dispatch  # type: ignore[attr-defined]
+    _token_combine_padded_equal._study_a2a_padded_equal_splits_patch = True  # type: ignore[attr-defined]
+    _token_combine_padded_equal._study_original = original_token_combine  # type: ignore[attr-defined]
+    dispatcher_cls.token_dispatch = _token_dispatch_padded_equal
+    dispatcher_cls.token_combine = _token_combine_padded_equal
+    atexit.register(_emit_summary)
+    print("[study_moe_a2a_padded_equal] padding MoE alltoall-v chunks to equal splits", flush=True)
+    return True
+
+
 def install_te_grouped_mlp_inspector() -> bool:
     """Install an opt-in model-construction inspector for TEGroupedMLP modules."""
 

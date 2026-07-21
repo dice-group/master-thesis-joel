@@ -1092,6 +1092,20 @@ def _finish_thesis_switch_config(cfg: ConfigContainer) -> ConfigContainer:
     cfg.model.bf16 = True
     cfg.optimizer.bf16 = True
     cfg.optimizer.use_distributed_optimizer = False
+    # The optimizer builder defaults to AdamW weight_decay=0.1 but its
+    # scheduler defaults to a constant 0.033 and overwrites every param-group
+    # value on the first scheduler step.  Freeze both sides of the A/B-v2
+    # contract explicitly so the effective runtime value is 0.1.
+    cfg.optimizer.optimizer = "adam"
+    cfg.optimizer.adam_beta1 = 0.9
+    cfg.optimizer.adam_beta2 = 0.95
+    cfg.optimizer.adam_eps = 1e-8
+    cfg.optimizer.weight_decay = 0.1
+    cfg.optimizer.decoupled_weight_decay = True
+    cfg.optimizer.clip_grad = 1.0
+    cfg.scheduler.start_weight_decay = 0.1
+    cfg.scheduler.end_weight_decay = 0.1
+    cfg.scheduler.weight_decay_incr_style = "constant"
     cfg.ddp.use_distributed_optimizer = False
     cfg.ddp.overlap_grad_reduce = False
     cfg.ddp.overlap_param_gather = False

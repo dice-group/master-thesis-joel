@@ -105,6 +105,9 @@ LADDERS = (
 
 K1_CODES = ("en",)
 K4_CODES = ("de", "en", "es", "fr")
+# Exact ATLAS 12v0 cohort used by the A/B-v2 study. Keep K16_CODES below as
+# the frozen historical cohort for earlier study artifacts.
+K12_CODES = ("de", "en", "es", "fr", "hi", "it", "ja", "pl", "pt", "ru", "vi", "zh")
 K16_CODES = ("de", "en", "es", "fr", "hi", "id", "it", "ja", "nl", "pl", "pt", "ru", "sv", "tr", "vi", "zh")
 K50_CODES = (
     "af",

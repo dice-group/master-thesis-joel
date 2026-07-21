@@ -1,5 +1,11 @@
 # Multilingual MoE Scaling Study
 
+> **Historical v1 handoff.** This file describes the completed first pilot and
+> is not the A/B PoC-v2 source of truth. For new runs, use
+> `configs/scaling_law/multilingual_moe_ab_v2/study_spec.json` together with
+> `workflow_runtime.json` and
+> `external/research/master_thesis/docs/stage1_experimental_design_decisions.tex`.
+
 Status: `2026-06-02`
 
 This is the repository handoff for the first real multilingual Switch-MoE

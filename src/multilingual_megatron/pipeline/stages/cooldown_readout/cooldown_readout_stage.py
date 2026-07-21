@@ -18,6 +18,11 @@ from ..training.planner import (
     write_training_command_plan,
     write_training_run_manifest,
 )
+from ..training.batch_policy import (
+    cumulative_step_for_tokens,
+    segment_for_token_position,
+    tokens_for_cumulative_step,
+)
 
 
 COOLDOWN_PLAN = "checkpoint_readout_plan.json"
@@ -25,6 +30,13 @@ COOLDOWN_PLAN_CSV = "checkpoint_readout_plan.csv"
 COOLDOWN_MANIFEST = "cooldown_readout_manifest.json"
 COOLDOWN_MANIFEST_CSV = "cooldown_readout_manifest.csv"
 FIT_OBSERVATIONS_CSV = "checkpoint_observations_for_fit.csv"
+_READOUT_EVAL_OVERRIDE_KEYS = {"validation.eval_interval", "validation.eval_iters"}
+_FLOAT_RE = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?"
+_ITERATION_RE = re.compile(r"iteration\s+(?P<step>\d+)\s*/\s*(?P<total>\d+)", re.IGNORECASE)
+_LM_LOSS_RE = re.compile(r"\blm loss:\s*(?P<value>" + _FLOAT_RE + r")", re.IGNORECASE)
+_SKIPPED_RE = re.compile(r"number of skipped iterations:\s*(?P<value>\d+)", re.IGNORECASE)
+_NAN_RE = re.compile(r"number of nan iterations:\s*(?P<value>\d+)", re.IGNORECASE)
+_CONSUMED_RE = re.compile(r"consumed samples:\s*(?P<value>\d+)", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -228,6 +240,113 @@ def _existing_checkpoint_steps(checkpoint_root: Path) -> list[int]:
     return sorted(set(steps))
 
 
+def _segmented_training_metadata(train_dir: Path) -> dict[str, Any] | None:
+    manifest = _json_if_exists(train_dir / TRAINING_RUN_MANIFEST_NAME)
+    metadata = manifest.get("metadata", {})
+    if not isinstance(metadata, dict) or not metadata.get("segmented_training"):
+        return None
+    segments = metadata.get("segments", [])
+    if not isinstance(segments, list) or not segments:
+        return None
+    usable_segments = [dict(segment) for segment in segments if isinstance(segment, dict)]
+    if not usable_segments:
+        return None
+    return {
+        "segments": usable_segments,
+        "target_global_batch_size": int(metadata.get("global_batch_size", usable_segments[-1].get("global_batch_size", 1)) or 1),
+        "micro_batch_size": int(metadata.get("micro_batch_size", usable_segments[-1].get("micro_batch_size", 1)) or 1),
+        "seq_length": int(metadata.get("seq_length", usable_segments[-1].get("seq_length", 2048)) or 2048),
+        "train_iters": int(metadata.get("train_iters", usable_segments[-1].get("cumulative_end_step", 0)) or 0),
+        "final_checkpoint_root": str(metadata.get("final_checkpoint_root", "")),
+        "final_checkpoint_step": int(metadata.get("final_checkpoint_step", usable_segments[-1].get("cumulative_end_step", 0)) or 0),
+    }
+
+
+def _segment_checkpoint_root(segment: dict[str, Any]) -> Path:
+    output_dir = str(segment.get("output_dir", "")).strip()
+    return Path(output_dir) / "checkpoints" if output_dir else Path("checkpoints")
+
+
+def _resolve_segmented_checkpoint_for_horizon(
+    *,
+    segmented: dict[str, Any],
+    horizon_tokens: int,
+    final_horizon: bool,
+) -> dict[str, Any]:
+    segments = list(segmented["segments"])
+    nominal_step = cumulative_step_for_tokens(segments, int(horizon_tokens))
+    candidates: list[tuple[str, int]] = []
+    if final_horizon and int(segmented.get("final_checkpoint_step", 0) or 0) > 0:
+        candidates.append(("final_train_iters", int(segmented["final_checkpoint_step"])))
+    candidates.append(("nominal", nominal_step))
+
+    deduped: list[tuple[str, int]] = []
+    seen: set[int] = set()
+    for source, step in candidates:
+        if step <= 0 or step in seen:
+            continue
+        seen.add(step)
+        deduped.append((source, step))
+
+    roots = [(_segment_checkpoint_root(segment), segment) for segment in segments]
+    for source, step in deduped:
+        segment = segment_for_token_position(segments, int(horizon_tokens))
+        root = _segment_checkpoint_root(segment)
+        path = _checkpoint_dir_for_step(root, step)
+        if path.exists():
+            actual_tokens = tokens_for_cumulative_step(segments, step)
+            return {
+                "checkpoint_step": step,
+                "checkpoint_path": path,
+                "checkpoint_resolution": source,
+                "checkpoint_exists": True,
+                "nominal_checkpoint_step": nominal_step,
+                "target_checkpoint_tokens": int(horizon_tokens),
+                "actual_checkpoint_tokens": actual_tokens,
+                "checkpoint_token_delta": actual_tokens - int(horizon_tokens),
+            }
+
+    existing: list[tuple[int, Path]] = []
+    for root, _segment in roots:
+        for step in _existing_checkpoint_steps(root):
+            existing.append((step, _checkpoint_dir_for_step(root, step)))
+    if existing:
+        best_step, best_path = min(
+            existing,
+            key=lambda item: (
+                abs(tokens_for_cumulative_step(segments, item[0]) - int(horizon_tokens)),
+                0 if tokens_for_cumulative_step(segments, item[0]) >= int(horizon_tokens) else 1,
+                item[0],
+            ),
+        )
+        actual_tokens = tokens_for_cumulative_step(segments, best_step)
+        return {
+            "checkpoint_step": best_step,
+            "checkpoint_path": best_path,
+            "checkpoint_resolution": "nearest_existing",
+            "checkpoint_exists": True,
+            "nominal_checkpoint_step": nominal_step,
+            "target_checkpoint_tokens": int(horizon_tokens),
+            "actual_checkpoint_tokens": actual_tokens,
+            "checkpoint_token_delta": actual_tokens - int(horizon_tokens),
+        }
+
+    source, step = deduped[0]
+    planned_segment = segment_for_token_position(segments, int(horizon_tokens))
+    path = _checkpoint_dir_for_step(_segment_checkpoint_root(planned_segment), step)
+    actual_tokens = tokens_for_cumulative_step(segments, step)
+    return {
+        "checkpoint_step": step,
+        "checkpoint_path": path,
+        "checkpoint_resolution": f"{source}_planned",
+        "checkpoint_exists": False,
+        "nominal_checkpoint_step": nominal_step,
+        "target_checkpoint_tokens": int(horizon_tokens),
+        "actual_checkpoint_tokens": actual_tokens,
+        "checkpoint_token_delta": actual_tokens - int(horizon_tokens),
+    }
+
+
 def _resolve_checkpoint_for_horizon(
     *,
     checkpoint_root: Path,
@@ -308,17 +427,76 @@ def _resolve_checkpoint_for_horizon(
     }
 
 
-def _metric_from_train_results(output_dir: Path) -> tuple[float | None, str]:
+def _override_key(override: str) -> str:
+    key = str(override).split("=", 1)[0].strip()
+    while key.startswith("+"):
+        key = key[1:]
+    return key
+
+
+def _without_override_keys(overrides: list[Any], keys: set[str]) -> list[str]:
+    return [str(item) for item in overrides if _override_key(str(item)) not in keys]
+
+
+def _metric_from_log_line(line: str) -> dict[str, Any] | None:
+    loss_match = _LM_LOSS_RE.search(line)
+    if loss_match is None:
+        return None
+    step_match = _ITERATION_RE.search(line)
+    skipped_match = _SKIPPED_RE.search(line)
+    nan_match = _NAN_RE.search(line)
+    consumed_match = _CONSUMED_RE.search(line)
+    return {
+        "loss": float(loss_match.group("value")),
+        "global_step": int(step_match.group("step")) if step_match else None,
+        "total_iterations": int(step_match.group("total")) if step_match else None,
+        "consumed_samples": int(consumed_match.group("value")) if consumed_match else None,
+        "skipped_iterations": int(skipped_match.group("value")) if skipped_match else None,
+        "nan_iterations": int(nan_match.group("value")) if nan_match else None,
+    }
+
+
+def _metric_from_log(log_path: Path) -> dict[str, Any] | None:
+    if not log_path.exists() or not log_path.is_file():
+        return None
+    latest: dict[str, Any] | None = None
+    try:
+        lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    for line_number, line in enumerate(lines, start=1):
+        parsed = _metric_from_log_line(line)
+        if parsed is None:
+            continue
+        parsed["source"] = "log_lm_loss"
+        parsed["source_path"] = str(log_path.resolve())
+        parsed["source_line"] = line.strip()
+        parsed["source_line_number"] = line_number
+        current_step = parsed.get("global_step")
+        latest_step = latest.get("global_step") if latest else None
+        if latest is None or (
+            isinstance(current_step, int)
+            and (not isinstance(latest_step, int) or current_step >= latest_step)
+        ):
+            latest = parsed
+    return latest
+
+
+def _metric_from_readout_artifacts(output_dir: Path, log_path: Path | None = None) -> dict[str, Any]:
     payload = _json_if_exists(output_dir / "train_results.json")
     for key in ("eval_loss", "final_loss", "train_loss"):
         value = payload.get(key)
         if value is None or value == "":
             continue
         try:
-            return float(value), key
+            return {"loss": float(value), "source": key, "source_path": str((output_dir / "train_results.json").resolve())}
         except (TypeError, ValueError):
             continue
-    return None, ""
+    if log_path is not None:
+        parsed = _metric_from_log(log_path)
+        if parsed is not None:
+            return parsed
+    return {"loss": None, "source": "", "source_path": "", "source_line": ""}
 
 
 def _infer_language_count(ctx: PipelineContext, cfg: CooldownReadoutConfig) -> int | str:
@@ -408,6 +586,10 @@ def _build_readout_rows(
             common=common,
             train_dir=train_dir,
         )
+        segmented = _segmented_training_metadata(train_dir)
+        if segmented is not None:
+            seq_length = int(segmented["seq_length"])
+            base_train_iters = int(segmented["train_iters"])
         save_interval = int(scaling.get("save_interval", manifest_save_interval) or manifest_save_interval)
         checkpoint_root = train_dir / "checkpoints"
         training_complete = (train_dir / ".training_complete").exists()
@@ -415,20 +597,33 @@ def _build_readout_rows(
         final_target_tokens = max(horizons) if horizons else 0
         for horizon_tokens in horizons:
             cooldown_tokens = min(int(horizon_tokens * cfg.cooldown_fraction), cfg.cooldown_max_tokens)
+            segment_index = ""
+            if segmented is not None:
+                horizon_segment = segment_for_token_position(list(segmented["segments"]), int(horizon_tokens))
+                gbs = int(horizon_segment["global_batch_size"])
+                mbs = int(horizon_segment["micro_batch_size"])
+                segment_index = int(horizon_segment["segment_index"])
             cooldown_iters = _steps_for_tokens(cooldown_tokens, global_batch_size=gbs, seq_length=seq_length)
             label = _token_label(horizon_tokens)
             readout_run_id = f"{base_run_id}_cooldown_{label}"
             readout_output_dir = cfg.output_dir / base_run_id / label
-            checkpoint = _resolve_checkpoint_for_horizon(
-                checkpoint_root=checkpoint_root,
-                horizon_tokens=horizon_tokens,
-                global_batch_size=gbs,
-                seq_length=seq_length,
-                save_interval=save_interval,
-                base_interval_tokens=base_interval_tokens,
-                base_train_iters=base_train_iters,
-                final_horizon=int(horizon_tokens) == int(final_target_tokens),
-            )
+            if segmented is not None:
+                checkpoint = _resolve_segmented_checkpoint_for_horizon(
+                    segmented=segmented,
+                    horizon_tokens=horizon_tokens,
+                    final_horizon=int(horizon_tokens) == int(final_target_tokens),
+                )
+            else:
+                checkpoint = _resolve_checkpoint_for_horizon(
+                    checkpoint_root=checkpoint_root,
+                    horizon_tokens=horizon_tokens,
+                    global_batch_size=gbs,
+                    seq_length=seq_length,
+                    save_interval=save_interval,
+                    base_interval_tokens=base_interval_tokens,
+                    base_train_iters=base_train_iters,
+                    final_horizon=int(horizon_tokens) == int(final_target_tokens),
+                )
             checkpoint_step = int(checkpoint["checkpoint_step"])
             checkpoint_path = Path(checkpoint["checkpoint_path"])
             status = "planned"
@@ -471,6 +666,8 @@ def _build_readout_rows(
                     "seq_length": seq_length,
                     "base_train_iters": base_train_iters,
                     "save_interval": save_interval,
+                    "batch_policy": "segmented" if segmented is not None else "",
+                    "segment_index": segment_index,
                     "output_dir": str(readout_output_dir),
                     "log_path": str(ctx.logs_root / "cooldown_readout" / base_run_id / f"{label}.log"),
                 }
@@ -494,12 +691,14 @@ def _readout_run_cfg(
     train_cfg["token_budget_tokens"] = int(row["cooldown_tokens"])
     train_cfg["save_interval"] = int(row["cooldown_iters"])
     train_cfg["save_interval_iters"] = int(row["cooldown_iters"])
+    train_cfg["batch_policy"] = {"enabled": False}
     out["train"] = train_cfg
     out["eval"] = {
         "eval_interval": int(row["cooldown_iters"]),
         "eval_iters": int(row.get("eval_iters", 10) or 10),
     }
-    overrides = list(out.get("overrides", [])) if isinstance(out.get("overrides", []), list) else []
+    inherited_overrides = list(out.get("overrides", [])) if isinstance(out.get("overrides", []), list) else []
+    overrides = _without_override_keys(inherited_overrides, _READOUT_EVAL_OVERRIDE_KEYS)
     overrides.extend(
         [
             f"checkpoint.load={Path(str(row['checkpoint_path'])).parent}",
@@ -513,6 +712,8 @@ def _readout_run_cfg(
             f"checkpoint.save_interval={int(row['cooldown_iters'])}",
             "checkpoint.async_save=true",
             "checkpoint.async_strategy=mcore",
+            f"validation.eval_interval={int(row['cooldown_iters'])}",
+            f"validation.eval_iters={int(row.get('eval_iters', 10) or 10)}",
         ]
     )
     out["overrides"] = overrides
@@ -580,11 +781,28 @@ def stage_cooldown_readout(ctx: PipelineContext) -> None:
             log_path=Path(str(row["log_path"])),
         )
         Path(str(row["output_dir"])).mkdir(parents=True, exist_ok=True)
-        write_training_command_plan(plan)
-        row["command_plan"] = str(Path(str(row["output_dir"])) / "training_command_plan.json")
+        command_plan_path = Path(str(row["output_dir"])) / "training_command_plan.json"
+        row["command_plan"] = str(command_plan_path)
         if ctx.args.dry_run:
+            write_training_command_plan(plan)
             row["status"] = "dry_run"
             continue
+        if core_run_artifacts_exist(plan):
+            if not (plan.output_dir / TRAINING_RUN_MANIFEST_NAME).exists():
+                write_training_run_manifest(
+                    plan=plan,
+                    status="complete",
+                    model_name_or_path=resolved_model_path,
+                    tokenized_path=ctx.tokenized_dir,
+                )
+            metric = _metric_from_readout_artifacts(plan.output_dir, plan.log_path)
+            row["status"] = "complete"
+            row["loss"] = metric["loss"] if metric.get("loss") is not None else ""
+            row["loss_source"] = metric.get("source", "")
+            row["loss_source_path"] = metric.get("source_path", "")
+            row["loss_source_line"] = metric.get("source_line", "")
+            continue
+        write_training_command_plan(plan)
         if not cfg.run_forks:
             row["status"] = "planned_not_run"
             continue
@@ -602,10 +820,12 @@ def stage_cooldown_readout(ctx: PipelineContext) -> None:
                 model_name_or_path=resolved_model_path,
                 tokenized_path=ctx.tokenized_dir,
             )
-            loss, source = _metric_from_train_results(plan.output_dir)
+            metric = _metric_from_readout_artifacts(plan.output_dir, plan.log_path)
             row["status"] = "complete"
-            row["loss"] = loss if loss is not None else ""
-            row["loss_source"] = source
+            row["loss"] = metric["loss"] if metric.get("loss") is not None else ""
+            row["loss_source"] = metric.get("source", "")
+            row["loss_source_path"] = metric.get("source_path", "")
+            row["loss_source_line"] = metric.get("source_line", "")
         else:
             row["status"] = "missing_artifacts"
             row["failure_reason"] = "readout run did not produce core training artifacts"
@@ -629,6 +849,8 @@ def stage_cooldown_readout(ctx: PipelineContext) -> None:
             "cooldown_tokens": row.get("cooldown_tokens", ""),
             "loss": row.get("loss", ""),
             "loss_source": row.get("loss_source", ""),
+            "loss_source_path": row.get("loss_source_path", ""),
+            "loss_source_line": row.get("loss_source_line", ""),
             "source_run_id": row.get("base_run_id", ""),
             "readout_run_id": row.get("readout_run_id", ""),
             "checkpoint_path": row.get("checkpoint_path", ""),

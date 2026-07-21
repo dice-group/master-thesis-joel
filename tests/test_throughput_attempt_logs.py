@@ -29,6 +29,7 @@ class ThroughputAttemptLogTest(unittest.TestCase):
                     [
                         "[SLURM_START] 2026-06-03T12:00:00Z job=1",
                         " [2026-06-03 14:00:01] iteration        1/       2 | elapsed time per iteration (ms): 1000.0 | throughput per GPU (TFLOP/s/GPU): 12.0 | global batch size:     4 |",
+                        "[moe_token_drop] dropped_assignment_rate: 0.0005 tokens_with_zero_kept_experts: 0",
                         "[Rank 0] memory (GB) | mem-max-allocated-gigabytes: 3.5 | mem-max-reserved-gigabytes: 4.5 |",
                         " [2026-06-03 14:00:02] iteration        2/       2 | elapsed time per iteration (ms): 2000.0 | throughput per GPU (TFLOP/s/GPU): 24.0 | global batch size:     4 |",
                         "[SLURM_END] 2026-06-03T12:00:02Z exit_code=0",
@@ -53,8 +54,13 @@ class ThroughputAttemptLogTest(unittest.TestCase):
         self.assertEqual(rows[0]["run_id"], "run_a")
         self.assertEqual(rows[0]["steps_counted"], 2)
         self.assertEqual(rows[0]["median_step_ms"], 1500.0)
+        self.assertEqual(rows[0]["p90_step_ms"], 1900.0)
+        self.assertEqual(rows[0]["step_time_cv_pct"], 33.333)
         self.assertEqual(rows[0]["mean_model_tflops_per_gpu"], 18.0)
         self.assertEqual(rows[0]["mean_mfu_pct_of_peak"], 12.02)
+        self.assertEqual(rows[0]["drop_metric_lines"], 1)
+        self.assertEqual(rows[0]["max_dropped_assignment_rate"], 0.0005)
+        self.assertEqual(rows[0]["max_tokens_with_zero_kept_experts"], 0.0)
         self.assertEqual(rows[0]["max_vram_used_pct"], 50.0)
 
     def test_summarizer_reads_attempt_scoped_chain_slurm_logs(self) -> None:
@@ -96,6 +102,46 @@ class ThroughputAttemptLogTest(unittest.TestCase):
         self.assertEqual(rows[0]["mean_mfu_pct_of_peak"], 25.05)
         self.assertEqual(rows[0]["max_vram_used_pct"], 75.0)
 
+    def test_summarizer_reads_segmented_runner_logs_when_wrapper_has_no_metrics(self) -> None:
+        from multilingual_megatron.experiments.throughput.summarize_bridge_throughput import _rows
+
+        with tempfile.TemporaryDirectory() as tmp:
+            row_root = Path(tmp) / "row"
+            logs_root = row_root / "logs"
+            chain_root = logs_root / "attempts" / "attempt-c" / "chain" / "slurm"
+            chain_root.mkdir(parents=True)
+            (chain_root / "chain_train.run_c.123.slurm.log").write_text(
+                "\n".join(
+                    [
+                        "[SLURM_START] 2026-06-03T12:00:00Z job=123",
+                        "[SLURM_END] 2026-06-03T12:00:02Z exit_code=0",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            segments_root = row_root / "runs" / "run_c" / "segments"
+            segments_root.mkdir(parents=True)
+            (segments_root / "02_gbs128.train.log").write_text(
+                "\n".join(
+                    [
+                        "[SEGMENT] start index=2",
+                        " [2026-06-03 14:00:01] iteration        3/       4 | elapsed time per iteration (ms): 250.0 | throughput per GPU (TFLOP/s/GPU): 42.0 | global batch size:   128 |",
+                        " [2026-06-03 14:00:02] iteration        4/       4 | elapsed time per iteration (ms): 500.0 | throughput per GPU (TFLOP/s/GPU): 84.0 | global batch size:   128 |",
+                        "[SEGMENT] end index=2 return_code=0",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            rows = _rows(logs_root, seq_length=2048, warmup_iters=0, peak_tflops_per_gpu=989.5)
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["run_id"], "run_c")
+        self.assertEqual(rows[0]["steps_counted"], 2)
+        self.assertEqual(rows[0]["global_batch_size"], 128)
+        self.assertEqual(rows[0]["median_step_ms"], 375.0)
+        self.assertIn("segments/02_gbs128.train.log", rows[0]["log_path"])
+
     def test_scaling_runner_reads_attempt_scoped_slurm_exit_code(self) -> None:
         from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _slurm_exit_code
 
@@ -125,6 +171,38 @@ class ThroughputAttemptLogTest(unittest.TestCase):
             )
 
             self.assertEqual(_slurm_exit_code(row_root), 7)
+
+    def test_scaling_runner_classifies_cancelled_log_before_ok_metrics(self) -> None:
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _classify_failure
+
+        with tempfile.TemporaryDirectory() as tmp:
+            row_root = Path(tmp) / "row"
+            chain_root = row_root / "logs" / "attempts" / "attempt-c" / "chain" / "slurm"
+            chain_root.mkdir(parents=True)
+            (chain_root / "chain_train.run_c.123.slurm.log").write_text(
+                "[SLURM_START] 2026-06-03T12:00:00Z job=123\n"
+                "[SLURM_SIGNAL] 2026-06-03T12:04:00Z signal=TERM forwarding_to_pid=123\n"
+                "torch.distributed.elastic.multiprocessing.api.SignalException: Process 456 got signal: 15\n",
+                encoding="utf-8",
+            )
+
+            status = _classify_failure(row_root, exit_code=0, metrics={"median_step_ms": "1000"})
+
+        self.assertEqual(status, "cancelled")
+
+    def test_scaling_runner_does_not_treat_false_cuda_preflight_field_as_failure(self) -> None:
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _classify_failure
+
+        with tempfile.TemporaryDirectory() as tmp:
+            row_root = Path(tmp)
+            (row_root / "cuda_preflight.jsonl").write_text(
+                '{"bad_cuda13_runtime": false, "cuda_available": true}\n',
+                encoding="utf-8",
+            )
+            status = _classify_failure(
+                row_root, exit_code=0, metrics={"median_step_ms": "1000"}
+            )
+        self.assertEqual(status, "ok")
 
     def test_batch_autotune_selection_prefers_highest_near_best_mbs(self) -> None:
         from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import (
@@ -799,6 +877,66 @@ class ThroughputAttemptLogTest(unittest.TestCase):
         self.assertEqual(override_map["dataset.split"], "'100,0,0'")
         self.assertFalse(any(key.startswith("model.moe_") for key in override_map))
         self.assertNotIn("model.num_moe_experts", override_map)
+
+    def test_scaling_matrix_materializes_row_root_env_templates(self) -> None:
+        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import (
+            _build_rows,
+            _materialize_config,
+        )
+
+        matrix = {
+            "defaults": {
+                "max_gpus_per_node": 1,
+                "env": {
+                    "PYTHON_EXEC": "{row_root}/venv/bin/python",
+                    "DEFAULT_TRACE_FILE": "{row_root}/default.trace",
+                },
+            },
+            "stages": {
+                "env_probe": {
+                    "families": ["thesis_switch_moe"],
+                    "scales": ["thesis_b"],
+                    "gpus": [1],
+                    "train_iters": 2,
+                    "global_batch_size": 8,
+                    "micro_batch_size": 1,
+                    "env": {
+                        "NCCL_DEBUG_FILE": "{row_root}/nccl_%h_%p.log",
+                    },
+                    "variants": [
+                        {
+                            "label": "e4_env_probe",
+                            "family": "thesis_switch_moe",
+                            "scale": "thesis_b",
+                            "gpus": [1],
+                            "overrides": ["model.num_moe_experts=4"],
+                            "parallelism": {"tp": 1, "pp": 1, "cp": 1, "ep": 1, "etp": 1},
+                        }
+                    ],
+                }
+            },
+        }
+
+        rows = _build_rows(matrix, "env_probe", max_gpus=1)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config_path, _profile_name, row_root = _materialize_config(
+                config_path=REPO_ROOT / "configs" / "pipeline",
+                base_profile_name="thesis_fw2_k001_a40_ladder_train",
+                output_root=Path(tmp),
+                matrix=matrix,
+                row=rows[0],
+            )
+            config = json.loads(config_path.read_text(encoding="utf-8"))
+            profile = next(iter(config["profiles"].values()))
+            env = profile["runtime"]["env"]
+            training = profile["training"]
+
+        self.assertEqual(env["PYTHON_EXEC"], str(row_root / "venv" / "bin" / "python"))
+        self.assertEqual(env["DEFAULT_TRACE_FILE"], str(row_root / "default.trace"))
+        self.assertEqual(env["NCCL_DEBUG_FILE"], str(row_root / "nccl_%h_%p.log"))
+        self.assertEqual(training["python_executable"], str(row_root / "venv" / "bin" / "python"))
+        self.assertFalse(any("{row_root}" in str(value) for value in env.values()))
 
     def test_profiled_matrix_row_fails_before_launch_without_nsys(self) -> None:
         import yaml

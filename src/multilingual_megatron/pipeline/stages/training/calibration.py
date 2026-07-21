@@ -16,6 +16,7 @@ from .planner import (
     build_training_run_plan,
     write_training_command_plan,
 )
+from .batch_policy import batch_policy_target_global_batch_size, resolve_batch_policy
 
 
 CALIBRATION_MODES = {"calibrate_then_train", "calibrate_only"}
@@ -256,6 +257,7 @@ def _probe_run_cfg(
     train["max_steps"] = int(settings.probe_train_iters)
     train["token_budget_tokens"] = ""
     train["token_budget"] = ""
+    train["batch_policy"] = {"enabled": False}
     train["save_interval"] = int(settings.probe_train_iters) + 1
     train["save_interval_iters"] = int(settings.probe_train_iters) + 1
     probe["train"] = train
@@ -479,6 +481,13 @@ def _selected_run_cfg(
         "memory_headroom_fraction": selected.get("memory_headroom_fraction"),
         "selection_rationale": selected.get("selection_rationale"),
     }
+    batch_policy = resolve_batch_policy(train, seq_length=int(train.get("seq_length", 2048) or 2048))
+    if batch_policy is not None:
+        out["calibration_selection"]["batch_policy"] = {
+            "mode": batch_policy["mode"],
+            "target_global_batch_size": int(batch_policy["target_global_batch_size"]),
+            "mbs_policy": batch_policy["mbs_policy"],
+        }
     return out
 
 
@@ -557,7 +566,17 @@ def run_training_calibration(
 ) -> TrainingCalibrationResult:
     settings = resolve_training_calibration_settings(common=common, run_cfg=run_cfg)
     train = _merged_train_cfg(common, run_cfg)
-    global_batch_size = _global_batch_size(train)
+    seq_length = int(run_cfg.get("seq_length", common.get("seq_length", train.get("seq_length", 2048))) or 2048)
+    batch_policy = resolve_batch_policy(train, seq_length=seq_length)
+    global_batch_size = batch_policy_target_global_batch_size(batch_policy, _global_batch_size(train))
+    if batch_policy is not None and settings.candidate_batch_pairs:
+        illegal_pairs = [(gbs, mbs) for gbs, mbs in settings.candidate_batch_pairs if int(gbs) != int(global_batch_size)]
+        if illegal_pairs:
+            raise SystemExit(
+                "training.calibration.candidate_batch_pairs cannot vary global_batch_size when "
+                "training.train.batch_policy.enabled=true; use candidate_micro_batch_sizes or pairs with "
+                f"global_batch_size={global_batch_size}"
+            )
     base_micro_batch_size = _micro_batch_size(train)
     candidates = candidate_batch_shapes(
         settings=settings,

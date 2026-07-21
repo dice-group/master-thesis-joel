@@ -11,6 +11,11 @@ import torch
 from multilingual_megatron.pipeline.backends.megatron_bridge.runtime_patches import (
     install_bridge_cp_rank_compat_patch,
     install_moe_allgather_ep1_topk1_fastpath,
+    install_moe_alltoall_batched_dispatch_patch,
+    install_moe_alltoall_cpu_split_list_patch,
+    install_moe_alltoall_nccl_stream_patch,
+    install_moe_alltoall_padded_equal_splits_patch,
+    install_moe_alltoall_sync_profiler,
     install_te_grouped_mlp_inspector,
 )
 
@@ -23,6 +28,26 @@ class MegatronBridgeRuntimePatchesTest(unittest.TestCase):
     def test_moe_fastpath_is_opt_in(self) -> None:
         with patch.dict("os.environ", {}, clear=True):
             self.assertFalse(install_moe_allgather_ep1_topk1_fastpath())
+
+    def test_moe_alltoall_sync_profiler_is_opt_in(self) -> None:
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertFalse(install_moe_alltoall_sync_profiler())
+
+    def test_moe_alltoall_nccl_stream_patch_is_opt_in(self) -> None:
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertFalse(install_moe_alltoall_nccl_stream_patch())
+
+    def test_moe_alltoall_batched_dispatch_patch_is_opt_in(self) -> None:
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertFalse(install_moe_alltoall_batched_dispatch_patch())
+
+    def test_moe_alltoall_cpu_split_list_patch_is_opt_in(self) -> None:
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertFalse(install_moe_alltoall_cpu_split_list_patch())
+
+    def test_moe_alltoall_padded_equal_splits_patch_is_opt_in(self) -> None:
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertFalse(install_moe_alltoall_padded_equal_splits_patch())
 
     def test_te_grouped_mlp_inspector_is_opt_in(self) -> None:
         with patch.dict("os.environ", {}, clear=True):
@@ -143,6 +168,282 @@ class MegatronBridgeRuntimePatchesTest(unittest.TestCase):
         self.assertEqual(tokens_per_expert.tolist(), [2, 1, 1, 1])
         self.assertEqual(local_probs.shape, (5,))
         self.assertEqual(calls, [{"num_out_tokens": 5, "fused": True, "routing_shape": (5, 4)}])
+
+    def test_moe_alltoall_sync_profiler_installs_with_point_filter(self) -> None:
+        calls: list[str] = []
+
+        class FakeDispatcher:
+            def _maybe_dtoh_and_synchronize(self, point, tokens_per_expert=None):
+                calls.append(point)
+                return tokens_per_expert
+
+        module_names = [
+            "megatron",
+            "megatron.core",
+            "megatron.core.transformer",
+            "megatron.core.transformer.moe",
+            "megatron.core.transformer.moe.token_dispatcher",
+        ]
+        module_map = {name: types.ModuleType(name) for name in module_names}
+        module_map["megatron"].core = module_map["megatron.core"]
+        module_map["megatron.core"].transformer = module_map["megatron.core.transformer"]
+        module_map["megatron.core.transformer"].moe = module_map[
+            "megatron.core.transformer.moe"
+        ]
+        module_map["megatron.core.transformer.moe"].token_dispatcher = module_map[
+            "megatron.core.transformer.moe.token_dispatcher"
+        ]
+        token_dispatcher = module_map["megatron.core.transformer.moe.token_dispatcher"]
+        token_dispatcher.MoEAlltoAllTokenDispatcher = FakeDispatcher
+
+        with patch.dict(sys.modules, module_map), patch.dict(
+            "os.environ",
+            {
+                "PROOF_PROFILE_MOE_A2A_SYNC": "1",
+                "PROOF_PROFILE_MOE_A2A_SYNC_POINTS": "before_ep_alltoall",
+            },
+            clear=True,
+        ):
+            self.assertTrue(install_moe_alltoall_sync_profiler())
+            instance = FakeDispatcher()
+            instance.cuda_dtoh_point = "before_permutation_1"
+            instance.cuda_sync_point = "before_ep_alltoall"
+            instance.ep_size = 2
+            instance.tp_size = 1
+            instance.num_local_experts = 8
+            self.assertIs(instance._maybe_dtoh_and_synchronize("before_permutation_1", "x"), "x")
+            self.assertIs(instance._maybe_dtoh_and_synchronize("before_ep_alltoall", "y"), "y")
+
+        self.assertEqual(calls, ["before_permutation_1", "before_ep_alltoall"])
+
+    def test_moe_alltoall_nccl_stream_patch_forces_existing_dispatcher_flag(self) -> None:
+        class FakeDispatcher:
+            def __init__(self, marker=None):
+                self.marker = marker
+                self.use_nccl_stream = False
+
+        module_names = [
+            "megatron",
+            "megatron.core",
+            "megatron.core.transformer",
+            "megatron.core.transformer.moe",
+            "megatron.core.transformer.moe.token_dispatcher",
+        ]
+        module_map = {name: types.ModuleType(name) for name in module_names}
+        module_map["megatron"].core = module_map["megatron.core"]
+        module_map["megatron.core"].transformer = module_map["megatron.core.transformer"]
+        module_map["megatron.core.transformer"].moe = module_map[
+            "megatron.core.transformer.moe"
+        ]
+        module_map["megatron.core.transformer.moe"].token_dispatcher = module_map[
+            "megatron.core.transformer.moe.token_dispatcher"
+        ]
+        token_dispatcher = module_map["megatron.core.transformer.moe.token_dispatcher"]
+        token_dispatcher.MoEAlltoAllTokenDispatcher = FakeDispatcher
+
+        with patch.dict(sys.modules, module_map), patch.dict(
+            "os.environ", {"PROOF_ENABLE_MOE_A2A_NCCL_STREAM": "1"}, clear=True
+        ):
+            self.assertTrue(install_moe_alltoall_nccl_stream_patch())
+            instance = FakeDispatcher(marker="x")
+
+        self.assertEqual(instance.marker, "x")
+        self.assertTrue(instance.use_nccl_stream)
+
+    def test_moe_alltoall_batched_dispatch_launches_both_collectives_before_wait(self) -> None:
+        events: list[str] = []
+
+        class FakeGroup:
+            def size(self):
+                return 4
+
+        class FakeHandle:
+            def __init__(self, name: str):
+                self.name = name
+
+            def wait(self):
+                events.append(f"wait:{self.name}")
+
+        class FakeDistributed:
+            def all_to_all_single(
+                self,
+                output,
+                input,
+                output_split_sizes=None,
+                input_split_sizes=None,
+                group=None,
+                async_op=False,
+            ):
+                self_name = "tokens" if input.dim() == 2 else "probs"
+                events.append(f"launch:{self_name}:async={async_op}")
+                output.copy_(input)
+                return FakeHandle(self_name)
+
+        class FakeDispatcher:
+            def token_dispatch(self, tokens, probs):
+                return "original", tokens, probs
+
+            def _maybe_dtoh_and_synchronize(self, point, tokens_per_expert=None):
+                events.append(f"sync:{point}")
+                return tokens_per_expert
+
+        module_names = [
+            "megatron",
+            "megatron.core",
+            "megatron.core.transformer",
+            "megatron.core.transformer.moe",
+            "megatron.core.transformer.moe.token_dispatcher",
+        ]
+        module_map = {name: types.ModuleType(name) for name in module_names}
+        module_map["megatron"].core = module_map["megatron.core"]
+        module_map["megatron.core"].transformer = module_map["megatron.core.transformer"]
+        module_map["megatron.core.transformer"].moe = module_map[
+            "megatron.core.transformer.moe"
+        ]
+        module_map["megatron.core.transformer.moe"].token_dispatcher = module_map[
+            "megatron.core.transformer.moe.token_dispatcher"
+        ]
+        token_dispatcher = module_map["megatron.core.transformer.moe.token_dispatcher"]
+        token_dispatcher.MoEAlltoAllTokenDispatcher = FakeDispatcher
+
+        original_distributed = torch.distributed
+        torch.distributed = FakeDistributed()  # type: ignore[assignment]
+        try:
+            with patch.dict(sys.modules, module_map), patch.dict(
+                "os.environ", {"PROOF_ENABLE_MOE_A2A_BATCHED_DISPATCH": "1"}, clear=True
+            ):
+                self.assertTrue(install_moe_alltoall_batched_dispatch_patch())
+                instance = FakeDispatcher()
+                instance.shared_experts = None
+                instance.ep_group = FakeGroup()
+                instance.tokens_per_expert = torch.tensor([1, 1, 1, 1])
+                instance.input_splits = None
+                instance.output_splits = None
+                tokens = torch.randn(4, 3, requires_grad=True)
+                probs = torch.randn(4, requires_grad=True)
+
+                output_tokens, output_probs = instance.token_dispatch(tokens, probs)
+                loss = output_tokens.sum() + output_probs.sum()
+                loss.backward()
+        finally:
+            torch.distributed = original_distributed  # type: ignore[assignment]
+
+        self.assertEqual(
+            events[:5],
+            [
+                "sync:before_ep_alltoall",
+                "launch:tokens:async=True",
+                "launch:probs:async=True",
+                "wait:tokens",
+                "wait:probs",
+            ],
+        )
+        self.assertEqual(tokens.grad.shape, tokens.shape)
+        self.assertEqual(probs.grad.shape, probs.shape)
+
+    def test_moe_alltoall_cpu_split_list_patch_normalizes_sync_point_splits(self) -> None:
+        calls: list[tuple[str, object]] = []
+
+        class FakeArray:
+            def __init__(self, values):
+                self.values = values
+
+            def tolist(self):
+                return self.values
+
+        class FakeDispatcher:
+            def _maybe_dtoh_and_synchronize(self, point, tokens_per_expert=None):
+                calls.append((point, tokens_per_expert))
+                return tokens_per_expert
+
+        module_names = [
+            "megatron",
+            "megatron.core",
+            "megatron.core.transformer",
+            "megatron.core.transformer.moe",
+            "megatron.core.transformer.moe.token_dispatcher",
+        ]
+        module_map = {name: types.ModuleType(name) for name in module_names}
+        module_map["megatron"].core = module_map["megatron.core"]
+        module_map["megatron.core"].transformer = module_map["megatron.core.transformer"]
+        module_map["megatron.core.transformer"].moe = module_map[
+            "megatron.core.transformer.moe"
+        ]
+        module_map["megatron.core.transformer.moe"].token_dispatcher = module_map[
+            "megatron.core.transformer.moe.token_dispatcher"
+        ]
+        token_dispatcher = module_map["megatron.core.transformer.moe.token_dispatcher"]
+        token_dispatcher.MoEAlltoAllTokenDispatcher = FakeDispatcher
+
+        with patch.dict(sys.modules, module_map), patch.dict(
+            "os.environ", {"PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS": "1"}, clear=True
+        ):
+            self.assertTrue(install_moe_alltoall_cpu_split_list_patch())
+            instance = FakeDispatcher()
+            instance.cuda_sync_point = "before_ep_alltoall"
+            instance.input_splits = FakeArray([1, 2])
+            instance.output_splits = FakeArray([3, 4])
+            instance.output_splits_tp = (5, 6)
+
+            self.assertIs(
+                instance._maybe_dtoh_and_synchronize("before_permutation_1", "unchanged"),
+                "unchanged",
+            )
+            self.assertIsInstance(instance.input_splits, FakeArray)
+
+            self.assertIs(
+                instance._maybe_dtoh_and_synchronize("before_ep_alltoall", "converted"),
+                "converted",
+            )
+
+        self.assertEqual(calls, [("before_permutation_1", "unchanged"), ("before_ep_alltoall", "converted")])
+        self.assertEqual(instance.input_splits, [1, 2])
+        self.assertEqual(instance.output_splits, [3, 4])
+        self.assertEqual(instance.output_splits_tp, [5, 6])
+
+    def test_moe_alltoall_padded_equal_splits_patch_installs_dispatch_and_combine(self) -> None:
+        class FakeDispatcher:
+            def token_dispatch(self, tokens, probs):
+                return "original_dispatch", tokens, probs
+
+            def token_combine(
+                self,
+                hidden_states,
+                async_finish: bool = True,
+                allocate_on_comm_stream: bool = True,
+            ):
+                return "original_combine", hidden_states
+
+        module_names = [
+            "megatron",
+            "megatron.core",
+            "megatron.core.transformer",
+            "megatron.core.transformer.moe",
+            "megatron.core.transformer.moe.token_dispatcher",
+        ]
+        module_map = {name: types.ModuleType(name) for name in module_names}
+        module_map["megatron"].core = module_map["megatron.core"]
+        module_map["megatron.core"].transformer = module_map["megatron.core.transformer"]
+        module_map["megatron.core.transformer"].moe = module_map[
+            "megatron.core.transformer.moe"
+        ]
+        module_map["megatron.core.transformer.moe"].token_dispatcher = module_map[
+            "megatron.core.transformer.moe.token_dispatcher"
+        ]
+        token_dispatcher = module_map["megatron.core.transformer.moe.token_dispatcher"]
+        token_dispatcher.MoEAlltoAllTokenDispatcher = FakeDispatcher
+
+        with patch.dict(sys.modules, module_map), patch.dict(
+            "os.environ", {"PROOF_ENABLE_MOE_A2A_PADDED_EQUAL_SPLITS": "1"}, clear=True
+        ):
+            self.assertTrue(install_moe_alltoall_padded_equal_splits_patch())
+
+        self.assertTrue(
+            getattr(FakeDispatcher.token_dispatch, "_study_a2a_padded_equal_splits_patch", False)
+        )
+        self.assertTrue(
+            getattr(FakeDispatcher.token_combine, "_study_a2a_padded_equal_splits_patch", False)
+        )
 
 
 if __name__ == "__main__":

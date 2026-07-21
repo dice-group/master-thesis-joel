@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import asdict
 from pathlib import Path
@@ -17,6 +18,7 @@ from ...context import PipelineContext
 from ...tokenizer_manifest import tokenizer_manifest_path
 from ...types import ArtifactSpec, StagePlan, StageResult
 from .config import SCRATCH_TOKENIZER_MODES, TokenizerTrainingConfig, TokenizerTrainingSpec, resolve_tokenizer_training_config
+from .sentencepiece_v2 import audit_production_v2_model
 
 
 def _read_training_result(path: Path) -> dict[str, Any]:
@@ -31,6 +33,7 @@ def _result_matches_request(
     *,
     spec: TokenizerTrainingSpec,
     num_threads: int,
+    repo_root: Path,
 ) -> bool:
     expected_max_samples = spec.max_samples if spec.max_samples > 0 else None
     expected_max_sample_fraction = spec.max_sample_fraction if spec.max_sample_fraction > 0.0 else None
@@ -58,7 +61,52 @@ def _result_matches_request(
         if expected is not None and str(result.get(key, expected)) != str(expected):
             return False
     tokenizer_model = str(result.get("tokenizer_model", result.get("output_dir", ""))).strip()
-    return bool(tokenizer_model) and Path(tokenizer_model).exists()
+    if not tokenizer_model or not Path(tokenizer_model).exists():
+        return False
+    if spec.production_v2 is None:
+        return result.get("production_v2") in (None, False)
+
+    production = result.get("production_v2")
+    if not isinstance(production, dict) or production.get("enabled") is not True:
+        return False
+    source = production.get("source_artifact")
+    if not isinstance(source, dict):
+        return False
+    configured_source = Path(spec.production_v2.sentence_jsonl_path)
+    if not configured_source.is_absolute():
+        configured_source = repo_root / configured_source
+    try:
+        result_source = Path(str(source.get("path", ""))).resolve()
+    except (OSError, RuntimeError):
+        return False
+    if result_source != configured_source.resolve():
+        return False
+    if str(source.get("sha256", "")) != spec.production_v2.sentence_jsonl_sha256:
+        return False
+    if int(source.get("sentence_count", 0) or 0) != spec.production_v2.expected_sentence_count:
+        return False
+
+    model_path = Path(tokenizer_model)
+    expected_model_hash = str(result.get("tokenizer_model_sha256", ""))
+    if not expected_model_hash:
+        return False
+    digest = hashlib.sha256(model_path.read_bytes()).hexdigest()
+    if digest != expected_model_hash:
+        return False
+    try:
+        effective = audit_production_v2_model(
+            model_path,
+            expected_vocab_size=spec.vocab_size,
+            expected_num_threads=num_threads,
+            expected_model_prefix=str(model_path.with_suffix("")),
+        )
+    except SystemExit:
+        return False
+    return (
+        effective.get("model_sha256") == expected_model_hash
+        and effective.get("effective_config_sha256") == result.get("effective_config_sha256")
+        and effective == result.get("effective_sentencepiece_config")
+    )
 
 
 def _build_tokenizer_train_cmd(
@@ -72,8 +120,6 @@ def _build_tokenizer_train_cmd(
         cfg.python_executable,
         "-m",
         "multilingual_megatron.pipeline.stages.tokenizer_training.train_hf_tokenizer",
-        "--input-dir",
-        str(ctx.sample_shard_dir),
         "--output-dir",
         str(output_dir),
         "--mode",
@@ -101,6 +147,22 @@ def _build_tokenizer_train_cmd(
         "--pad-token",
         spec.pad_token,
     ]
+    if spec.production_v2 is None:
+        cmd.extend(["--input-dir", str(ctx.sample_shard_dir)])
+    else:
+        sentence_jsonl = Path(spec.production_v2.sentence_jsonl_path)
+        if not sentence_jsonl.is_absolute():
+            sentence_jsonl = ctx.repo_root / sentence_jsonl
+        cmd.extend(
+            [
+                "--production-v2-sentence-jsonl",
+                str(sentence_jsonl.resolve()),
+                "--production-v2-sentence-jsonl-sha256",
+                spec.production_v2.sentence_jsonl_sha256,
+                "--production-v2-expected-sentence-count",
+                str(spec.production_v2.expected_sentence_count),
+            ]
+        )
     if spec.max_sample_fraction > 0.0:
         cmd.extend(["--max-sample-fraction", str(spec.max_sample_fraction)])
     if spec.base_model:
@@ -137,7 +199,7 @@ def _record_manifest_entry(
     if not isinstance(source_files, list):
         source_files = []
     result_path = ctx.tokenizers_dir / spec.id / "tokenizer_training_result.json"
-    trained[spec.id] = {
+    manifest_entry = {
         "id": spec.id,
         "path": str(Path(str(result.get("tokenizer_model", ctx.tokenizers_dir / spec.id))).resolve()),
         "result_path": str(result_path.resolve()),
@@ -162,6 +224,30 @@ def _record_manifest_entry(
         "source_file_count": len(source_files),
         "source_files": source_files,
     }
+    if spec.production_v2 is not None:
+        production = result.get("production_v2")
+        effective = result.get("effective_sentencepiece_config")
+        if not isinstance(production, dict) or not isinstance(effective, dict):
+            raise SystemExit(f"tokenizer '{spec.id}' is missing audited production_v2 metadata")
+        model_sha256 = str(result.get("tokenizer_model_sha256", ""))
+        effective_sha256 = str(result.get("effective_config_sha256", ""))
+        if not model_sha256 or not effective_sha256:
+            raise SystemExit(f"tokenizer '{spec.id}' is missing production_v2 hashes")
+        if actual_vocab_size != spec.vocab_size or actual_vocab_size != spec.model_vocab_size:
+            raise SystemExit(
+                f"tokenizer '{spec.id}' production_v2 vocabulary mismatch: "
+                f"actual={actual_vocab_size}, tokenizer={spec.vocab_size}, model={spec.model_vocab_size}"
+            )
+        manifest_entry.update(
+            {
+                "production_v2": production,
+                "tokenizer_model_sha256": model_sha256,
+                "effective_config_sha256": effective_sha256,
+                "effective_sentencepiece_config": effective,
+                "source_artifact_sha256": str(result.get("source_artifact_sha256", "")),
+            }
+        )
+    trained[spec.id] = manifest_entry
 
 
 def stage_tokenizer_train(ctx: PipelineContext) -> None:
@@ -206,7 +292,12 @@ def stage_tokenizer_train(ctx: PipelineContext) -> None:
         result_path = output_dir / "tokenizer_training_result.json"
         if not ctx.args.dry_run and result_path.exists():
             result = _read_training_result(output_dir)
-            if _result_matches_request(result, spec=spec, num_threads=cfg.num_threads):
+            if _result_matches_request(
+                result,
+                spec=spec,
+                num_threads=cfg.num_threads,
+                repo_root=ctx.repo_root,
+            ):
                 ctx.logger.info("[SKIP] tokenizer_train.%s (existing artifact)", spec.id)
             else:
                 result = None
@@ -241,7 +332,7 @@ def stage_tokenizer_train(ctx: PipelineContext) -> None:
 
     if not ctx.args.dry_run:
         manifest = {
-            "schema_version": 1,
+            "schema_version": 2 if any("production_v2" in entry for entry in trained.values()) else 1,
             "stage": "tokenizer_train",
             "sample_shard_dir": str(ctx.sample_shard_dir.resolve()),
             "tokenizers": trained,

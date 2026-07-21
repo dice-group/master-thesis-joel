@@ -174,6 +174,7 @@ _SLURM_DEFAULTS: dict[str, Any] = {
     "mem": "160G",
     "time": "24:00:00",
     "cpus_per_task": 4,
+    "module_init": "",
     "modules": [
         "toolchain/foss/2024a",
         "system/CUDA/12.6.0",
@@ -195,6 +196,7 @@ class SlurmExecutor:
     mem: str = _SLURM_DEFAULTS["mem"]
     time_limit: str = _SLURM_DEFAULTS["time"]
     cpus_per_task: int = _SLURM_DEFAULTS["cpus_per_task"]
+    module_init: str = _SLURM_DEFAULTS["module_init"]
     modules: list[str] = field(default_factory=lambda: list(_SLURM_DEFAULTS["modules"]))
     conda_base: str = _SLURM_DEFAULTS["conda_base"]
     conda_env: str = _SLURM_DEFAULTS["conda_env"]
@@ -419,7 +421,33 @@ class SlurmExecutor:
 
         module_lines = ""
         if self.modules:
-            module_lines = "module purge\nmodule load " + " ".join(self.modules)
+            module_init = str(self.module_init).strip()
+            setup_lines = []
+            if module_init:
+                setup_lines.extend(
+                    [
+                    f'MODULE_INIT="{module_init}"',
+                    'if [[ ! -r "${MODULE_INIT}" ]]; then',
+                    '  echo "[SLURM_ERROR] unreadable Lmod init: ${MODULE_INIT}" >&2',
+                    "  exit 1",
+                    "fi",
+                    "set +u",
+                    'source "${MODULE_INIT}"',
+                    "set -u",
+                    'if ! type module >/dev/null 2>&1; then',
+                    '  echo "[SLURM_ERROR] module command unavailable after ${MODULE_INIT}" >&2',
+                    "  exit 1",
+                    "fi",
+                    'if [[ -z "${MODULEPATH:-}" ]]; then',
+                    '  echo "[SLURM_ERROR] MODULEPATH unavailable after ${MODULE_INIT}" >&2',
+                    "  exit 1",
+                    "fi",
+                    ]
+                )
+            setup_lines.extend(
+                ["module purge", "module load " + " ".join(self.modules)]
+            )
+            module_lines = "\n".join(setup_lines)
 
         # Export key env vars the pipeline needs.
         export_keys = {"TMPDIR", "TMP_DIR", "TMP", "TEMP", "OMP_NUM_THREADS", "LD_LIBRARY_PATH", "PYTHON_EXEC"}
@@ -438,6 +466,7 @@ class SlurmExecutor:
             "NVTE_",
             "TOKENIZERS_",
             "TRANSFORMERS_",
+            "PYTORCH_",
         )
         env_exports = []
         for key in sorted(env):
@@ -456,7 +485,14 @@ class SlurmExecutor:
         cmd_str = " ".join(_shell_quote(c) for c in cmd)
         # Wrap in a new session so signal forwarding can target the whole subtree reliably.
         cmd_str_for_bash = cmd_str.replace("'", "'\"'\"'")
-        script_lines: list[str] = ["#!/bin/bash", *sbatch_lines, "", "set -uo pipefail", ""]
+        script_lines: list[str] = ["#!/bin/bash", *sbatch_lines, "", "set -euo pipefail", ""]
+        if "--export=NIL" in extra_sbatch_flags:
+            # A clean Slurm export intentionally removes the submit shell's
+            # PATH.  Establish only the system bootstrap tools here; Lmod and
+            # conda prepend their own exact toolchain paths below.
+            script_lines.extend(
+                ['export PATH="/usr/local/bin:/usr/bin:/bin"', ""]
+            )
 
         if module_lines:
             script_lines.extend(module_lines.splitlines())
@@ -476,7 +512,8 @@ class SlurmExecutor:
                     '    conda activate "${CONDA_ENV}"',
                     "  fi",
                     "else",
-                    '  echo "[SLURM_WARN] conda.sh not found; skipping conda activate (CONDA_BASE=${CONDA_BASE})"',
+                    '  echo "[SLURM_ERROR] conda.sh not found: ${CONDA_BASE}/etc/profile.d/conda.sh" >&2',
+                    "  exit 1",
                     "fi",
                     "set -u",
                 ]
@@ -485,7 +522,13 @@ class SlurmExecutor:
             script_lines.append('echo "[SLURM_INFO] conda disabled for this job script."')
         if env_exports:
             script_lines.extend(env_exports)
-        if conda_base and conda_env and conda_base.lower() != "none" and conda_env.lower() != "none":
+        if (
+            conda_base
+            and conda_env
+            and conda_base.lower() != "none"
+            and conda_env.lower() != "none"
+            and "LD_LIBRARY_PATH" not in env
+        ):
             script_lines.extend(
                 [
                     'if [[ -n "${CONDA_PREFIX:-}" ]]; then',
@@ -493,6 +536,17 @@ class SlurmExecutor:
                     "fi",
                 ]
             )
+        script_lines.extend(
+            [
+                'if [[ -n "${PROOF_EXPECTED_PYTHON_EXECUTABLE:-}" ]]; then',
+                '  RESOLVED_PYTHON="$(command -v python)"',
+                '  if [[ "$(readlink -f "${RESOLVED_PYTHON}")" != "$(readlink -f "${PROOF_EXPECTED_PYTHON_EXECUTABLE}")" ]]; then',
+                '    echo "[SLURM_ERROR] wrong Python: ${RESOLVED_PYTHON}; expected ${PROOF_EXPECTED_PYTHON_EXECUTABLE}" >&2',
+                "    exit 1",
+                "  fi",
+                "fi",
+            ]
+        )
         if repo_root:
             script_lines.extend(
                 [
@@ -587,6 +641,7 @@ class SlurmExecutor:
                 # Replace the intermediate shell with the target command so the tracked child PID
                 # is the actual Python process. Otherwise a warning signal can hit the shell first
                 # and cascade into abrupt teardown before nested checkpoint handlers run.
+                "set +e",
                 "start_gpu_monitor",
                 f"setsid bash -c 'exec {cmd_str_for_bash}' &",
                 "CHILD_PID=$!",
@@ -756,6 +811,7 @@ def build_executor(
         mem=base_cfg.get("mem", _SLURM_DEFAULTS["mem"]),
         time_limit=base_cfg.get("time", _SLURM_DEFAULTS["time"]),
         cpus_per_task=int(base_cfg.get("cpus_per_task", _SLURM_DEFAULTS["cpus_per_task"])),
+        module_init=str(base_cfg.get("module_init", _SLURM_DEFAULTS["module_init"])),
         modules=list(base_cfg.get("modules", _SLURM_DEFAULTS["modules"])),
         conda_base=str(base_cfg.get("conda_base", _SLURM_DEFAULTS["conda_base"])),
         conda_env=str(base_cfg.get("conda_env", _SLURM_DEFAULTS["conda_env"])),

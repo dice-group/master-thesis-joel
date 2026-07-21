@@ -1,0 +1,31 @@
+{
+  "schema_version": 2,
+  "language_set_id": "multilingual_moe_ab_v2_K16",
+  "language_set_sha256": "3247aa5af536725457499f672bfb5c740052ef46e00bf85771b5e13235ff0d89",
+  "0": {
+    "group": "k016",
+    "languages": [
+      "deu_Latn",
+      "eng_Latn",
+      "spa_Latn",
+      "fra_Latn",
+      "hin_Deva",
+      "ind_Latn",
+      "ita_Latn",
+      "jpn_Jpan",
+      "nld_Latn",
+      "pol_Latn",
+      "por_Latn",
+      "rus_Cyrl",
+      "swe_Latn",
+      "tur_Latn",
+      "vie_Latn",
+      "cmn_Hani"
+    ],
+    "selection_policy": {
+      "definition": "Exact ATLAS 16v0 language set",
+      "ordering": "ATLAS language order",
+      "source_constants": "multilingual_moe_scaling.K16_CODES"
+    }
+  }
+}

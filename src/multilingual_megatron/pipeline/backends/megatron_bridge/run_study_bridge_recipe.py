@@ -13,13 +13,16 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Pretrain-only Bridge recipe runner with study-local recipe support."""
+"""Bridge pretraining and checkpoint-validation runner for study-local recipes."""
 
 from __future__ import annotations
 
 import argparse
 import ast
 import faulthandler
+import importlib
+import importlib.metadata
+import importlib.util
 import inspect
 import json
 import os
@@ -44,6 +47,7 @@ for _path in reversed(_PATH_BOOTSTRAP):
     if _path.exists() and str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
+from .cpu_affinity import maybe_bind_local_rank_cpus
 from .megatron_training_import_shim import (
     install_bridge_mamba_model_import_shim,
     install_bridge_mimo_model_import_shim,
@@ -55,6 +59,11 @@ from .megatron_training_import_shim import (
 from .runtime_patches import (
     install_bridge_cp_rank_compat_patch,
     install_moe_allgather_ep1_topk1_fastpath,
+    install_moe_alltoall_batched_dispatch_patch,
+    install_moe_alltoall_cpu_split_list_patch,
+    install_moe_alltoall_nccl_stream_patch,
+    install_moe_alltoall_padded_equal_splits_patch,
+    install_moe_alltoall_sync_profiler,
     install_te_grouped_mlp_inspector,
 )
 
@@ -68,6 +77,7 @@ if not hasattr(typing, "override"):
     typing.override = _typing_override
 
 _ENABLE_OPTIONAL_DEP_SHIMS = str(os.environ.get("PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS", "")).strip() == "1"
+_REQUIRE_REAL_MODELOPT = str(os.environ.get("PROOF_REQUIRE_REAL_MODELOPT", "")).strip() == "1"
 _TRACE_IMPORTS = str(os.environ.get("PROOF_TRACE_BRIDGE_IMPORTS", "")).strip() == "1"
 
 
@@ -85,7 +95,60 @@ if _TRACE_IMPORTS:
     faulthandler.enable()
     faulthandler.dump_traceback_later(30, repeat=True)
 
-if _ENABLE_OPTIONAL_DEP_SHIMS and "modelopt.torch.distill" not in sys.modules:
+maybe_bind_local_rank_cpus()
+
+_REAL_NVRX_AVAILABLE = False
+_NVRX_MODE = "not_requested"
+if _ENABLE_OPTIONAL_DEP_SHIMS and importlib.util.find_spec("nvidia_resiliency_ext") is not None:
+    nvrx_module = importlib.import_module("nvidia_resiliency_ext")
+    if not hasattr(nvrx_module, "__version__"):
+        try:
+            nvrx_module.__version__ = importlib.metadata.version("nvidia-resiliency-ext")
+        except importlib.metadata.PackageNotFoundError:
+            nvrx_module.__version__ = importlib.metadata.version("nvidia_resiliency_ext")
+    # MCore 0.15 requires NVRx >=0.6 for async checkpointing, while the
+    # production environment intentionally uses synchronous saves and carries
+    # NVRx 0.4 for in-process resilience.  Keep the real in-process API and
+    # make only the unsupported async-checkpoint modules unavailable so MCore
+    # selects its normal synchronous strategy.  Never claim a false package
+    # version or replace the real CallWrapper.
+    from packaging.version import Version as _PackageVersion
+
+    if _PackageVersion(str(nvrx_module.__version__)) < _PackageVersion("0.6.0"):
+        importlib.import_module("nvidia_resiliency_ext.inprocess")
+        for _name in (
+            "nvidia_resiliency_ext.checkpointing.async_ckpt.core",
+            "nvidia_resiliency_ext.checkpointing.async_ckpt.cached_metadata_filesystem_reader",
+            "nvidia_resiliency_ext.checkpointing.async_ckpt.filesystem_async",
+            "nvidia_resiliency_ext.checkpointing.async_ckpt.state_dict_saver",
+        ):
+            sys.modules[_name] = None
+        _NVRX_MODE = (
+            f"real_inprocess_async_disabled_incompatible_{nvrx_module.__version__}"
+        )
+    else:
+        importlib.import_module("nvidia_resiliency_ext.inprocess")
+        _NVRX_MODE = f"real_{nvrx_module.__version__}"
+    _REAL_NVRX_AVAILABLE = True
+
+_REAL_MODELOPT_AVAILABLE = False
+_MODELOPT_MODE = "not_requested"
+if _ENABLE_OPTIONAL_DEP_SHIMS and importlib.util.find_spec("modelopt") is not None:
+    # Never shadow a real ModelOpt install: its checkpoint hooks are part of
+    # full-state production correctness.  An installed-but-broken package is a
+    # hard import error rather than a reason to inject no-op state helpers.
+    importlib.import_module("modelopt.torch.distill")
+    importlib.import_module("modelopt.torch.opt.plugins")
+    _REAL_MODELOPT_AVAILABLE = True
+    _MODELOPT_MODE = f"real_{importlib.metadata.version('nvidia-modelopt')}"
+
+if _REQUIRE_REAL_MODELOPT and not _REAL_MODELOPT_AVAILABLE:
+    raise ImportError(
+        "PROOF_REQUIRE_REAL_MODELOPT=1 but a working real nvidia-modelopt package "
+        "was not imported; refusing to install no-op checkpoint hooks"
+    )
+
+if _ENABLE_OPTIONAL_DEP_SHIMS and not _REAL_MODELOPT_AVAILABLE and "modelopt.torch.distill" not in sys.modules:
     modelopt_module = types.ModuleType("modelopt")
     modelopt_torch_module = types.ModuleType("modelopt.torch")
     modelopt_distill_module = types.ModuleType("modelopt.torch.distill")
@@ -129,6 +192,7 @@ if _ENABLE_OPTIONAL_DEP_SHIMS and "modelopt.torch.distill" not in sys.modules:
     sys.modules.setdefault("modelopt.torch.distill.plugins.megatron", modelopt_megatron_module)
     sys.modules.setdefault("modelopt.torch.opt", modelopt_opt_module)
     sys.modules.setdefault("modelopt.torch.opt.plugins", modelopt_opt_plugins_module)
+    _MODELOPT_MODE = "disabled_missing_package_shim"
 
 if _ENABLE_OPTIONAL_DEP_SHIMS:
     try:
@@ -159,18 +223,50 @@ if _ENABLE_OPTIONAL_DEP_SHIMS:
         sys.modules.setdefault("torch.utils.tensorboard", tensorboard_module)
         sys.modules.setdefault("torch.utils.tensorboard.writer", tensorboard_writer_module)
 
-if _ENABLE_OPTIONAL_DEP_SHIMS and "nvidia_resiliency_ext.inprocess" not in sys.modules:
-    nvrx_module = types.ModuleType("nvidia_resiliency_ext")
-    nvrx_module.__version__ = "0.0.0"
-    nvrx_inprocess_module = types.ModuleType("nvidia_resiliency_ext.inprocess")
+if _ENABLE_OPTIONAL_DEP_SHIMS and not _REAL_NVRX_AVAILABLE and "nvidia_resiliency_ext.inprocess" not in sys.modules:
+    if importlib.util.find_spec("nvidia_resiliency_ext") is None:
+        nvrx_module = types.ModuleType("nvidia_resiliency_ext")
+        nvrx_module.__version__ = "0.0.0"
+        nvrx_inprocess_module = types.ModuleType("nvidia_resiliency_ext.inprocess")
 
-    class _UnavailableCallWrapper:
-        iteration = 0
+        class _UnavailableCallWrapper:
+            iteration = 0
 
-    nvrx_inprocess_module.CallWrapper = _UnavailableCallWrapper
-    nvrx_module.inprocess = nvrx_inprocess_module
-    sys.modules.setdefault("nvidia_resiliency_ext", nvrx_module)
-    sys.modules.setdefault("nvidia_resiliency_ext.inprocess", nvrx_inprocess_module)
+        nvrx_inprocess_module.CallWrapper = _UnavailableCallWrapper
+        nvrx_module.inprocess = nvrx_inprocess_module
+        sys.modules.setdefault("nvidia_resiliency_ext", nvrx_module)
+        sys.modules.setdefault("nvidia_resiliency_ext.inprocess", nvrx_inprocess_module)
+        _NVRX_MODE = "disabled_missing_package_shim"
+
+_OPTIONAL_DEPENDENCY_PROVENANCE = {
+    "compatibility_mode_enabled": _ENABLE_OPTIONAL_DEP_SHIMS,
+    "real_modelopt_required": _REQUIRE_REAL_MODELOPT,
+    "modelopt_mode": _MODELOPT_MODE,
+    "modelopt_file": (
+        str(getattr(sys.modules.get("modelopt"), "__file__", ""))
+        if _REAL_MODELOPT_AVAILABLE
+        else ""
+    ),
+    "nvrx_mode": _NVRX_MODE,
+    "nvrx_inprocess_available": bool(
+        _REAL_NVRX_AVAILABLE
+        and sys.modules.get("nvidia_resiliency_ext.inprocess") is not None
+    ),
+    "nvrx_async_checkpoint_available": bool(
+        _REAL_NVRX_AVAILABLE
+        and sys.modules.get("nvidia_resiliency_ext.checkpointing.async_ckpt.core")
+        is not None
+    ),
+    "checkpoint_async_save_required": False,
+    "nvrx_inprocess_restart_enabled": False,
+    "nvrx_straggler_enabled": False,
+}
+if str(os.environ.get("RANK", "0")).strip() in {"", "0"}:
+    print(
+        "[bridge_optional_dependencies] "
+        + json.dumps(_OPTIONAL_DEPENDENCY_PROVENANCE, sort_keys=True),
+        flush=True,
+    )
 
 if str(os.environ.get("PROOF_DISABLE_MEGATRON_JIT_FUSER", "")).strip() == "1":
     import torch
@@ -289,6 +385,15 @@ def _parse_args() -> tuple[argparse.Namespace, list[str]]:
     parser.add_argument("--peft_scheme", default=None)
     parser.add_argument("--packed_sequence", action="store_true", default=False)
     parser.add_argument("--overrides-json", action="append", default=[])
+    parser.add_argument(
+        "--per-language-validation-spec",
+        default="",
+        help=(
+            "Run the load-once A/B-v2 per-language checkpoint evaluator instead "
+            "of training. The JSON spec freezes checkpoint, language coverage, "
+            "validation prefixes, tokenizer, and unigram references."
+        ),
+    )
     args, cli_overrides = parser.parse_known_args()
     return args, cli_overrides
 
@@ -490,6 +595,22 @@ def _load_recipe(
 
 def main() -> None:
     args, cli_overrides = _parse_args()
+    if args.per_language_validation_spec:
+        from multilingual_megatron.pipeline.stages.final_loss.per_language_checkpoint_eval import (
+            load_evaluation_spec,
+        )
+
+        evaluation_spec = load_evaluation_spec(Path(args.per_language_validation_spec))
+        if args.recipe != evaluation_spec.recipe_name:
+            raise ValueError(
+                f"evaluation recipe {args.recipe!r} does not match frozen spec "
+                f"{evaluation_spec.recipe_name!r}"
+            )
+        if tuple(cli_overrides) != evaluation_spec.recipe_overrides:
+            raise ValueError(
+                "evaluation CLI overrides must exactly match model_recipe.overrides "
+                "in the frozen spec"
+            )
     config = _load_recipe(
         args.recipe,
         peft_scheme=args.peft_scheme,
@@ -508,8 +629,24 @@ def main() -> None:
     _patch_cuda_bool_argsort()
     install_bridge_cp_rank_compat_patch()
     install_moe_allgather_ep1_topk1_fastpath()
+    install_moe_alltoall_batched_dispatch_patch()
+    install_moe_alltoall_padded_equal_splits_patch()
+    install_moe_alltoall_nccl_stream_patch()
+    install_moe_alltoall_cpu_split_list_patch()
+    install_moe_alltoall_sync_profiler()
     install_te_grouped_mlp_inspector()
-    pretrain(config=config, forward_step_func=STEP_FUNCTIONS[args.step_func])
+    if args.per_language_validation_spec:
+        from multilingual_megatron.pipeline.stages.final_loss.per_language_checkpoint_eval import (
+            run_per_language_checkpoint_evaluation,
+        )
+
+        run_per_language_checkpoint_evaluation(
+            config=config,
+            forward_step_func=STEP_FUNCTIONS[args.step_func],
+            spec_path=Path(args.per_language_validation_spec),
+        )
+    else:
+        pretrain(config=config, forward_step_func=STEP_FUNCTIONS[args.step_func])
 
 
 if __name__ == "__main__":
