@@ -40,6 +40,10 @@ MANIFEST_NAME = "launch_manifest.json"
 STATE_NAME = "workflow_state.json"
 GPU_ESTIMATE_NAME = "gpu_hour_estimate.json"
 DATA_ARTIFACT_SEAL_NAME = "data_artifact_seal.json"
+RECOVERY_AUTHORIZATION_ENV = "PROOF_AB_V2_RECOVERY_AUTHORIZATION"
+RECOVERY_AUTHORIZATION_SHA256_ENV = (
+    "PROOF_AB_V2_RECOVERY_AUTHORIZATION_SHA256"
+)
 WORKFLOW_SCHEMA_VERSION = 1
 SUBMISSION_PHASES = (
     "pilot",
@@ -531,6 +535,149 @@ def _tracked_git_provenance_identity(payload: Mapping[str, Any]) -> dict[str, An
             "tracked_diff_sha256": raw.get("tracked_diff_sha256"),
         }
     return identity
+
+
+def _git_diff_identity(root: Path, base_commit: str, head_commit: str) -> dict[str, Any]:
+    def run(*arguments: str) -> bytes:
+        completed = subprocess.run(
+            ["git", "-C", str(root), *arguments],
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        if completed.returncode:
+            raise WorkflowError(
+                f"git recovery-diff command failed in {root}: {' '.join(arguments)}: "
+                + completed.stderr.decode("utf-8", errors="replace")
+            )
+        return completed.stdout
+
+    name_status = run(
+        "diff", "--name-status", "--no-renames", base_commit, head_commit, "--"
+    )
+    binary_diff = run("diff", "--binary", base_commit, head_commit, "--")
+    changed_paths = []
+    for raw in name_status.decode("utf-8", errors="strict").splitlines():
+        fields = raw.split("\t")
+        if len(fields) != 2 or not fields[0] or not fields[1]:
+            raise WorkflowError(f"malformed recovery git name-status row: {raw!r}")
+        changed_paths.append({"status": fields[0], "path": fields[1]})
+    return {
+        "base_commit": base_commit,
+        "head_commit": head_commit,
+        "name_status_sha256": hashlib.sha256(name_status).hexdigest(),
+        "binary_diff_sha256": hashlib.sha256(binary_diff).hexdigest(),
+        "changed_paths": changed_paths,
+    }
+
+
+def _recovery_authorization(
+    manifest: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    """Load a narrowly scoped, hash-bound legacy-workflow recovery grant.
+
+    A recovery grant does not mutate or weaken the sealed launch manifest. It
+    binds one exact replacement execution checkout, the complete Git diff from
+    the launch commit, the fixed inputs that changed, and the only job IDs that
+    may execute. Every other fixed input and the Bridge commit remain frozen.
+    """
+
+    raw_path = os.getenv(RECOVERY_AUTHORIZATION_ENV, "").strip()
+    if not raw_path:
+        return None
+    path = Path(raw_path).resolve()
+    expected_file_sha = os.getenv(RECOVERY_AUTHORIZATION_SHA256_ENV, "").strip()
+    if not re.fullmatch(r"[0-9a-f]{64}", expected_file_sha):
+        raise WorkflowError("recovery authorization SHA-256 is missing or malformed")
+    actual_file_sha = _file_sha256(path)
+    if actual_file_sha != expected_file_sha:
+        raise WorkflowError(
+            "recovery authorization file hash changed: "
+            f"expected {expected_file_sha}, got {actual_file_sha}"
+        )
+    authorization = _load_object(path)
+    expected_payload_sha = str(authorization.get("authorization_sha256", ""))
+    candidate = dict(authorization)
+    candidate.pop("authorization_sha256", None)
+    if expected_payload_sha != _payload_sha256(candidate):
+        raise WorkflowError("recovery authorization payload hash mismatch")
+    if authorization.get("schema_version") != 1 or authorization.get("status") != "authorized":
+        raise WorkflowError("recovery authorization is not an active schema-v1 grant")
+    if authorization.get("kind") != "legacy_c_v1_k200_provenance_recovery":
+        raise WorkflowError("unsupported recovery authorization kind")
+    if authorization.get("manifest_sha256") != manifest.get("manifest_sha256"):
+        raise WorkflowError("recovery authorization targets a different manifest")
+    if authorization.get("study_id") != manifest.get("study_id"):
+        raise WorkflowError("recovery authorization targets a different study")
+    if authorization.get("launch_git_provenance") != manifest.get("git_provenance"):
+        raise WorkflowError("recovery authorization launch provenance changed")
+
+    allowed_jobs = authorization.get("allowed_job_ids")
+    if (
+        not isinstance(allowed_jobs, list)
+        or not allowed_jobs
+        or any(not isinstance(value, str) or not value for value in allowed_jobs)
+        or len(set(allowed_jobs)) != len(allowed_jobs)
+    ):
+        raise WorkflowError("recovery authorization job allowlist is malformed")
+    manifest_jobs = {str(job["job_id"]) for job in manifest.get("jobs", [])}
+    if not set(allowed_jobs) <= manifest_jobs:
+        raise WorkflowError("recovery authorization contains unknown job IDs")
+
+    execution_provenance = authorization.get("execution_git_provenance")
+    if not isinstance(execution_provenance, Mapping):
+        raise WorkflowError("recovery authorization lacks execution Git provenance")
+    if _tracked_git_provenance_identity(
+        execution_provenance
+    ) != _tracked_git_provenance_identity(_git_provenance()):
+        raise WorkflowError("recovery execution repository/submodule provenance changed")
+
+    diff_identity = authorization.get("execution_diff")
+    if not isinstance(diff_identity, Mapping):
+        raise WorkflowError("recovery authorization lacks execution diff identity")
+    observed_diff = _git_diff_identity(
+        REPO_ROOT,
+        str(diff_identity.get("base_commit", "")),
+        str(diff_identity.get("head_commit", "")),
+    )
+    if dict(diff_identity) != observed_diff:
+        raise WorkflowError("recovery execution Git diff identity changed")
+
+    allowed_changes = authorization.get("allowed_fixed_input_changes")
+    if not isinstance(allowed_changes, Mapping) or not allowed_changes:
+        raise WorkflowError("recovery authorization fixed-input allowlist is malformed")
+    return authorization
+
+
+def _validate_recovery_job_authorization(
+    manifest: Mapping[str, Any], job_id: str
+) -> dict[str, Any] | None:
+    authorization = _recovery_authorization(manifest)
+    if authorization is None:
+        return None
+    if job_id not in authorization["allowed_job_ids"]:
+        raise WorkflowError(f"recovery authorization does not permit job {job_id}")
+    return authorization
+
+
+def _recovery_receipt_identity(
+    manifest: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    authorization = _recovery_authorization(manifest)
+    if authorization is None:
+        return None
+    return {
+        "kind": authorization["kind"],
+        "authorization_path": str(
+            Path(os.environ[RECOVERY_AUTHORIZATION_ENV]).resolve()
+        ),
+        "authorization_file_sha256": os.environ[
+            RECOVERY_AUTHORIZATION_SHA256_ENV
+        ],
+        "authorization_payload_sha256": authorization["authorization_sha256"],
+        "launch_commit": authorization["execution_diff"]["base_commit"],
+        "execution_commit": authorization["execution_diff"]["head_commit"],
+    }
 
 
 def _add_job(
@@ -2465,6 +2612,7 @@ def validate_manifest(
     jobs = payload.get("jobs")
     if not isinstance(jobs, list):
         raise WorkflowError("workflow manifest has no jobs list")
+    authorization = _recovery_authorization(payload)
     try:
         peak_lr = float(payload["fixed_peak_learning_rate"])
     except (KeyError, TypeError, ValueError) as exc:
@@ -2476,15 +2624,34 @@ def validate_manifest(
     _validate_fixed_lr_contract(jobs, peak_lr=peak_lr)
     _validate_dag(jobs)
     if verify_inputs:
+        authorized_changes = (
+            dict(authorization["allowed_fixed_input_changes"])
+            if authorization is not None
+            else {}
+        )
+        observed_changes: set[str] = set()
         for raw_path, digest in payload.get("fixed_input_sha256", {}).items():
             path = _abs(str(raw_path))
             if not path.is_file():
                 raise WorkflowError(f"frozen workflow input is missing: {path}")
             actual_digest = _file_sha256(path)
             if actual_digest != digest:
-                raise WorkflowError(
-                    f"frozen workflow input changed: {path}; expected {digest}, got {actual_digest}"
-                )
+                grant = authorized_changes.get(str(raw_path))
+                if (
+                    not isinstance(grant, Mapping)
+                    or grant.get("launch_sha256") != digest
+                    or grant.get("execution_sha256") != actual_digest
+                ):
+                    raise WorkflowError(
+                        f"frozen workflow input changed: {path}; expected {digest}, got {actual_digest}"
+                    )
+                observed_changes.add(str(raw_path))
+        if authorization is not None and observed_changes != set(authorized_changes):
+            raise WorkflowError(
+                "recovery fixed-input changes differ from the authorization: "
+                f"observed={sorted(observed_changes)} "
+                f"authorized={sorted(authorized_changes)}"
+            )
         if "git_provenance" in payload:
             expected_provenance = payload.get("git_provenance")
             if not isinstance(expected_provenance, Mapping):
@@ -2492,9 +2659,10 @@ def validate_manifest(
             if _tracked_git_provenance_identity(
                 expected_provenance
             ) != _tracked_git_provenance_identity(_git_provenance()):
-                raise WorkflowError(
-                    "frozen tracked repository/submodule git provenance changed"
-                )
+                if authorization is None:
+                    raise WorkflowError(
+                        "frozen tracked repository/submodule git provenance changed"
+                    )
     if any("--exclusive" in str(row) for row in jobs):
         raise WorkflowError("workflow manifest contains forbidden --exclusive")
     return {
@@ -2589,6 +2757,13 @@ def _job_env(
         "PROOF_AB_V2_MANIFEST_SHA256": str(manifest["manifest_sha256"]),
         "PROOF_EXPECTED_PYTHON_EXECUTABLE": str(runtime["bridge_python_executable"]),
     }
+    for key in (
+        RECOVERY_AUTHORIZATION_ENV,
+        RECOVERY_AUTHORIZATION_SHA256_ENV,
+    ):
+        value = os.getenv(key, "").strip()
+        if value:
+            env[key] = value
     if _is_h100_resource(job["resource"]):
         frozen_env = runtime.get("training", {}).get("runtime_env")
         if (
@@ -4275,6 +4450,9 @@ def _write_receipt(
         "output_sha256": dict(output_hashes),
         "details": dict(details or {}),
     }
+    recovery = _recovery_receipt_identity(manifest)
+    if recovery is not None:
+        payload["recovery_authorization"] = recovery
     payload["receipt_sha256"] = _payload_sha256(payload)
     _atomic_json(_receipt_path(manifest, str(job["job_id"]), task), payload)
 
@@ -4354,6 +4532,7 @@ def _guard_sealed_corpus_retry(job: Mapping[str, Any], paths: Paths) -> None:
 def execute_job(manifest_path: Path, job_id: str) -> None:
     manifest = _load_object(manifest_path)
     validate_manifest(manifest)
+    _validate_recovery_job_authorization(manifest, job_id)
     job = _job(manifest, job_id)
     task = os.getenv("SLURM_ARRAY_TASK_ID") if job.get("array") else None
     own_receipt = _receipt_path(manifest, job_id, task)

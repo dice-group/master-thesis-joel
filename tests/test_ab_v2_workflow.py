@@ -30,6 +30,7 @@ from multilingual_megatron.experiments.thesis.ab_v2_workflow import (
     _query_states,
     _profile_payload,
     _quarantine_retry_owned_outputs,
+    _recovery_authorization,
     _resolve_segment_plan_path,
     _run_checkpoint_prune,
     _run_fixed_lr_schedule_gate,
@@ -40,7 +41,11 @@ from multilingual_megatron.experiments.thesis.ab_v2_workflow import (
     _training_work_segments_for_job,
     _verify_data_artifact_seal,
     _verified_receipt_evidence,
+    _validate_recovery_job_authorization,
+    _write_receipt,
     _write_data_artifact_seal,
+    RECOVERY_AUTHORIZATION_ENV,
+    RECOVERY_AUTHORIZATION_SHA256_ENV,
     WorkflowError,
     build_manifest,
     build_workflow_evaluation_spec,
@@ -105,6 +110,163 @@ def _write_test_receipt(
 
 
 class AbV2WorkflowTest(unittest.TestCase):
+    def _legacy_recovery_fixture(
+        self, root: Path
+    ) -> tuple[dict[str, object], Path, dict[str, object]]:
+        manifest = build_manifest(
+            spec_path=REPO_ROOT / DEFAULT_SPEC,
+            runtime_path=REPO_ROOT / DEFAULT_RUNTIME,
+            output_root=root / "workflow",
+        )
+        workflow_path = "src/multilingual_megatron/experiments/thesis/ab_v2_workflow.py"
+        launch_sha = "1" * 64
+        execution_sha = _sha(REPO_ROOT / workflow_path)
+        manifest["fixed_input_sha256"][workflow_path] = launch_sha
+        manifest["git_provenance"]["orchestration_repo"]["commit"] = "2" * 40
+        candidate = dict(manifest)
+        candidate.pop("manifest_sha256")
+        manifest["manifest_sha256"] = _payload_sha256(candidate)
+        execution_provenance = {
+            "orchestration_repo": {
+                "root": "/recovery",
+                "commit": "3" * 40,
+                "tracked_diff_sha256": hashlib.sha256(b"").hexdigest(),
+            },
+            "megatron_bridge_submodule": {
+                "root": "/recovery/external/Megatron-Bridge",
+                "commit": "4" * 40,
+                "tracked_diff_sha256": hashlib.sha256(b"").hexdigest(),
+            },
+        }
+        diff_identity = {
+            "base_commit": "2" * 40,
+            "head_commit": "3" * 40,
+            "name_status_sha256": "5" * 64,
+            "binary_diff_sha256": "6" * 64,
+            "changed_paths": [
+                {"status": "M", "path": workflow_path},
+            ],
+        }
+        authorization: dict[str, object] = {
+            "schema_version": 1,
+            "kind": "legacy_c_v1_k200_provenance_recovery",
+            "status": "authorized",
+            "manifest_sha256": manifest["manifest_sha256"],
+            "study_id": manifest["study_id"],
+            "launch_git_provenance": manifest["git_provenance"],
+            "execution_git_provenance": execution_provenance,
+            "execution_diff": diff_identity,
+            "allowed_fixed_input_changes": {
+                workflow_path: {
+                    "launch_sha256": launch_sha,
+                    "execution_sha256": execution_sha,
+                }
+            },
+            "allowed_job_ids": [manifest["jobs"][0]["job_id"]],
+        }
+        authorization["authorization_sha256"] = _payload_sha256(authorization)
+        path = root / "authorization.json"
+        path.write_text(json.dumps(authorization, sort_keys=True) + "\n", encoding="utf-8")
+        return manifest, path, {
+            "execution_provenance": execution_provenance,
+            "diff_identity": diff_identity,
+        }
+
+    def test_legacy_recovery_authorization_is_exact_and_job_scoped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest, path, expected = self._legacy_recovery_fixture(Path(tmp))
+            env = {
+                RECOVERY_AUTHORIZATION_ENV: str(path),
+                RECOVERY_AUTHORIZATION_SHA256_ENV: _sha(path),
+            }
+            with (
+                patch.dict(os.environ, env, clear=False),
+                patch(
+                    "multilingual_megatron.experiments.thesis.ab_v2_workflow._git_provenance",
+                    return_value=expected["execution_provenance"],
+                ),
+                patch(
+                    "multilingual_megatron.experiments.thesis.ab_v2_workflow._git_diff_identity",
+                    return_value=expected["diff_identity"],
+                ),
+            ):
+                self.assertGreater(validate_manifest(manifest)["jobs"], 0)
+                allowed = str(manifest["jobs"][0]["job_id"])
+                self.assertIsNotNone(_validate_recovery_job_authorization(manifest, allowed))
+                with self.assertRaisesRegex(Exception, "does not permit job"):
+                    _validate_recovery_job_authorization(manifest, "not-authorized")
+
+    def test_legacy_recovery_authorization_rejects_unlisted_fixed_input_drift(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest, path, expected = self._legacy_recovery_fixture(Path(tmp))
+            other = "configs/pipeline/defaults/00_core.json"
+            manifest["fixed_input_sha256"][other] = "7" * 64
+            candidate = dict(manifest)
+            candidate.pop("manifest_sha256")
+            manifest["manifest_sha256"] = _payload_sha256(candidate)
+            authorization = json.loads(path.read_text(encoding="utf-8"))
+            authorization["manifest_sha256"] = manifest["manifest_sha256"]
+            authorization.pop("authorization_sha256")
+            authorization["authorization_sha256"] = _payload_sha256(authorization)
+            path.write_text(json.dumps(authorization, sort_keys=True) + "\n", encoding="utf-8")
+            env = {
+                RECOVERY_AUTHORIZATION_ENV: str(path),
+                RECOVERY_AUTHORIZATION_SHA256_ENV: _sha(path),
+            }
+            with (
+                patch.dict(os.environ, env, clear=False),
+                patch(
+                    "multilingual_megatron.experiments.thesis.ab_v2_workflow._git_provenance",
+                    return_value=expected["execution_provenance"],
+                ),
+                patch(
+                    "multilingual_megatron.experiments.thesis.ab_v2_workflow._git_diff_identity",
+                    return_value=expected["diff_identity"],
+                ),
+            ):
+                with self.assertRaisesRegex(Exception, "frozen workflow input changed"):
+                    validate_manifest(manifest)
+
+    def test_recovery_receipt_records_both_execution_identities(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest, path, expected = self._legacy_recovery_fixture(Path(tmp))
+            job = manifest["jobs"][0]
+            env = {
+                RECOVERY_AUTHORIZATION_ENV: str(path),
+                RECOVERY_AUTHORIZATION_SHA256_ENV: _sha(path),
+            }
+            with (
+                patch.dict(os.environ, env, clear=False),
+                patch(
+                    "multilingual_megatron.experiments.thesis.ab_v2_workflow._git_provenance",
+                    return_value=expected["execution_provenance"],
+                ),
+                patch(
+                    "multilingual_megatron.experiments.thesis.ab_v2_workflow._git_diff_identity",
+                    return_value=expected["diff_identity"],
+                ),
+            ):
+                _write_receipt(
+                    manifest=manifest,
+                    job=job,
+                    status="complete",
+                    output_hashes={},
+                )
+            receipt = json.loads(
+                (
+                    Path(str(manifest["output_root"]))
+                    / "control"
+                    / "receipts"
+                    / f"{job['job_id']}.json"
+                ).read_text(encoding="utf-8")
+            )
+            self.assertEqual(
+                receipt["recovery_authorization"]["launch_commit"], "2" * 40
+            )
+            self.assertEqual(
+                receipt["recovery_authorization"]["execution_commit"], "3" * 40
+            )
+
     def test_sentinel_profile_uses_runtime_configurable_profile_name(self) -> None:
         """C reuses this path with ``c_v1_job`` rather than ``ab_v2_job``."""
 
