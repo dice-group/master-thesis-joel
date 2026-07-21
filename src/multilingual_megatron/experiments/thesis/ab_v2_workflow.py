@@ -6524,10 +6524,23 @@ def _verified_receipt_evidence(
     if is_array != (array_task is not None):
         errors.append("receipt scalar/array binding mismatch")
     output_root = Path(str(manifest["output_root"])).resolve()
+    launch_repo_root = Path(str(manifest.get("repo_root", REPO_ROOT))).resolve()
+
+    def receipt_output_key(path: Path) -> str:
+        try:
+            return str(path.resolve().relative_to(launch_repo_root))
+        except ValueError:
+            return str(path.resolve())
+
     expected_paths: dict[str, Path] = {}
     for raw in job.get("outputs", []):
-        expected_path = _abs(str(raw))
-        expected_paths[_rel_or_abs(expected_path)] = expected_path
+        expected_path = Path(str(raw))
+        expected_path = (
+            expected_path.resolve()
+            if expected_path.is_absolute()
+            else (launch_repo_root / expected_path).resolve()
+        )
+        expected_paths[receipt_output_key(expected_path)] = expected_path
     if is_array:
         try:
             task_output = _array_task_output_path(
@@ -6536,7 +6549,7 @@ def _verified_receipt_evidence(
         except WorkflowError as exc:
             errors.append(str(exc))
         else:
-            expected_paths[_rel_or_abs(task_output)] = task_output
+            expected_paths[receipt_output_key(task_output)] = task_output
     for expected_path in expected_paths.values():
         if not _under_root(expected_path, output_root):
             errors.append(f"receipt expected output escapes workflow root: {expected_path}")

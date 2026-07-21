@@ -672,6 +672,43 @@ class AbV2WorkflowTest(unittest.TestCase):
             with self.assertRaisesRegex(Exception, "schema version mismatch"):
                 _verified_receipt_evidence(manifest, "scalar")
 
+    def test_receipt_verification_uses_manifest_launch_repo_root(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            launch_repo = Path(tmp) / "launch"
+            root = launch_repo / "outputs" / "run"
+            relative_output = "outputs/run/jobs/scalar/result.json"
+            output = launch_repo / relative_output
+            output.parent.mkdir(parents=True)
+            output.write_text("{}\n", encoding="utf-8")
+            manifest_sha = "f" * 64
+            manifest = {
+                "manifest_sha256": manifest_sha,
+                "repo_root": str(launch_repo),
+                "output_root": str(root),
+                "jobs": [
+                    {
+                        "job_id": "scalar",
+                        "stage": "test",
+                        "action": "noop",
+                        "resource": "cpu",
+                        "dependencies": [],
+                        "array": None,
+                        "arguments": {},
+                        "outputs": [relative_output],
+                        "gpu_tokens": 0,
+                    }
+                ],
+            }
+            _write_test_receipt(
+                root,
+                manifest_sha256=manifest_sha,
+                job_id="scalar",
+                status="complete",
+                output_hashes={relative_output: _sha(output)},
+            )
+            evidence = _verified_receipt_evidence(manifest, "scalar")
+            self.assertEqual(evidence["status"], "complete")
+
     def test_h100_rechecks_data_seal_after_success_before_receipt(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "ab_v2"
