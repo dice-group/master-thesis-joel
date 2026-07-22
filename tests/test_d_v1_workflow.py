@@ -44,6 +44,30 @@ def _write_report(path: Path, *, gbs: int, rate: float) -> dict[str, str]:
 
 
 class DV1WorkflowTest(unittest.TestCase):
+    def test_probe_runtime_matches_d_cuda_graph_contract(self) -> None:
+        runtime = workflow._base._load_object(PROBE_RUNTIME)
+        expected = {str(experts): "none" for experts in (1, 4, 16, 32)}
+        self.assertEqual(
+            runtime["training"]["cuda_graph_impl_by_experts"], expected
+        )
+        for experts in (1, 4, 16, 32):
+            overrides = workflow._d_training_overrides(
+                experts=experts,
+                peak_lr=2.0e-4,
+                model_seed=1234,
+                tokenizer_model=Path("tokenizer.model"),
+            )
+            self.assertIn("model.cuda_graph_impl=none", overrides)
+            profile = {
+                "runtime": {"env": runtime["training"]["runtime_env"]},
+                "training": {"overrides": overrides},
+            }
+            workflow._base._assert_clean_training_profile(
+                profile,
+                experts=experts,
+                runtime=runtime,
+            )
+
     def test_probe_manifest_is_probe_only_and_uses_four_gpu_e32(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             manifest = workflow.build_manifest(

@@ -33,6 +33,14 @@
     }
   },
   "training": {
+    "cuda_graph_impl_by_experts": {
+      "__replace__": {
+        "1": "none",
+        "4": "none",
+        "16": "none",
+        "32": "none"
+      }
+    },
     "runtime_env": {
       "BRIDGE_THROUGHPUT_WINDOW_SIZE": "32"
     },
