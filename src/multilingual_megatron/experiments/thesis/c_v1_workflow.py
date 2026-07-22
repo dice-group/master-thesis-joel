@@ -19,9 +19,9 @@ from multilingual_megatron.experiments.thesis.c_v1_spec import validate_c_v1_spe
 
 DEFAULT_SPEC = Path("configs/scaling_law/multilingual_moe_c_v1/study_spec.json")
 DEFAULT_RUNTIME = Path(
-    "configs/scaling_law/multilingual_moe_c_v1/workflow_runtime.json"
+    "configs/scaling_law/multilingual_moe_c_v1/workflow_runtime_merlin_phase1.json"
 )
-DEFAULT_OUTPUT = Path("outputs/pipeline_runs/h100_c_v1_k12_fixed_lr")
+DEFAULT_OUTPUT = Path("outputs/pipeline_runs/h100_c_v1_full_merlin_phase1_20260723")
 WORKFLOW_MODULE = "multilingual_megatron.experiments.thesis.c_v1_workflow"
 C_LADDERS = ("C",)
 C_MBS = {"C": {"1": 16, "4": 32, "16": 16, "32": 8}}

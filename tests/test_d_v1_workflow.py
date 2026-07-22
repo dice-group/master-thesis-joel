@@ -1,0 +1,271 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from multilingual_megatron.experiments.thesis import d_v1_workflow as workflow
+from multilingual_megatron.experiments.thesis.d_v1_readiness import (
+    promote_runtime,
+    validate_runtime_promotion,
+)
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SPEC = REPO_ROOT / workflow.DEFAULT_SPEC
+PROBE_RUNTIME = REPO_ROOT / workflow.DEFAULT_RUNTIME
+
+
+def _write_report(path: Path, *, gbs: int, rate: float) -> dict[str, str]:
+    payload = {
+        "schema_version": 1,
+        "status": "complete",
+        "global_batch_size": gbs,
+        "rows": [
+            {
+                "status": "complete",
+                "ladder": "D",
+                "experts": experts,
+                "GBS": gbs,
+                "median_tokens_per_second": rate,
+            }
+            for experts in (1, 4, 16, 32)
+        ],
+    }
+    payload["payload_sha256"] = workflow._base._payload_sha256(payload)
+    path.write_text(json.dumps(payload) + "\n", encoding="utf-8")
+    return {
+        "report": str(path),
+        "file_sha256": workflow._base._file_sha256(path),
+        "payload_sha256": payload["payload_sha256"],
+        "contract": "unit-test complete direct D evidence",
+    }
+
+
+class DV1WorkflowTest(unittest.TestCase):
+    def test_probe_manifest_is_probe_only_and_uses_four_gpu_e32(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            manifest = workflow.build_manifest(
+                spec_path=SPEC,
+                runtime_path=PROBE_RUNTIME,
+                output_root=Path(temporary) / "probe",
+            )
+        self.assertFalse(manifest["production_generation_enabled"])
+        self.assertEqual(manifest["role_counts"]["production_trunks"], 0)
+        self.assertEqual(manifest["role_counts"]["production_branches"], 0)
+        sentinels = [
+            row for row in manifest["jobs"] if row["action"] == "training_sentinel"
+        ]
+        self.assertEqual(len(sentinels), 18)
+        self.assertEqual(
+            sum(
+                row["arguments"]["sentinel_kind"].startswith("long_gbs")
+                for row in sentinels
+            ),
+            12,
+        )
+        self.assertTrue(
+            all(row["resource"] == "h100_4" for row in sentinels if row["arguments"]["experts"] == 32)
+        )
+        self.assertEqual(manifest["walltime_contract"]["assigned_gpu_jobs"], 24)
+        for row in manifest["jobs"]:
+            if "predicted_wall_hours" in row:
+                requested = workflow._base._parse_slurm_duration(row["slurm_time_limit"])
+                self.assertGreaterEqual(
+                    requested,
+                    (row["predicted_wall_hours"] + 96.0) * 3600,
+                )
+        self.assertLess(
+            manifest["storage_estimate"]["required_available_bytes_at_preflight"],
+            10 * 1024**4,
+        )
+
+    def test_production_manifest_has_two_storage_gated_waves(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            runtime = workflow._base._load_object(PROBE_RUNTIME)
+            runtime["probe_only_unmeasured"] = False
+            runtime["output_root"] = str(root / "production")
+            runtime["gpu_hour_limit"] = 2000.0
+            runtime["throughput_tokens_per_second"] = {
+                "D": {str(experts): 250000.0 for experts in (1, 4, 16, 32)}
+            }
+            runtime["training_throughput_tokens_per_second_by_global_batch_size"] = {
+                str(gbs): {
+                    "D": {str(experts): 250000.0 for experts in (1, 4, 16, 32)}
+                }
+                for gbs in (32, 64, 128)
+            }
+            runtime["evaluation_throughput_tokens_per_second"] = {
+                "D": {str(experts): 500000.0 for experts in (1, 4, 16, 32)}
+            }
+            reports = {
+                f"GBS{gbs}": _write_report(
+                    root / f"gbs{gbs}.json", gbs=gbs, rate=250000.0
+                )
+                for gbs in (32, 64, 128)
+            }
+            runtime["performance_budget"] = {
+                "training_noncheckpoint_overhead_seconds_per_job": 120.0,
+                "checkpoint_overhead_seconds": {"D": 90.0},
+                "evaluation_setup_seconds": {"D": 8.0},
+                "evaluation_residual_seconds_per_language": {"D": 1.5},
+                "training_throughput_evidence": reports,
+            }
+            promotion = root / "promotion.json"
+            promotion.write_text("{}\n", encoding="utf-8")
+            runtime["production_promotion_receipt_path"] = str(promotion)
+            runtime_path = root / "runtime.json"
+            runtime_path.write_text(json.dumps(runtime) + "\n", encoding="utf-8")
+            workflow._PROMOTION_BUILD = True
+            try:
+                manifest = workflow.build_manifest(
+                    spec_path=SPEC,
+                    runtime_path=runtime_path,
+                    output_root=root / "production",
+                )
+            finally:
+                workflow._PROMOTION_BUILD = False
+
+        self.assertTrue(manifest["production_generation_enabled"])
+        self.assertEqual(manifest["role_counts"]["production_trunks"], 16)
+        self.assertEqual(manifest["role_counts"]["production_branches"], 112)
+        self.assertEqual(manifest["role_counts"]["production_evaluations"], 112)
+        self.assertEqual([row["wave"] for row in manifest["production_waves"]], ["d1", "d2"])
+        by_id = {row["job_id"]: row for row in manifest["jobs"]}
+        self.assertEqual(
+            by_id["prod_trunk_d_e32_k012"]["dependencies"],
+            ["retention_prune_d1"],
+        )
+        self.assertEqual(
+            by_id["retention_prune_d2"]["dependencies"], ["wave_summary_d2"]
+        )
+        self.assertLess(
+            manifest["storage_estimate"]["required_available_bytes_at_preflight"],
+            25 * 1024**4,
+        )
+        self.assertLessEqual(
+            manifest["gpu_hour_estimate"]["worst_case_estimated_gpu_hours"],
+            2000.0,
+        )
+
+    def test_measured_probe_promotion_unlocks_hash_bound_production(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            probe_root = root / "probe"
+            manifest = workflow.build_manifest(
+                spec_path=SPEC,
+                runtime_path=PROBE_RUNTIME,
+                output_root=probe_root,
+            )
+            control = probe_root / "control"
+            control.mkdir(parents=True)
+            (control / "launch_manifest.json").write_text(
+                json.dumps(manifest) + "\n", encoding="utf-8"
+            )
+            contract = json.loads(SPEC.read_text(encoding="utf-8"))[
+                "execution_policy"
+            ]
+            sentinels = {
+                item["id"]: {"status": "complete"}
+                for item in contract["required_sentinels"]
+            }
+            for item in contract["required_long_throughput_probes"]:
+                sentinels[item["id"]] = {
+                    "status": "complete",
+                    "sentinel_health": {
+                        "status": "ok",
+                        "log_sha256": "a" * 64,
+                        "metrics": {
+                            "steps_counted": 32,
+                            "median_tokens_per_second": 500_000.0,
+                            "mean_mfu_pct_of_peak": 25.0,
+                            "step_time_cv_pct": 1.0,
+                            "max_reserved_gb": 80.0,
+                            "max_vram_used_pct": 85.0,
+                            "max_dropped_assignment_rate": 0.0,
+                            "max_tokens_with_zero_kept_experts": 0.0,
+                        },
+                    },
+                }
+            payloads = {
+                "sentinel_gate": {
+                    "status": "ok",
+                    "errors": [],
+                    "sentinels": sentinels,
+                    "integration_evaluations": {
+                        job_id: {
+                            "tokens_per_second": 500_000.0,
+                            "setup_seconds": 8.0,
+                            "residual_per_language_seconds": 1.5,
+                        }
+                        for job_id in contract["required_evaluator_sentinels"]
+                    },
+                },
+                "fixed_lr_schedule_gate": {
+                    "status": "ready",
+                    "errors": [],
+                    "results": {
+                        item["id"]: {"status": "complete"}
+                        for item in contract["required_fixed_lr_probes"]
+                    },
+                },
+                "storage_preflight": {
+                    "status": "ok",
+                    "errors": [],
+                    "storage_estimate": manifest["storage_estimate"],
+                },
+            }
+            jobs = {row["job_id"]: row for row in manifest["jobs"]}
+            receipts = control / "receipts"
+            receipts.mkdir()
+            for job_id, payload in payloads.items():
+                output = Path(jobs[job_id]["outputs"][0])
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(json.dumps(payload) + "\n", encoding="utf-8")
+                receipt = {
+                    "schema_version": 1,
+                    "manifest_sha256": manifest["manifest_sha256"],
+                    "job_id": job_id,
+                    "array_task_id": None,
+                    "status": "complete",
+                    "output_sha256": {
+                        str(output): workflow._base._file_sha256(output)
+                    },
+                    "details": {},
+                }
+                receipt["receipt_sha256"] = workflow._base._payload_sha256(receipt)
+                (receipts / f"{job_id}.json").write_text(
+                    json.dumps(receipt) + "\n", encoding="utf-8"
+                )
+            (control / "gpu_hour_estimate.json").write_text(
+                json.dumps(manifest["gpu_hour_estimate"]) + "\n", encoding="utf-8"
+            )
+
+            runtime_path = root / "production_runtime.json"
+            promotion_path = root / "promotion.json"
+            production_root = root / "production"
+            promotion = promote_runtime(
+                spec_path=SPEC,
+                control_root=control,
+                runtime_output=runtime_path,
+                promotion_output=promotion_path,
+                production_output_root=production_root,
+            )
+            self.assertEqual(promotion["status"], "ready")
+            validate_runtime_promotion(
+                runtime_path=runtime_path,
+                receipt_path=promotion_path,
+            )
+            production = workflow.build_manifest(
+                spec_path=SPEC,
+                runtime_path=runtime_path,
+                output_root=production_root,
+            )
+            self.assertTrue(production["production_generation_enabled"])
+            self.assertEqual(production["role_counts"]["production_trunks"], 16)
+
+
+if __name__ == "__main__":
+    unittest.main()

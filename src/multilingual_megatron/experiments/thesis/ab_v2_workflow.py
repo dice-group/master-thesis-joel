@@ -22,6 +22,7 @@ import tempfile
 import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
@@ -1334,14 +1335,7 @@ def _validate_dag(jobs: Sequence[Mapping[str, Any]]) -> None:
             if dependency not in by_id:
                 raise WorkflowError(f"{job_id} has unknown dependency {dependency}")
         resource = str(row.get("resource", ""))
-        if resource not in {
-            "cpu",
-            "cpu_largemem",
-            "cpu_streaming",
-            "cpu_tokenizer",
-            "h100",
-            "h100_2",
-        }:
+        if not re.fullmatch(r"(?:cpu(?:_[a-z0-9]+)*|h100(?:_[1-9][0-9]*)?)", resource):
             raise WorkflowError(f"{job_id} has invalid resource class {resource!r}")
 
     visiting: set[str] = set()
@@ -1926,6 +1920,9 @@ def _gpu_estimate(
                 "forward_gpu_hours": forward_hours,
                 "checkpoint_gpu_hours": checkpoint_hours,
                 "control_plane_gpu_hours": control_hours,
+                "predicted_gpu_hours": (
+                    forward_hours + checkpoint_hours + control_hours
+                ),
             }
         )
 
@@ -1959,6 +1956,23 @@ def _gpu_estimate(
         ) / 3600.0 * gpu_count
         by_component["validation_forward"] += forward_hours
         by_component["validation_overhead"] += overhead_hours
+        rows.append(
+            {
+                "job_id": row["job_id"],
+                "stage": row["stage"],
+                "resource": row["resource"],
+                "action": "per_language_eval",
+                "gpu_count": gpu_count,
+                "tokens": tokens,
+                "language_count": language_count,
+                "aggregate_tokens_per_second": float(
+                    evaluation_throughput[ladder][experts]
+                ),
+                "forward_gpu_hours": forward_hours,
+                "evaluation_overhead_gpu_hours": overhead_hours,
+                "predicted_gpu_hours": forward_hours + overhead_hours,
+            }
+        )
         if integration:
             sentinel_eval_tokens += tokens
         else:
@@ -1998,6 +2012,7 @@ def _model_parameter_upper_bound(ladder: str, experts: int) -> int:
         "A": (8, 512, 1536),
         "B": (12, 768, 2304),
         "C": (16, 1024, 3072),
+        "D": (20, 1280, 3840),
     }.get(ladder)
     if shape is None or experts not in EXPERTS:
         raise WorkflowError(
@@ -2119,22 +2134,25 @@ def _storage_estimate(
 
     # Conservative scheduler-independent peak: every trunk endpoint and every
     # WSD branch endpoint exists before its per-cell retention barrier runs.
+    # A D discovery manifest is deliberately probe-only and contains no
+    # production jobs, so it must not reserve storage for a blocked matrix.
     production_peak = 0
     production_checkpoint_counts: dict[str, Any] = {}
-    for ladder in LADDERS:
-        for experts in EXPERTS:
-            plan_count = _full_state_checkpoint_count(
-                runtime,
-                ladder=ladder,
-                experts=experts,
-                horizons=runtime["training"]["checkpoint_horizons_tokens"][ladder],
-            )
-            production_checkpoint_counts[f"{ladder}/E{experts}"] = plan_count
-            production_peak += (
-                len(LANGUAGE_COUNTS)
-                * plan_count["total"]
-                * checkpoint_bytes[(ladder, experts)]
-            )
+    if not runtime.get("probe_only_unmeasured"):
+        for ladder in LADDERS:
+            for experts in EXPERTS:
+                plan_count = _full_state_checkpoint_count(
+                    runtime,
+                    ladder=ladder,
+                    experts=experts,
+                    horizons=runtime["training"]["checkpoint_horizons_tokens"][ladder],
+                )
+                production_checkpoint_counts[f"{ladder}/E{experts}"] = plan_count
+                production_peak += (
+                    len(LANGUAGE_COUNTS)
+                    * plan_count["total"]
+                    * checkpoint_bytes[(ladder, experts)]
+                )
     checkpoint_peak = max(sentinel_peak, lr_verification_peak, production_peak)
     required_free = checkpoint_peak + non_checkpoint + free_headroom
     return {
@@ -2361,7 +2379,7 @@ def build_manifest(
             )
     expected_module_init = Path("/etc/profile.d/z00_lmod.sh")
     expected_conda_env = Path(str(runtime["bridge_python_executable"])).parent.parent
-    for resource in runtime["resources"].values():
+    for resource_name, resource in runtime["resources"].items():
         resource_flags = [str(flag) for flag in resource.get("extra_sbatch_flags", [])]
         if any("--exclusive" in flag for flag in resource_flags):
             raise WorkflowError("A/B-v2 forbids --exclusive")
@@ -2384,6 +2402,14 @@ def build_manifest(
             raise WorkflowError(
                 "every A/B-v2 resource must activate the absolute frozen Bridge environment"
             )
+        if _is_h100_resource(resource_name):
+            _resource_gpu_count(runtime, str(resource_name))
+            if resource.get("partition") != "gpu_h100":
+                raise WorkflowError(
+                    f"GPU resource {resource_name!r} must use partition gpu_h100"
+                )
+        elif str(resource.get("gres", "none")).lower() not in {"none", "cpu"}:
+            raise WorkflowError(f"CPU resource {resource_name!r} must not request GPUs")
 
     paths = Paths(
         output_root,
@@ -2414,7 +2440,14 @@ def build_manifest(
     )
     _validate_fixed_lr_contract(jobs, peak_lr=peak_lr)
     _validate_dag(jobs)
-
+    undefined_resources = sorted(
+        {str(row["resource"]) for row in jobs} - set(runtime["resources"])
+    )
+    if undefined_resources:
+        raise WorkflowError(
+            "workflow jobs reference undefined resource classes: "
+            + ", ".join(undefined_resources)
+        )
     counts = Counter(str(row["stage"]) for row in jobs)
     role_counts = {
         "fixed_lr_schedule_probes": sum(
@@ -2512,8 +2545,10 @@ def build_manifest(
             "granularity": "planned_segment_endpoints_only",
             "periodic_mid_segment_checkpoints": False,
             "maximum_planned_segment_walltime_hours": 7,
-            "slurm_time_limit_hours": 72,
-            "reason": "bounded segments make endpoint-only recovery compatible with checkpoint retention",
+            "reason": (
+                "bounded segments plus completion-oriented per-job limits make "
+                "endpoint-only recovery compatible with checkpoint retention"
+            ),
         },
         "resolved_training_profile_contract": {
             "runtime_env": dict(runtime["training"]["runtime_env"]),
@@ -2543,6 +2578,9 @@ def build_manifest(
     }
     estimate = _gpu_estimate(jobs, runtime, paths)
     manifest["gpu_hour_estimate"] = estimate
+    walltime_contract = _apply_conservative_job_time_limits(jobs, runtime, estimate)
+    if walltime_contract is not None:
+        manifest["walltime_contract"] = walltime_contract
     manifest["storage_estimate"] = _storage_estimate(jobs, runtime)
     manifest["manifest_sha256"] = _payload_sha256(manifest)
     return manifest
@@ -2623,6 +2661,52 @@ def validate_manifest(
         raise WorkflowError("workflow manifest peak learning rate must be 2e-4")
     _validate_fixed_lr_contract(jobs, peak_lr=peak_lr)
     _validate_dag(jobs)
+    walltime_contract = payload.get("walltime_contract")
+    if walltime_contract is not None:
+        if not isinstance(walltime_contract, Mapping):
+            raise WorkflowError("manifest walltime contract must be an object")
+        margin = float(walltime_contract["desired_walltime_safety_margin_hours"])
+        training_minimum_margin = float(
+            walltime_contract["training_time_min_safety_margin_hours"]
+        )
+        evaluation_minimum_margin = float(
+            walltime_contract["evaluation_time_min_safety_margin_hours"]
+        )
+        maximum = _parse_slurm_duration(walltime_contract["partition_max_time"])
+        capped = set(walltime_contract.get("partition_capped_jobs", []))
+        assigned = 0
+        for job in jobs:
+            if "predicted_wall_hours" not in job:
+                continue
+            assigned += 1
+            job_id = str(job["job_id"])
+            requested = _parse_slurm_duration(job.get("slurm_time_limit"))
+            minimum = _parse_slurm_duration(job.get("slurm_time_min"))
+            predicted = float(job["predicted_wall_hours"])
+            minimum_margin = (
+                evaluation_minimum_margin
+                if job.get("action") == "per_language_eval"
+                else training_minimum_margin
+            )
+            if requested > maximum:
+                raise WorkflowError(f"{job_id} exceeds the partition walltime maximum")
+            if minimum > requested:
+                raise WorkflowError(f"{job_id} time-min exceeds its desired time limit")
+            if minimum + 1e-9 < (predicted + minimum_margin) * 3600:
+                raise WorkflowError(
+                    f"{job_id} time-min lacks its {minimum_margin:g}-hour safety margin"
+                )
+            required = (predicted + margin) * 3600
+            if job_id not in capped and requested + 1e-9 < required:
+                raise WorkflowError(
+                    f"{job_id} lacks the frozen {margin:g}-hour walltime safety margin"
+                )
+            if job_id in capped and requested != maximum:
+                raise WorkflowError(
+                    f"{job_id} is marked capped but does not use the maximum"
+                )
+        if assigned != int(walltime_contract.get("assigned_gpu_jobs", -1)):
+            raise WorkflowError("walltime contract assigned-job count mismatch")
     if verify_inputs:
         authorized_changes = (
             dict(authorization["allowed_fixed_input_changes"])
@@ -2674,20 +2758,158 @@ def validate_manifest(
     }
 
 
-def _resource_executor(runtime: Mapping[str, Any], resource_name: str) -> SlurmExecutor:
+def _parse_slurm_duration(value: object) -> int:
+    """Parse a Slurm duration into seconds without accepting ambiguous units."""
+
+    raw = str(value).strip()
+    match = re.fullmatch(r"(?:(\d+)-)?(\d+):(\d{2}):(\d{2})", raw)
+    if match is None:
+        raise WorkflowError(f"invalid Slurm duration {raw!r}; expected [D-]HH:MM:SS")
+    days, hours, minutes, seconds = (int(part or 0) for part in match.groups())
+    if minutes >= 60 or seconds >= 60 or (days and hours >= 24):
+        raise WorkflowError(f"invalid Slurm duration fields in {raw!r}")
+    total = ((days * 24 + hours) * 60 + minutes) * 60 + seconds
+    if total <= 0:
+        raise WorkflowError("Slurm duration must be positive")
+    return total
+
+
+def _format_slurm_duration(total_seconds: int) -> str:
+    if total_seconds <= 0:
+        raise WorkflowError("Slurm duration must be positive")
+    days, remainder = divmod(int(total_seconds), 24 * 3600)
+    hours, remainder = divmod(remainder, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    if days:
+        return f"{days}-{hours:02d}:{minutes:02d}:{seconds:02d}"
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+
+
+def _apply_conservative_job_time_limits(
+    jobs: Sequence[dict[str, Any]],
+    runtime: Mapping[str, Any],
+    estimate: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    """Freeze completion-oriented per-job walltimes from measured forecasts.
+
+    The reservation profile intentionally adds a full 72-hour safety margin to
+    every measured training prediction.  The only cap is the live partition
+    maximum.  This prevents the old 72-hour resource default from killing a
+    healthy long run while keeping the requested duration schedulable.
+    """
+
+    policy = runtime.get("scheduling")
+    if policy is None:
+        return None
+    if not isinstance(policy, Mapping):
+        raise WorkflowError("runtime scheduling policy must be an object")
+    safety_hours = float(policy.get("desired_walltime_safety_margin_hours", 96.0))
+    if safety_hours <= 72.0:
+        raise WorkflowError("desired walltime safety margin must be greater than 72 hours")
+    training_minimum_margin = float(
+        policy.get("training_time_min_safety_margin_hours", 24.0)
+    )
+    evaluation_minimum_margin = float(
+        policy.get("evaluation_time_min_safety_margin_hours", 6.0)
+    )
+    if training_minimum_margin < 24.0:
+        raise WorkflowError("training time-min safety margin must be at least 24 hours")
+    if evaluation_minimum_margin < 6.0:
+        raise WorkflowError("evaluation time-min safety margin must be at least 6 hours")
+    quantum_seconds = int(policy.get("walltime_rounding_minutes", 15)) * 60
+    if quantum_seconds <= 0:
+        raise WorkflowError("walltime rounding quantum must be positive")
+    maximum_seconds = _parse_slurm_duration(policy.get("partition_max_time", "7-00:00:00"))
+    if maximum_seconds > 7 * 24 * 3600:
+        raise WorkflowError("gpu_h100 partition maximum is seven days")
+    reservation_start = datetime.fromisoformat(str(policy["reservation_start"]))
+    reservation_end = datetime.fromisoformat(str(policy["reservation_end"]))
+    if reservation_start.tzinfo is None or reservation_end.tzinfo is None:
+        raise WorkflowError("reservation timestamps must be timezone-aware")
+    if reservation_end <= reservation_start:
+        raise WorkflowError("reservation end must follow reservation start")
+    if (reservation_end - reservation_start).total_seconds() > maximum_seconds:
+        raise WorkflowError("reservation duration exceeds the partition maximum")
+
+    estimates = {
+        str(row["job_id"]): row
+        for row in estimate.get("job_estimates", [])
+        if isinstance(row, Mapping) and row.get("job_id")
+    }
+    assigned = 0
+    capped: list[str] = []
+    for job in jobs:
+        if not _is_h100_resource(job.get("resource")):
+            continue
+        row = estimates.get(str(job["job_id"]))
+        if row is None:
+            # Evaluators have exact resource defaults and are short relative to
+            # training.  Keep their declared resource time instead of inventing
+            # a forecast that is not part of the measured cost model.
+            continue
+        gpu_count = int(row["gpu_count"])
+        gpu_hours = float(row["predicted_gpu_hours"])
+        predicted_hours = gpu_hours / gpu_count
+        requested_seconds = math.ceil(
+            (predicted_hours + safety_hours) * 3600 / quantum_seconds
+        ) * quantum_seconds
+        if requested_seconds > maximum_seconds:
+            requested_seconds = maximum_seconds
+            capped.append(str(job["job_id"]))
+        minimum_margin = (
+            evaluation_minimum_margin
+            if job.get("action") == "per_language_eval"
+            else training_minimum_margin
+        )
+        minimum_seconds = math.ceil(
+            (predicted_hours + minimum_margin) * 3600 / quantum_seconds
+        ) * quantum_seconds
+        minimum_seconds = min(minimum_seconds, requested_seconds)
+        job["predicted_wall_hours"] = predicted_hours
+        job["slurm_time_limit"] = _format_slurm_duration(requested_seconds)
+        job["slurm_time_min"] = _format_slurm_duration(minimum_seconds)
+        assigned += 1
+    return {
+        "policy": (
+            "measured_prediction_plus_desired_margin_with_reservation_safe_time_min"
+        ),
+        "desired_walltime_safety_margin_hours": safety_hours,
+        "training_time_min_safety_margin_hours": training_minimum_margin,
+        "evaluation_time_min_safety_margin_hours": evaluation_minimum_margin,
+        "walltime_rounding_minutes": quantum_seconds // 60,
+        "partition_max_time": _format_slurm_duration(maximum_seconds),
+        "reservation_start": reservation_start.astimezone(timezone.utc).isoformat(),
+        "reservation_end": reservation_end.astimezone(timezone.utc).isoformat(),
+        "assigned_gpu_jobs": assigned,
+        "partition_capped_jobs": capped,
+    }
+
+
+def _resource_executor(
+    runtime: Mapping[str, Any],
+    resource_name: str,
+    *,
+    time_limit: str | None = None,
+    time_min: str | None = None,
+) -> SlurmExecutor:
     raw = runtime["resources"][resource_name]
+    extra_sbatch_flags = [
+        str(value) for value in raw.get("extra_sbatch_flags", [])
+    ]
+    if time_min is not None:
+        extra_sbatch_flags.append(f"--time-min={time_min}")
     return SlurmExecutor(
         partition=str(raw["partition"]),
         gres=str(raw["gres"]),
         mem=str(raw["mem"]),
-        time_limit=str(raw["time"]),
+        time_limit=str(time_limit or raw["time"]),
         cpus_per_task=int(raw["cpus_per_task"]),
         module_init=str(raw["module_init"]),
         modules=[str(value) for value in raw.get("modules", [])],
         conda_base=str(raw.get("conda_base", "none")),
         conda_env=str(raw.get("conda_env", "none")),
         poll_interval=30,
-        extra_sbatch_flags=[str(value) for value in raw.get("extra_sbatch_flags", [])],
+        extra_sbatch_flags=extra_sbatch_flags,
     )
 
 
@@ -2792,7 +3014,18 @@ def render_scripts(manifest_path: Path, manifest: Mapping[str, Any]) -> None:
     logs = output_root / "logs"
     runtime = _load_object(Path(str(manifest["runtime_path"])))
     for job in manifest["jobs"]:
-        executor = _resource_executor(runtime, str(job["resource"]))
+        executor = _resource_executor(
+            runtime,
+            str(job["resource"]),
+            time_limit=(
+                str(job["slurm_time_limit"])
+                if job.get("slurm_time_limit")
+                else None
+            ),
+            time_min=(
+                str(job["slurm_time_min"]) if job.get("slurm_time_min") else None
+            ),
+        )
         job_id = str(job["job_id"])
         script = executor._build_job_script(  # noqa: SLF001 - deterministic preview uses the real executor renderer
             _runner_command(
@@ -3514,6 +3747,27 @@ def submit_workflow(
         if prior_state in RETRYABLE_TERMINAL_STATES and not retry_failed:
             continue
         jobs_to_submit.append(candidate)
+    ready_only = bool(runtime.get("scheduling", {}).get("submit_ready_only", False))
+    if ready_only:
+        ready_jobs: list[Mapping[str, Any]] = []
+        for candidate in jobs_to_submit:
+            dependencies_ready = True
+            for dependency in candidate.get("dependencies", []):
+                dependency_row = jobs_by_id[str(dependency)]
+                try:
+                    if not _has_completed_job_evidence(
+                        manifest, state, dependency_row
+                    ):
+                        dependencies_ready = False
+                        break
+                except WorkflowError:
+                    if not (retry_failed and str(dependency) in invalid_retry_receipts):
+                        raise
+                    dependencies_ready = False
+                    break
+            if dependencies_ready:
+                ready_jobs.append(candidate)
+        jobs_to_submit = ready_jobs
     pending_array_jobs = [job for job in jobs_to_submit if job.get("array")]
     if through_stage is not None and len(pending_array_jobs) > 1:
         raise WorkflowError(
@@ -3529,8 +3783,11 @@ def submit_workflow(
             "array elements count individually"
         )
 
+    submission_ids = {str(row["job_id"]) for row in jobs_to_submit}
     for job in eligible:
         job_id = str(job["job_id"])
+        if ready_only and job_id not in submission_ids:
+            continue
         prior = state["jobs"].get(job_id, {})
         prior_state = _normalized_slurm_state(prior.get("state"))
         try:
@@ -3610,7 +3867,18 @@ def submit_workflow(
             if not dry_run:
                 state["jobs"][job_id] = {**prior, "submission_history": history}
                 _atomic_json(state_path, state)
-        executor = _resource_executor(runtime, str(job["resource"]))
+        executor = _resource_executor(
+            runtime,
+            str(job["resource"]),
+            time_limit=(
+                str(job["slurm_time_limit"])
+                if job.get("slurm_time_limit")
+                else None
+            ),
+            time_min=(
+                str(job["slurm_time_min"]) if job.get("slurm_time_min") else None
+            ),
+        )
         log_path = output_root / "logs" / f"{job_id}.controller.log"
         slurm_output = (
             output_root
@@ -3630,7 +3898,7 @@ def submit_workflow(
             "dry_run": dry_run,
             "log_path": log_path,
             "dependency": dependency_spec,
-            "job_name": f"abv2_{job_id}",
+            "job_name": f"{str(runtime.get('workflow_job_prefix', 'abv2'))}_{job_id}",
             "script_dir": output_root / "control" / "submitted_sbatch",
             "slurm_output": slurm_output,
         }
@@ -3645,6 +3913,8 @@ def submit_workflow(
                 "resource": job["resource"],
                 "array": job.get("array"),
                 "dependencies": list(job.get("dependencies", [])),
+                "slurm_time_limit": job.get("slurm_time_limit"),
+                "slurm_time_min": job.get("slurm_time_min"),
                 "submission_history": history,
             }
             continue
@@ -3656,6 +3926,8 @@ def submit_workflow(
             "resource": job["resource"],
             "array": job.get("array"),
             "dependencies": list(job.get("dependencies", [])),
+            "slurm_time_limit": job.get("slurm_time_limit"),
+            "slurm_time_min": job.get("slurm_time_min"),
             "submission_history": history,
         }
         _atomic_json(state_path, state)
@@ -3663,6 +3935,7 @@ def submit_workflow(
         "through_stage": through_stage or "all_direct_api",
         "submit_slots": submit_slots,
         "array_elements_count_individually": True,
+        "ready_only": ready_only,
     }
     if not dry_run:
         _atomic_json(state_path, state)
@@ -4712,7 +4985,9 @@ def _run_training_job(
             global_batch_size=int(args["global_batch_size"]),
             peak_lr=peak_lr,
             probe_role=(
-                "fixed_lr_schedule_verification" if is_schedule_probe else "sentinel"
+                "fixed_lr_schedule_verification"
+                if is_schedule_probe
+                else str(args.get("sentinel_kind", "sentinel"))
             ),
             selected_lr_warmup_steps=(
                 FIXED_LR_SCHEDULE_WARMUP_STEPS if is_schedule_probe else None
@@ -5277,6 +5552,7 @@ def _parse_sentinel_health(
     require_moe: bool = False,
     expected_learning_rate: float | None = None,
     allow_linear_warmup: bool = False,
+    throughput_window_size: int = 12,
 ) -> dict[str, Any]:
     """Parse the real Megatron log and return a fail-closed health record."""
 
@@ -5457,7 +5733,7 @@ def _parse_sentinel_health(
         seq_length=2048,
         warmup_iters=0,
         peak_tflops_per_gpu=H100_PEAK_TFLOPS_BF16,
-        window_size=12,
+        window_size=throughput_window_size,
     )
     for key in (
         "median_tokens_per_second",
@@ -5677,6 +5953,9 @@ def _execute_sentinel_profile(**kwargs: Any) -> dict[str, Any]:
             float(kwargs["peak_lr"]) if selected_lr_warmup_steps is not None else None
         ),
         allow_linear_warmup=selected_lr_warmup_steps is not None,
+        throughput_window_size=(
+            32 if str(probe_role).startswith("long_gbs") else 12
+        ),
     )
     checkpoint_root_text = str(metadata.get("final_checkpoint_root", "")).strip()
     checkpoint_step = int(metadata.get("final_checkpoint_step", 0) or 0)
@@ -5858,6 +6137,12 @@ def build_workflow_evaluation_spec(
             "hidden_size": 1024,
             "ffn_hidden_size": 3072,
             "num_attention_heads": 16,
+        },
+        "D": {
+            "num_layers": 20,
+            "hidden_size": 1280,
+            "ffn_hidden_size": 3840,
+            "num_attention_heads": 20,
         },
     }[ladder]
     expected_model: dict[str, Any] = {
@@ -6761,7 +7046,7 @@ def _measured_sentinel_projection(
     has_scheduled_throughput = isinstance(
         runtime.get("training_throughput_tokens_per_second_by_global_batch_size"),
         Mapping,
-    )
+    ) and not bool(runtime.get("probe_only_unmeasured"))
     if has_scheduled_throughput:
         _validate_training_throughput_schedule(runtime)
     conservative: dict[tuple[str, int, int], float] = {}
@@ -7246,18 +7531,53 @@ def _run_sentinel_gate(
                 require_moe=int(arguments.get("experts", 0) or 0) > 1
                 if isinstance(arguments, dict)
                 else False,
+                throughput_window_size=(
+                    32
+                    if str(expected_arguments.get("sentinel_kind", "")).startswith(
+                        "long_gbs"
+                    )
+                    else 12
+                ),
             )
             results[source_job]["sentinel_health"] = reparsed
             if health.get("log_sha256") != reparsed.get("log_sha256"):
                 errors.append(f"{source_job} training log hash changed")
             if reparsed.get("status") != "ok":
                 errors.append(f"{source_job} health failed: {reparsed.get('errors')}")
-            observed_gbs = reparsed.get("metrics", {}).get("global_batch_size")
+            observed_metrics = reparsed.get("metrics", {})
+            observed_gbs = observed_metrics.get("global_batch_size")
             if observed_gbs != expected_arguments.get("global_batch_size"):
                 errors.append(
                     f"{source_job} observed GBS {observed_gbs!r}, expected "
                     f"{expected_arguments.get('global_batch_size')!r}"
                 )
+            if str(expected_arguments.get("sentinel_kind", "")).startswith(
+                "long_gbs"
+            ):
+                try:
+                    steps_counted = int(observed_metrics.get("steps_counted", 0))
+                    step_cv_pct = float(
+                        observed_metrics.get("step_time_cv_pct", math.inf)
+                    )
+                    max_reserved_gb = float(
+                        observed_metrics.get("max_reserved_gb", math.inf)
+                    )
+                    max_vram_used_pct = float(
+                        observed_metrics.get("max_vram_used_pct", math.inf)
+                    )
+                except (TypeError, ValueError):
+                    steps_counted = 0
+                    step_cv_pct = math.inf
+                    max_reserved_gb = math.inf
+                    max_vram_used_pct = math.inf
+                if steps_counted < 32:
+                    errors.append(f"{source_job} has fewer than 32 timed iterations")
+                if not math.isfinite(step_cv_pct) or step_cv_pct >= 5.0:
+                    errors.append(f"{source_job} step-time CV is not below 5%")
+                if not math.isfinite(max_reserved_gb) or max_reserved_gb > 84.0:
+                    errors.append(f"{source_job} reserved memory exceeds 84 GB")
+                if not math.isfinite(max_vram_used_pct) or max_vram_used_pct > 90.0:
+                    errors.append(f"{source_job} observed VRAM exceeds 90%")
         checkpoint_text = str(payload.get("final_checkpoint_root", "")).strip()
         step = int(payload.get("final_checkpoint_step", 0) or 0)
         samples = int(payload.get("expected_consumed_samples", 0) or 0)
@@ -7736,7 +8056,13 @@ def _run_final_summary(
         "errors": errors,
         "results": rows,
     }
-    _atomic_json(paths.control / "final_summary.json", report)
+    declared_outputs = list(job.get("outputs", []))
+    output_path = (
+        _abs(str(declared_outputs[0]))
+        if declared_outputs
+        else paths.control / "final_summary.json"
+    )
+    _atomic_json(output_path, report)
     if errors or len(rows) != expected_results:
         raise WorkflowError(
             f"final summary incomplete: {len(rows)}/{expected_results}; errors={len(errors)}"
