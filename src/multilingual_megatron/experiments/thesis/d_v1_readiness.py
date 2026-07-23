@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import math
+import subprocess
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -371,6 +372,185 @@ def validate_runtime_promotion(*, runtime_path: Path, receipt_path: Path) -> dic
     return receipt
 
 
+def _cost_only_spec_amendment(
+    *, launch_spec: Mapping[str, Any], amended_spec: Mapping[str, Any]
+) -> tuple[float, float, str]:
+    """Require an amendment to change only the D cost ceiling and its rationale."""
+
+    launch = json.loads(json.dumps(launch_spec))
+    amended = json.loads(json.dumps(amended_spec))
+    try:
+        launch_execution = launch["execution_policy"]
+        amended_execution = amended["execution_policy"]
+        base_limit = float(launch_execution.pop("gpu_hour_limit"))
+        amended_limit = float(amended_execution.pop("gpu_hour_limit"))
+        launch_execution.pop("gpu_hour_limit_amendment")
+        rationale = str(amended_execution.pop("gpu_hour_limit_amendment")).strip()
+    except (KeyError, TypeError, ValueError) as exc:
+        raise DReadinessError("D cost amendment fields are malformed") from exc
+    if launch != amended:
+        raise DReadinessError(
+            "D cost amendment changes fields beyond the GPU-hour limit and rationale"
+        )
+    if (
+        not math.isfinite(base_limit)
+        or not math.isfinite(amended_limit)
+        or amended_limit <= base_limit
+        or not rationale
+    ):
+        raise DReadinessError("D cost amendment limit/rationale is invalid")
+    return base_limit, amended_limit, rationale
+
+
+def amend_cost_promotion(
+    *,
+    spec_path: Path,
+    control_root: Path,
+    runtime_output: Path,
+    blocked_promotion_path: Path,
+    promotion_output: Path,
+    production_output_root: Path,
+) -> dict[str, Any]:
+    """Promote a measured D runtime after a cost-only pre-production amendment."""
+
+    readiness = _load(control_root / "d_v1_readiness.json")
+    _verify_seal(readiness, label="D readiness")
+    if (
+        readiness.get("status") != "ready_for_measured_runtime_promotion"
+        or readiness.get("errors")
+    ):
+        raise DReadinessError("D readiness receipt is not clean")
+
+    manifest_path = control_root / "launch_manifest.json"
+    manifest = _load(manifest_path)
+    expected_manifest_sha = str(manifest.get("manifest_sha256", ""))
+    if expected_manifest_sha != _payload_sha256(_manifest_without_hash(manifest)):
+        raise DReadinessError("D probe manifest self-hash mismatch")
+    bound_manifest = readiness.get("probe_manifest", {})
+    if (
+        not isinstance(bound_manifest, Mapping)
+        or bound_manifest.get("manifest_sha256") != expected_manifest_sha
+        or bound_manifest.get("file_sha256") != _sha256(manifest_path)
+    ):
+        raise DReadinessError("D readiness does not bind the probe manifest")
+
+    blocked = _load(blocked_promotion_path)
+    _verify_seal(blocked, label="blocked D runtime promotion")
+    if (
+        blocked.get("status") != "blocked_cost_exceeds_limit"
+        or Path(str(blocked.get("runtime_path", ""))).resolve()
+        != runtime_output.resolve()
+        or blocked.get("runtime_file_sha256") != _sha256(runtime_output)
+    ):
+        raise DReadinessError("blocked D promotion does not bind the measured runtime")
+
+    git_provenance = manifest.get("git_provenance", {})
+    launch_repo = git_provenance.get("orchestration_repo", {})
+    launch_commit = str(launch_repo.get("commit", "")).strip()
+    repo_root = Path(str(manifest.get("repo_root", ""))).resolve()
+    launch_spec_path = Path(str(manifest.get("spec_path", ""))).resolve()
+    try:
+        relative_spec = launch_spec_path.relative_to(repo_root)
+    except ValueError as exc:
+        raise DReadinessError("D launch spec is outside its repository") from exc
+    if not launch_commit:
+        raise DReadinessError("D launch manifest lacks its source commit")
+    try:
+        launch_spec_bytes = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repo_root),
+                "show",
+                f"{launch_commit}:{relative_spec.as_posix()}",
+            ],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ).stdout
+        launch_spec = json.loads(launch_spec_bytes)
+    except (subprocess.CalledProcessError, json.JSONDecodeError) as exc:
+        raise DReadinessError("cannot recover the launch-time D spec") from exc
+    launch_spec_sha = hashlib.sha256(launch_spec_bytes).hexdigest()
+    fixed = manifest.get("fixed_input_sha256", {})
+    expected_launch_spec_sha = fixed.get(str(launch_spec_path))
+    if expected_launch_spec_sha is None:
+        expected_launch_spec_sha = fixed.get(relative_spec.as_posix())
+    if launch_spec_sha != expected_launch_spec_sha:
+        raise DReadinessError("launch-time D spec hash differs from the manifest")
+
+    validate_d_v1_spec(spec_path=spec_path)
+    amended_spec = _load(spec_path)
+    base_limit, amended_limit, rationale = _cost_only_spec_amendment(
+        launch_spec=launch_spec,
+        amended_spec=amended_spec,
+    )
+    if (
+        float(blocked.get("gpu_hour_limit", math.nan)) != base_limit
+        or blocked.get("spec_sha256") != launch_spec_sha
+    ):
+        raise DReadinessError("blocked D promotion does not match the base cost contract")
+
+    runtime = _load(runtime_output)
+    if float(runtime.get("gpu_hour_limit", math.nan)) != base_limit:
+        raise DReadinessError("measured D runtime does not use the base cost ceiling")
+    runtime["gpu_hour_limit"] = amended_limit
+    runtime["base_gpu_hour_limit"] = base_limit
+    runtime["gpu_hour_limit_amendment"] = {
+        "kind": "preproduction_cost_only",
+        "launch_spec_sha256": launch_spec_sha,
+        "amended_spec_sha256": _sha256(spec_path),
+        "rationale": rationale,
+    }
+    runtime["production_promotion_receipt_path"] = str(promotion_output.resolve())
+    write_json(runtime_output, runtime)
+
+    from multilingual_megatron.experiments.thesis import d_v1_workflow
+
+    d_v1_workflow._PROMOTION_BUILD = True
+    try:
+        production_manifest = d_v1_workflow.build_manifest(
+            spec_path=spec_path,
+            runtime_path=runtime_output,
+            output_root=production_output_root,
+        )
+    finally:
+        d_v1_workflow._PROMOTION_BUILD = False
+    estimated = float(
+        production_manifest["gpu_hour_estimate"]["worst_case_estimated_gpu_hours"]
+    )
+    status = "ready" if estimated <= amended_limit else "blocked_cost_exceeds_limit"
+    receipt = _seal(
+        {
+            "schema": PROMOTION_SCHEMA,
+            "status": status,
+            "spec_sha256": _sha256(spec_path),
+            "probe_manifest": readiness["probe_manifest"],
+            "readiness_receipt_sha256": readiness["receipt_sha256"],
+            "runtime_path": str(runtime_output.resolve()),
+            "runtime_file_sha256": _sha256(runtime_output),
+            "gpu_hour_limit": amended_limit,
+            "base_gpu_hour_limit": base_limit,
+            "estimated_gpu_hours": estimated,
+            "cost_amendment": {
+                "kind": "preproduction_cost_only",
+                "blocked_promotion_path": str(blocked_promotion_path.resolve()),
+                "blocked_promotion_file_sha256": _sha256(blocked_promotion_path),
+                "launch_commit": launch_commit,
+                "launch_spec_sha256": launch_spec_sha,
+                "amended_spec_sha256": _sha256(spec_path),
+                "rationale": rationale,
+            },
+            "throughput_reports": blocked.get("throughput_reports", {}),
+            "storage_estimate": production_manifest["storage_estimate"],
+            "production_role_counts": production_manifest["role_counts"],
+            "production_waves": production_manifest.get("production_waves", []),
+        }
+    )
+    write_json(promotion_output, receipt)
+    return receipt
+
+
 def _write_throughput_report(
     *, output: Path, global_batch_size: int, rows: list[dict[str, Any]]
 ) -> dict[str, Any]:
@@ -544,7 +724,7 @@ def promote_runtime(
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("plan", "check", "promote"))
+    parser.add_argument("command", choices=("plan", "check", "promote", "amend-cost"))
     parser.add_argument(
         "--spec",
         type=Path,
@@ -561,7 +741,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.control_root is None:
             raise SystemExit("check requires --control-root")
         payload = check_evidence(spec_path=args.spec, control_root=args.control_root)
-    else:
+    elif args.command == "promote":
         if (
             args.control_root is None
             or args.runtime_output is None
@@ -574,6 +754,25 @@ def main(argv: Sequence[str] | None = None) -> int:
             spec_path=args.spec,
             control_root=args.control_root,
             runtime_output=args.runtime_output,
+            promotion_output=args.output,
+            production_output_root=args.production_output_root,
+        )
+    else:
+        if (
+            args.control_root is None
+            or args.runtime_output is None
+            or args.production_output_root is None
+        ):
+            raise SystemExit(
+                "amend-cost requires --control-root, --runtime-output, and "
+                "--production-output-root; --output is the amended receipt"
+            )
+        blocked_path = args.output.with_name("runtime_promotion.json")
+        payload = amend_cost_promotion(
+            spec_path=args.spec,
+            control_root=args.control_root,
+            runtime_output=args.runtime_output,
+            blocked_promotion_path=blocked_path,
             promotion_output=args.output,
             production_output_root=args.production_output_root,
         )
@@ -590,6 +789,7 @@ if __name__ == "__main__":
 
 __all__ = [
     "DReadinessError",
+    "amend_cost_promotion",
     "check_evidence",
     "promote_runtime",
     "validate_runtime_promotion",

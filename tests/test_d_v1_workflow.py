@@ -7,6 +7,8 @@ from pathlib import Path
 
 from multilingual_megatron.experiments.thesis import d_v1_workflow as workflow
 from multilingual_megatron.experiments.thesis.d_v1_readiness import (
+    DReadinessError,
+    _cost_only_spec_amendment,
     _long_probe_errors,
     _spec_plan,
     promote_runtime,
@@ -46,6 +48,25 @@ def _write_report(path: Path, *, gbs: int, rate: float) -> dict[str, str]:
 
 
 class DV1WorkflowTest(unittest.TestCase):
+    def test_cost_amendment_is_cost_only(self) -> None:
+        launch = json.loads(SPEC.read_text(encoding="utf-8"))
+        launch["execution_policy"]["gpu_hour_limit"] = 2500.0
+        launch["execution_policy"]["gpu_hour_limit_amendment"] = "base"
+        amended = json.loads(SPEC.read_text(encoding="utf-8"))
+        self.assertEqual(
+            _cost_only_spec_amendment(
+                launch_spec=launch,
+                amended_spec=amended,
+            )[:2],
+            (2500.0, 3200.0),
+        )
+        amended["axes"]["K"] = [1]
+        with self.assertRaisesRegex(DReadinessError, "beyond"):
+            _cost_only_spec_amendment(
+                launch_spec=launch,
+                amended_spec=amended,
+            )
+
     def test_scoped_gbs32_periodic_cv_amendments(self) -> None:
         plan = _spec_plan(SPEC)
 

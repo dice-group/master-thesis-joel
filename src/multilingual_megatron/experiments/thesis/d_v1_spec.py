@@ -151,8 +151,8 @@ def validate_d_v1_spec(
         raise DSpecValidationError("D scoped long-probe tail-latency amendments drifted")
     if not str(execution.get("stability_amendment", "")).strip():
         raise DSpecValidationError("D stability amendment rationale is missing")
-    if execution.get("gpu_hour_limit") != 2500.0:
-        raise DSpecValidationError("D cost cap must be 2,500 H100-hours")
+    if execution.get("gpu_hour_limit") != 3200.0:
+        raise DSpecValidationError("D cost cap must be 3,200 H100-hours")
     if not str(execution.get("gpu_hour_limit_amendment", "")).strip():
         raise DSpecValidationError("D cost-cap amendment rationale is missing")
     invalid_if = spec.get("run_validity_policy", {}).get("invalid_if")
