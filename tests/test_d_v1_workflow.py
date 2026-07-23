@@ -46,7 +46,7 @@ def _write_report(path: Path, *, gbs: int, rate: float) -> dict[str, str]:
 
 
 class DV1WorkflowTest(unittest.TestCase):
-    def test_scoped_e32_gbs32_periodic_cv_amendment(self) -> None:
+    def test_scoped_gbs32_periodic_cv_amendments(self) -> None:
         plan = _spec_plan(SPEC)
 
         def health(cv: float) -> dict[str, object]:
@@ -71,9 +71,10 @@ class DV1WorkflowTest(unittest.TestCase):
 
         rows = {
             item["id"]: health(
-                6.2
-                if item["id"] == "sentinel_long_gbs32_d_e32_k050_gbs32"
-                else 4.0
+                {
+                    "sentinel_long_gbs32_d_e16_k050_gbs32": 6.3,
+                    "sentinel_long_gbs32_d_e32_k050_gbs32": 8.6,
+                }.get(item["id"], 4.0)
             )
             for item in plan["required_long_throughput_probes"]
         }
@@ -81,9 +82,15 @@ class DV1WorkflowTest(unittest.TestCase):
             _long_probe_errors(plan=plan, sentinel={"sentinels": rows}),
             [],
         )
-        rows["sentinel_long_gbs32_d_e16_k050_gbs32"] = health(6.2)
+        rows["sentinel_long_gbs32_d_e16_k050_gbs32"] = health(8.1)
         self.assertIn(
-            "sentinel_long_gbs32_d_e16_k050_gbs32 step-time CV is not below 5%",
+            "sentinel_long_gbs32_d_e16_k050_gbs32 step-time CV is not below 8%",
+            _long_probe_errors(plan=plan, sentinel={"sentinels": rows}),
+        )
+        rows["sentinel_long_gbs32_d_e16_k050_gbs32"] = health(6.3)
+        rows["sentinel_long_gbs32_d_e32_k050_gbs32"] = health(10.1)
+        self.assertIn(
+            "sentinel_long_gbs32_d_e32_k050_gbs32 step-time CV is not below 10%",
             _long_probe_errors(plan=plan, sentinel={"sentinels": rows}),
         )
 

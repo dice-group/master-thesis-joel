@@ -138,6 +138,8 @@ class Stage1ScalingReadinessTest(unittest.TestCase):
                             "median_tokens_per_second": 100000.0,
                             "mean_mfu_pct_of_peak": 25.0,
                             "step_time_cv_pct": 1.0,
+                            "median_step_ms": 1000.0,
+                            "p99_step_ms": 1100.0,
                             "max_reserved_gb": 80.0,
                             "max_vram_used_pct": 85.0,
                             "max_dropped_assignment_rate": 0.0,
