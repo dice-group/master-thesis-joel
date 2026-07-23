@@ -259,8 +259,26 @@ class DV1WorkflowTest(unittest.TestCase):
         self.assertEqual(manifest["role_counts"]["production_trunks"], 16)
         self.assertEqual(manifest["role_counts"]["production_branches"], 112)
         self.assertEqual(manifest["role_counts"]["production_evaluations"], 112)
+        self.assertEqual(manifest["role_counts"]["fixed_lr_schedule_probes"], 0)
+        self.assertFalse(
+            any(
+                workflow._base._submission_phase(row)
+                in {"sentinel", "lr_verification"}
+                for row in manifest["jobs"]
+            )
+        )
+        self.assertEqual(
+            manifest["staged_submission"]["phase_submit_slots"]["sentinel"], 0
+        )
+        self.assertEqual(
+            manifest["staged_submission"]["phase_submit_slots"]["lr_verification"], 0
+        )
         self.assertEqual([row["wave"] for row in manifest["production_waves"]], ["d1", "d2"])
         by_id = {row["job_id"]: row for row in manifest["jobs"]}
+        self.assertEqual(
+            by_id["prod_trunk_d_e1_k001"]["dependencies"],
+            ["data_megatron_reader_smoke"],
+        )
         self.assertEqual(
             by_id["prod_trunk_d_e32_k012"]["dependencies"],
             ["retention_prune_d1"],
@@ -394,6 +412,16 @@ class DV1WorkflowTest(unittest.TestCase):
             )
             self.assertTrue(production["production_generation_enabled"])
             self.assertEqual(production["role_counts"]["production_trunks"], 16)
+            self.assertEqual(
+                production["role_counts"]["fixed_lr_schedule_probes"], 0
+            )
+            self.assertEqual(
+                {
+                    workflow._base._submission_phase(row)
+                    for row in production["jobs"]
+                }.intersection({"sentinel", "lr_verification"}),
+                set(),
+            )
 
 
 if __name__ == "__main__":

@@ -407,6 +407,94 @@ def _apply_production_waves(
     _base._validate_dag(jobs)
 
 
+def _reuse_promoted_preproduction_evidence(
+    manifest: dict[str, Any], runtime: Mapping[str, Any]
+) -> None:
+    """Avoid rerunning probe phases already sealed by D runtime promotion.
+
+    A production runtime is created only after the D-specific readiness and
+    promotion receipts have verified the sentinel and fixed-LR implementation
+    gates.  Production still performs its own storage, data-reuse, and Megatron
+    reader preflight, but a second copy of the GPU probe phases would add no new
+    evidence and unnecessarily delay the reservation-critical trunks.
+    """
+
+    jobs = list(manifest["jobs"])
+    removed = {
+        str(row["job_id"])
+        for row in jobs
+        if _base._submission_phase(row) in {"sentinel", "lr_verification"}
+    }
+    retained: list[dict[str, Any]] = []
+    for original in jobs:
+        job = dict(original)
+        job_id = str(job["job_id"])
+        if job_id in removed:
+            continue
+        removed_dependencies = removed.intersection(
+            str(dependency) for dependency in job.get("dependencies", [])
+        )
+        if removed_dependencies:
+            if (
+                job_id.startswith("prod_trunk_")
+                and removed_dependencies == {"fixed_lr_schedule_gate"}
+            ):
+                job["dependencies"] = ["data_megatron_reader_smoke"]
+            else:
+                raise _base.WorkflowError(
+                    f"{job_id} unexpectedly depends on promoted probe jobs: "
+                    + ", ".join(sorted(removed_dependencies))
+                )
+        retained.append(job)
+
+    manifest["jobs"] = retained
+    manifest["promoted_preproduction_evidence"] = {
+        "contract": (
+            "D-specific hash-bound runtime promotion replaces duplicate sentinel "
+            "and fixed-LR implementation probes; production-local storage and data "
+            "reader preflights remain mandatory"
+        ),
+        "promotion_receipt_path": str(
+            Path(str(runtime["production_promotion_receipt_path"])).resolve()
+        ),
+        "reused_phases": ["sentinel", "lr_verification"],
+        "removed_job_ids": sorted(removed),
+        "production_entry_gate": "data_megatron_reader_smoke",
+    }
+    manifest["stage_counts"] = dict(
+        sorted(Counter(str(row["stage"]) for row in retained).items())
+    )
+    manifest["role_counts"] = {
+        "fixed_lr_schedule_probes": 0,
+        "production_trunks": sum(
+            str(row["job_id"]).startswith("prod_trunk_") for row in retained
+        ),
+        "production_branches": sum(
+            str(row["job_id"]).startswith("prod_branch_") for row in retained
+        ),
+        "production_evaluations": sum(
+            str(row["job_id"]).startswith("prod_eval_") for row in retained
+        ),
+    }
+    phase_jobs = {phase: [] for phase in _base.SUBMISSION_PHASES}
+    phase_slots = {phase: 0 for phase in _base.SUBMISSION_PHASES}
+    for row in retained:
+        phase = _base._submission_phase(row)
+        phase_jobs[phase].append(str(row["job_id"]))
+        phase_slots[phase] += _base._submit_slot_count(row)
+    manifest["staged_submission"]["phase_jobs"] = phase_jobs
+    manifest["staged_submission"]["phase_submit_slots"] = phase_slots
+
+    paths = _base._paths_for_manifest(manifest)
+    estimate = _base._gpu_estimate(retained, runtime, paths)
+    manifest["gpu_hour_estimate"] = estimate
+    manifest["walltime_contract"] = _base._apply_conservative_job_time_limits(
+        retained, runtime, estimate
+    )
+    manifest["storage_estimate"] = _base._storage_estimate(retained, runtime)
+    _base._validate_dag(retained)
+
+
 def build_manifest(*, spec_path: Path, runtime_path: Path, output_root: Path) -> dict[str, Any]:
     runtime = _base._load_object(runtime_path)
     if runtime.get("probe_only_unmeasured") is not True and not _PROMOTION_BUILD:
@@ -462,6 +550,7 @@ def build_manifest(*, spec_path: Path, runtime_path: Path, output_root: Path) ->
         )
         manifest["storage_estimate"] = _base._storage_estimate(jobs, runtime)
     else:
+        _reuse_promoted_preproduction_evidence(manifest, runtime)
         _apply_production_waves(manifest, runtime)
     manifest["workflow_module"] = WORKFLOW_MODULE
     contract = dict(manifest["resolved_training_profile_contract"])
