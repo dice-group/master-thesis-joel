@@ -508,6 +508,36 @@ def amend_cost_promotion(
     runtime["production_promotion_receipt_path"] = str(promotion_output.resolve())
     write_json(runtime_output, runtime)
 
+    cost_amendment = {
+        "kind": "preproduction_cost_only",
+        "prior_promotion_path": str(blocked_promotion_path.resolve()),
+        "prior_promotion_file_sha256": _sha256(blocked_promotion_path),
+        "prior_promotion_status": blocked["status"],
+        "prior_promotion_gpu_hour_limit": prior_limit,
+        "launch_commit": launch_commit,
+        "launch_spec_sha256": launch_spec_sha,
+        "amended_spec_sha256": _sha256(spec_path),
+        "rationale": rationale,
+    }
+    write_json(
+        promotion_output,
+        _seal(
+            {
+                "schema": PROMOTION_SCHEMA,
+                "status": "pending_cost_validation",
+                "spec_sha256": _sha256(spec_path),
+                "probe_manifest": readiness["probe_manifest"],
+                "readiness_receipt_sha256": readiness["receipt_sha256"],
+                "runtime_path": str(runtime_output.resolve()),
+                "runtime_file_sha256": _sha256(runtime_output),
+                "gpu_hour_limit": amended_limit,
+                "base_gpu_hour_limit": base_limit,
+                "cost_amendment": cost_amendment,
+                "throughput_reports": blocked.get("throughput_reports", {}),
+            }
+        ),
+    )
+
     from multilingual_megatron.experiments.thesis import d_v1_workflow
 
     d_v1_workflow._PROMOTION_BUILD = True
@@ -535,17 +565,7 @@ def amend_cost_promotion(
             "gpu_hour_limit": amended_limit,
             "base_gpu_hour_limit": base_limit,
             "estimated_gpu_hours": estimated,
-            "cost_amendment": {
-                "kind": "preproduction_cost_only",
-                "prior_promotion_path": str(blocked_promotion_path.resolve()),
-                "prior_promotion_file_sha256": _sha256(blocked_promotion_path),
-                "prior_promotion_status": blocked["status"],
-                "prior_promotion_gpu_hour_limit": prior_limit,
-                "launch_commit": launch_commit,
-                "launch_spec_sha256": launch_spec_sha,
-                "amended_spec_sha256": _sha256(spec_path),
-                "rationale": rationale,
-            },
+            "cost_amendment": cost_amendment,
             "throughput_reports": blocked.get("throughput_reports", {}),
             "storage_estimate": production_manifest["storage_estimate"],
             "production_role_counts": production_manifest["role_counts"],
