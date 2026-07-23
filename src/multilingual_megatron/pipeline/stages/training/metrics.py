@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import os
 import re
 import statistics
 from pathlib import Path
@@ -36,6 +37,10 @@ def gpu_csv_for_log(path: Path) -> Path:
 
 def gpu_metrics_for_log(path: Path) -> dict[str, float | str]:
     gpu_csv = gpu_csv_for_log(path)
+    if not gpu_csv.exists():
+        controller_csv = os.environ.get("PROOF_GPU_MONITOR_CSV", "").strip()
+        if controller_csv:
+            gpu_csv = Path(controller_csv)
     if not gpu_csv.exists():
         return {}
 

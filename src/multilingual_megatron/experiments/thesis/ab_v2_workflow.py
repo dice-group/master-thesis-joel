@@ -2812,10 +2812,17 @@ def _apply_conservative_job_time_limits(
     evaluation_minimum_margin = float(
         policy.get("evaluation_time_min_safety_margin_hours", 6.0)
     )
-    if training_minimum_margin < 24.0:
-        raise WorkflowError("training time-min safety margin must be at least 24 hours")
-    if evaluation_minimum_margin < 6.0:
-        raise WorkflowError("evaluation time-min safety margin must be at least 6 hours")
+    reservation_tail_mode = bool(policy.get("reservation_tail_time_min", False))
+    minimum_training_margin = 1.0 if reservation_tail_mode else 24.0
+    minimum_evaluation_margin = 1.0 if reservation_tail_mode else 6.0
+    if training_minimum_margin < minimum_training_margin:
+        raise WorkflowError(
+            "training time-min safety margin is below the active reservation policy"
+        )
+    if evaluation_minimum_margin < minimum_evaluation_margin:
+        raise WorkflowError(
+            "evaluation time-min safety margin is below the active reservation policy"
+        )
     quantum_seconds = int(policy.get("walltime_rounding_minutes", 15)) * 60
     if quantum_seconds <= 0:
         raise WorkflowError("walltime rounding quantum must be positive")
@@ -2876,6 +2883,7 @@ def _apply_conservative_job_time_limits(
         "desired_walltime_safety_margin_hours": safety_hours,
         "training_time_min_safety_margin_hours": training_minimum_margin,
         "evaluation_time_min_safety_margin_hours": evaluation_minimum_margin,
+        "reservation_tail_time_min": reservation_tail_mode,
         "walltime_rounding_minutes": quantum_seconds // 60,
         "partition_max_time": _format_slurm_duration(maximum_seconds),
         "reservation_start": reservation_start.astimezone(timezone.utc).isoformat(),

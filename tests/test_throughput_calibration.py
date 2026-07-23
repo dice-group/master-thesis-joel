@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import csv
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -95,6 +97,39 @@ class ThroughputCalibrationTest(unittest.TestCase):
         self.assertEqual(metrics["median_step_ms"], 1000.0)
         self.assertEqual(metrics["step_time_cv_pct"], 0.0)
         self.assertEqual(metrics["mean_mfu_pct_of_peak"], 30.0)
+
+    def test_training_metrics_can_use_controller_gpu_csv(self) -> None:
+        from multilingual_megatron.pipeline.stages.training.metrics import parse_training_log_metrics
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            log_path = root / "worker.train.slurm.log"
+            log_path.write_text(
+                "iteration 1/ 1 | elapsed time per iteration (ms): 1000.0 | "
+                "throughput per GPU (TFLOP/s/GPU): 25.0 | global batch size: 4\n",
+                encoding="utf-8",
+            )
+            controller_csv = root / "controller.gpu.csv"
+            controller_csv.write_text(
+                "\n".join(
+                    [
+                        "timestamp,index,uuid,utilization_gpu_pct,memory_used_mib,memory_total_mib,power_draw_w",
+                        "2026/07/23 08:00:00.000,0,GPU-a,80,32768,81920,450.0",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"PROOF_GPU_MONITOR_CSV": str(controller_csv)}):
+                metrics = parse_training_log_metrics(
+                    log_path,
+                    seq_length=2048,
+                    warmup_iters=0,
+                    peak_tflops_per_gpu=100.0,
+                )
+
+        self.assertEqual(metrics["gpu_monitor_csv"], str(controller_csv))
+        self.assertEqual(metrics["max_vram_used_pct"], 40.0)
 
     def test_batch_autotune_selection_prefers_largest_near_best_mbs(self) -> None:
         from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import (

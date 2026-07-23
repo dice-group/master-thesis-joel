@@ -148,6 +148,38 @@ class DV1WorkflowTest(unittest.TestCase):
             10 * 1024**4,
         )
 
+    def test_reservation_tail_time_min_keeps_large_requested_limits(self) -> None:
+        runtime = workflow._base._load_object(PROBE_RUNTIME)
+        runtime["scheduling"]["reservation_tail_time_min"] = True
+        runtime["scheduling"]["training_time_min_safety_margin_hours"] = 1.0
+        runtime["scheduling"]["evaluation_time_min_safety_margin_hours"] = 1.0
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            runtime_path = root / "runtime.json"
+            runtime.pop("inherits", None)
+            runtime_path.write_text(json.dumps(runtime) + "\n", encoding="utf-8")
+            manifest = workflow.build_manifest(
+                spec_path=SPEC,
+                runtime_path=runtime_path,
+                output_root=root / "probe",
+            )
+        contract = manifest["walltime_contract"]
+        self.assertTrue(contract["reservation_tail_time_min"])
+        self.assertEqual(contract["training_time_min_safety_margin_hours"], 1.0)
+        for row in manifest["jobs"]:
+            if "predicted_wall_hours" not in row:
+                continue
+            requested = workflow._base._parse_slurm_duration(row["slurm_time_limit"])
+            minimum = workflow._base._parse_slurm_duration(row["slurm_time_min"])
+            self.assertGreaterEqual(
+                requested,
+                (row["predicted_wall_hours"] + 96.0) * 3600,
+            )
+            self.assertGreaterEqual(
+                minimum,
+                (row["predicted_wall_hours"] + 1.0) * 3600,
+            )
+
     def test_production_manifest_has_two_storage_gated_waves(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
