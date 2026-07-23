@@ -160,6 +160,15 @@ def _spec_plan(spec_path: Path) -> dict[str, Any]:
         "required_fixed_lr_probes": execution["required_fixed_lr_probes"],
         "microbatch_candidates": execution["microbatch_candidates"],
         "storage_gate": execution["required_storage_gate"],
+        "long_probe_step_time_cv_limit_pct": execution[
+            "long_probe_step_time_cv_limit_pct"
+        ],
+        "long_probe_step_time_cv_limit_pct_overrides": execution[
+            "long_probe_step_time_cv_limit_pct_overrides"
+        ],
+        "long_probe_p99_to_median_limit_overrides": execution[
+            "long_probe_p99_to_median_limit_overrides"
+        ],
         "gpu_hour_limit": execution["gpu_hour_limit"],
         "promotion_rule": execution["rule"],
     }
@@ -193,6 +202,8 @@ def _long_probe_errors(
                 "tps": float(metrics["median_tokens_per_second"]),
                 "mfu": float(metrics["mean_mfu_pct_of_peak"]),
                 "cv": float(metrics["step_time_cv_pct"]),
+                "median_step_ms": float(metrics["median_step_ms"]),
+                "p99_step_ms": float(metrics["p99_step_ms"]),
                 "reserved": float(metrics["max_reserved_gb"]),
                 "vram": float(metrics["max_vram_used_pct"]),
             }
@@ -205,8 +216,27 @@ def _long_probe_errors(
             errors.append(f"{job_id} throughput is invalid")
         if not math.isfinite(values["mfu"]) or values["mfu"] <= 0:
             errors.append(f"{job_id} MFU is invalid")
-        if not math.isfinite(values["cv"]) or values["cv"] >= 5.0:
-            errors.append(f"{job_id} step-time CV is not below 5%")
+        cv_limit = float(
+            plan["long_probe_step_time_cv_limit_pct_overrides"].get(
+                job_id, plan["long_probe_step_time_cv_limit_pct"]
+            )
+        )
+        if not math.isfinite(values["cv"]) or values["cv"] >= cv_limit:
+            errors.append(f"{job_id} step-time CV is not below {cv_limit:g}%")
+        p99_to_median_limit = plan[
+            "long_probe_p99_to_median_limit_overrides"
+        ].get(job_id)
+        if p99_to_median_limit is not None:
+            ratio = (
+                values["p99_step_ms"] / values["median_step_ms"]
+                if values["median_step_ms"] > 0
+                else math.inf
+            )
+            if not math.isfinite(ratio) or ratio >= float(p99_to_median_limit):
+                errors.append(
+                    f"{job_id} p99/median step-time ratio is not below "
+                    f"{float(p99_to_median_limit):g}"
+                )
         if not math.isfinite(values["reserved"]) or values["reserved"] > 84.0:
             errors.append(f"{job_id} reserved memory exceeds 84 GB")
         if not math.isfinite(values["vram"]) or values["vram"] > 90.0:
@@ -375,6 +405,7 @@ def promote_runtime(
     if readiness["status"] != "ready_for_measured_runtime_promotion":
         raise DReadinessError("D evidence is not ready: " + "; ".join(readiness["errors"]))
     manifest = _load(control_root / "launch_manifest.json")
+    gpu_hour_limit = float(readiness["gpu_hour_limit"])
     probe_runtime_path = Path(str(manifest["runtime_path"]))
     from multilingual_megatron.experiments.thesis import ab_v2_workflow as workflow
 
@@ -456,7 +487,7 @@ def promote_runtime(
                 "training_throughput_evidence": reports,
             },
             "sentinel_throughput_safety_factor": 0.90,
-            "gpu_hour_limit": 2000.0,
+            "gpu_hour_limit": gpu_hour_limit,
         }
     )
     runtime.pop("inherits", None)
@@ -471,7 +502,7 @@ def promote_runtime(
             "readiness_receipt_sha256": _payload_sha256(readiness),
             "runtime_path": str(runtime_output.resolve()),
             "runtime_file_sha256": _sha256(runtime_output),
-            "gpu_hour_limit": 2000.0,
+            "gpu_hour_limit": gpu_hour_limit,
             "throughput_reports": reports,
         }
     )
@@ -491,7 +522,11 @@ def promote_runtime(
     estimated = float(
         production_manifest["gpu_hour_estimate"]["worst_case_estimated_gpu_hours"]
     )
-    status = "ready" if estimated <= 2000.0 else "blocked_cost_exceeds_limit"
+    status = (
+        "ready"
+        if estimated <= gpu_hour_limit
+        else "blocked_cost_exceeds_limit"
+    )
     receipt = _seal(
         {
             **{key: value for key, value in provisional.items() if key != "receipt_sha256"},

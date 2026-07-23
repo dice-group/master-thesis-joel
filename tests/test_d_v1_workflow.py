@@ -7,6 +7,8 @@ from pathlib import Path
 
 from multilingual_megatron.experiments.thesis import d_v1_workflow as workflow
 from multilingual_megatron.experiments.thesis.d_v1_readiness import (
+    _long_probe_errors,
+    _spec_plan,
     promote_runtime,
     validate_runtime_promotion,
 )
@@ -44,6 +46,47 @@ def _write_report(path: Path, *, gbs: int, rate: float) -> dict[str, str]:
 
 
 class DV1WorkflowTest(unittest.TestCase):
+    def test_scoped_e32_gbs32_periodic_cv_amendment(self) -> None:
+        plan = _spec_plan(SPEC)
+
+        def health(cv: float) -> dict[str, object]:
+            return {
+                "status": "complete",
+                "sentinel_health": {
+                    "status": "ok",
+                    "metrics": {
+                        "steps_counted": 32,
+                        "median_tokens_per_second": 230_000.0,
+                        "mean_mfu_pct_of_peak": 19.0,
+                        "step_time_cv_pct": cv,
+                        "median_step_ms": 285.0,
+                        "p99_step_ms": 337.0,
+                        "max_reserved_gb": 70.0,
+                        "max_vram_used_pct": 85.0,
+                        "max_dropped_assignment_rate": 0.0,
+                        "max_tokens_with_zero_kept_experts": 0.0,
+                    },
+                },
+            }
+
+        rows = {
+            item["id"]: health(
+                6.2
+                if item["id"] == "sentinel_long_gbs32_d_e32_k050_gbs32"
+                else 4.0
+            )
+            for item in plan["required_long_throughput_probes"]
+        }
+        self.assertEqual(
+            _long_probe_errors(plan=plan, sentinel={"sentinels": rows}),
+            [],
+        )
+        rows["sentinel_long_gbs32_d_e16_k050_gbs32"] = health(6.2)
+        self.assertIn(
+            "sentinel_long_gbs32_d_e16_k050_gbs32 step-time CV is not below 5%",
+            _long_probe_errors(plan=plan, sentinel={"sentinels": rows}),
+        )
+
     def test_probe_runtime_matches_d_cuda_graph_contract(self) -> None:
         runtime = workflow._base._load_object(PROBE_RUNTIME)
         expected = {str(experts): "none" for experts in (1, 4, 16, 32)}
@@ -111,7 +154,7 @@ class DV1WorkflowTest(unittest.TestCase):
             runtime = workflow._base._load_object(PROBE_RUNTIME)
             runtime["probe_only_unmeasured"] = False
             runtime["output_root"] = str(root / "production")
-            runtime["gpu_hour_limit"] = 2000.0
+            runtime["gpu_hour_limit"] = 2500.0
             runtime["throughput_tokens_per_second"] = {
                 "D": {str(experts): 250000.0 for experts in (1, 4, 16, 32)}
             }
@@ -171,7 +214,7 @@ class DV1WorkflowTest(unittest.TestCase):
         )
         self.assertLessEqual(
             manifest["gpu_hour_estimate"]["worst_case_estimated_gpu_hours"],
-            2000.0,
+            2500.0,
         )
 
     def test_measured_probe_promotion_unlocks_hash_bound_production(self) -> None:
@@ -206,6 +249,8 @@ class DV1WorkflowTest(unittest.TestCase):
                             "median_tokens_per_second": 500_000.0,
                             "mean_mfu_pct_of_peak": 25.0,
                             "step_time_cv_pct": 1.0,
+                            "median_step_ms": 250.0,
+                            "p99_step_ms": 275.0,
                             "max_reserved_gb": 80.0,
                             "max_vram_used_pct": 85.0,
                             "max_dropped_assignment_rate": 0.0,

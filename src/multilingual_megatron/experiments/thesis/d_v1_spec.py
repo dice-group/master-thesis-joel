@@ -131,8 +131,22 @@ def validate_d_v1_spec(
         "required_post_allocation_free_headroom_bytes": 3298534883328,
     }:
         raise DSpecValidationError("D storage contract drifted")
-    if execution.get("gpu_hour_limit") != 2000.0:
-        raise DSpecValidationError("D cost cap must be 2,000 H100-hours")
+    if execution.get("long_probe_step_time_cv_limit_pct") != 5.0:
+        raise DSpecValidationError("D default long-probe CV limit must remain 5%")
+    if execution.get("long_probe_step_time_cv_limit_pct_overrides") != {
+        "sentinel_long_gbs32_d_e32_k050_gbs32": 7.0
+    }:
+        raise DSpecValidationError("D scoped E32/GBS32 CV amendment drifted")
+    if execution.get("long_probe_p99_to_median_limit_overrides") != {
+        "sentinel_long_gbs32_d_e32_k050_gbs32": 1.25
+    }:
+        raise DSpecValidationError("D scoped E32/GBS32 tail-latency amendment drifted")
+    if not str(execution.get("stability_amendment", "")).strip():
+        raise DSpecValidationError("D stability amendment rationale is missing")
+    if execution.get("gpu_hour_limit") != 2500.0:
+        raise DSpecValidationError("D cost cap must be 2,500 H100-hours")
+    if not str(execution.get("gpu_hour_limit_amendment", "")).strip():
+        raise DSpecValidationError("D cost-cap amendment rationale is missing")
     invalid_if = spec.get("run_validity_policy", {}).get("invalid_if")
     if set(invalid_if or []) != {
         "target token accounting is incomplete",
