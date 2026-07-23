@@ -435,14 +435,14 @@ def amend_cost_promotion(
         raise DReadinessError("D readiness does not bind the probe manifest")
 
     blocked = _load(blocked_promotion_path)
-    _verify_seal(blocked, label="blocked D runtime promotion")
+    _verify_seal(blocked, label="prior D runtime promotion")
     if (
-        blocked.get("status") != "blocked_cost_exceeds_limit"
+        blocked.get("status") not in {"blocked_cost_exceeds_limit", "ready"}
         or Path(str(blocked.get("runtime_path", ""))).resolve()
         != runtime_output.resolve()
         or blocked.get("runtime_file_sha256") != _sha256(runtime_output)
     ):
-        raise DReadinessError("blocked D promotion does not bind the measured runtime")
+        raise DReadinessError("prior D promotion does not bind the measured runtime")
 
     git_provenance = manifest.get("git_provenance", {})
     launch_repo = git_provenance.get("orchestration_repo", {})
@@ -485,15 +485,18 @@ def amend_cost_promotion(
         launch_spec=launch_spec,
         amended_spec=amended_spec,
     )
-    if (
-        float(blocked.get("gpu_hour_limit", math.nan)) != base_limit
-        or blocked.get("spec_sha256") != launch_spec_sha
-    ):
-        raise DReadinessError("blocked D promotion does not match the base cost contract")
+    prior_limit = float(blocked.get("gpu_hour_limit", math.nan))
+    if prior_limit not in {base_limit, amended_limit} or blocked.get(
+        "spec_sha256"
+    ) != launch_spec_sha:
+        raise DReadinessError("prior D promotion does not match the cost contract")
 
     runtime = _load(runtime_output)
-    if float(runtime.get("gpu_hour_limit", math.nan)) != base_limit:
-        raise DReadinessError("measured D runtime does not use the base cost ceiling")
+    if float(runtime.get("gpu_hour_limit", math.nan)) not in {
+        base_limit,
+        amended_limit,
+    }:
+        raise DReadinessError("measured D runtime uses an unrelated cost ceiling")
     runtime["gpu_hour_limit"] = amended_limit
     runtime["base_gpu_hour_limit"] = base_limit
     runtime["gpu_hour_limit_amendment"] = {
@@ -534,8 +537,10 @@ def amend_cost_promotion(
             "estimated_gpu_hours": estimated,
             "cost_amendment": {
                 "kind": "preproduction_cost_only",
-                "blocked_promotion_path": str(blocked_promotion_path.resolve()),
-                "blocked_promotion_file_sha256": _sha256(blocked_promotion_path),
+                "prior_promotion_path": str(blocked_promotion_path.resolve()),
+                "prior_promotion_file_sha256": _sha256(blocked_promotion_path),
+                "prior_promotion_status": blocked["status"],
+                "prior_promotion_gpu_hour_limit": prior_limit,
                 "launch_commit": launch_commit,
                 "launch_spec_sha256": launch_spec_sha,
                 "amended_spec_sha256": _sha256(spec_path),
