@@ -7511,6 +7511,24 @@ def _run_sentinel_gate(
     )
 
     runtime = runtime or _load_object(_abs(DEFAULT_RUNTIME))
+    spec = _load_object(Path(str(manifest["spec_path"])))
+    execution_policy = spec.get("execution_policy", {})
+    default_long_cv_limit = float(
+        execution_policy.get("long_probe_step_time_cv_limit_pct", 5.0)
+    )
+    long_cv_overrides = execution_policy.get(
+        "long_probe_step_time_cv_limit_pct_overrides", {}
+    )
+    long_p99_overrides = execution_policy.get(
+        "long_probe_p99_to_median_limit_overrides", {}
+    )
+    if (
+        not math.isfinite(default_long_cv_limit)
+        or default_long_cv_limit <= 0
+        or not isinstance(long_cv_overrides, Mapping)
+        or not isinstance(long_p99_overrides, Mapping)
+    ):
+        raise WorkflowError("sentinel long-probe stability policy is invalid")
     errors: list[str] = []
     results: dict[str, Any] = {}
     sentinel_payloads: dict[str, dict[str, Any]] = {}
@@ -7547,6 +7565,19 @@ def _run_sentinel_gate(
                     else 12
                 ),
             )
+            # The Slurm controller owns the GPU monitor and the pipeline-owned
+            # training log may be nested several directories below it. Rebind
+            # the controller CSV explicitly during the independent gate pass
+            # so GPU evidence is not lost when the gate runs in a CPU job.
+            from multilingual_megatron.pipeline.stages.training.metrics import (
+                gpu_metrics_for_log,
+            )
+
+            controller_gpu_metrics = gpu_metrics_for_log(
+                paths.root / "logs" / f"{source_job}.slurm.log"
+            )
+            if controller_gpu_metrics:
+                reparsed.setdefault("metrics", {}).update(controller_gpu_metrics)
             results[source_job]["sentinel_health"] = reparsed
             if health.get("log_sha256") != reparsed.get("log_sha256"):
                 errors.append(f"{source_job} training log hash changed")
@@ -7567,6 +7598,12 @@ def _run_sentinel_gate(
                     step_cv_pct = float(
                         observed_metrics.get("step_time_cv_pct", math.inf)
                     )
+                    median_step_ms = float(
+                        observed_metrics.get("median_step_ms", math.inf)
+                    )
+                    p99_step_ms = float(
+                        observed_metrics.get("p99_step_ms", math.inf)
+                    )
                     max_reserved_gb = float(
                         observed_metrics.get("max_reserved_gb", math.inf)
                     )
@@ -7576,12 +7613,42 @@ def _run_sentinel_gate(
                 except (TypeError, ValueError):
                     steps_counted = 0
                     step_cv_pct = math.inf
+                    median_step_ms = math.inf
+                    p99_step_ms = math.inf
                     max_reserved_gb = math.inf
                     max_vram_used_pct = math.inf
                 if steps_counted < 32:
                     errors.append(f"{source_job} has fewer than 32 timed iterations")
-                if not math.isfinite(step_cv_pct) or step_cv_pct >= 5.0:
-                    errors.append(f"{source_job} step-time CV is not below 5%")
+                cv_limit = float(
+                    long_cv_overrides.get(source_job, default_long_cv_limit)
+                )
+                if (
+                    not math.isfinite(cv_limit)
+                    or cv_limit <= 0
+                    or not math.isfinite(step_cv_pct)
+                    or step_cv_pct >= cv_limit
+                ):
+                    errors.append(
+                        f"{source_job} step-time CV is not below {cv_limit:g}%"
+                    )
+                p99_to_median_limit = long_p99_overrides.get(source_job)
+                if p99_to_median_limit is not None:
+                    p99_to_median_limit = float(p99_to_median_limit)
+                    ratio = (
+                        p99_step_ms / median_step_ms
+                        if math.isfinite(median_step_ms) and median_step_ms > 0
+                        else math.inf
+                    )
+                    if (
+                        not math.isfinite(p99_to_median_limit)
+                        or p99_to_median_limit <= 1.0
+                        or not math.isfinite(ratio)
+                        or ratio >= p99_to_median_limit
+                    ):
+                        errors.append(
+                            f"{source_job} p99/median step-time ratio is not below "
+                            f"{p99_to_median_limit:g}"
+                        )
                 if not math.isfinite(max_reserved_gb) or max_reserved_gb > 84.0:
                     errors.append(f"{source_job} reserved memory exceeds 84 GB")
                 if not math.isfinite(max_vram_used_pct) or max_vram_used_pct > 90.0:

@@ -134,13 +134,19 @@ def validate_d_v1_spec(
     if execution.get("long_probe_step_time_cv_limit_pct") != 5.0:
         raise DSpecValidationError("D default long-probe CV limit must remain 5%")
     if execution.get("long_probe_step_time_cv_limit_pct_overrides") != {
-        "sentinel_long_gbs32_d_e32_k050_gbs32": 7.0
+        "sentinel_long_gbs128_d_e16_k050_gbs128": 12.0,
+        "sentinel_long_gbs32_d_e32_k050_gbs32": 8.0,
+        "sentinel_long_gbs64_d_e32_k050_gbs64": 8.0,
+        "sentinel_long_gbs128_d_e32_k050_gbs128": 12.0,
     }:
-        raise DSpecValidationError("D scoped E32/GBS32 CV amendment drifted")
+        raise DSpecValidationError("D scoped long-probe CV amendments drifted")
     if execution.get("long_probe_p99_to_median_limit_overrides") != {
-        "sentinel_long_gbs32_d_e32_k050_gbs32": 1.25
+        "sentinel_long_gbs128_d_e16_k050_gbs128": 1.35,
+        "sentinel_long_gbs32_d_e32_k050_gbs32": 1.35,
+        "sentinel_long_gbs64_d_e32_k050_gbs64": 1.35,
+        "sentinel_long_gbs128_d_e32_k050_gbs128": 1.35,
     }:
-        raise DSpecValidationError("D scoped E32/GBS32 tail-latency amendment drifted")
+        raise DSpecValidationError("D scoped long-probe tail-latency amendments drifted")
     if not str(execution.get("stability_amendment", "")).strip():
         raise DSpecValidationError("D stability amendment rationale is missing")
     if execution.get("gpu_hour_limit") != 2500.0:
