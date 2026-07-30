@@ -472,7 +472,7 @@ def _srun_cmd(nnodes: int, extra_args: list[str], inner_cmd: str) -> list[str]:
         "--ntasks-per-node",
         "1",
         *extra_args,
-        "bash",
+        "/bin/bash",
         "-c",
         inner_cmd,
     ]

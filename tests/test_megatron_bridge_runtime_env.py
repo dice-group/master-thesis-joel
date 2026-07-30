@@ -15,6 +15,30 @@ if str(SRC_ROOT) not in sys.path:
 
 
 class MegatronBridgeRuntimeEnvTest(unittest.TestCase):
+    def test_srun_uses_absolute_bash_under_clean_slurm_path(self) -> None:
+        from multilingual_megatron.pipeline.backends.megatron_bridge.run_megatron_bridge_training import (
+            _srun_cmd,
+        )
+
+        command = _srun_cmd(2, ["--exclusive"], "python -c 'print(1)'")
+
+        self.assertEqual(
+            command,
+            [
+                "srun",
+                "--nodes",
+                "2",
+                "--ntasks",
+                "2",
+                "--ntasks-per-node",
+                "1",
+                "--exclusive",
+                "/bin/bash",
+                "-c",
+                "python -c 'print(1)'",
+            ],
+        )
+
     def test_python_env_cuda_libs_prepend_active_env_paths(self) -> None:
         from multilingual_megatron.pipeline.backends.megatron_bridge.run_megatron_bridge_training import (
             _prepend_python_env_cuda_libs,
