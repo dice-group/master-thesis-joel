@@ -9,11 +9,14 @@
   "workflow_job_prefix": "dv1probe",
   "probe_only_unmeasured": true,
   "resources": {
+    "h100_2": {
+      "mem": "256G"
+    },
     "h100_4": {
       "partition": "gpu_h100",
       "gres": "gpu:h100:4",
       "cpus_per_task": 64,
-      "mem": "256G",
+      "mem": "512G",
       "time": "72:00:00",
       "module_init": "/etc/profile.d/z00_lmod.sh",
       "modules": [

@@ -1,0 +1,38 @@
+{
+  "aggregate_reconstruction": {
+    "aggregate_count": 2800,
+    "language_observation_count": 46200,
+    "max_absolute_error": 0.0,
+    "provenance_class": "derived",
+    "readout_count": 400,
+    "status": "pass",
+    "tolerance": 1e-10,
+    "verified_aggregate_count": 2800
+  },
+  "duplicate_candidate_routing": {
+    "candidate_count": 70,
+    "duplicate_readout_count": 35,
+    "language_routing_payload_count": 1904,
+    "provenance_class": "derived",
+    "status": "pass"
+  },
+  "routing_conservation": {
+    "dropped_assignments": 0,
+    "expected_assignments": 7973670223872,
+    "provenance_class": "derived",
+    "readout_language_count": 34650,
+    "routing_row_count": 504504,
+    "status": "pass"
+  },
+  "validation_identity": {
+    "input_hash_semantics": "input_sha256 is the outcome-inclusive language-loss record hash; validation_input_identity_sha256 is the outcome-free input seal",
+    "language_count": 200,
+    "observation_count": 46200,
+    "outcome_inclusive_record_hashes_verified": 46200,
+    "provenance_class": "derived",
+    "special_token_ids_json": "[0,1,2,3]",
+    "status": "pass",
+    "validation_input_identity_hashes_verified": 46200,
+    "vocab_size": 64000
+  }
+}
