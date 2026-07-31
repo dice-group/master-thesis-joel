@@ -147,14 +147,25 @@ individual agent sessions:
 external/research/research-vault
 ```
 
-After meaningful research, corpus-planning, debugging, experiment-design, or
-run-analysis work, write a compact session summary to:
+After a logical research workstream produces a substantive, durable result,
+write or update at most one compact session summary under:
 
 ```text
 external/research/research-vault/000 Inbox/Agent Sessions/
 ```
 
-Prefer summaries over full transcripts. Include the repo path, task, decisions,
-commands or artifacts, files changed, corpus or multilingual impact, thesis
-impact, and follow-up items. Promote stable findings into project, method,
-dataset, paper, or experiment notes when they become reusable.
+Treat a workstream as the full chain of closely related questions, calculations,
+and follow-ups, not each agent turn. Consolidate later findings into the existing
+workstream note instead of creating another note.
+
+Do not write a vault note for routine calculations, status updates, small
+follow-ups, simple file edits, or answers that add no durable decision. If a
+canonical repository report already documents the result, avoid duplicating it:
+link to that artifact from an existing workstream note, or skip the vault note
+when it would provide no additional handoff value.
+
+When a vault note is warranted, prefer a short summary over a transcript.
+Include only the repo path, task, durable decisions or findings, key commands or
+artifacts, files changed, corpus or multilingual impact, thesis impact, and
+follow-up items. Promote stable findings into project, method, dataset, paper,
+or experiment notes when they become reusable.
