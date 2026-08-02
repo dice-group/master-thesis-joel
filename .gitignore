@@ -38,6 +38,7 @@ result_analysis/stage1_abcd_v1/receipts/*
 
 # Regenerable local outputs from Stage 1 analysis notebooks/workflows.
 result_analysis/stage1_abcd_analysis_outputs/
+result_analysis/stage1_abcd_deep_analysis_outputs/
 result_analysis/stage1_cd_analysis/
 
 # Regenerable binary mirrors and smoke-test outputs; keep their CSV/JSON
