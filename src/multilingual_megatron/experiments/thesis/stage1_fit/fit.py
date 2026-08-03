@@ -1,0 +1,977 @@
+"""Pure D1--D14 models, objectives, variable projection, and numerical checks."""
+from __future__ import annotations
+from dataclasses import dataclass
+import math
+from typing import Any, Hashable, Iterator, Literal, Mapping, Sequence
+import numpy as np
+ModelName = Literal['M0', 'M1', 'M2']
+N_SCALE = 100000000.0
+D_SCALE = 1000000000.0
+E_MIN = 1.0
+E_MAX = 32.0
+LOG_E_SPAN = math.log(E_MAX / E_MIN)
+PRIMARY_MODELS: tuple[ModelName, ...] = ('M0', 'M1', 'M2')
+OUTER_PARAMETER_NAMES: dict[ModelName, tuple[str, ...]] = {'M0': ('alpha_e1', 'beta_e1', 'phi_e1', 'psi_e1'), 'M1': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega', 'phi_e1', 'psi_e1'), 'M2': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega', 'phi_e1', 'phi_e32', 'psi_e1', 'psi_e32')}
+PARAMETER_KINDS: dict[str, Literal['positive', 'signed']] = {'alpha_e1': 'positive', 'alpha_e32': 'positive', 'beta_e1': 'positive', 'beta_e32': 'positive', 'delta': 'signed', 'omega': 'signed', 'phi_e1': 'signed', 'phi_e32': 'signed', 'psi_e1': 'signed', 'psi_e32': 'signed'}
+
+@dataclass(frozen=True)
+class SharedParameters:
+    """Registered shared coefficients, including zeros for absent effects."""
+    alpha_0: float
+    alpha_1: float
+    beta_0: float
+    beta_1: float
+    delta: float = 0.0
+    omega: float = 0.0
+    phi_0: float = 0.0
+    phi_1: float = 0.0
+    psi_0: float = 0.0
+    psi_1: float = 0.0
+
+    def as_dict(self) -> dict[str, float]:
+        return {name: float(getattr(self, name)) for name in ('alpha_0', 'alpha_1', 'beta_0', 'beta_1', 'delta', 'omega', 'phi_0', 'phi_1', 'psi_0', 'psi_1')}
+
+def _validate_model(model: str) -> ModelName:
+    if model not in OUTER_PARAMETER_NAMES:
+        raise ValueError(f'unknown Stage 1 fit model: {model!r}')
+    return model
+
+def outer_parameter_names(model: str) -> tuple[str, ...]:
+    """Return the stable optimizer-coordinate order for ``model``."""
+    return OUTER_PARAMETER_NAMES[_validate_model(model)]
+
+def outer_parameter_kinds(model: str) -> tuple[Literal['positive', 'signed'], ...]:
+    return tuple((PARAMETER_KINDS[name] for name in outer_parameter_names(model)))
+
+def line_from_endpoints(value_e1: float, value_e32: float, *, e_max: float=E_MAX) -> tuple[float, float]:
+    """Return ``(intercept, log-E slope)`` from values at E=1 and E=e_max."""
+    values = np.asarray([value_e1, value_e32, e_max], dtype=np.float64)
+    if not np.isfinite(values).all() or e_max <= 1.0:
+        raise ValueError('endpoint values must be finite and e_max must exceed one')
+    return (float(value_e1), float((value_e32 - value_e1) / math.log(e_max)))
+
+def endpoints_from_line(intercept: float, slope: float, *, e_max: float=E_MAX) -> tuple[float, float]:
+    """Inverse of :func:`line_from_endpoints`."""
+    values = np.asarray([intercept, slope, e_max], dtype=np.float64)
+    if not np.isfinite(values).all() or e_max <= 1.0:
+        raise ValueError('line values must be finite and e_max must exceed one')
+    return (float(intercept), float(intercept + slope * math.log(e_max)))
+
+def _coordinates(model: ModelName, values: Mapping[str, float] | Sequence[float] | np.ndarray) -> np.ndarray:
+    names = outer_parameter_names(model)
+    if isinstance(values, Mapping):
+        missing = [name for name in names if name not in values]
+        extra = sorted(set(values) - set(names))
+        if missing or extra:
+            raise ValueError(f'coordinate mismatch for {model}: missing={missing}, extra={extra}')
+        array = np.asarray([values[name] for name in names], dtype=np.float64)
+    else:
+        array = np.asarray(values, dtype=np.float64)
+    if array.ndim != 1 or array.size != len(names):
+        raise ValueError(f'{model} requires {len(names)} outer coordinates')
+    if array.dtype != np.dtype(np.float64) or not np.isfinite(array).all():
+        raise ValueError('outer coordinates must be finite float64 values')
+    return array
+
+def shared_from_outer(model: str, values: Mapping[str, float] | Sequence[float] | np.ndarray) -> SharedParameters:
+    """Translate endpoint optimizer coordinates to registered coefficients."""
+    checked_model = _validate_model(model)
+    coordinates = _coordinates(checked_model, values)
+    p = dict(zip(outer_parameter_names(checked_model), coordinates.tolist()))
+    alpha_e1 = p['alpha_e1']
+    alpha_e32 = p.get('alpha_e32', alpha_e1)
+    beta_e1 = p['beta_e1']
+    beta_e32 = p.get('beta_e32', beta_e1)
+    alpha_0, alpha_1 = line_from_endpoints(alpha_e1, alpha_e32)
+    beta_0, beta_1 = line_from_endpoints(beta_e1, beta_e32)
+    phi_e1 = p.get('phi_e1', 0.0)
+    phi_e32 = p.get('phi_e32', phi_e1)
+    psi_e1 = p.get('psi_e1', 0.0)
+    psi_e32 = p.get('psi_e32', psi_e1)
+    phi_0, phi_1 = line_from_endpoints(phi_e1, phi_e32)
+    psi_0, psi_1 = line_from_endpoints(psi_e1, psi_e32)
+    return SharedParameters(alpha_0=alpha_0, alpha_1=alpha_1, beta_0=beta_0, beta_1=beta_1, delta=float(p.get('delta', 0.0)), omega=float(p.get('omega', 0.0)), phi_0=phi_0, phi_1=phi_1, psi_0=psi_0, psi_1=psi_1)
+
+def outer_from_shared(model: str, parameters: SharedParameters) -> np.ndarray:
+    """Return endpoint coordinates for a nested warm start or round-trip test."""
+    checked_model = _validate_model(model)
+    alpha_e1, alpha_e32 = endpoints_from_line(parameters.alpha_0, parameters.alpha_1)
+    beta_e1, beta_e32 = endpoints_from_line(parameters.beta_0, parameters.beta_1)
+    phi_e1, phi_e32 = endpoints_from_line(parameters.phi_0, parameters.phi_1)
+    psi_e1, psi_e32 = endpoints_from_line(parameters.psi_0, parameters.psi_1)
+    lookup = {'alpha_e1': alpha_e1, 'alpha_e32': alpha_e32, 'beta_e1': beta_e1, 'beta_e32': beta_e32, 'delta': parameters.delta, 'omega': parameters.omega, 'phi_e1': phi_e1, 'phi_e32': phi_e32, 'psi_e1': psi_e1, 'psi_e32': psi_e32}
+    return np.asarray([lookup[name] for name in outer_parameter_names(checked_model)], dtype=np.float64)
+
+def effective_exponents(parameters: SharedParameters, experts: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Return ``alpha(E), beta(E), phi(E), psi(E)`` as float64 arrays."""
+    e = np.asarray(experts, dtype=np.float64)
+    if not np.isfinite(e).all() or np.any(e <= 0.0):
+        raise ValueError('expert counts must be finite and strictly positive')
+    log_e = np.log(e)
+    return (np.asarray(parameters.alpha_0 + parameters.alpha_1 * log_e, dtype=np.float64), np.asarray(parameters.beta_0 + parameters.beta_1 * log_e, dtype=np.float64), np.asarray(parameters.phi_0 + parameters.phi_1 * log_e, dtype=np.float64), np.asarray(parameters.psi_0 + parameters.psi_1 * log_e, dtype=np.float64))
+
+def _predictor_arrays(N: Any, D: Any, E: Any, K: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    arrays = tuple((np.asarray(value, dtype=np.float64) for value in (N, D, E, K)))
+    try:
+        broadcast = tuple((np.asarray(value, dtype=np.float64) for value in np.broadcast_arrays(*arrays)))
+    except ValueError as error:
+        raise ValueError('N, D, E, and K must be broadcast-compatible') from error
+    if any((not value.flags.c_contiguous and value.ndim == 1 for value in broadcast)):
+        broadcast = tuple((np.ascontiguousarray(value, dtype=np.float64) for value in broadcast))
+    if not all((np.isfinite(value).all() for value in broadcast)):
+        raise ValueError('predictors must be finite')
+    if any((np.any(value <= 0.0) for value in broadcast)):
+        raise ValueError('N, D, E, and K must be strictly positive')
+    return broadcast
+
+def predictor_terms(model: str, parameters: SharedParameters, N: Any, D: Any, E: Any, K: Any, *, n_scale: float=N_SCALE, d_scale: float=D_SCALE) -> tuple[np.ndarray, np.ndarray]:
+    """Return the registered M0--M2 unit-coefficient capacity and data terms."""
+    checked_model = _validate_model(model)
+    if not (math.isfinite(n_scale) and n_scale > 0.0):
+        raise ValueError('n_scale must be finite and positive')
+    if not (math.isfinite(d_scale) and d_scale > 0.0):
+        raise ValueError('d_scale must be finite and positive')
+    n, d, e, k = _predictor_arrays(N, D, E, K)
+    log_n = np.log(n / np.float64(n_scale))
+    log_d = np.log(d / np.float64(d_scale))
+    log_e = np.log(e)
+    log_k = np.log(k)
+    alpha, beta, phi, psi = effective_exponents(parameters, e)
+    log_capacity = parameters.delta * log_e + phi * log_k - alpha * log_n
+    log_data = parameters.omega * log_e + psi * log_k - beta * log_d
+    capacity = np.asarray(np.exp(log_capacity), dtype=np.float64)
+    data = np.asarray(np.exp(log_data), dtype=np.float64)
+    if not np.isfinite(capacity).all() or not np.isfinite(data).all():
+        raise FloatingPointError('model predictor terms overflowed')
+    return (capacity, data)
+
+def predictor_terms_and_jacobian(model: str, values: Mapping[str, float] | Sequence[float] | np.ndarray, N: Any, D: Any, E: Any, K: Any, *, n_scale: float=N_SCALE, d_scale: float=D_SCALE) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Return terms and analytic derivatives with respect to outer endpoints."""
+    checked_model = _validate_model(model)
+    coordinates = _coordinates(checked_model, values)
+    parameters = shared_from_outer(checked_model, coordinates)
+    n, d, e, k = _predictor_arrays(N, D, E, K)
+    capacity, data = predictor_terms(checked_model, parameters, n, d, e, k, n_scale=n_scale, d_scale=d_scale)
+    shape = capacity.shape
+    flat_n = np.log(n / np.float64(n_scale)).reshape(-1)
+    flat_d = np.log(d / np.float64(d_scale)).reshape(-1)
+    flat_e = np.log(e).reshape(-1)
+    flat_k = np.log(k).reshape(-1)
+    q = flat_e / np.float64(LOG_E_SPAN)
+    one_minus_q = 1.0 - q
+    names = outer_parameter_names(checked_model)
+    capacity_log_jac = np.zeros((flat_n.size, len(names)), dtype=np.float64)
+    data_log_jac = np.zeros_like(capacity_log_jac)
+    for column, name in enumerate(names):
+        if name == 'alpha_e1':
+            capacity_log_jac[:, column] = -(flat_n if 'alpha_e32' not in names else one_minus_q * flat_n)
+        elif name == 'alpha_e32':
+            capacity_log_jac[:, column] = -q * flat_n
+        elif name == 'beta_e1':
+            data_log_jac[:, column] = -(flat_d if 'beta_e32' not in names else one_minus_q * flat_d)
+        elif name == 'beta_e32':
+            data_log_jac[:, column] = -q * flat_d
+        elif name == 'delta':
+            capacity_log_jac[:, column] = flat_e
+        elif name == 'omega':
+            data_log_jac[:, column] = flat_e
+        elif name == 'phi_e1':
+            capacity_log_jac[:, column] = flat_k if 'phi_e32' not in names else one_minus_q * flat_k
+        elif name == 'phi_e32':
+            capacity_log_jac[:, column] = q * flat_k
+        elif name == 'psi_e1':
+            data_log_jac[:, column] = flat_k if 'psi_e32' not in names else one_minus_q * flat_k
+        elif name == 'psi_e32':
+            data_log_jac[:, column] = q * flat_k
+        else:
+            raise AssertionError(f'unhandled outer parameter {name}')
+    capacity_jac = capacity.reshape(-1, 1) * capacity_log_jac
+    data_jac = data.reshape(-1, 1) * data_log_jac
+    return (capacity, data, capacity_jac.reshape(shape + (len(names),)), data_jac.reshape(shape + (len(names),)))
+
+def predict(model: str, parameters: SharedParameters, N: Any, D: Any, E: Any, K: Any, L_inf: Any, A: Any, B: Any, *, n_scale: float=N_SCALE, d_scale: float=D_SCALE) -> np.ndarray:
+    """Evaluate one registered model with already-aligned nuisance coefficients."""
+    capacity, data = predictor_terms(model, parameters, N, D, E, K, n_scale=n_scale, d_scale=d_scale)
+    floor, coefficient_a, coefficient_b = np.broadcast_arrays(np.asarray(L_inf, dtype=np.float64), np.asarray(A, dtype=np.float64), np.asarray(B, dtype=np.float64), capacity)[:3]
+    if not all((np.isfinite(value).all() for value in (floor, coefficient_a, coefficient_b))):
+        raise ValueError('language coefficients must be finite')
+    if np.any(coefficient_a < 0.0) or np.any(coefficient_b < 0.0):
+        raise ValueError('A and B must be non-negative')
+    result = np.asarray(floor + coefficient_a * capacity + coefficient_b * data, dtype=np.float64)
+    if not np.isfinite(result).all():
+        raise FloatingPointError('model prediction overflowed')
+    return result
+
+MAD_NORMAL_SCALE = 1.4826
+HUBER_NORMAL_TRANSITION = 1.345
+
+@dataclass(frozen=True)
+class RobustScale:
+    """Training-only M0 residual scale and the resulting fold objective."""
+    location: float
+    weighted_mad: float
+    scale: float
+    delta: float | None
+    use_ols: bool
+
+def _float64_vector(values: Any, *, name: str, allow_empty: bool=False) -> np.ndarray:
+    array = np.asarray(values, dtype=np.float64)
+    if array.ndim != 1 or (not allow_empty and array.size == 0):
+        qualifier = 'one-dimensional' if allow_empty else 'non-empty and one-dimensional'
+        raise ValueError(f'{name} must be {qualifier}')
+    if array.dtype != np.dtype(np.float64) or not np.isfinite(array).all():
+        raise ValueError(f'{name} must contain finite float64 values')
+    return array
+
+def _validated_weights(weights: Any, size: int) -> np.ndarray:
+    array = _float64_vector(weights, name='weights')
+    if array.size != size:
+        raise ValueError('weights and values must have the same length')
+    if np.any(array < 0.0) or not float(array.sum()) > 0.0:
+        raise ValueError('weights must be non-negative with positive total')
+    return array
+
+def trajectory_weights(trajectory_ids: Sequence[Hashable]) -> np.ndarray:
+    """Give every trajectory total weight ``1/T`` and make rows sum to one."""
+    identifiers = tuple(trajectory_ids)
+    if not identifiers:
+        raise ValueError('at least one trajectory row is required')
+    counts: dict[Hashable, int] = {}
+    for identifier in identifiers:
+        try:
+            counts[identifier] = counts.get(identifier, 0) + 1
+        except TypeError as error:
+            raise ValueError('trajectory identifiers must be hashable') from error
+    trajectories = len(counts)
+    result = np.asarray([1.0 / (trajectories * counts[identifier]) for identifier in identifiers], dtype=np.float64)
+    result /= np.float64(result.sum())
+    return result
+
+def weighted_median(values: Any, weights: Any) -> float:
+    """Return the first stable-sorted value reaching half normalized weight."""
+    array = _float64_vector(values, name='values')
+    weight_array = _validated_weights(weights, array.size)
+    order = np.argsort(array, kind='stable')
+    ordered_values = array[order]
+    ordered_weights = weight_array[order] / np.float64(weight_array.sum())
+    cumulative = np.cumsum(ordered_weights, dtype=np.float64)
+    index = int(np.searchsorted(cumulative, np.float64(0.5), side='left'))
+    return float(ordered_values[min(index, ordered_values.size - 1)])
+
+def weighted_mad(values: Any, weights: Any) -> float:
+    """Weighted median absolute deviation around the weighted median."""
+    array = _float64_vector(values, name='values')
+    weight_array = _validated_weights(weights, array.size)
+    center = weighted_median(array, weight_array)
+    return weighted_median(np.abs(array - np.float64(center)), weight_array)
+
+def weighted_mad_scale(values: Any, weights: Any) -> float:
+    return float(MAD_NORMAL_SCALE * weighted_mad(values, weights))
+
+def adaptive_huber_scale(values: Any, weights: Any) -> RobustScale:
+    """Apply the frozen weighted-MAD rule, including exact-zero OLS fallback."""
+    array = _float64_vector(values, name='residuals')
+    weight_array = _validated_weights(weights, array.size)
+    location = weighted_median(array, weight_array)
+    mad = weighted_median(np.abs(array - np.float64(location)), weight_array)
+    scale = float(MAD_NORMAL_SCALE * mad)
+    if scale == 0.0:
+        return RobustScale(location=location, weighted_mad=mad, scale=0.0, delta=None, use_ols=True)
+    delta = float(HUBER_NORMAL_TRANSITION * scale)
+    return RobustScale(location=location, weighted_mad=mad, scale=scale, delta=delta, use_ols=False)
+
+def huber_loss(residuals: Any, delta: float) -> np.ndarray:
+    """Elementwise standard Huber rho under the D9 convention."""
+    residual = _float64_vector(residuals, name='residuals', allow_empty=True)
+    if not math.isfinite(delta) or delta <= 0.0:
+        raise ValueError('Huber delta must be finite and strictly positive')
+    absolute = np.abs(residual)
+    result = np.where(absolute <= np.float64(delta), 0.5 * residual * residual, np.float64(delta) * (absolute - 0.5 * np.float64(delta)))
+    return np.asarray(result, dtype=np.float64)
+
+def huber_score(residuals: Any, delta: float) -> np.ndarray:
+    """Analytic derivative of :func:`huber_loss` with respect to residual."""
+    residual = _float64_vector(residuals, name='residuals', allow_empty=True)
+    if not math.isfinite(delta) or delta <= 0.0:
+        raise ValueError('Huber delta must be finite and strictly positive')
+    return np.asarray(np.clip(residual, -np.float64(delta), np.float64(delta)), dtype=np.float64)
+
+def loss_and_score(residuals: Any, delta: float | None) -> tuple[np.ndarray, np.ndarray]:
+    """Return the sole per-row objective and derivative used by all solvers.
+
+    ``delta=None`` is the explicit zero-MAD/OLS path.  A numeric zero is not
+    accepted as a Huber threshold, which prevents an accidental all-zero loss.
+    """
+    residual = _float64_vector(residuals, name='residuals', allow_empty=True)
+    if delta is None:
+        return (np.asarray(0.5 * residual * residual, dtype=np.float64), residual.copy())
+    return (huber_loss(residual, delta), huber_score(residual, delta))
+
+def weighted_objective(residuals: Any, weights: Any, delta: float | None) -> float:
+    residual = _float64_vector(residuals, name='residuals')
+    weight_array = _validated_weights(weights, residual.size)
+    losses, _ = loss_and_score(residual, delta)
+    return float(np.dot(weight_array, losses))
+
+def weighted_objective_and_gradient(residuals: Any, prediction_jacobian: Any, weights: Any, delta: float | None) -> tuple[float, np.ndarray]:
+    """Objective and analytic parameter gradient for ``prediction-y`` rows."""
+    residual = _float64_vector(residuals, name='residuals')
+    weight_array = _validated_weights(weights, residual.size)
+    jacobian = np.asarray(prediction_jacobian, dtype=np.float64)
+    if jacobian.ndim != 2 or jacobian.shape[0] != residual.size:
+        raise ValueError('prediction_jacobian must have one row per residual')
+    if not np.isfinite(jacobian).all():
+        raise ValueError('prediction_jacobian must be finite')
+    losses, score = loss_and_score(residual, delta)
+    objective = float(np.dot(weight_array, losses))
+    gradient = jacobian.T @ (weight_array * score)
+    return (objective, np.asarray(gradient, dtype=np.float64))
+
+def weighted_rmse(residuals: Any, weights: Any) -> float:
+    residual = _float64_vector(residuals, name='residuals')
+    weight_array = _validated_weights(weights, residual.size)
+    return float(np.sqrt(np.dot(weight_array, residual * residual) / weight_array.sum()))
+
+def weighted_r2(observed: Any, predicted: Any, weights: Any) -> float:
+    y = _float64_vector(observed, name='observed')
+    prediction = _float64_vector(predicted, name='predicted')
+    if prediction.size != y.size:
+        raise ValueError('observed and predicted lengths differ')
+    weight_array = _validated_weights(weights, y.size)
+    mean = float(np.dot(weight_array, y) / weight_array.sum())
+    total = float(np.dot(weight_array, (y - mean) ** 2))
+    if total == 0.0:
+        return float('nan')
+    error = float(np.dot(weight_array, (prediction - y) ** 2))
+    return float(1.0 - error / total)
+INNER_FTOL = 1e-13
+INNER_GTOL = 1e-08
+INNER_MAX_ITERATIONS = 2000
+FLOOR_IDENTIFIED_LOWER = 0.01
+FLOOR_IDENTIFIED_UPPER = 0.99
+
+class InnerSolveError(RuntimeError):
+    """Raised when an inner problem violates the contract or does not converge."""
+
+@dataclass(frozen=True)
+class LanguageProblem:
+    """One fixed-basis, three-coefficient convex regression problem."""
+    y: np.ndarray
+    capacity: np.ndarray
+    data: np.ndarray
+    weights: np.ndarray
+    physical_floor: float
+    training_minimum: float
+
+    def __post_init__(self) -> None:
+        arrays = {name: np.asarray(value, dtype=np.float64) for name, value in (('y', self.y), ('capacity', self.capacity), ('data', self.data), ('weights', self.weights))}
+        sizes = {value.size for value in arrays.values()}
+        if any((value.ndim != 1 for value in arrays.values())) or sizes != {arrays['y'].size}:
+            raise ValueError('inner arrays must be aligned one-dimensional vectors')
+        if arrays['y'].size == 0 or not all((np.isfinite(value).all() for value in arrays.values())):
+            raise ValueError('inner arrays must be non-empty and finite')
+        if np.any(arrays['capacity'] <= 0.0) or np.any(arrays['data'] <= 0.0):
+            raise ValueError('inner predictor bases must be strictly positive')
+        if np.any(arrays['weights'] < 0.0) or not arrays['weights'].sum() > 0.0:
+            raise ValueError('inner weights must be non-negative with positive total')
+        if not (math.isfinite(self.physical_floor) and math.isfinite(self.training_minimum) and (self.physical_floor < self.training_minimum)):
+            raise ValueError('physical_floor must be below the training minimum')
+        for name, value in arrays.items():
+            object.__setattr__(self, name, np.asarray(value, dtype=np.float64))
+
+    @property
+    def design(self) -> np.ndarray:
+        return np.column_stack((np.ones(self.y.size, dtype=np.float64), self.capacity, self.data))
+
+    @property
+    def strict_bounds(self) -> tuple[np.ndarray, np.ndarray]:
+        lower_floor = np.nextafter(np.float64(self.physical_floor), np.float64(self.training_minimum))
+        upper_floor = np.nextafter(np.float64(self.training_minimum), np.float64(self.physical_floor))
+        strict_positive = np.nextafter(np.float64(0.0), np.float64(np.inf))
+        return (np.asarray([lower_floor, strict_positive, strict_positive], dtype=np.float64), np.asarray([upper_floor, np.inf, np.inf], dtype=np.float64))
+
+@dataclass(frozen=True)
+class LanguageSolution:
+    language: str | None
+    L_inf: float
+    A: float
+    B: float
+    objective: float
+    prediction: np.ndarray
+    residual: np.ndarray
+    success: bool
+    status: int
+    message: str
+    iterations: int
+    function_evaluations: int
+    gradient_infinity_norm: float
+    floor_fraction: float
+    floor_saturated: bool
+    A_zero_contact: bool
+    B_zero_contact: bool
+
+@dataclass(frozen=True)
+class ProfileSolution:
+    objective: float
+    prediction: np.ndarray
+    residual: np.ndarray
+    coefficients: tuple[LanguageSolution, ...]
+    success: bool
+
+    def by_language(self) -> dict[str, LanguageSolution]:
+        return {item.language: item for item in self.coefficients if item.language is not None}
+
+def language_objective_and_gradient(coefficients: Any, problem: LanguageProblem, delta: float | None) -> tuple[float, np.ndarray]:
+    values = np.asarray(coefficients, dtype=np.float64)
+    if values.shape != (3,) or not np.isfinite(values).all():
+        raise ValueError('language coefficients must be three finite float64 values')
+    prediction = problem.design @ values
+    residual = prediction - problem.y
+    return weighted_objective_and_gradient(residual, problem.design, problem.weights, delta)
+
+def constrained_least_squares_initialization(problem: LanguageProblem) -> np.ndarray:
+    """Return the declared bounded trajectory-weighted LS initializer."""
+    from scipy.optimize import lsq_linear
+    square_root_weight = np.sqrt(problem.weights)
+    design = square_root_weight[:, None] * problem.design
+    response = square_root_weight * problem.y
+    lower, upper = problem.strict_bounds
+    result = lsq_linear(design, response, bounds=(lower, upper), method='trf', tol=1e-13, max_iter=2000, lsmr_tol='auto')
+    if not result.success or not np.isfinite(result.x).all():
+        raise InnerSolveError(f'constrained least-squares initialization failed: {result.message}')
+    return np.asarray(result.x, dtype=np.float64)
+
+def _solution_from_result(*, problem: LanguageProblem, values: np.ndarray, delta: float | None, success: bool, status: int, message: str, iterations: int, function_evaluations: int, language: str | None) -> LanguageSolution:
+    prediction = np.asarray(problem.design @ values, dtype=np.float64)
+    residual = np.asarray(prediction - problem.y, dtype=np.float64)
+    objective, gradient = language_objective_and_gradient(values, problem, delta)
+    interval = problem.training_minimum - problem.physical_floor
+    fraction = float((values[0] - problem.physical_floor) / interval)
+    zero_tolerance = 1e-12
+    return LanguageSolution(language=language, L_inf=float(values[0]), A=float(values[1]), B=float(values[2]), objective=objective, prediction=prediction, residual=residual, success=bool(success), status=int(status), message=str(message), iterations=int(iterations), function_evaluations=int(function_evaluations), gradient_infinity_norm=float(np.max(np.abs(gradient))), floor_fraction=fraction, floor_saturated=not FLOOR_IDENTIFIED_LOWER <= fraction <= FLOOR_IDENTIFIED_UPPER, A_zero_contact=bool(values[1] <= zero_tolerance), B_zero_contact=bool(values[2] <= zero_tolerance))
+
+def solve_language(problem: LanguageProblem, delta: float | None, *, language: str | None=None, initial: Any | None=None, ftol: float=INNER_FTOL, gtol: float=INNER_GTOL, maximum_iterations: int=INNER_MAX_ITERATIONS, require_success: bool=True) -> LanguageSolution:
+    """Solve one direct-coefficient bounded OLS/Huber inner problem."""
+    from scipy.optimize import minimize
+    if delta is not None and (not math.isfinite(delta) or delta <= 0.0):
+        raise ValueError('delta must be None (OLS) or finite and positive')
+    if not (math.isfinite(ftol) and ftol > 0.0):
+        raise ValueError('ftol must be finite and positive')
+    if not (math.isfinite(gtol) and gtol > 0.0):
+        raise ValueError('gtol must be finite and positive')
+    if maximum_iterations < 1:
+        raise ValueError('maximum_iterations must be positive')
+    lower, upper = problem.strict_bounds
+    if initial is None:
+        start = constrained_least_squares_initialization(problem)
+    else:
+        start = np.asarray(initial, dtype=np.float64)
+        if start.shape != (3,) or not np.isfinite(start).all():
+            raise ValueError('inner initial value must contain three finite values')
+        start = np.minimum(np.maximum(start, lower), upper)
+    result = minimize(lambda values: language_objective_and_gradient(values, problem, delta), start, method='L-BFGS-B', jac=True, bounds=list(zip(lower.tolist(), upper.tolist())), options={'ftol': float(ftol), 'gtol': float(gtol), 'maxiter': int(maximum_iterations), 'maxls': 50})
+    solution = _solution_from_result(problem=problem, values=np.asarray(result.x, dtype=np.float64), delta=delta, success=bool(result.success), status=int(result.status), message=str(result.message), iterations=int(result.nit), function_evaluations=int(result.nfev), language=language)
+    if require_success and (not solution.success):
+        label = '' if language is None else f' for {language}'
+        raise InnerSolveError(f'inner solve failed{label}: {solution.message}')
+    return solution
+
+def solve_language_reference(problem: LanguageProblem, delta: float | None, *, maximum_iterations: int=5000) -> LanguageSolution:
+    """Independent SLSQP/numerical-gradient reference for small audit cases."""
+    from scipy.optimize import minimize
+    start = constrained_least_squares_initialization(problem)
+    lower, upper = problem.strict_bounds
+    result = minimize(lambda values: weighted_objective(problem.design @ values - problem.y, problem.weights, delta), start, method='SLSQP', jac=None, bounds=list(zip(lower.tolist(), upper.tolist())), options={'ftol': 1e-13, 'maxiter': int(maximum_iterations)})
+    return _solution_from_result(problem=problem, values=np.asarray(result.x, dtype=np.float64), delta=delta, success=bool(result.success), status=int(result.status), message=str(result.message), iterations=int(result.nit), function_evaluations=int(result.nfev), language='reference')
+
+def solve_all_languages(*, y: Any, capacity: Any, data: Any, weights: Any, language_ids: Sequence[str], physical_floors: Any, delta: float | None, require_success: bool=True) -> ProfileSolution:
+    """Profile all languages independently and restore original row order."""
+    arrays = {name: np.asarray(value, dtype=np.float64) for name, value in (('y', y), ('capacity', capacity), ('data', data), ('weights', weights), ('physical_floors', physical_floors))}
+    size = arrays['y'].size
+    if any((value.ndim != 1 or value.size != size for value in arrays.values())):
+        raise ValueError('profile arrays must be aligned one-dimensional vectors')
+    if size == 0 or not all((np.isfinite(value).all() for value in arrays.values())):
+        raise ValueError('profile arrays must be non-empty and finite')
+    identifiers = np.asarray(tuple(language_ids), dtype=str)
+    if identifiers.ndim != 1 or identifiers.size != size or np.any(identifiers == ''):
+        raise ValueError('language_ids must contain one non-empty identifier per row')
+    prediction = np.empty(size, dtype=np.float64)
+    solutions: list[LanguageSolution] = []
+    for language in sorted(set(identifiers.tolist())):
+        indices = np.flatnonzero(identifiers == language)
+        floors = arrays['physical_floors'][indices]
+        if not np.all(floors == floors[0]):
+            raise ValueError(f'physical adjusted-loss floor changed within {language}')
+        problem = LanguageProblem(y=arrays['y'][indices], capacity=arrays['capacity'][indices], data=arrays['data'][indices], weights=arrays['weights'][indices], physical_floor=float(floors[0]), training_minimum=float(np.min(arrays['y'][indices])))
+        solution = solve_language(problem, delta, language=language, require_success=require_success)
+        prediction[indices] = solution.prediction
+        solutions.append(solution)
+    residual = np.asarray(prediction - arrays['y'], dtype=np.float64)
+    objective = weighted_objective(residual, arrays['weights'], delta)
+    success = all((item.success for item in solutions))
+    if require_success and (not success):
+        raise InnerSolveError('one or more language solves failed')
+    return ProfileSolution(objective=objective, prediction=prediction, residual=residual, coefficients=tuple(solutions), success=success)
+POSITIVE_START_VALUES = (0.05, 0.25, 0.5)
+SIGNED_START_VALUES = (-0.5, 0.0, 0.5)
+START_GRID_ORDERING_VERSION = 'stage1_fit_lexicographic_endpoints/v1'
+EXPECTED_PRIMARY_START_COUNTS = {'M0': 81, 'M1': 6561, 'M2': 59049}
+OUTER_FTOL = 1e-12
+OUTER_GTOL = 1e-06
+OUTER_MAX_ITERATIONS = 10000
+BOUNDARY_RELATIVE_WIDTH = 0.0001
+MAXIMUM_BOUND_EXPANSIONS = 3
+OBJECTIVE_RELATIVE_TOLERANCE = 1e-06
+PREDICTION_ABSOLUTE_TOLERANCE = 0.0001
+MINIMUM_BEST_BASIN_STARTS = 3
+DIRECT_PENALTY_OBJECTIVE = 1e+100
+DIRECT_PENALTY_PREDICTION = 1e+50
+
+class ProjectedOptimizationError(RuntimeError):
+    """Raised for a rejected outer evaluation or malformed search problem."""
+
+@dataclass(frozen=True)
+class ProjectedProblem:
+    """Immutable array-only input for one model/fold/replicate fit."""
+    y: np.ndarray
+    weights: np.ndarray
+    N: np.ndarray
+    D: np.ndarray
+    E: np.ndarray
+    K: np.ndarray
+    language_ids: tuple[str, ...]
+    physical_floors: np.ndarray
+
+    def __post_init__(self) -> None:
+        arrays = {name: np.asarray(value, dtype=np.float64) for name, value in (('y', self.y), ('weights', self.weights), ('N', self.N), ('D', self.D), ('E', self.E), ('K', self.K), ('physical_floors', self.physical_floors))}
+        size = arrays['y'].size
+        if size == 0 or any((value.ndim != 1 or value.size != size for value in arrays.values())):
+            raise ValueError('projected problem arrays must be aligned vectors')
+        if not all((np.isfinite(value).all() for value in arrays.values())):
+            raise ValueError('projected problem arrays must be finite')
+        if any((np.any(arrays[name] <= 0.0) for name in ('N', 'D', 'E', 'K'))):
+            raise ValueError('N, D, E, and K must be strictly positive')
+        if np.any(arrays['weights'] < 0.0) or not arrays['weights'].sum() > 0.0:
+            raise ValueError('weights must be non-negative with positive total')
+        identifiers = tuple((str(value) for value in self.language_ids))
+        if len(identifiers) != size or any((not value for value in identifiers)):
+            raise ValueError('language_ids must contain one non-empty value per row')
+        for language in sorted(set(identifiers)):
+            indices = [index for index, value in enumerate(identifiers) if value == language]
+            floors = arrays['physical_floors'][indices]
+            if not np.all(floors == floors[0]):
+                raise ValueError(f'physical floor changed within language {language}')
+            if not float(floors[0]) < float(np.min(arrays['y'][indices])):
+                raise ValueError(f'physical floor is not below training losses for {language}')
+        for name, value in arrays.items():
+            object.__setattr__(self, name, np.asarray(value, dtype=np.float64))
+        object.__setattr__(self, 'language_ids', identifiers)
+
+    @classmethod
+    def from_arrays(cls, *, y: Any, weights: Any, N: Any, D: Any, E: Any, K: Any, language_ids: Sequence[str], physical_floors: Any | None=None, unigram_nll: Any | None=None) -> 'ProjectedProblem':
+        if (physical_floors is None) == (unigram_nll is None):
+            raise ValueError('provide exactly one of physical_floors or unigram_nll')
+        floors = np.asarray(physical_floors, dtype=np.float64) if physical_floors is not None else -np.asarray(unigram_nll, dtype=np.float64)
+        return cls(y=np.asarray(y, dtype=np.float64), weights=np.asarray(weights, dtype=np.float64), N=np.asarray(N, dtype=np.float64), D=np.asarray(D, dtype=np.float64), E=np.asarray(E, dtype=np.float64), K=np.asarray(K, dtype=np.float64), language_ids=tuple(language_ids), physical_floors=floors)
+
+@dataclass(frozen=True)
+class StartPoint:
+    start_id: str
+    start_index: int | None
+    values: np.ndarray
+    kind: str = 'grid'
+
+@dataclass(frozen=True)
+class OuterBound:
+    name: str
+    lower: float
+    upper: float
+    kind: str
+    expansions: int = 0
+
+    def __post_init__(self) -> None:
+        if self.kind not in {'positive', 'signed'}:
+            raise ValueError(f'unknown bound kind: {self.kind}')
+        if not (math.isfinite(self.lower) and math.isfinite(self.upper) and (self.lower < self.upper)):
+            raise ValueError('bounds must form a finite non-empty interval')
+        if self.kind == 'positive' and self.lower <= 0.0:
+            raise ValueError('positive-decay lower bounds must exceed zero')
+        if self.expansions < 0:
+            raise ValueError('bound expansions cannot be negative')
+
+@dataclass(frozen=True)
+class BoundaryContact:
+    name: str
+    side: str
+    value: float
+    distance: float
+    interval_width: float
+
+@dataclass(frozen=True)
+class BoundExpansion:
+    bounds: tuple[OuterBound, ...]
+    contacts: tuple[BoundaryContact, ...]
+    nonidentified: tuple[str, ...]
+
+@dataclass(frozen=True)
+class ProjectedEvaluation:
+    coordinates: np.ndarray
+    shared_parameters: SharedParameters
+    objective: float
+    prediction: np.ndarray
+    profile: ProfileSolution
+
+@dataclass(frozen=True)
+class ProjectedStartResult:
+    model: str
+    start_id: str
+    start_index: int | None
+    success: bool
+    status: int
+    message: str
+    objective: float | None
+    coordinates: np.ndarray
+    shared_parameters: SharedParameters | None
+    prediction: np.ndarray | None
+    profile: ProfileSolution | None
+    iterations: int
+    function_evaluations: int
+    boundary_contacts: tuple[BoundaryContact, ...]
+
+@dataclass(frozen=True)
+class EquivalenceResult:
+    equivalent: bool
+    relative_objective_difference: float
+    maximum_absolute_prediction_difference: float
+
+@dataclass(frozen=True)
+class BasinResult:
+    best: ProjectedStartResult
+    members: tuple[ProjectedStartResult, ...]
+    resolved: bool
+
+@dataclass(frozen=True)
+class DirectFitResult:
+    success: bool
+    status: int
+    message: str
+    objective: float
+    prediction: np.ndarray
+    outer_coordinates: np.ndarray
+    shared_parameters: SharedParameters
+    language_coefficients: dict[str, dict[str, float]]
+    iterations: int
+    function_evaluations: int
+
+@dataclass(frozen=True)
+class DirectCheckResult:
+    direct: DirectFitResult
+    equivalence: EquivalenceResult
+    retried: bool
+    resolved: bool
+
+def start_count(model: str) -> int:
+    """Return a count without materializing the Cartesian product."""
+    count = 3 ** len(outer_parameter_names(model))
+    expected = EXPECTED_PRIMARY_START_COUNTS.get(model)
+    if expected is not None and count != expected:
+        raise AssertionError(f'start-grid count changed for {model}')
+    return count
+
+def start_at(model: str, start_index: int) -> StartPoint:
+    """Index the lexicographic Cartesian grid; the last coordinate varies fastest."""
+    count = start_count(model)
+    if isinstance(start_index, bool) or not isinstance(start_index, int):
+        raise TypeError('start_index must be an integer')
+    if not 0 <= start_index < count:
+        raise IndexError(f'start_index {start_index} is outside [0,{count})')
+    kinds = outer_parameter_kinds(model)
+    digits = [0] * len(kinds)
+    remainder = start_index
+    for position in range(len(kinds) - 1, -1, -1):
+        remainder, digits[position] = divmod(remainder, 3)
+    values = np.asarray([(POSITIVE_START_VALUES if kind == 'positive' else SIGNED_START_VALUES)[digit] for kind, digit in zip(kinds, digits)], dtype=np.float64)
+    return StartPoint(start_id=f'grid:{start_index:06d}', start_index=start_index, values=values)
+
+def iter_starts(model: str, begin: int=0, end_exclusive: int | None=None) -> Iterator[StartPoint]:
+    count = start_count(model)
+    end = count if end_exclusive is None else end_exclusive
+    if not 0 <= begin <= end <= count:
+        raise ValueError('invalid contiguous start-index interval')
+    for index in range(begin, end):
+        yield start_at(model, index)
+
+def nested_warm_start(target_model: str, source: SharedParameters) -> StartPoint:
+    if target_model not in {'M1', 'M2'}:
+        raise ValueError('nested warm starts are defined only for M0->M1 and M1->M2')
+    return StartPoint(start_id=f"warm:{('M0' if target_model == 'M1' else 'M1')}", start_index=start_count(target_model), values=outer_from_shared(target_model, source), kind='warm')
+
+def initial_bounds(model: str) -> tuple[OuterBound, ...]:
+    return tuple((OuterBound(name=name, lower=0.01 if kind == 'positive' else -1.0, upper=2.0 if kind == 'positive' else 1.0, kind=kind) for name, kind in zip(outer_parameter_names(model), outer_parameter_kinds(model))))
+
+def boundary_contacts(values: Any, bounds: Sequence[OuterBound], *, relative_width: float=BOUNDARY_RELATIVE_WIDTH) -> tuple[BoundaryContact, ...]:
+    coordinates = np.asarray(values, dtype=np.float64)
+    if coordinates.shape != (len(bounds),) or not np.isfinite(coordinates).all():
+        raise ValueError('one finite coordinate is required for each bound')
+    if not (math.isfinite(relative_width) and relative_width >= 0.0):
+        raise ValueError('relative_width must be finite and non-negative')
+    result: list[BoundaryContact] = []
+    for value, bound in zip(coordinates, bounds):
+        width = bound.upper - bound.lower
+        if value < bound.lower - 1e-12 * width or value > bound.upper + 1e-12 * width:
+            raise ValueError(f'coordinate {bound.name} lies outside its bounds')
+        lower_distance = max(0.0, float(value - bound.lower))
+        upper_distance = max(0.0, float(bound.upper - value))
+        threshold = relative_width * width
+        if lower_distance <= threshold:
+            result.append(BoundaryContact(bound.name, 'lower', float(value), lower_distance, width))
+        if upper_distance <= threshold:
+            result.append(BoundaryContact(bound.name, 'upper', float(value), upper_distance, width))
+    return tuple(result)
+
+def expand_contacted_bounds(bounds: Sequence[OuterBound], contacts: Sequence[BoundaryContact], *, maximum_expansions: int=MAXIMUM_BOUND_EXPANSIONS) -> BoundExpansion:
+    """Expand only contacted coordinates and report exhausted coordinates."""
+    if maximum_expansions < 0:
+        raise ValueError('maximum_expansions cannot be negative')
+    by_name: dict[str, set[str]] = {}
+    for contact in contacts:
+        by_name.setdefault(contact.name, set()).add(contact.side)
+    unknown = sorted(set(by_name) - {bound.name for bound in bounds})
+    if unknown:
+        raise ValueError(f'contacts reference unknown bounds: {unknown}')
+    expanded: list[OuterBound] = []
+    nonidentified: list[str] = []
+    for bound in bounds:
+        sides = by_name.get(bound.name)
+        if not sides:
+            expanded.append(bound)
+            continue
+        if bound.expansions >= maximum_expansions:
+            expanded.append(bound)
+            nonidentified.append(bound.name)
+            continue
+        if bound.kind == 'signed':
+            radius = 2.0 * max(abs(bound.lower), abs(bound.upper))
+            updated = OuterBound(bound.name, -radius, radius, bound.kind, bound.expansions + 1)
+        else:
+            lower = bound.lower / 10.0 if 'lower' in sides else bound.lower
+            upper = bound.upper * 2.0 if 'upper' in sides else bound.upper
+            updated = OuterBound(bound.name, lower, upper, bound.kind, bound.expansions + 1)
+        expanded.append(updated)
+    return BoundExpansion(tuple(expanded), tuple(contacts), tuple(nonidentified))
+
+def deterministic_local_perturbations(center: Any, bounds: Sequence[OuterBound], *, relative_step: float=0.02) -> tuple[StartPoint, ...]:
+    """Generate deterministic +/- coordinate moves for a failed basin audit."""
+    values = np.asarray(center, dtype=np.float64)
+    if values.shape != (len(bounds),) or not np.isfinite(values).all():
+        raise ValueError('center must align with bounds')
+    if not (math.isfinite(relative_step) and relative_step > 0.0):
+        raise ValueError('relative_step must be finite and positive')
+    result: list[StartPoint] = []
+    for index, bound in enumerate(bounds):
+        width = bound.upper - bound.lower
+        margin = np.finfo(np.float64).eps * width
+        for sign, label in ((-1.0, 'minus'), (1.0, 'plus')):
+            candidate = values.copy()
+            candidate[index] = np.clip(candidate[index] + sign * relative_step * width, bound.lower + margin, bound.upper - margin)
+            result.append(StartPoint(start_id=f'local:{index}:{label}', start_index=None, values=np.asarray(candidate, dtype=np.float64), kind='local'))
+    return tuple(result)
+
+def evaluate_projected(model: str, coordinates: Any, problem: ProjectedProblem, delta: float | None) -> ProjectedEvaluation:
+    values = np.asarray(coordinates, dtype=np.float64)
+    shared = shared_from_outer(model, values)
+    capacity, data = predictor_terms(model, shared, problem.N, problem.D, problem.E, problem.K)
+    profile = solve_all_languages(y=problem.y, capacity=capacity, data=data, weights=problem.weights, language_ids=problem.language_ids, physical_floors=problem.physical_floors, delta=delta, require_success=True)
+    if not math.isfinite(profile.objective) or not np.isfinite(profile.prediction).all():
+        raise ProjectedOptimizationError('profiled evaluation is non-finite')
+    return ProjectedEvaluation(coordinates=values.copy(), shared_parameters=shared, objective=profile.objective, prediction=profile.prediction, profile=profile)
+
+def _coerce_start(model: str, start: StartPoint | Sequence[float] | np.ndarray) -> StartPoint:
+    if isinstance(start, StartPoint):
+        point = start
+    else:
+        point = StartPoint('explicit', None, np.asarray(start, dtype=np.float64), 'explicit')
+    values = np.asarray(point.values, dtype=np.float64)
+    if values.shape != (len(outer_parameter_names(model)),) or not np.isfinite(values).all():
+        raise ValueError("start does not match the model's outer coordinates")
+    return StartPoint(point.start_id, point.start_index, values, point.kind)
+
+def run_projected_start(model: str, start: StartPoint | Sequence[float] | np.ndarray, problem: ProjectedProblem, *, delta: float | None, bounds: Sequence[OuterBound] | None=None, ftol: float=OUTER_FTOL, gtol: float=OUTER_GTOL, maximum_iterations: int=OUTER_MAX_ITERATIONS) -> ProjectedStartResult:
+    """Run exactly one projected L-BFGS-B start and retain failures explicitly."""
+    from scipy.optimize import minimize
+    point = _coerce_start(model, start)
+    active_bounds = tuple(initial_bounds(model) if bounds is None else bounds)
+    names = outer_parameter_names(model)
+    if tuple((bound.name for bound in active_bounds)) != names:
+        raise ValueError('outer bounds do not match the model coordinate order')
+    scipy_bounds = [(bound.lower, bound.upper) for bound in active_bounds]
+    for value, bound in zip(point.values, active_bounds):
+        if not bound.lower <= value <= bound.upper:
+            raise ValueError(f'start coordinate {bound.name} lies outside its bounds')
+    cache: dict[bytes, float] = {}
+
+    def objective(values: np.ndarray) -> float:
+        key = np.asarray(values, dtype=np.float64).tobytes()
+        if key not in cache:
+            cache[key] = evaluate_projected(model, values, problem, delta).objective
+        return cache[key]
+    try:
+        result = minimize(objective, point.values, method='L-BFGS-B', jac=None, bounds=scipy_bounds, options={'ftol': float(ftol), 'gtol': float(gtol), 'maxiter': int(maximum_iterations), 'maxls': 50})
+        final = evaluate_projected(model, result.x, problem, delta)
+        contacts = boundary_contacts(result.x, active_bounds)
+        return ProjectedStartResult(model=model, start_id=point.start_id, start_index=point.start_index, success=bool(result.success), status=int(result.status), message=str(result.message), objective=final.objective, coordinates=np.asarray(result.x, dtype=np.float64), shared_parameters=final.shared_parameters, prediction=final.prediction, profile=final.profile, iterations=int(result.nit), function_evaluations=int(result.nfev), boundary_contacts=contacts)
+    except (InnerSolveError, ProjectedOptimizationError, FloatingPointError) as error:
+        return ProjectedStartResult(model=model, start_id=point.start_id, start_index=point.start_index, success=False, status=-1, message=f'outer evaluation rejected: {error}', objective=None, coordinates=point.values.copy(), shared_parameters=None, prediction=None, profile=None, iterations=0, function_evaluations=len(cache), boundary_contacts=())
+
+def relative_objective_difference(first: float, second: float) -> float:
+    if not (math.isfinite(first) and math.isfinite(second)):
+        return float('inf')
+    denominator = max(abs(first), abs(second), np.finfo(np.float64).tiny)
+    return float(abs(first - second) / denominator)
+
+def equivalence_check(first_objective: float, second_objective: float, first_prediction: Any, second_prediction: Any, *, objective_tolerance: float=OBJECTIVE_RELATIVE_TOLERANCE, prediction_tolerance: float=PREDICTION_ABSOLUTE_TOLERANCE) -> EquivalenceResult:
+    first = np.asarray(first_prediction, dtype=np.float64)
+    second = np.asarray(second_prediction, dtype=np.float64)
+    if first.shape != second.shape or first.size == 0:
+        raise ValueError('equivalence predictions must have the same non-empty shape')
+    if not np.isfinite(first).all() or not np.isfinite(second).all():
+        return EquivalenceResult(False, float('inf'), float('inf'))
+    relative = relative_objective_difference(first_objective, second_objective)
+    maximum = float(np.max(np.abs(first - second)))
+    return EquivalenceResult(equivalent=relative <= objective_tolerance and maximum <= prediction_tolerance, relative_objective_difference=relative, maximum_absolute_prediction_difference=maximum)
+
+def select_best_start(results: Sequence[ProjectedStartResult]) -> ProjectedStartResult:
+    successful = [result for result in results if result.success and result.objective is not None and math.isfinite(result.objective)]
+    if not successful:
+        raise ProjectedOptimizationError('no converged finite optimizer start')
+    return min(successful, key=lambda result: (float(result.objective), result.start_id))
+
+def best_basin(results: Sequence[ProjectedStartResult], *, minimum_members: int=MINIMUM_BEST_BASIN_STARTS) -> BasinResult:
+    if minimum_members < 1:
+        raise ValueError('minimum_members must be positive')
+    best = select_best_start(results)
+    assert best.objective is not None and best.prediction is not None
+    members: list[ProjectedStartResult] = []
+    for result in results:
+        if not result.success or result.objective is None or result.prediction is None:
+            continue
+        if equivalence_check(best.objective, result.objective, best.prediction, result.prediction).equivalent:
+            members.append(result)
+    members.sort(key=lambda result: result.start_id)
+    return BasinResult(best, tuple(members), len(members) >= minimum_members)
+
+def floor_is_saturated(fraction: float) -> bool:
+    if not math.isfinite(fraction):
+        raise ValueError('floor fraction must be finite')
+    return not 0.01 <= fraction <= 0.99
+
+def _direct_initial_vector(projected: ProjectedStartResult) -> tuple[np.ndarray, tuple[str, ...]]:
+    if not projected.success or projected.profile is None:
+        raise ProjectedOptimizationError('direct check requires a successful projected fit')
+    languages = tuple(sorted(projected.profile.by_language()))
+    values = list(np.asarray(projected.coordinates, dtype=np.float64))
+    epsilon = np.finfo(np.float64).eps
+    for language in languages:
+        coefficient = projected.profile.by_language()[language]
+        fraction = float(np.clip(coefficient.floor_fraction, epsilon, 1.0 - epsilon))
+        c = math.log(fraction / (1.0 - fraction))
+        a = math.log(max(coefficient.A, np.finfo(np.float64).eps))
+        b = math.log(max(coefficient.B, np.finfo(np.float64).eps))
+        values.extend((c, a, b))
+    return (np.asarray(values, dtype=np.float64), languages)
+
+def _direct_objective_gradient(values: np.ndarray, *, model: str, problem: ProjectedProblem, languages: tuple[str, ...], delta: float | None) -> tuple[float, np.ndarray, np.ndarray, dict[str, dict[str, float]]]:
+    from scipy.special import expit
+    outer_size = len(outer_parameter_names(model))
+    outer = np.asarray(values[:outer_size], dtype=np.float64)
+    if values.size != outer_size + 3 * len(languages):
+        raise ValueError('direct joint vector has the wrong size')
+
+    def rejected() -> tuple[float, np.ndarray, np.ndarray, dict[str, dict[str, float]]]:
+        return (DIRECT_PENALTY_OBJECTIVE, np.zeros_like(values, dtype=np.float64), np.full(problem.y.shape, DIRECT_PENALTY_PREDICTION, dtype=np.float64), {})
+    if not np.isfinite(values).all():
+        return rejected()
+    with np.errstate(over='ignore', invalid='ignore', divide='ignore'):
+        capacity, data, capacity_jac, data_jac = predictor_terms_and_jacobian(model, outer, problem.N, problem.D, problem.E, problem.K)
+    if not all((np.isfinite(item).all() for item in (capacity, data, capacity_jac, data_jac))):
+        return rejected()
+    identifiers = np.asarray(problem.language_ids, dtype=str)
+    L_inf = np.empty(problem.y.size, dtype=np.float64)
+    coefficient_a = np.empty_like(L_inf)
+    coefficient_b = np.empty_like(L_inf)
+    d_floor_dc = np.empty_like(L_inf)
+    coefficient_records: dict[str, dict[str, float]] = {}
+    row_groups: list[np.ndarray] = []
+    for language_index, language in enumerate(languages):
+        indices = np.flatnonzero(identifiers == language)
+        row_groups.append(indices)
+        base = outer_size + 3 * language_index
+        c_value, a_value, b_value = values[base:base + 3]
+        sigmoid = float(expit(c_value))
+        lower = float(problem.physical_floors[indices[0]])
+        upper = float(np.min(problem.y[indices]))
+        interval = upper - lower
+        floor = lower + interval * sigmoid
+        with np.errstate(over='ignore', invalid='ignore'):
+            a_coefficient = float(np.exp(np.float64(a_value)))
+            b_coefficient = float(np.exp(np.float64(b_value)))
+        if not (math.isfinite(a_coefficient) and math.isfinite(b_coefficient)):
+            return rejected()
+        L_inf[indices] = floor
+        coefficient_a[indices] = a_coefficient
+        coefficient_b[indices] = b_coefficient
+        d_floor_dc[indices] = interval * sigmoid * (1.0 - sigmoid)
+        coefficient_records[language] = {'L_inf': floor, 'A': a_coefficient, 'B': b_coefficient, 'floor_fraction': sigmoid}
+    with np.errstate(over='ignore', invalid='ignore'):
+        prediction = np.asarray(L_inf + coefficient_a * capacity + coefficient_b * data, dtype=np.float64)
+    if not np.isfinite(prediction).all():
+        return rejected()
+    residual = prediction - problem.y
+    losses, score = loss_and_score(residual, delta)
+    weighted_score = problem.weights * score
+    objective = float(np.dot(problem.weights, losses))
+    flat_capacity_jac = capacity_jac.reshape(problem.y.size, outer_size)
+    flat_data_jac = data_jac.reshape(problem.y.size, outer_size)
+    gradient = np.empty_like(values)
+    gradient[:outer_size] = flat_capacity_jac.T @ (weighted_score * coefficient_a) + flat_data_jac.T @ (weighted_score * coefficient_b)
+    for language_index, indices in enumerate(row_groups):
+        base = outer_size + 3 * language_index
+        gradient[base] = float(np.sum(weighted_score[indices] * d_floor_dc[indices]))
+        gradient[base + 1] = float(np.sum(weighted_score[indices] * coefficient_a[indices] * capacity[indices]))
+        gradient[base + 2] = float(np.sum(weighted_score[indices] * coefficient_b[indices] * data[indices]))
+    if not (math.isfinite(objective) and np.isfinite(gradient).all()):
+        return rejected()
+    return (objective, gradient, prediction, coefficient_records)
+
+def _run_direct_once(projected: ProjectedStartResult, problem: ProjectedProblem, *, delta: float | None, bounds: Sequence[OuterBound], maximum_iterations: int, initial: np.ndarray | None=None) -> tuple[DirectFitResult, np.ndarray]:
+    from scipy.optimize import minimize
+    model = projected.model
+    default_initial, languages = _direct_initial_vector(projected)
+    start = default_initial if initial is None else np.asarray(initial, dtype=np.float64)
+    outer_size = len(outer_parameter_names(model))
+    coefficient_log_bounds = (math.log(float(np.nextafter(np.float64(0.0), np.float64(np.inf)))), math.log(float(np.finfo(np.float64).max)))
+    language_bounds = [bound for _ in languages for bound in ((None, None), coefficient_log_bounds, coefficient_log_bounds)]
+    scipy_bounds: list[tuple[float | None, float | None]] = [(bound.lower, bound.upper) for bound in bounds] + language_bounds
+
+    def value_and_gradient(values: np.ndarray) -> tuple[float, np.ndarray]:
+        objective, gradient, _, _ = _direct_objective_gradient(values, model=model, problem=problem, languages=languages, delta=delta)
+        return (objective, gradient)
+    result = minimize(value_and_gradient, start, method='L-BFGS-B', jac=True, bounds=scipy_bounds, options={'ftol': OUTER_FTOL, 'gtol': OUTER_GTOL, 'maxiter': int(maximum_iterations), 'maxls': 50})
+    objective, _, prediction, coefficients = _direct_objective_gradient(np.asarray(result.x, dtype=np.float64), model=model, problem=problem, languages=languages, delta=delta)
+    outer = np.asarray(result.x[:outer_size], dtype=np.float64)
+    direct = DirectFitResult(success=bool(result.success), status=int(result.status), message=str(result.message), objective=objective, prediction=prediction, outer_coordinates=outer, shared_parameters=shared_from_outer(model, outer), language_coefficients=coefficients, iterations=int(result.nit), function_evaluations=int(result.nfev))
+    return (direct, np.asarray(result.x, dtype=np.float64))
+
+def direct_joint_check(projected: ProjectedStartResult, problem: ProjectedProblem, *, delta: float | None, bounds: Sequence[OuterBound] | None=None, maximum_iterations: int=OUTER_MAX_ITERATIONS) -> DirectCheckResult:
+    """Run the D10 direct log/sigmoid joint cross-check, retrying once."""
+    if projected.objective is None or projected.prediction is None:
+        raise ProjectedOptimizationError('projected result has no finite solution')
+    active_bounds = tuple(initial_bounds(projected.model) if bounds is None else bounds)
+    direct, vector = _run_direct_once(projected, problem, delta=delta, bounds=active_bounds, maximum_iterations=maximum_iterations)
+    comparison = equivalence_check(projected.objective, direct.objective, projected.prediction, direct.prediction)
+    retried = False
+    if not direct.success or not comparison.equivalent:
+        retried = True
+        direct, _ = _run_direct_once(projected, problem, delta=delta, bounds=active_bounds, maximum_iterations=2 * maximum_iterations, initial=vector)
+        comparison = equivalence_check(projected.objective, direct.objective, projected.prediction, direct.prediction)
+    return DirectCheckResult(direct=direct, equivalence=comparison, retried=retried, resolved=bool(direct.success and comparison.equivalent))

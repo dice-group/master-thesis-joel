@@ -1,0 +1,24 @@
+# D1--D17 traceability
+
+| Decision | Lean owner | Retained evidence | Status |
+|---|---|---|---|
+| D1 | `data.py` adjusted-loss validation | exact mapping/data failure tests | implemented |
+| D2 | `fit.py` per-language profiling; `report.py` macro reporting boundary | recovery/report tests | implemented |
+| D3 | `fit.py` trajectory weights; `selection.py` whole folds | exact totals/fold tests | implemented |
+| D4 | `data.py` realized `D_t` join | exact `D_t` test | implemented |
+| D5 | `fit.py` M0/M1/M2 kernels | hand calculations/recovery | implemented |
+| D6 | `fit.py` shared outer parameters and language coefficients | recovery tests | implemented |
+| D7 | `fit.py` validated projected problem and constraints | invalid-problem tests | implemented |
+| D8 | `report.py` fit/prediction reporting boundary | execution/report smoke | implemented |
+| D9 | `fit.py`; `campaign.py` frozen M0-OLS scale parent | analytic/zero-MAD and parent-rejection tests | implemented |
+| D10 | `fit.py` variable projection and direct check | independent inner/direct equivalence | implemented |
+| D11 | `fit.py`; `campaign.py` exact grids and executed warm/basin checks | indexing and audit-gate tests | implemented |
+| D12 | `fit.py`; `campaign.py` signed bound-repeat gate | boundary/nonidentification audit tests | implemented |
+| D13 | `fit.py`; `campaign.py` positive-decay bound-repeat gate | boundary/nonidentification audit tests | implemented |
+| D14 | `fit.py` strict floor and positive A/B bounds | inner-solver tests | implemented |
+| D15 | `selection.py`; `campaign.py`; `report.py` | folds, exact 10k selection, and separate all-candidate lowest-loss report tests | implemented |
+| D16 | `selection.py`; `campaign.py`; `report.py` | exact resampling-manifest binding, 100-by-51 membership, repeat-boundary and derived-prediction report tests | implemented; execution deferred until candidate selection |
+| D17 | no executable model; `report.py` blocks finalization | finalization-gate test | blocked pending literal Joint-MoE fitting contract |
+
+The executor has no lifecycle graph or distributed framework: one immutable
+manifest, atomic task chunks, a strict reducer, and a concise report.

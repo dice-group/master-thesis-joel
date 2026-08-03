@@ -140,6 +140,9 @@ Megatron GPT `bin/idx` prefixes, and launches a tiny
 
 ## Agent Environment and Paper Sources
 
+- For a fresh machine, follow `docs/onboarding.md`; let the superproject
+  gitlinks select submodule commits and never use `submodule update --remote`
+  during onboarding.
 - Run repository Python, tests, and analysis through
   `conda run -n bridge-train ...`; use another environment only when a task or
   cluster profile explicitly requires it.

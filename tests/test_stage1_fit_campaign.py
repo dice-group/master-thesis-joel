@@ -1,0 +1,461 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from types import SimpleNamespace
+import json
+from pathlib import Path
+from unittest.mock import patch
+
+import pandas as pd
+
+from multilingual_megatron.experiments.thesis.stage1_fit.campaign import (CampaignError, _equivalent_to_retained,
+    audit_grid, audit_path, plan_candidate_campaign, plan_d16_refits, plan_secondary_diagnostic, scientific_result)
+from multilingual_megatron.experiments.thesis.stage1_fit.cli import _prepare
+from multilingual_megatron.experiments.thesis.stage1_fit.data import (INPUT_RECEIPT_SCHEMA_VERSION, FitRow,
+    canonical_json_sha256, fit_rows_content_sha256, sha256_file)
+from multilingual_megatron.experiments.thesis.stage1_fit.execution import (
+    ExecutionError, bind_membership, build_manifest, load_manifest, load_problem, result_path,
+    read_json, run_serial, validate_manifest, write_json_once, write_manifest,
+)
+from multilingual_megatron.experiments.thesis.stage1_fit.fit import OuterBound, initial_bounds
+from multilingual_megatron.experiments.thesis.stage1_fit.report import (ReportError, build_candidate_report,
+    build_d16_report, build_final_report, build_secondary_diagnostics_report, write_final_report,
+    write_secondary_diagnostics_report)
+from multilingual_megatron.experiments.thesis.stage1_fit.selection import build_holdout_manifest, build_resampling_manifest
+
+
+def _rows() -> list[FitRow]:
+    configurations = (("t0", 1.0e8, 1, 12), ("t1", 1.1e8, 32, 12), ("t2", 1.2e8, 1, 200), ("t3", 2.0e8, 1, 12))
+    rows: list[FitRow] = []
+    for number, (trajectory, n_act, experts, languages) in enumerate(configurations):
+        for readout in (1, 2, 3):
+            rows.append(FitRow(trajectory_id=trajectory, readout_id=f"{trajectory}:r{readout}", language="eng",
+                N_act=n_act, N_act_nonembedding=0.8*n_act, E=experts, K=languages,
+                D_total=float(readout*1.0e9), D_t=float(readout*1.0e8), adjusted_loss=1.2 + .04*number - .03*readout,
+                raw_nll=8.2, validation_token_count=10, unigram_nll=7.0, ladder="A", model_seed=1))
+    return rows
+
+
+class Stage1FitCampaignTest(unittest.TestCase):
+    def _fixture(self, root: Path) -> tuple[Path, Path, dict[str, object], dict[str, object]]:
+        rows = _rows(); fit_rows = root / "fit_rows.parquet"
+        pd.DataFrame([item.to_dict() for item in rows]).to_parquet(fit_rows, index=False)
+        content = fit_rows_content_sha256(rows)
+        holdouts = root / "holdouts.json"; write_json_once(holdouts, build_holdout_manifest(rows, input_sha256=content,
+            random_count=1, lowest_loss_count=2, require_canonical_population=False).to_dict())
+        receipt = root / "input_receipt.json"; write_json_once(receipt, {
+            "schema_version": INPUT_RECEIPT_SCHEMA_VERSION, "fit_rows_path": str(fit_rows),
+            "fit_rows_file_sha256": sha256_file(fit_rows), "fit_rows_content_sha256": content,
+            "trajectories": 4, "readouts": 12, "fit_rows": len(rows)})
+        profile = {"output_root": str(root / "out"), "chunk_size": 7, "blas_threads": 1, "memory": "1G",
+            "time_limit": "00:05:00", "array_concurrency": 2}
+        return fit_rows, holdouts, {"path": receipt, "content": content}, profile
+
+    def _completion_receipt(self, root: Path, name: str, manifest_sha256: str) -> tuple[Path, str]:
+        unsigned = {"schema_version": "stage1_fit_complete/v2", "manifest_sha256": manifest_sha256,
+            "chunk_sha256s": [], "start_count": 0, "successful_starts": 0}
+        receipt = {**unsigned, "receipt_sha256": canonical_json_sha256(unsigned)}
+        path = root / "receipts" / f"{name}.json"; write_json_once(path, receipt)
+        return path, receipt["receipt_sha256"]
+
+    def _candidate_report(self, root: Path, model: str = "M0", input_sha256: str | None = None) -> Path:
+        unsigned = {"schema_version": "stage1_fit_candidate_report/v4", "selection": {"selected_model": model},
+            "input_sha256": input_sha256}
+        report = {**unsigned, "report_sha256": canonical_json_sha256(unsigned)}
+        path = root / "candidate.json"; write_json_once(path, report); return path
+
+    def _fake_scientific_m0(self, *, root: Path, fit_rows: Path, receipt: dict[str, object], profile: dict[str, object],
+        membership: dict[str, object], fold_id: str) -> Path:
+        manifest = build_manifest(output_root=Path(str(profile["output_root"])), fit_rows_path=fit_rows,
+            fit_rows_content_sha256=str(receipt["content"]), phase=f"{fold_id}-m0-ols", model="M0", fold_id=fold_id,
+            objective="ols", chunk_size=7, membership=membership, blas_threads=1, memory="1G", time_limit="00:05:00",
+            concurrency=2)
+        write_manifest(manifest)
+        receipt_path, receipt_sha = self._completion_receipt(Path(str(profile["output_root"])), f"fake-{fold_id}", manifest["manifest_sha256"])
+        unsigned = {"schema_version": "stage1_fit_reduced/v2", "manifest_sha256": manifest["manifest_sha256"],
+            "manifest_path": str(Path(str(profile["output_root"])) / "manifests" / f"{manifest['phase']}-{manifest['manifest_sha256'][:20]}.json"),
+            "receipt_path": str(receipt_path), "receipt_sha256": receipt_sha, "fit_rows_content_sha256": receipt["content"],
+            "fit_identity": {"model": "M0", "fold_id": fold_id, "replicate_id": None, "objective": "ols", "bound_version": 0},
+            "fit_bounds": manifest["fit"]["bounds"], "membership": membership, "review_only": False, "status": "reduced",
+            "selected": {"shared_parameters": {"alpha_0": .25, "alpha_1": 0.0, "beta_0": .25, "beta_1": 0.0,
+                "delta": 0.0, "omega": 0.0, "phi_0": 0.0, "phi_1": 0.0, "psi_0": 0.0, "psi_1": 0.0}},
+            "attempts": [], "frozen_delta": None,
+            "adaptive_huber_scale": {"location": 0.0, "weighted_mad": 0.1, "scale": 0.14826, "delta": 0.1999097, "use_ols": False},
+            "parents": manifest["parents"], "selection_report": manifest["selection_report"]}
+        result = {**unsigned, "result_sha256": canonical_json_sha256(unsigned)}
+        path = result_path(manifest); write_json_once(path, result)
+        audit_unsigned = {"schema_version": "stage1_fit_grid_audit/v1", "manifest_sha256": manifest["manifest_sha256"],
+            "result_sha256": result["result_sha256"], "status": "complete", "actions": [], "reason": None, "followup_manifest": None}
+        write_json_once(audit_path(result, output_root=Path(str(profile["output_root"]))),
+            {**audit_unsigned, "audit_sha256": canonical_json_sha256(audit_unsigned)})
+        return path
+
+    def _write_reduced(self, manifest: dict[str, object], *, selected: dict[str, object]) -> Path:
+        root = Path(str(manifest["execution"]["output_root"])); receipt_path, receipt_sha = self._completion_receipt(root,
+            f"fake-{manifest['manifest_sha256'][:20]}", manifest["manifest_sha256"])
+        unsigned = {"schema_version": "stage1_fit_reduced/v2", "manifest_sha256": manifest["manifest_sha256"],
+            "manifest_path": str(root / "manifests" / f"{manifest['phase']}-{manifest['manifest_sha256'][:20]}.json"),
+            "receipt_path": str(receipt_path), "receipt_sha256": receipt_sha,
+            "fit_rows_content_sha256": manifest["input"]["fit_rows_content_sha256"],
+            "fit_identity": {key: manifest["fit"][key] for key in ("model", "fold_id", "replicate_id", "objective", "bound_version")},
+            "fit_bounds": manifest["fit"]["bounds"], "membership": manifest["membership"], "review_only": False,
+            "status": "reduced", "selected": selected, "attempts": [], "frozen_delta": manifest["fit"]["delta"],
+            "adaptive_huber_scale": None, "parents": manifest["parents"],
+            "selection_report": manifest["selection_report"]}
+        result = {**unsigned, "result_sha256": canonical_json_sha256(unsigned)}
+        path = result_path(manifest); write_json_once(path, result); return path
+
+    def _report_result(self, *, root: Path, name: str, model: str, fold_id: str, membership: dict[str, object], content: str,
+        replicate_id: int | None = None, selection_report: Path | None = None,
+        bound_repeat: Path | None = None, bound_version: int = 0,
+        boundary_contacts: list[dict[str, object]] | None = None) -> Path:
+        shared = {"alpha_0": .25, "alpha_1": 0.0, "beta_0": .25, "beta_1": 0.0, "delta": 0.0, "omega": 0.0,
+            "phi_0": 0.0, "phi_1": 0.0, "psi_0": 0.0, "psi_1": 0.0}
+        selected = {"objective": 1.0, "shared_parameters": shared, "language_coefficients": [
+            {"language": "eng", "L_inf": 1.0, "A": .1, "B": .1, "floor_fraction": .5, "floor_saturated": False}],
+            "boundary_contacts": list(boundary_contacts or [])}
+        parent_unsigned = {"fixture": name}; parent = {**parent_unsigned, "result_sha256": canonical_json_sha256(parent_unsigned)}
+        parent_path = root / "parents" / f"{name}.json"; write_json_once(parent_path, parent)
+        parents = {"scale_m0_ols": parent_path}
+        if bound_repeat is not None: parents["bound_repeat"] = bound_repeat
+        manifest = build_manifest(output_root=root, fit_rows_path=root / "fit_rows.parquet",
+            fit_rows_content_sha256=content, phase=name, model=model, fold_id=fold_id, objective="huber", delta=.2,
+            chunk_size=59049, replicate_id=replicate_id, membership=membership, bound_version=bound_version,
+            parent_results=parents, selection_report=selection_report,
+            blas_threads=1, memory="1G", time_limit="00:05:00", concurrency=1)
+        manifest_path = write_manifest(manifest)
+        receipt_path, receipt_sha = self._completion_receipt(root, f"fake-{name}", manifest["manifest_sha256"])
+        unsigned = {"schema_version": "stage1_fit_reduced/v2", "manifest_sha256": manifest["manifest_sha256"],
+            "manifest_path": str(manifest_path), "receipt_path": str(receipt_path),
+            "receipt_sha256": receipt_sha, "fit_rows_content_sha256": content,
+            "fit_identity": {key: manifest["fit"][key] for key in ("model", "fold_id", "replicate_id", "objective", "bound_version")},
+            "fit_bounds": manifest["fit"]["bounds"], "membership": membership, "review_only": False, "status": "reduced", "selected": selected,
+            "attempts": [], "frozen_delta": .2, "adaptive_huber_scale": None,
+            "selection_report": manifest["selection_report"], "parents": manifest["parents"]}
+        result = {**unsigned, "result_sha256": canonical_json_sha256(unsigned)}
+        path = result_path(manifest); write_json_once(path, result)
+        audit_unsigned = {"schema_version": "stage1_fit_grid_audit/v1", "manifest_sha256": manifest["manifest_sha256"],
+            "result_sha256": result["result_sha256"], "status": "complete", "actions": [], "reason": None, "followup_manifest": None}
+        write_json_once(audit_path(result, output_root=root), {**audit_unsigned, "audit_sha256": canonical_json_sha256(audit_unsigned)})
+        return path
+
+    def test_definitive_short_grid_rejected_and_review_grid_cannot_be_scientific(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary); fit_rows, holdouts, receipt, profile = self._fixture(root)
+            membership = bind_membership(holdouts, kind="primary", membership_id="largest_N_act")
+            with self.assertRaisesRegex(ExecutionError, "every registered start"):
+                build_manifest(output_root=root / "out", fit_rows_path=fit_rows, fit_rows_content_sha256=receipt["content"],
+                    phase="bad", model="M0", fold_id="largest_N_act", objective="ols", chunk_size=1, start_total=1,
+                    membership=membership)
+            review = build_manifest(output_root=root / "out", fit_rows_path=fit_rows, fit_rows_content_sha256=receipt["content"],
+                phase="review", model="M0", fold_id="largest_N_act", objective="ols", chunk_size=1, start_total=1,
+                membership=membership, review_only=True)
+            result = run_serial(review, runner=lambda _m, index: {"start_index": index, "start_id": "grid:000000",
+                "success": True, "status": 0, "message": "review", "objective": 1.0})
+            self.assertTrue(result["review_only"])
+            with self.assertRaisesRegex(CampaignError, "complete definitive"):
+                scientific_result(result_path(review))
+
+    def test_memberships_are_bound_and_secondary_terminal_rows_are_exact(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary); fit_rows, holdouts, receipt, profile = self._fixture(root)
+            primary = bind_membership(holdouts, kind="primary", membership_id="largest_N_act")
+            manifest = build_manifest(output_root=root / "out", fit_rows_path=fit_rows, fit_rows_content_sha256=receipt["content"],
+                phase="review", model="M0", fold_id="largest_N_act", objective="ols", chunk_size=1, start_total=1,
+                membership=primary, review_only=True)
+            self.assertEqual(len(load_problem(manifest).y), 9)
+            terminal = bind_membership(holdouts, kind="terminal")
+            terminal_manifest = build_manifest(output_root=root / "out", fit_rows_path=fit_rows,
+                fit_rows_content_sha256=receipt["content"], phase="terminal", model="M0", fold_id="terminal", objective="ols",
+                chunk_size=1, start_total=1, membership=terminal, review_only=True)
+            self.assertEqual(len(load_problem(terminal_manifest).y), 8)
+            holdouts.write_text("{}\n")
+            with self.assertRaisesRegex(ExecutionError, "membership file hash changed"):
+                validate_manifest(manifest)
+
+    def test_candidate_planner_requires_exact_parent_and_d16_memberships_differ(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary); fit_rows, holdouts, receipt, profile = self._fixture(root)
+            first = plan_candidate_campaign(input_receipt_path=Path(str(receipt["path"])), holdouts_path=holdouts, profile=profile)
+            self.assertEqual(set(first), {f"{fold}/m0_ols" for fold in ("largest_N_act", "E32", "K200_common_languages")})
+            for path in first.values():
+                manifest = load_manifest(path); self.assertEqual(manifest["fit"]["start_count"], 81); self.assertFalse(manifest["review_only"])
+            completed = {}
+            for fold in ("largest_N_act", "E32", "K200_common_languages"):
+                membership = bind_membership(holdouts, kind="primary", membership_id=fold)
+                completed[f"{fold}/m0_ols"] = self._fake_scientific_m0(root=root, fit_rows=fit_rows, receipt=receipt,
+                    profile=profile, membership=membership, fold_id=fold)
+            second = plan_candidate_campaign(input_receipt_path=Path(str(receipt["path"])), holdouts_path=holdouts,
+                profile=profile, completed=completed)
+            self.assertEqual(set(second), {f"{fold}/m0_huber" for fold in ("largest_N_act", "E32", "K200_common_languages")})
+            trajectories = [f"t{index:02d}" for index in range(64)]
+            resampling = root / "resampling.json"; write_json_once(resampling,
+                build_resampling_manifest(trajectories, input_sha256=receipt["content"]).to_dict())
+            first_subset = bind_membership(resampling, kind="d16", membership_id=0)
+            second_subset = bind_membership(resampling, kind="d16", membership_id=1)
+            self.assertNotEqual(first_subset["membership_sha256"], second_subset["membership_sha256"])
+            candidate = self._candidate_report(root)
+            d16 = plan_d16_refits(candidate_report_path=candidate, input_receipt_path=Path(str(receipt["path"])),
+                resampling_path=resampling, profile=profile)
+            self.assertEqual(len(d16), 100)
+            self.assertEqual(load_manifest(d16["d16:000/m0_ols"])["membership"]["membership_sha256"], first_subset["membership_sha256"])
+            self.assertEqual(load_manifest(d16["d16:001/m0_ols"])["membership"]["membership_sha256"], second_subset["membership_sha256"])
+            self.assertEqual(load_manifest(d16["d16:000/m0_ols"])["selection_report"]["path"], str(candidate.resolve()))
+            with patch("multilingual_megatron.experiments.thesis.stage1_fit.campaign._plan_stage", return_value={}) as planner:
+                plan_secondary_diagnostic(diagnostic="lowest", candidate_report_path=candidate,
+                    input_receipt_path=Path(str(receipt["path"])), holdouts_path=holdouts,
+                    profile=profile)
+            self.assertEqual(planner.call_args.kwargs["target_stage"], "m2_huber")
+
+    def test_wrong_m0_parent_membership_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary); fit_rows, holdouts, receipt, profile = self._fixture(root)
+            completed = {}
+            for fold in ("largest_N_act", "E32", "K200_common_languages"):
+                parent_fold = "E32" if fold == "largest_N_act" else fold
+                membership = bind_membership(holdouts, kind="primary", membership_id=parent_fold)
+                completed[f"{fold}/m0_ols"] = self._fake_scientific_m0(root=root, fit_rows=fit_rows, receipt=receipt,
+                    profile=profile, membership=membership, fold_id=parent_fold)
+            with self.assertRaisesRegex(CampaignError, "different frozen membership|parent fold differs"):
+                plan_candidate_campaign(input_receipt_path=Path(str(receipt["path"])), holdouts_path=holdouts, profile=profile,
+                    completed=completed)
+
+    def test_one_start_real_default_executor_smoke(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary); fit_rows, holdouts, receipt, profile = self._fixture(root)
+            membership = bind_membership(holdouts, kind="primary", membership_id="largest_N_act")
+            manifest = build_manifest(output_root=root / "out", fit_rows_path=fit_rows, fit_rows_content_sha256=receipt["content"],
+                phase="real-smoke", model="M0", fold_id="largest_N_act", objective="ols", chunk_size=1, start_total=1,
+                membership=membership, review_only=True, blas_threads=1, memory="1G", time_limit="00:05:00", concurrency=1)
+            result = run_serial(manifest)
+            self.assertEqual(len(result["attempts"]), 1)
+            self.assertIsNotNone(result["selected"])
+            self.assertTrue((root / "out" / "chunks").exists())
+
+    def test_audit_enforces_bound_repeats_basin_warm_and_direct_failures(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary); fit_rows, holdouts, receipt, profile = self._fixture(root)
+            membership = bind_membership(holdouts, kind="primary", membership_id="largest_N_act")
+            def grid(phase: str, *, model: str = "M0", objective: str = "ols", delta: float | None = None,
+                parents: dict[str, Path] | None = None, bounds=None) -> dict[str, object]:
+                manifest = build_manifest(output_root=root / "out", fit_rows_path=fit_rows, fit_rows_content_sha256=receipt["content"],
+                    phase=phase, model=model, fold_id="largest_N_act", objective=objective, delta=delta, chunk_size=99,
+                    membership=membership, parent_results=parents, bounds=bounds, blas_threads=1, memory="1G", time_limit="00:05:00", concurrency=1)
+                write_manifest(manifest); return manifest
+            contact = {"name": "alpha_e1", "side": "lower", "value": .01, "distance": 0.0, "interval_width": 1.99}
+            boundary = grid("boundary")
+            self._write_reduced(boundary, selected={"objective": 1.0, "coordinates": [.01, .25, 0.0, 0.0], "boundary_contacts": [contact]})
+            self.assertEqual(audit_grid(root / "out" / "manifests" / f"boundary-{boundary['manifest_sha256'][:20]}.json")["status"], "needs_bound_repeat")
+            exhausted_bounds = list(initial_bounds("M0")); exhausted_bounds[0] = OuterBound("alpha_e1", .01, 2.0, "positive", 3)
+            exhausted = grid("exhausted", bounds=exhausted_bounds)
+            self._write_reduced(exhausted, selected={"objective": 1.0, "coordinates": [.01, .25, 0.0, 0.0], "boundary_contacts": [contact]})
+            self.assertEqual(audit_grid(root / "out" / "manifests" / f"exhausted-{exhausted['manifest_sha256'][:20]}.json")["status"], "failed")
+            basin = grid("basin")
+            self._write_reduced(basin, selected={"objective": 1.0, "coordinates": [.25, .25, 0.0, 0.0], "boundary_contacts": []})
+            records = [{"success": True, "objective": 1.0, "start_id": f"grid:{i:06d}", "coordinates": [.25, .25, 0.0, 0.0]} for i in range(3)]
+            with patch("multilingual_megatron.experiments.thesis.stage1_fit.campaign._records", return_value=records), \
+                 patch("multilingual_megatron.experiments.thesis.stage1_fit.campaign._derived", return_value=(root / "out" / "manifests" / f"basin-{basin['manifest_sha256'][:20]}.json", {})), \
+                 patch("multilingual_megatron.experiments.thesis.stage1_fit.campaign._equivalent_to_retained", return_value=False):
+                self.assertEqual(audit_grid(root / "out" / "manifests" / f"basin-{basin['manifest_sha256'][:20]}.json")["status"], "failed")
+            direct = grid("direct")
+            self._write_reduced(direct, selected={"objective": 1.0, "coordinates": [.25, .25, 0.0, 0.0], "boundary_contacts": []})
+            direct_path = root / "out" / "manifests" / f"direct-{direct['manifest_sha256'][:20]}.json"
+            def derived(**kwargs):
+                return direct_path, {"selected": {"direct_equivalence": {"resolved": kwargs["action"] != "direct"}}}
+            with patch("multilingual_megatron.experiments.thesis.stage1_fit.campaign._records", return_value=records), \
+                 patch("multilingual_megatron.experiments.thesis.stage1_fit.campaign._derived", side_effect=derived), \
+                 patch("multilingual_megatron.experiments.thesis.stage1_fit.campaign._equivalent_to_retained", return_value=True):
+                self.assertEqual(audit_grid(direct_path)["status"], "failed")
+            parent = self._fake_scientific_m0(root=root, fit_rows=fit_rows, receipt=receipt, profile=profile,
+                membership=membership, fold_id="largest_N_act")
+            warm = grid("warm", model="M1", objective="huber", delta=.1999097, parents={"scale_m0_ols": parent, "warm": parent})
+            self._write_reduced(warm, selected={"objective": 1.0, "coordinates": [.25, .25, .25, .25, 0.0, 0.0, 0.0, 0.0], "boundary_contacts": []})
+            warm_path = root / "out" / "manifests" / f"warm-{warm['manifest_sha256'][:20]}.json"
+            with patch("multilingual_megatron.experiments.thesis.stage1_fit.campaign._derived", return_value=(warm_path, {"selected": {"objective": 2.0}})):
+                self.assertEqual(audit_grid(warm_path)["status"], "failed")
+
+    def test_local_basin_must_match_retained_grid_optimum_and_huber_repeat_can_expand(self) -> None:
+        retained = {"success": True, "objective": 1.0, "start_id": "grid:000000"}
+        local = [{"success": True, "objective": .5, "start_id": f"local:{index}"} for index in range(3)]
+        with patch("multilingual_megatron.experiments.thesis.stage1_fit.campaign._record_prediction", return_value=[1.0]):
+            self.assertFalse(_equivalent_to_retained(local, manifest={}, retained=retained, retained_manifest={}))
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary); fit_rows, holdouts, receipt, profile = self._fixture(root)
+            membership = bind_membership(holdouts, kind="primary", membership_id="largest_N_act")
+            parent = self._fake_scientific_m0(root=root, fit_rows=fit_rows, receipt=receipt, profile=profile,
+                membership=membership, fold_id="largest_N_act")
+            candidate = self._candidate_report(root, input_sha256=receipt["content"])
+            initial = build_manifest(output_root=root / "out", fit_rows_path=fit_rows,
+                fit_rows_content_sha256=receipt["content"], phase="m0-huber", model="M0", fold_id="largest_N_act",
+                objective="huber", delta=.1999097, chunk_size=81, membership=membership,
+                parent_results={"scale_m0_ols": parent}, selection_report=candidate,
+                blas_threads=1, memory="1G", time_limit="00:05:00", concurrency=1)
+            initial_path = write_manifest(initial)
+            previous = self._write_reduced(initial, selected={"objective": 1.0, "coordinates": [.01, .25, 0.0, 0.0],
+                "boundary_contacts": [{"name": "alpha_e1", "side": "lower", "value": .01, "distance": 0.0, "interval_width": 1.99}]})
+            first_audit = audit_grid(initial_path)
+            followup = load_manifest(Path(first_audit["followup_manifest"]))
+            self.assertEqual(followup["selection_report"], initial["selection_report"])
+            expanded_bounds = list(initial_bounds("M0")); expanded_bounds[0] = OuterBound("alpha_e1", .001, 2.0, "positive", 1)
+            repeat = build_manifest(output_root=root / "out", fit_rows_path=fit_rows,
+                fit_rows_content_sha256=receipt["content"], phase="m0-huber-bounds-1", model="M0", fold_id="largest_N_act",
+                objective="huber", delta=.1999097, chunk_size=81, membership=membership,
+                parent_results={"scale_m0_ols": parent, "bound_repeat": previous}, bounds=expanded_bounds, bound_version=1,
+                selection_report=candidate, blas_threads=1, memory="1G", time_limit="00:05:00", concurrency=1)
+            repeat_path = write_manifest(repeat)
+            contact = {"name": "alpha_e1", "side": "lower", "value": .001, "distance": 0.0, "interval_width": 1.999}
+            self._write_reduced(repeat, selected={"objective": 1.0, "coordinates": [.001, .25, 0.0, 0.0], "boundary_contacts": [contact]})
+            self.assertEqual(audit_grid(repeat_path)["status"], "needs_bound_repeat")
+
+    def test_candidate_report_has_primary_rmse_r2_and_separate_secondary_diagnostics(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary); fit_rows, holdouts, receipt, profile = self._fixture(root)
+            results = {}
+            for model in ("M0", "M1", "M2"):
+                results[model] = {}
+                for fold in ("largest_N_act", "E32", "K200_common_languages"):
+                    membership = bind_membership(holdouts, kind="primary", membership_id=fold)
+                    results[model][fold] = self._report_result(root=root, name=f"{model}-{fold}", model=model,
+                        fold_id=fold, membership=membership, content=receipt["content"])
+            with self.assertRaisesRegex(ReportError, "exactly 10,000"):
+                build_candidate_report(input_receipt_path=Path(receipt["path"]), holdouts_path=holdouts,
+                    results=results, bootstrap_replicates=20)
+            report = build_candidate_report(input_receipt_path=Path(receipt["path"]), holdouts_path=holdouts, results=results)
+            self.assertEqual(report["selection"]["bootstrap_replicates"], 10_000)
+            self.assertIn("trajectory_balanced_rmse", report["primary_metrics"]["M0"]["largest_N_act"])
+            self.assertIn("trajectory_balanced_r2", report["primary_metrics"]["M0"]["largest_N_act"])
+            self.assertEqual(report["secondary_diagnostics"]["status"], "publish_as_separate_post_selection_artifact")
+            candidate_path = root / "candidate-selection.json"; write_json_once(candidate_path, report)
+            selected_model = report["selection"]["selected_model"]
+            selected_results = {}
+            for name, kind, identifier in (("random", "random", "random_13_of_64"), ("terminal", "terminal", None)):
+                membership = bind_membership(holdouts, kind=kind, membership_id=identifier)
+                selected_results[name] = self._report_result(root=root, name=f"secondary-{name}", model=selected_model,
+                    fold_id=name, membership=membership, content=receipt["content"], selection_report=candidate_path)
+            lowest_membership = bind_membership(holdouts, kind="lowest", membership_id="lowest_terminal_macro_loss_30")
+            lowest_results = {model: self._report_result(root=root, name=f"secondary-lowest-{model}", model=model,
+                fold_id="lowest", membership=lowest_membership, content=receipt["content"], selection_report=candidate_path)
+                for model in ("M0", "M1", "M2")}
+            secondary = build_secondary_diagnostics_report(candidate_report_path=candidate_path,
+                input_receipt_path=Path(receipt["path"]), holdouts_path=holdouts,
+                selected_results=selected_results, lowest_results=lowest_results)
+            self.assertEqual(set(secondary["lowest_loss_all_candidates"]), {"M0", "M1", "M2"})
+            self.assertIn("training_plus_extrapolation_rmse", secondary["lowest_loss_all_candidates"]["M2"])
+            secondary_path = write_secondary_diagnostics_report(root, secondary)
+            self.assertNotEqual(candidate_path, secondary_path)
+            incomplete = {key: value for key, value in results.items() if key != "M2"}
+            with self.assertRaisesRegex(ReportError, "incomplete"):
+                build_candidate_report(input_receipt_path=Path(receipt["path"]), holdouts_path=holdouts,
+                    results=incomplete)
+            changed = pd.read_parquet(fit_rows)
+            changed.loc[0, "adjusted_loss"] = changed.loc[0, "adjusted_loss"] + .1
+            changed.to_parquet(fit_rows, index=False)
+            with self.assertRaisesRegex(ReportError, "snapshot file hash changed"):
+                build_candidate_report(input_receipt_path=Path(receipt["path"]), holdouts_path=holdouts, results=results)
+            with self.assertRaisesRegex(CampaignError, "manifest is no longer valid"):
+                scientific_result(results["M0"]["largest_N_act"])
+            forged = read_json(Path(receipt["path"])); forged["fit_rows_file_sha256"] = sha256_file(fit_rows)
+            forged_path = root / "forged_input_receipt.json"; write_json_once(forged_path, forged)
+            with self.assertRaisesRegex(ReportError, "canonical content hash changed"):
+                build_candidate_report(input_receipt_path=forged_path, holdouts_path=holdouts, results=results)
+
+    def test_d16_report_summarizes_the_frozen_hundred_subsets(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary); fit_rows, holdouts, receipt, profile = self._fixture(root)
+            all_data = self._report_result(root=root, name="all", model="M0", fold_id="all_data",
+                membership=bind_membership(holdouts, kind="all"), content=receipt["content"])
+            trajectories = [f"t{index:02d}" for index in range(64)]
+            resampling = root / "resampling.json"; write_json_once(resampling,
+                build_resampling_manifest(trajectories, input_sha256=receipt["content"]).to_dict())
+            replicas = {index: self._report_result(root=root, name=f"d16-{index}", model="M0", fold_id="d16",
+                replicate_id=index, membership=bind_membership(resampling, kind="d16", membership_id=index), content=receipt["content"])
+                for index in range(100)}
+            contact = {"name": "alpha_e1", "side": "lower", "value": .01,
+                "distance": 0.0, "interval_width": 1.99}
+            membership0 = bind_membership(resampling, kind="d16", membership_id=0)
+            previous = self._report_result(root=root, name="d16-0-bound", model="M0", fold_id="d16",
+                replicate_id=0, membership=membership0, content=receipt["content"], boundary_contacts=[contact])
+            replicas[0] = self._report_result(root=root, name="d16-0-expanded", model="M0", fold_id="d16",
+                replicate_id=0, membership=membership0, content=receipt["content"], bound_repeat=previous, bound_version=1)
+            points = {"stage2": {"N_act": 1.0e8, "E": 1, "K": 1, "D_t_by_language": {"eng": 1.0e8}}}
+            report = build_d16_report(full_result=all_data, resampling_path=resampling,
+                replicate_results=replicas, prediction_points=points)
+            self.assertEqual(report["convergence_failures"], [])
+            self.assertEqual(report["shared_parameter_estimates"]["alpha_0"]["p10"], .25)
+            self.assertEqual(report["boundary_activation_replicates"], [0])
+            self.assertEqual(report["boundary_frequency"], .01)
+            self.assertEqual(report["derived_prediction_estimates"]["stage2"]["macro_adjusted_loss"]["p10"],
+                report["derived_prediction_estimates"]["stage2"]["macro_adjusted_loss"]["full_data"])
+            other_resampling = root / "other-resampling.json"; write_json_once(other_resampling,
+                build_resampling_manifest(trajectories, input_sha256=receipt["content"], seed=20260806).to_dict())
+            with self.assertRaisesRegex(ReportError, "frozen D16"):
+                build_d16_report(full_result=all_data, resampling_path=other_resampling,
+                    replicate_results=replicas, prediction_points=points)
+
+    def test_failed_d16_refit_is_reported_and_finalization_is_blocked(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary); fit_rows, holdouts, receipt, profile = self._fixture(root)
+            candidate = self._candidate_report(root, input_sha256=receipt["content"])
+            all_data = self._report_result(root=root, name="all", model="M0", fold_id="all_data",
+                membership=bind_membership(holdouts, kind="all"), content=receipt["content"], selection_report=candidate)
+            trajectories = [f"t{index:02d}" for index in range(64)]
+            resampling = root / "resampling.json"; write_json_once(resampling,
+                build_resampling_manifest(trajectories, input_sha256=receipt["content"]).to_dict())
+            replicas = {index: self._report_result(root=root, name=f"d16-{index}", model="M0", fold_id="d16",
+                replicate_id=index, membership=bind_membership(resampling, kind="d16", membership_id=index),
+                content=receipt["content"], selection_report=candidate)
+                for index in range(100)}
+            failed_raw = read_json(replicas[0]); failed_unsigned = dict(failed_raw); failed_unsigned.pop("result_sha256")
+            failed_unsigned["selected"] = None
+            failed_unsigned["status"] = "failed"; failed = {**failed_unsigned, "result_sha256": canonical_json_sha256(failed_unsigned)}
+            failed_path = root / "results" / "d16-failed.json"; write_json_once(failed_path, failed); replicas[0] = failed_path
+            points = {"stage2": {"N_act": 1.0e8, "E": 1, "K": 1, "D_t_by_language": {"eng": 1.0e8}}}
+            d16 = build_d16_report(full_result=all_data, resampling_path=resampling,
+                replicate_results=replicas, prediction_points=points)
+            self.assertEqual(d16["convergence_failures"], [0])
+            d16_path = root / "d16.json"; write_json_once(d16_path, d16)
+            with self.assertRaisesRegex(ReportError, "complete D16"):
+                build_final_report(candidate_report_path=candidate, all_data_result=all_data, d16_report_path=d16_path)
+            complete_d16 = dict(d16); complete_d16["convergence_failures"] = []
+            complete_d16.pop("report_sha256"); complete_d16["report_sha256"] = canonical_json_sha256(complete_d16)
+            complete_path = root / "d16-complete.json"; write_json_once(complete_path, complete_d16)
+            with self.assertRaisesRegex(ReportError, "D17 is executable|D17"):
+                build_final_report(candidate_report_path=candidate, all_data_result=all_data, d16_report_path=complete_path)
+            other_candidate = self._candidate_report(root / "other", input_sha256=receipt["content"])
+            with self.assertRaisesRegex(ReportError, "all-data result"):
+                build_final_report(candidate_report_path=other_candidate, all_data_result=all_data, d16_report_path=complete_path)
+            blocked = {"schema_version": "stage1_fit_final_report/v1", "d16_status": "complete", "d17_status": "blocked"}
+            blocked = {**blocked, "report_sha256": canonical_json_sha256(blocked)}
+            with self.assertRaisesRegex(ReportError, "requires complete"):
+                write_final_report(root, blocked)
+
+    def test_prepare_data_writes_frozen_d16_resampling_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            prepared = SimpleNamespace(rows=tuple(_rows()), content_sha256="c" * 64,
+                trajectory_count=4, readout_count=12)
+            args = SimpleNamespace(release_root=root, archive_manifest=root / "archive.json", output_root=root, dry_run=False)
+            holdout = SimpleNamespace(to_dict=lambda: {"kind": "holdouts"})
+            resampling = SimpleNamespace(to_dict=lambda: {"kind": "resampling"})
+            with patch("multilingual_megatron.experiments.thesis.stage1_fit.cli.prepare_fit_data",
+                    return_value=(prepared, object())), \
+                 patch("multilingual_megatron.experiments.thesis.stage1_fit.cli.build_holdout_manifest", return_value=holdout), \
+                 patch("multilingual_megatron.experiments.thesis.stage1_fit.cli.build_resampling_manifest", return_value=resampling):
+                result = _prepare(args)
+            self.assertTrue(result["written"])
+            self.assertEqual(read_json(root / "input" / "holdouts.json")["kind"], "holdouts")
+            self.assertEqual(read_json(root / "input" / "resampling.json")["kind"], "resampling")
+
+    def test_notebook_import_cell_matches_shipped_fit_module(self) -> None:
+        notebook = Path(__file__).resolve().parents[1] / "result_analysis" / "stage1_scaling_law_step_by_step.ipynb"
+        source = "\n".join("".join(cell.get("source", [])) for cell in json.loads(notebook.read_text())["cells"]
+            if cell.get("cell_type") == "code")
+        self.assertNotIn("stage1_fit.models", source)
+        self.assertNotIn("stage1_fit.objective", source)
+        self.assertNotIn("stage1_fit.optimizer", source)
+        compile(source, str(notebook), "exec")
+
+
+if __name__ == "__main__":
+    unittest.main()

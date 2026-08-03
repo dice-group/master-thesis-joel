@@ -17,6 +17,9 @@ This repo combines:
 - Megatron Bridge as the training engine
 - maintained smoke profiles for local and Slurm/H100 validation
 
+For a fresh clone, follow the concise
+[new-machine onboarding guide](docs/onboarding.md).
+
 ## Layout
 
 ```text
