@@ -138,6 +138,19 @@ Megatron GPT `bin/idx` prefixes, and launches a tiny
 - Legacy LLaMA-Factory adapter-training profiles and checks are intentionally
   removed from the orchestration layer.
 
+## Agent Environment and Paper Sources
+
+- Run repository Python, tests, and analysis through
+  `conda run -n bridge-train ...`; use another environment only when a task or
+  cluster profile explicitly requires it.
+- Complete, local arXiv TeX projects live in the ignored directory
+  `external/research/master_thesis/.reference-paper-sources/`. Reuse these
+  sources before parsing PDFs or downloading another copy, and never stage
+  their contents.
+- The core catalog is ATLAS (`2510.22037`), Joint MoE (`2502.05172`),
+  Chinchilla (`2203.15556`), He et al. (`2410.12883`), and Fine-Grained MoE
+  (`2402.07871`). The local `README.md` records exact paths and provenance.
+
 ## Shared Research Vault
 
 Use the cross-project research vault for durable notes that should survive

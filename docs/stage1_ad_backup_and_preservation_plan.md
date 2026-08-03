@@ -28,6 +28,25 @@ policy is therefore:
 - verify content hashes and perform restore tests before deleting a source;
 - retain the archive beyond the end of the compute project.
 
+## Active deletion guard
+
+As of 2026-07-31, all eight study-relevant run roots in the checkpoint
+registry carry an active `control/checkpoint_preservation.json` lock. Together
+those roots contained 926 catalogued checkpoint iterations at the registry
+snapshot, including current A/B-v2, all C and D production/recovery state, the
+historical A/B pilot, and D/K200 long-horizon attempts.
+
+The Stage-1 workflow executor checks this lock before it verifies prune
+evidence, scans checkpoint directories, or calls filesystem deletion. A
+present but malformed lock also fails closed. Newly generated C/D manifests
+use receipt-only `checkpoint_preserve` barriers and contain no
+`checkpoint_prune` action. D storage preflight therefore accounts for
+preserving both waves rather than assuming that the first wave is deleted.
+
+Existing sealed launch manifests and checkpoint payloads were not modified.
+This guard prevents workflow-driven pruning; it does not replace an independent
+backup and cannot prevent manual filesystem removal or scratch-system loss.
+
 ## Observed capacity
 
 The live NFS quota view for PC2DATA reported:
