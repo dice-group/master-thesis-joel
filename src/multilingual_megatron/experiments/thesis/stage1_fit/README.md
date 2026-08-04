@@ -11,8 +11,8 @@ admissibility constraints.
 - `data.py`: immutable rows, exact realized `D_t`, source validation, hashes.
 - `fit.py`: M0/M1/M2, trajectory weights, adaptive Huber, variable projection,
   Cartesian starts, bounds, basin audit, and projected/direct equivalence.
-- `selection.py`: whole-trajectory folds, metrics, paired one-SE selection, and
-  the frozen D16 100-by-51 membership definition.
+- `selection.py`: whole-trajectory folds, shared-union paired one-SE bootstrap,
+  and the frozen D16 100-by-51 membership definition.
 - `execution.py`: one homogeneous immutable manifest, atomic chunks, resume,
   strict reduction, serial execution, and ordinary CPU Slurm arrays.
 - `campaign.py`: the exact three-fold M0-OLS → M0-Huber → M1 → M2 planner and
@@ -49,11 +49,14 @@ evidence that a definitive fit ran.
 The selected all-data refit is planned with `plan-all-data`; post-selection
 secondary diagnostics use `plan-secondary` and are written to the separate
 `secondary_diagnostics.json` report. The lowest-loss diagnostic always fits the
-complete M0/M1/M2 chain. The 100 frozen D16 subsets use
-`plan-d16`. Each requires the sealed candidate report, so a caller cannot choose
-a model ad hoc. The D16 report index must name that exact `resampling.json`; every
-replicate is checked against its complete frozen membership binding. A final or
-D16 report refuses review-only, un-audited results.
+complete M0/M1/M2 chain. The 100 frozen D16 subsets use `plan-d16` after the
+completed index contains the audited all-data M0-OLS and selected-law results.
+Each subset recomputes the M0 scale and refits only the selected law from the
+all-data basin. The frozen start tiers are 32, 128, 512, then the model's full
+grid (with oversized tiers omitted); `audit` emits the next immutable tier only
+after a failed convergence, basin, or projected/direct check. The D16 report
+records escalations and refuses review-only, un-audited, unanchored, or
+membership-mismatched results.
 No finalization receipt can be issued while D17 remains blocked by its missing
 literal Joint-MoE fitting contract; a sealed, complete D16 campaign is also a
 precondition for any future finalization.

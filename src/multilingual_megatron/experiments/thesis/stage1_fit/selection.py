@@ -66,6 +66,8 @@ class PairedOneSESelection:
     fold_order: tuple[str, ...]
     bootstrap_replicates: int
     seed: int
+    bootstrap_sampling: str
+    bootstrap_population_trajectories: int
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -242,7 +244,14 @@ def _validate_candidate_errors(candidate_fold_trajectory_mse: Mapping[str, Mappi
     return (candidates, folds)
 
 def select_model_paired_one_standard_error(candidate_fold_trajectory_mse: Mapping[str, Mapping[str, Mapping[str, float]]], *, model_order: Sequence[str]=MODEL_ORDER, fold_order: Sequence[str] | None=None, replicates: int=PAIRED_BOOTSTRAP_REPLICATES, seed: int=PAIRED_BOOTSTRAP_SEED) -> PairedOneSESelection:
-    """Apply D15's equal-fold, paired whole-trajectory one-SE rule."""
+    """Apply D15's equal-fold, paired whole-trajectory one-SE rule.
+
+    The primary folds overlap.  Each bootstrap draw therefore assigns one
+    multiplicity to every trajectory in the union of their test sets and reuses
+    that multiplicity wherever the trajectory occurs.  Drawing each fold
+    independently would incorrectly treat overlapping observations as
+    independent.
+    """
     import numpy as np
     if replicates < 2:
         raise Stage1FitSelectionError('paired bootstrap needs at least two replicates')
@@ -255,14 +264,26 @@ def select_model_paired_one_standard_error(candidate_fold_trajectory_mse: Mappin
     generator = np.random.Generator(np.random.PCG64(seed))
     bootstrapped = {candidate: np.empty(replicates, dtype=np.float64) for candidate in candidates}
     ordered_ids = {fold: tuple(sorted(candidate_fold_trajectory_mse[candidates[0]][fold])) for fold in folds}
+    population = tuple(sorted({trajectory_id for identifiers in ordered_ids.values() for trajectory_id in identifiers}))
+    population_index = {trajectory_id: index for index, trajectory_id in enumerate(population)}
     for replicate in range(replicates):
+        # A vanishingly rare draw can assign zero mass to one entire fold.  Such
+        # a draw has no fold RMSE, so deterministically redraw the whole union.
+        for _ in range(10_000):
+            sampled_indices = generator.integers(0, len(population), size=len(population))
+            multiplicities = np.bincount(sampled_indices, minlength=len(population))
+            fold_masses = {fold: int(sum(multiplicities[population_index[name]] for name in ordered_ids[fold]))
+                for fold in folds}
+            if all(value > 0 for value in fold_masses.values()):
+                break
+        else:
+            raise Stage1FitSelectionError('could not draw a non-empty shared trajectory bootstrap for every fold')
         aggregate = {candidate: 0.0 for candidate in candidates}
         for fold in folds:
             identifiers = ordered_ids[fold]
-            sampled_indices = generator.integers(0, len(identifiers), size=len(identifiers))
             for candidate in candidates:
                 values = candidate_fold_trajectory_mse[candidate][fold]
-                sampled_mse = sum((float(values[identifiers[int(index)]]) for index in sampled_indices)) / len(identifiers)
+                sampled_mse = sum(float(values[name]) * multiplicities[population_index[name]] for name in identifiers) / fold_masses[fold]
                 aggregate[candidate] += math.sqrt(sampled_mse) / len(folds)
         for candidate in candidates:
             bootstrapped[candidate][replicate] = aggregate[candidate]
@@ -280,7 +301,7 @@ def select_model_paired_one_standard_error(candidate_fold_trajectory_mse: Mappin
     eligible = tuple((candidate for candidate in candidates if observed[candidate] <= thresholds[candidate]))
     if not eligible:
         raise Stage1FitSelectionError('one-SE rule produced no eligible model')
-    return PairedOneSESelection(selected_model=eligible[0], observed_best_model=observed_best, observed_aggregate_rmse=observed, paired_standard_error_vs_best=standard_errors, eligibility_threshold=thresholds, eligible_models=eligible, bootstrap_difference_percentiles_10_90=percentiles, fold_order=folds, bootstrap_replicates=replicates, seed=seed)
+    return PairedOneSESelection(selected_model=eligible[0], observed_best_model=observed_best, observed_aggregate_rmse=observed, paired_standard_error_vs_best=standard_errors, eligibility_threshold=thresholds, eligible_models=eligible, bootstrap_difference_percentiles_10_90=percentiles, fold_order=folds, bootstrap_replicates=replicates, seed=seed, bootstrap_sampling='one multinomial draw over the union of held-out trajectories; shared multiplicities across overlapping folds', bootstrap_population_trajectories=len(population))
 class Stage1FitUncertaintyError(Stage1FitContractError):
     """Raised when the frozen D16 membership contract is incomplete."""
 

@@ -16,8 +16,8 @@
 | D12 | `fit.py`; `campaign.py` signed bound-repeat gate | boundary/nonidentification audit tests | implemented |
 | D13 | `fit.py`; `campaign.py` positive-decay bound-repeat gate | boundary/nonidentification audit tests | implemented |
 | D14 | `fit.py` strict floor and positive A/B bounds | inner-solver tests | implemented |
-| D15 | `selection.py`; `campaign.py`; `report.py` | folds, exact 10k selection, and separate all-candidate lowest-loss report tests | implemented |
-| D16 | `selection.py`; `campaign.py`; `report.py` | exact resampling-manifest binding, 100-by-51 membership, repeat-boundary and derived-prediction report tests | implemented; execution deferred until candidate selection |
+| D15 | `selection.py`; `campaign.py`; `report.py` | folds, shared-union 10k bootstrap, and separate all-candidate lowest-loss report tests | implemented |
+| D16 | `fit.py`; `selection.py`; `campaign.py`; `report.py` | exact resampling/all-data binding, deterministic nested 32/128/512/full tiers, escalation, repeat-boundary, and derived-prediction tests | implemented; execution deferred until candidate selection and all-data refit |
 | D17 | no executable model; `report.py` blocks finalization | finalization-gate test | blocked pending literal Joint-MoE fitting contract |
 
 The executor has no lifecycle graph or distributed framework: one immutable

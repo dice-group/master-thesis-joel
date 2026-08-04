@@ -18,9 +18,10 @@ import numpy as np
 
 from .data import CONTRACT_VERSION, canonical_json_bytes, canonical_json_sha256, sha256_file
 from .fit import (
+    D16_ADAPTIVE_PROTOCOL,
     OUTER_FTOL, OUTER_GTOL, OUTER_MAX_ITERATIONS, START_GRID_ORDERING_VERSION,
     OuterBound, ProjectedProblem, SharedParameters, adaptive_huber_scale,
-    StartPoint, direct_joint_check, initial_bounds, predict, run_projected_start,
+    StartPoint, d16_adaptive_tiers, direct_joint_check, initial_bounds, predict, run_projected_start,
     start_at, start_count, trajectory_weights,
 )
 
@@ -159,10 +160,24 @@ def build_manifest(*, output_root: Path, fit_rows_path: Path, fit_rows_content_s
         raise ExecutionError("explicit start list is empty")
     if mode == "grid" and total != start_count(model) and not review_only:
         raise ExecutionError("definitive grids must use every registered start")
-    if mode == "explicit" and not review_only and action not in {"warm", "basin", "local", "direct"}:
+    if mode == "explicit" and not review_only and action not in {"warm", "basin", "local", "direct", "d16_adaptive"}:
         raise ExecutionError("definitive explicit starts are reserved for derived numerical checks")
     if membership is None and not review_only:
         raise ExecutionError("definitive manifests require frozen membership")
+    membership_kind = "" if membership is None else str(membership.get("kind", ""))
+    is_d16 = membership_kind.startswith("d16:")
+    if not review_only and is_d16:
+        tiers = d16_adaptive_tiers(model)
+        if action == "d16_adaptive" and (mode != "explicit" or total not in tiers[:-1]):
+            raise ExecutionError("D16 adaptive manifest has an unregistered start tier")
+        if action == "d16_full_grid" and (mode != "grid" or total != tiers[-1]):
+            raise ExecutionError("D16 full fallback must use the complete registered grid")
+        if action in {"warm", "basin", "local", "direct"} and mode != "explicit":
+            raise ExecutionError("derived D16 numerical checks require explicit starts")
+        if action not in {"d16_adaptive", "d16_full_grid", "warm", "basin", "local", "direct"}:
+            raise ExecutionError("definitive D16 refits must use the adaptive protocol")
+    if not is_d16 and action in {"d16_adaptive", "d16_full_grid"}:
+        raise ExecutionError("D16 actions require a frozen D16 membership")
     active = tuple(initial_bounds(model) if bounds is None else bounds)
     tasks = [{"task_index": i, "task_id": f"task-{i:06d}", "start_begin": begin,
               "start_end": min(begin + chunk_size, total)}
@@ -170,6 +185,13 @@ def build_manifest(*, output_root: Path, fit_rows_path: Path, fit_rows_content_s
     all_parents = dict(parent_results or {})
     if parent_result is not None:
         all_parents.setdefault("parent", parent_result)
+    if is_d16 and not review_only:
+        if "full_data" not in all_parents:
+            raise ExecutionError("D16 refit lacks its selected all-data anchor")
+        if action == "d16_full_grid" and "adaptive_parent" not in all_parents:
+            raise ExecutionError("D16 full-grid fallback lacks its adaptive parent")
+        if action in {"warm", "basin", "local", "direct"} and "grid" not in all_parents:
+            raise ExecutionError("derived D16 check lacks its fitted-result parent")
     parents = []
     for kind, path in sorted(all_parents.items()):
         payload = read_json(Path(path))
@@ -196,6 +218,7 @@ def build_manifest(*, output_root: Path, fit_rows_path: Path, fit_rows_content_s
                             "kind": item.kind, "expansions": item.expansions} for item in active],
                 "grid_version": START_GRID_ORDERING_VERSION, "start_count": total,
                 "start_mode": mode, "explicit_starts": starts, "action": action,
+                "d16_adaptive_protocol": D16_ADAPTIVE_PROTOCOL if is_d16 and not review_only else None,
                 "outer_ftol": OUTER_FTOL, "outer_gtol": OUTER_GTOL,
                 "outer_max_iterations": OUTER_MAX_ITERATIONS},
         "execution": {"output_root": str(output_root.resolve()), "chunk_size": chunk_size,
@@ -239,6 +262,27 @@ def validate_manifest(manifest: Mapping[str, Any], *, verify_files: bool = True)
             names.add(item["start_id"])
     else:
         raise ExecutionError("unknown start mode")
+    membership_kind = str(manifest.get("membership", {}).get("kind", "")) if isinstance(manifest.get("membership"), Mapping) else ""
+    is_d16 = membership_kind.startswith("d16:")
+    if not manifest.get("review_only") and is_d16:
+        tiers = d16_adaptive_tiers(fit["model"])
+        if fit.get("d16_adaptive_protocol") != D16_ADAPTIVE_PROTOCOL:
+            raise ExecutionError("D16 adaptive protocol changed")
+        if fit.get("action") == "d16_adaptive" and (mode != "explicit" or fit["start_count"] not in tiers[:-1]):
+            raise ExecutionError("D16 adaptive tier changed")
+        if fit.get("action") == "d16_full_grid" and (mode != "grid" or fit["start_count"] != tiers[-1]):
+            raise ExecutionError("D16 full-grid fallback changed")
+        if fit.get("action") in {"warm", "basin", "local", "direct"} and mode != "explicit":
+            raise ExecutionError("derived D16 numerical-check mode changed")
+        if fit.get("action") not in {"d16_adaptive", "d16_full_grid", "warm", "basin", "local", "direct"}:
+            raise ExecutionError("definitive D16 action changed")
+        parent_kinds = {item.get("kind") for item in manifest.get("parents", []) if isinstance(item, Mapping)}
+        if "full_data" not in parent_kinds or (fit.get("action") == "d16_full_grid" and "adaptive_parent" not in parent_kinds):
+            raise ExecutionError("D16 adaptive lineage is incomplete")
+        if fit.get("action") in {"warm", "basin", "local", "direct"} and "grid" not in parent_kinds:
+            raise ExecutionError("derived D16 lineage is incomplete")
+    elif fit.get("d16_adaptive_protocol") is not None or fit.get("action") in {"d16_adaptive", "d16_full_grid"}:
+        raise ExecutionError("non-D16 manifest carries a D16 protocol")
     expected = 0
     for index, task in enumerate(tasks):
         if task != {"task_index": index, "task_id": f"task-{index:06d}", "start_begin": expected,

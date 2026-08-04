@@ -57,6 +57,34 @@ class Stage1FitSelectionTest(unittest.TestCase):
         self.assertNotIn('M2', first.eligible_models)
         self.assertEqual(first.bootstrap_replicates, 10000)
 
+    def test_overlapping_folds_reuse_one_union_bootstrap_multiplicity(self) -> None:
+        import math
+        import numpy as np
+        errors = {
+            'M0': {'f1': {'a': .1, 'b': .4, 'c': .9}, 'f2': {'b': .4, 'c': .9, 'd': 1.6}},
+            'M1': {'f1': {'a': .2, 'b': .3, 'c': .8}, 'f2': {'b': .3, 'c': .8, 'd': 1.4}},
+        }
+        replicates = 50; seed = 123
+        actual = select_model_paired_one_standard_error(errors, replicates=replicates, seed=seed)
+        generator = np.random.Generator(np.random.PCG64(seed)); population = ('a', 'b', 'c', 'd')
+        folds = {'f1': ('a', 'b', 'c'), 'f2': ('b', 'c', 'd')}; index = {name: i for i, name in enumerate(population)}
+        values = {model: [] for model in errors}
+        for _ in range(replicates):
+            while True:
+                counts = np.bincount(generator.integers(0, 4, size=4), minlength=4)
+                masses = {fold: sum(counts[index[name]] for name in names) for fold, names in folds.items()}
+                if all(masses.values()): break
+            for model in errors:
+                score = sum(math.sqrt(sum(errors[model][fold][name] * counts[index[name]] for name in names) / masses[fold])
+                    for fold, names in folds.items()) / 2.0
+                values[model].append(score)
+        best = actual.observed_best_model
+        for model in errors:
+            expected = float(np.std(np.asarray(values[model]) - np.asarray(values[best]), ddof=1))
+            self.assertAlmostEqual(actual.paired_standard_error_vs_best[model], expected)
+        self.assertEqual(actual.bootstrap_population_trajectories, 4)
+        self.assertIn('shared multiplicities', actual.bootstrap_sampling)
+
     def test_canonical_pcg64_membership_hashes(self) -> None:
         trajectories = sorted((f'{ladder}:E{experts}:K{languages}' for ladder in 'ABCD' for experts in (1, 4, 16, 32) for languages in (1, 12, 50, 200)))
         uncertainty = generate_uncertainty_subsets(trajectories)

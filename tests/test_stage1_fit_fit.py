@@ -11,7 +11,7 @@ if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 from multilingual_megatron.experiments.thesis.stage1_fit.fit import endpoints_from_line, line_from_endpoints, outer_from_shared, predict, predictor_terms, predictor_terms_and_jacobian, shared_from_outer
 from multilingual_megatron.experiments.thesis.stage1_fit.fit import adaptive_huber_scale, huber_loss, huber_score, trajectory_weights, weighted_mad, weighted_mad_scale, weighted_median, weighted_objective_and_gradient
-from multilingual_megatron.experiments.thesis.stage1_fit.fit import DIRECT_PENALTY_OBJECTIVE, BoundaryContact, LanguageProblem, OuterBound, ProjectedOptimizationError, ProjectedProblem, ProjectedStartResult, _direct_objective_gradient, best_basin, boundary_contacts, deterministic_local_perturbations, direct_joint_check, equivalence_check, expand_contacted_bounds, floor_is_saturated, initial_bounds, iter_starts, nested_warm_start, run_projected_start, solve_language, solve_language_reference, start_at, start_count, weighted_objective
+from multilingual_megatron.experiments.thesis.stage1_fit.fit import DIRECT_PENALTY_OBJECTIVE, BoundaryContact, LanguageProblem, OuterBound, ProjectedOptimizationError, ProjectedProblem, ProjectedStartResult, _direct_objective_gradient, best_basin, boundary_contacts, d16_adaptive_starts, d16_adaptive_tiers, deterministic_local_perturbations, direct_joint_check, equivalence_check, expand_contacted_bounds, floor_is_saturated, initial_bounds, iter_starts, nested_warm_start, run_projected_start, solve_language, solve_language_reference, start_at, start_count, weighted_objective
 
 class Stage1FitModelsObjectiveTest(unittest.TestCase):
 
@@ -154,6 +154,19 @@ class Stage1FitOptimizerTest(unittest.TestCase):
         warm = nested_warm_start('M1', shared_from_outer('M0', TRUE_OUTER['M0']))
         self.assertEqual(warm.start_id, 'warm:M0')
         self.assertEqual(warm.start_index, 6561)
+
+    def test_d16_adaptive_starts_are_deterministic_nested_and_end_in_full_grid(self) -> None:
+        center = np.asarray([0.3, 0.4, 0.2, 0.16, -0.1, 0.06, 0.1, -0.02, -0.05, 0.03])
+        bounds = initial_bounds('M2')
+        starts32 = d16_adaptive_starts('M2', center, (), bounds, target=32)
+        starts128 = d16_adaptive_starts('M2', center, (), bounds, target=128)
+        self.assertEqual(d16_adaptive_tiers('M0'), (32, 81))
+        self.assertEqual(d16_adaptive_tiers('M2'), (32, 128, 512, 59049))
+        self.assertEqual(len(starts32), 32)
+        self.assertEqual([item.start_id for item in starts32], [item.start_id for item in starts128[:32]])
+        for first, second in zip(starts32, starts128):
+            np.testing.assert_array_equal(first.values, second.values)
+        np.testing.assert_array_equal(starts32[0].values, center)
 
     def test_inner_huber_matches_independent_reference_and_applies_huber_once(self) -> None:
         capacity = np.asarray([0.4, 0.7, 1.0, 1.5, 2.2, 3.0])

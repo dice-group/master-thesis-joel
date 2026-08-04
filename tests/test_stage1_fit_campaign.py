@@ -18,9 +18,9 @@ from multilingual_megatron.experiments.thesis.stage1_fit.execution import (
     ExecutionError, bind_membership, build_manifest, load_manifest, load_problem, result_path,
     read_json, run_serial, validate_manifest, write_json_once, write_manifest,
 )
-from multilingual_megatron.experiments.thesis.stage1_fit.fit import OuterBound, initial_bounds
+from multilingual_megatron.experiments.thesis.stage1_fit.fit import OuterBound, d16_adaptive_starts, initial_bounds
 from multilingual_megatron.experiments.thesis.stage1_fit.report import (ReportError, build_candidate_report,
-    build_d16_report, build_final_report, build_secondary_diagnostics_report, write_final_report,
+    _d16_adaptive_history, build_d16_report, build_final_report, build_secondary_diagnostics_report, write_final_report,
     write_secondary_diagnostics_report)
 from multilingual_megatron.experiments.thesis.stage1_fit.selection import build_holdout_manifest, build_resampling_manifest
 
@@ -60,17 +60,17 @@ class Stage1FitCampaignTest(unittest.TestCase):
         return path, receipt["receipt_sha256"]
 
     def _candidate_report(self, root: Path, model: str = "M0", input_sha256: str | None = None) -> Path:
-        unsigned = {"schema_version": "stage1_fit_candidate_report/v4", "selection": {"selected_model": model},
+        unsigned = {"schema_version": "stage1_fit_candidate_report/v5", "selection": {"selected_model": model},
             "input_sha256": input_sha256}
         report = {**unsigned, "report_sha256": canonical_json_sha256(unsigned)}
         path = root / "candidate.json"; write_json_once(path, report); return path
 
     def _fake_scientific_m0(self, *, root: Path, fit_rows: Path, receipt: dict[str, object], profile: dict[str, object],
-        membership: dict[str, object], fold_id: str) -> Path:
+        membership: dict[str, object], fold_id: str, selection_report: Path | None = None) -> Path:
         manifest = build_manifest(output_root=Path(str(profile["output_root"])), fit_rows_path=fit_rows,
             fit_rows_content_sha256=str(receipt["content"]), phase=f"{fold_id}-m0-ols", model="M0", fold_id=fold_id,
             objective="ols", chunk_size=7, membership=membership, blas_threads=1, memory="1G", time_limit="00:05:00",
-            concurrency=2)
+            concurrency=2, selection_report=selection_report)
         write_manifest(manifest)
         receipt_path, receipt_sha = self._completion_receipt(Path(str(profile["output_root"])), f"fake-{fold_id}", manifest["manifest_sha256"])
         unsigned = {"schema_version": "stage1_fit_reduced/v2", "manifest_sha256": manifest["manifest_sha256"],
@@ -78,7 +78,8 @@ class Stage1FitCampaignTest(unittest.TestCase):
             "receipt_path": str(receipt_path), "receipt_sha256": receipt_sha, "fit_rows_content_sha256": receipt["content"],
             "fit_identity": {"model": "M0", "fold_id": fold_id, "replicate_id": None, "objective": "ols", "bound_version": 0},
             "fit_bounds": manifest["fit"]["bounds"], "membership": membership, "review_only": False, "status": "reduced",
-            "selected": {"shared_parameters": {"alpha_0": .25, "alpha_1": 0.0, "beta_0": .25, "beta_1": 0.0,
+            "selected": {"objective": 1.0, "coordinates": [.25, .25, 0.0, 0.0],
+                "shared_parameters": {"alpha_0": .25, "alpha_1": 0.0, "beta_0": .25, "beta_1": 0.0,
                 "delta": 0.0, "omega": 0.0, "phi_0": 0.0, "phi_1": 0.0, "psi_0": 0.0, "psi_1": 0.0}},
             "attempts": [], "frozen_delta": None,
             "adaptive_huber_scale": {"location": 0.0, "weighted_mad": 0.1, "scale": 0.14826, "delta": 0.1999097, "use_ols": False},
@@ -91,7 +92,7 @@ class Stage1FitCampaignTest(unittest.TestCase):
             {**audit_unsigned, "audit_sha256": canonical_json_sha256(audit_unsigned)})
         return path
 
-    def _write_reduced(self, manifest: dict[str, object], *, selected: dict[str, object]) -> Path:
+    def _write_reduced(self, manifest: dict[str, object], *, selected: dict[str, object] | None) -> Path:
         root = Path(str(manifest["execution"]["output_root"])); receipt_path, receipt_sha = self._completion_receipt(root,
             f"fake-{manifest['manifest_sha256'][:20]}", manifest["manifest_sha256"])
         unsigned = {"schema_version": "stage1_fit_reduced/v2", "manifest_sha256": manifest["manifest_sha256"],
@@ -100,7 +101,8 @@ class Stage1FitCampaignTest(unittest.TestCase):
             "fit_rows_content_sha256": manifest["input"]["fit_rows_content_sha256"],
             "fit_identity": {key: manifest["fit"][key] for key in ("model", "fold_id", "replicate_id", "objective", "bound_version")},
             "fit_bounds": manifest["fit"]["bounds"], "membership": manifest["membership"], "review_only": False,
-            "status": "reduced", "selected": selected, "attempts": [], "frozen_delta": manifest["fit"]["delta"],
+            "status": "reduced" if selected is not None else "failed", "selected": selected,
+            "attempts": [], "frozen_delta": manifest["fit"]["delta"],
             "adaptive_huber_scale": None, "parents": manifest["parents"],
             "selection_report": manifest["selection_report"]}
         result = {**unsigned, "result_sha256": canonical_json_sha256(unsigned)}
@@ -109,20 +111,30 @@ class Stage1FitCampaignTest(unittest.TestCase):
     def _report_result(self, *, root: Path, name: str, model: str, fold_id: str, membership: dict[str, object], content: str,
         replicate_id: int | None = None, selection_report: Path | None = None,
         bound_repeat: Path | None = None, bound_version: int = 0,
-        boundary_contacts: list[dict[str, object]] | None = None) -> Path:
+        boundary_contacts: list[dict[str, object]] | None = None, full_data: Path | None = None) -> Path:
         shared = {"alpha_0": .25, "alpha_1": 0.0, "beta_0": .25, "beta_1": 0.0, "delta": 0.0, "omega": 0.0,
             "phi_0": 0.0, "phi_1": 0.0, "psi_0": 0.0, "psi_1": 0.0}
-        selected = {"objective": 1.0, "shared_parameters": shared, "language_coefficients": [
+        coordinates = {"M0": [.25, .25, 0.0, 0.0],
+            "M1": [.25, .25, .25, .25, 0.0, 0.0, 0.0, 0.0],
+            "M2": [.25, .25, .25, .25, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}[model]
+        selected = {"objective": 1.0, "coordinates": coordinates, "shared_parameters": shared, "language_coefficients": [
             {"language": "eng", "L_inf": 1.0, "A": .1, "B": .1, "floor_fraction": .5, "floor_saturated": False}],
             "boundary_contacts": list(boundary_contacts or [])}
         parent_unsigned = {"fixture": name}; parent = {**parent_unsigned, "result_sha256": canonical_json_sha256(parent_unsigned)}
         parent_path = root / "parents" / f"{name}.json"; write_json_once(parent_path, parent)
         parents = {"scale_m0_ols": parent_path}
         if bound_repeat is not None: parents["bound_repeat"] = bound_repeat
+        explicit_starts = None; action = "grid"
+        if replicate_id is not None:
+            if full_data is None: raise ValueError("D16 fixture requires its full-data anchor")
+            parents["full_data"] = full_data
+            explicit_starts = d16_adaptive_starts(model, coordinates, (), initial_bounds(model), target=32)
+            action = "d16_adaptive"
         manifest = build_manifest(output_root=root, fit_rows_path=root / "fit_rows.parquet",
             fit_rows_content_sha256=content, phase=name, model=model, fold_id=fold_id, objective="huber", delta=.2,
             chunk_size=59049, replicate_id=replicate_id, membership=membership, bound_version=bound_version,
             parent_results=parents, selection_report=selection_report,
+            explicit_starts=explicit_starts, action=action,
             blas_threads=1, memory="1G", time_limit="00:05:00", concurrency=1)
         manifest_path = write_manifest(manifest)
         receipt_path, receipt_sha = self._completion_receipt(root, f"fake-{name}", manifest["manifest_sha256"])
@@ -195,13 +207,23 @@ class Stage1FitCampaignTest(unittest.TestCase):
             first_subset = bind_membership(resampling, kind="d16", membership_id=0)
             second_subset = bind_membership(resampling, kind="d16", membership_id=1)
             self.assertNotEqual(first_subset["membership_sha256"], second_subset["membership_sha256"])
-            candidate = self._candidate_report(root)
+            candidate = self._candidate_report(root, input_sha256=receipt["content"])
+            all_membership = bind_membership(holdouts, kind="all")
+            full_ols = self._fake_scientific_m0(root=root, fit_rows=fit_rows, receipt=receipt, profile=profile,
+                membership=all_membership, fold_id="all_data", selection_report=candidate)
+            full_target = self._report_result(root=root, name="all-m0-huber", model="M0", fold_id="all_data",
+                membership=all_membership, content=receipt["content"], selection_report=candidate)
+            d16_completed = {"all_data/m0_ols": full_ols, "all_data/m0_huber": full_target}
             d16 = plan_d16_refits(candidate_report_path=candidate, input_receipt_path=Path(str(receipt["path"])),
-                resampling_path=resampling, profile=profile)
+                resampling_path=resampling, profile=profile, completed=d16_completed)
             self.assertEqual(len(d16), 100)
-            self.assertEqual(load_manifest(d16["d16:000/m0_ols"])["membership"]["membership_sha256"], first_subset["membership_sha256"])
+            first_d16 = load_manifest(d16["d16:000/m0_ols"])
+            self.assertEqual(first_d16["membership"]["membership_sha256"], first_subset["membership_sha256"])
             self.assertEqual(load_manifest(d16["d16:001/m0_ols"])["membership"]["membership_sha256"], second_subset["membership_sha256"])
-            self.assertEqual(load_manifest(d16["d16:000/m0_ols"])["selection_report"]["path"], str(candidate.resolve()))
+            self.assertEqual(first_d16["selection_report"]["path"], str(candidate.resolve()))
+            self.assertEqual(first_d16["fit"]["start_mode"], "explicit")
+            self.assertEqual(first_d16["fit"]["start_count"], 32)
+            self.assertEqual(first_d16["fit"]["action"], "d16_adaptive")
             with patch("multilingual_megatron.experiments.thesis.stage1_fit.campaign._plan_stage", return_value={}) as planner:
                 plan_secondary_diagnostic(diagnostic="lowest", candidate_report_path=candidate,
                     input_receipt_path=Path(str(receipt["path"])), holdouts_path=holdouts,
@@ -220,6 +242,39 @@ class Stage1FitCampaignTest(unittest.TestCase):
             with self.assertRaisesRegex(CampaignError, "different frozen membership|parent fold differs"):
                 plan_candidate_campaign(input_receipt_path=Path(str(receipt["path"])), holdouts_path=holdouts, profile=profile,
                     completed=completed)
+
+    def test_failed_d16_tier_escalates_to_the_registered_full_grid(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary); fit_rows, holdouts, receipt, profile = self._fixture(root)
+            candidate = self._candidate_report(root, model="M0", input_sha256=receipt["content"])
+            all_membership = bind_membership(holdouts, kind="all")
+            full_ols = self._fake_scientific_m0(root=root, fit_rows=fit_rows, receipt=receipt, profile=profile,
+                membership=all_membership, fold_id="all_data", selection_report=candidate)
+            full_target = self._report_result(root=root, name="all-m0-huber-escalation", model="M0",
+                fold_id="all_data", membership=all_membership, content=receipt["content"], selection_report=candidate)
+            trajectories = [f"t{index:02d}" for index in range(64)]
+            resampling = root / "resampling.json"; write_json_once(resampling,
+                build_resampling_manifest(trajectories, input_sha256=receipt["content"]).to_dict())
+            planned = plan_d16_refits(candidate_report_path=candidate,
+                input_receipt_path=Path(str(receipt["path"])), resampling_path=resampling, profile=profile,
+                completed={"all_data/m0_ols": full_ols, "all_data/m0_huber": full_target})
+            manifest_path = planned["d16:000/m0_ols"]; manifest = load_manifest(manifest_path)
+            self._write_reduced(manifest, selected=None)
+            audit = audit_grid(manifest_path)
+            self.assertEqual(audit["status"], "needs_escalation")
+            followup = load_manifest(Path(audit["followup_manifest"]))
+            self.assertEqual(followup["fit"]["start_count"], 81)
+            self.assertEqual(followup["fit"]["start_mode"], "grid")
+            self.assertEqual(followup["fit"]["action"], "d16_full_grid")
+            self.assertIn("adaptive_parent", {item["kind"] for item in followup["parents"]})
+            followup_result = self._write_reduced(followup, selected={"objective": 1.0,
+                "coordinates": [.25, .25, 0.0, 0.0], "boundary_contacts": []})
+            with patch("multilingual_megatron.experiments.thesis.stage1_fit.campaign._d16_numerical_checks",
+                    return_value=(True, [], None)):
+                self.assertEqual(audit_grid(Path(followup_result).parent.parent / "manifests" /
+                    f"{followup['phase']}-{followup['manifest_sha256'][:20]}.json")["status"], "complete")
+            history, _ = _d16_adaptive_history(read_json(followup_result))
+            self.assertEqual([item["start_count"] for item in history], [32, 81])
 
     def test_one_start_real_default_executor_smoke(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -369,15 +424,18 @@ class Stage1FitCampaignTest(unittest.TestCase):
             resampling = root / "resampling.json"; write_json_once(resampling,
                 build_resampling_manifest(trajectories, input_sha256=receipt["content"]).to_dict())
             replicas = {index: self._report_result(root=root, name=f"d16-{index}", model="M0", fold_id="d16",
-                replicate_id=index, membership=bind_membership(resampling, kind="d16", membership_id=index), content=receipt["content"])
+                replicate_id=index, membership=bind_membership(resampling, kind="d16", membership_id=index),
+                content=receipt["content"], full_data=all_data)
                 for index in range(100)}
             contact = {"name": "alpha_e1", "side": "lower", "value": .01,
                 "distance": 0.0, "interval_width": 1.99}
             membership0 = bind_membership(resampling, kind="d16", membership_id=0)
             previous = self._report_result(root=root, name="d16-0-bound", model="M0", fold_id="d16",
-                replicate_id=0, membership=membership0, content=receipt["content"], boundary_contacts=[contact])
+                replicate_id=0, membership=membership0, content=receipt["content"], boundary_contacts=[contact],
+                full_data=all_data)
             replicas[0] = self._report_result(root=root, name="d16-0-expanded", model="M0", fold_id="d16",
-                replicate_id=0, membership=membership0, content=receipt["content"], bound_repeat=previous, bound_version=1)
+                replicate_id=0, membership=membership0, content=receipt["content"], bound_repeat=previous,
+                bound_version=1, full_data=all_data)
             points = {"stage2": {"N_act": 1.0e8, "E": 1, "K": 1, "D_t_by_language": {"eng": 1.0e8}}}
             report = build_d16_report(full_result=all_data, resampling_path=resampling,
                 replicate_results=replicas, prediction_points=points)
@@ -385,6 +443,8 @@ class Stage1FitCampaignTest(unittest.TestCase):
             self.assertEqual(report["shared_parameter_estimates"]["alpha_0"]["p10"], .25)
             self.assertEqual(report["boundary_activation_replicates"], [0])
             self.assertEqual(report["boundary_frequency"], .01)
+            self.assertEqual(report["adaptive_protocol"]["final_tier_counts"], {"32": 100})
+            self.assertEqual(report["adaptive_protocol"]["escalated_replicates"], [])
             self.assertEqual(report["derived_prediction_estimates"]["stage2"]["macro_adjusted_loss"]["p10"],
                 report["derived_prediction_estimates"]["stage2"]["macro_adjusted_loss"]["full_data"])
             other_resampling = root / "other-resampling.json"; write_json_once(other_resampling,
@@ -404,12 +464,24 @@ class Stage1FitCampaignTest(unittest.TestCase):
                 build_resampling_manifest(trajectories, input_sha256=receipt["content"]).to_dict())
             replicas = {index: self._report_result(root=root, name=f"d16-{index}", model="M0", fold_id="d16",
                 replicate_id=index, membership=bind_membership(resampling, kind="d16", membership_id=index),
-                content=receipt["content"], selection_report=candidate)
+                content=receipt["content"], selection_report=candidate, full_data=all_data)
                 for index in range(100)}
-            failed_raw = read_json(replicas[0]); failed_unsigned = dict(failed_raw); failed_unsigned.pop("result_sha256")
-            failed_unsigned["selected"] = None
-            failed_unsigned["status"] = "failed"; failed = {**failed_unsigned, "result_sha256": canonical_json_sha256(failed_unsigned)}
-            failed_path = root / "results" / "d16-failed.json"; write_json_once(failed_path, failed); replicas[0] = failed_path
+            membership0 = bind_membership(resampling, kind="d16", membership_id=0)
+            exhausted = list(initial_bounds("M0")); exhausted[0] = OuterBound("alpha_e1", .01, 2.0, "positive", 3)
+            starts = d16_adaptive_starts("M0", [.25, .25, 0.0, 0.0], (), exhausted, target=32)
+            failed_manifest = build_manifest(output_root=root, fit_rows_path=fit_rows,
+                fit_rows_content_sha256=receipt["content"], phase="d16-terminal-failure", model="M0", fold_id="d16",
+                objective="ols", chunk_size=32, replicate_id=0, membership=membership0, bounds=exhausted,
+                parent_results={"full_data": all_data}, selection_report=candidate,
+                explicit_starts=starts, action="d16_adaptive", blas_threads=1, memory="1G",
+                time_limit="00:05:00", concurrency=1)
+            failed_manifest_path = write_manifest(failed_manifest)
+            contact = {"name": "alpha_e1", "side": "lower", "value": .01,
+                "distance": 0.0, "interval_width": 1.99}
+            failed_path = self._write_reduced(failed_manifest, selected={"objective": 1.0,
+                "coordinates": [.01, .25, 0.0, 0.0], "boundary_contacts": [contact]})
+            self.assertEqual(audit_grid(failed_manifest_path)["status"], "failed")
+            replicas[0] = failed_path
             points = {"stage2": {"N_act": 1.0e8, "E": 1, "K": 1, "D_t_by_language": {"eng": 1.0e8}}}
             d16 = build_d16_report(full_result=all_data, resampling_path=resampling,
                 replicate_results=replicas, prediction_points=points)

@@ -55,18 +55,27 @@ does not justify weakening the registered grids, tolerances, folds, or checks.
 
 ## D16 uncertainty estimates
 
-Each selected-model alternative includes its 100 M0 scale grids and complete
-nested robust chain:
+Each subset normally runs 32 warm-started M0-OLS fits for the adaptive scale and
+32 warm-started fits of only the already selected law. The measured all-data
+rates give the following no-escalation estimate:
 
-| Selected law | Exact starts | Array tasks | CPU-hours | Ideal wall at 64 | Output |
-|---|---:|---:|---:|---:|---:|
-| M0 | 16,200 | 200 | 45.8 | 0.72 h | 0.38 GB |
-| M1 | 672,400 | 10,800 | 5,224.7 | 81.6 h | 15.6 GB |
-| M2 | 6,577,400 | 189,900 | 93,884.9 | 1,466.9 h | 152.2 GB |
+| Selected law | Initial starts | Array tasks | CPU-hours | Ideal wall at 64 |
+|---|---:|---:|---:|---:|
+| M0 | 6,400 | 200 | 18.1 | 0.28 h |
+| M1 | 6,400 | 200 | 28.9 | 0.45 h |
+| M2 | 6,400 | 200 | 51.7 | 0.81 h |
 
-Allow roughly one to two times the ideal wall-clock values before queue time.
-The M2 case is operationally very large and must not be silently approximated;
-the selected candidate determines which one of these campaigns is applicable.
+These arithmetic totals exclude the three basin-confirmation reruns and one
+projected/direct check per successful tier, plus any bound repeat. They are
+planning lower bounds rather than runtime guarantees.
+
+An unresolved replicate escalates cumulatively through 128 and 512 starts and
+finally the complete grid, while a resolved replicate stops. If all 100
+replicates reached both full-grid fallbacks, the upper-bound start counts and
+measured CPU estimates would be 16,200/45.8 hours for M0,
+664,200/5,187.5 hours for M1, and 5,913,000/88,668.0 hours for M2. This is a
+fail-safe ceiling, not the planned workload. Report the observed tier counts;
+never hide escalation or replace a failed replicate.
 
 ## Output and interruption behavior
 

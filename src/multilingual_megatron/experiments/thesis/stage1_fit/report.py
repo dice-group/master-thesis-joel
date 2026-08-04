@@ -11,14 +11,14 @@ from .campaign import CampaignError, scientific_result
 from .data import (RESAMPLING_MANIFEST_SCHEMA_VERSION, UNCERTAINTY_REPLICATES,
     UNCERTAINTY_SUBSAMPLE_SEED, UNCERTAINTY_SUBSET_TRAJECTORIES, Stage1FitDataError,
     canonical_json_sha256, load_fit_rows_snapshot, sha256_file)
-from .execution import bind_membership, read_json, validate_manifest, write_json_once, write_text_once
-from .fit import SharedParameters, predict
+from .execution import ExecutionError, bind_membership, load_manifest, read_json, validate_manifest, write_json_once, write_text_once
+from .fit import SharedParameters, d16_adaptive_tiers, predict
 from .selection import (PAIRED_BOOTSTRAP_REPLICATES, select_model_paired_one_standard_error, trajectory_balanced_r2,
     trajectory_balanced_rmse, trajectory_mean_squared_errors)
 
-REPORT_SCHEMA = "stage1_fit_candidate_report/v4"
+REPORT_SCHEMA = "stage1_fit_candidate_report/v5"
 SECONDARY_REPORT_SCHEMA = "stage1_fit_secondary_diagnostics/v1"
-D16_REPORT_SCHEMA = "stage1_fit_d16_report/v3"
+D16_REPORT_SCHEMA = "stage1_fit_d16_report/v4"
 FINAL_REPORT_SCHEMA = "stage1_fit_final_report/v1"
 D17_BLOCK_REASON = ("the literal Joint-MoE fitting contract (parameterization, bounds, start grid/order, "
                     "and admissibility constraints) is not frozen")
@@ -242,6 +242,64 @@ def _bound_activated(result: Mapping[str, Any]) -> bool:
             raise ReportError("D16 bound-repeat chain contains a cycle")
         seen.add(key); current = previous
 
+def _d16_adaptive_history(result: Mapping[str, Any]) -> tuple[list[dict[str, Any]], Mapping[str, Any]]:
+    """Validate and summarize the immutable adaptive-parent chain."""
+    history: list[dict[str, Any]] = []; current = result; seen: set[str] = set()
+    final_manifest: Mapping[str, Any] | None = None
+    while True:
+        manifest_path = current.get("manifest_path")
+        if not isinstance(manifest_path, str):
+            raise ReportError("D16 result lacks its adaptive manifest")
+        try:
+            manifest = load_manifest(Path(manifest_path))
+        except ExecutionError as error:
+            raise ReportError(f"invalid D16 adaptive manifest: {error}") from error
+        if final_manifest is None:
+            final_manifest = manifest
+        action = manifest.get("fit", {}).get("action")
+        count = manifest.get("fit", {}).get("start_count")
+        if action not in {"d16_adaptive", "d16_full_grid"} or count not in d16_adaptive_tiers(str(manifest["fit"]["model"])):
+            raise ReportError("D16 result did not use a registered adaptive tier")
+        audit_path_value = Path(manifest["execution"]["output_root"]) / "audits" / f"{manifest['manifest_sha256'][:20]}.json"
+        audit_status = "missing"; reason = None
+        if audit_path_value.exists():
+            audit = read_json(audit_path_value); audit_unsigned = dict(audit); audit_digest = audit_unsigned.pop("audit_sha256", None)
+            if (audit_digest != canonical_json_sha256(audit_unsigned)
+                    or audit.get("manifest_sha256") != manifest["manifest_sha256"]
+                    or audit.get("result_sha256") != current.get("result_sha256")):
+                raise ReportError("D16 adaptive audit seal changed")
+            audit_status = str(audit.get("status")); reason = audit.get("reason")
+        history.append({"start_count": int(count), "mode": str(manifest["fit"]["start_mode"]),
+            "audit_status": audit_status, "reason": reason})
+        parents = [item for item in current.get("parents", [])
+            if isinstance(item, Mapping) and item.get("kind") == "adaptive_parent"]
+        if len(parents) > 1:
+            raise ReportError("D16 result has duplicate adaptive parents")
+        if not parents:
+            break
+        parent = parents[0]; path = Path(str(parent.get("path")))
+        if sha256_file(path) != parent.get("file_sha256"):
+            raise ReportError("D16 adaptive parent file changed")
+        previous = read_json(path); unsigned = dict(previous); digest = unsigned.pop("result_sha256", None)
+        if digest != canonical_json_sha256(unsigned) or digest != parent.get("result_sha256"):
+            raise ReportError("D16 adaptive parent seal changed")
+        if (previous.get("fit_rows_content_sha256") != current.get("fit_rows_content_sha256")
+                or previous.get("membership", {}).get("membership_sha256") != current.get("membership", {}).get("membership_sha256")
+                or previous.get("fit_identity", {}).get("model") != current.get("fit_identity", {}).get("model")
+                or previous.get("fit_identity", {}).get("replicate_id") != current.get("fit_identity", {}).get("replicate_id")):
+            raise ReportError("D16 adaptive chain changes fit identity")
+        if str(digest) in seen:
+            raise ReportError("D16 adaptive chain contains a cycle")
+        seen.add(str(digest)); current = previous
+    history.reverse()
+    tiers = d16_adaptive_tiers(str(final_manifest["fit"]["model"]))
+    counts = tuple(item["start_count"] for item in history)
+    if not counts or counts[0] != tiers[0] or counts != tiers[:len(counts)]:
+        raise ReportError("D16 adaptive tiers are not the frozen contiguous sequence")
+    if any(item["audit_status"] != "needs_escalation" for item in history[:-1]):
+        raise ReportError("D16 adaptive parent was not produced by a failed tier audit")
+    return history, final_manifest
+
 def _declared_prediction(selected: Mapping[str, Any], model: str, point: Mapping[str, Any]) -> dict[str, Any]:
     expected = {"N_act", "E", "K", "D_t_by_language"}
     if set(point) != expected:
@@ -302,6 +360,8 @@ def build_d16_report(*, full_result: Path, resampling_path: Path, replicate_resu
         for name, value in full_predictions.items()}
     values: dict[str, list[float]] = {name: [] for name in full["selected"]["shared_parameters"]}
     failures: list[int] = []; boundary_activations: list[int] = []; nonidentified: list[int] = []
+    escalated: list[int] = []; full_grid_fallbacks: list[int] = []; final_tier_counts: dict[str, int] = {}
+    escalation_reasons: dict[str, list[str]] = {}
     for replicate_id in range(100):
         raw = read_json(replicate_results[replicate_id]); _sealed = dict(raw); digest = _sealed.pop("result_sha256", None)
         if digest != canonical_json_sha256(_sealed) or raw.get("review_only"):
@@ -312,6 +372,23 @@ def build_d16_report(*, full_result: Path, resampling_path: Path, replicate_resu
                 or raw.get("fit_rows_content_sha256") != full.get("fit_rows_content_sha256")
                 or raw.get("selection_report") != full.get("selection_report")):
             raise ReportError(f"D16 replicate identity or frozen D16 membership changed: {replicate_id}")
+        history, final_manifest = _d16_adaptive_history(raw)
+        if history[-1]["audit_status"] not in {"complete", "failed"}:
+            raise ReportError(f"D16 adaptive protocol is incomplete: {replicate_id}")
+        anchors = [item for item in final_manifest.get("parents", [])
+            if isinstance(item, Mapping) and item.get("kind") == "full_data"]
+        if (len(anchors) != 1 or anchors[0].get("result_sha256") != full.get("result_sha256")
+                or sha256_file(Path(str(anchors[0].get("path")))) != anchors[0].get("file_sha256")):
+            raise ReportError(f"D16 replicate is not anchored to the selected all-data fit: {replicate_id}")
+        final_count = int(history[-1]["start_count"])
+        final_tier_counts[str(final_count)] = final_tier_counts.get(str(final_count), 0) + 1
+        if len(history) > 1:
+            escalated.append(replicate_id)
+            reasons = [str(item["reason"]) for item in history[:-1] if item.get("reason")]
+            if reasons:
+                escalation_reasons[str(replicate_id)] = reasons
+        if final_count == d16_adaptive_tiers(model)[-1]:
+            full_grid_fallbacks.append(replicate_id)
         raw_selected = raw.get("selected")
         if raw_selected is not None and not isinstance(raw_selected, Mapping):
             raise ReportError(f"malformed D16 selected result: {replicate_id}")
@@ -354,6 +431,12 @@ def build_d16_report(*, full_result: Path, resampling_path: Path, replicate_resu
         "boundary_frequency": len(boundary_activations) / 100.0, "boundary_activation_replicates": boundary_activations,
         "nonidentification_frequency": len(nonidentified) / 100.0,
         "nonidentification_replicates": nonidentified,
+        "adaptive_protocol": {"tiers": list(d16_adaptive_tiers(model)),
+            "final_tier_counts": final_tier_counts,
+            "escalated_replicates": escalated, "escalation_frequency": len(escalated) / 100.0,
+            "escalation_reasons": escalation_reasons,
+            "full_grid_fallback_replicates": full_grid_fallbacks,
+            "full_grid_fallback_frequency": len(full_grid_fallbacks) / 100.0},
         "prediction_points": {key: dict(value) for key, value in sorted(prediction_points.items())},
         "derived_prediction_estimates": prediction_estimates,
         "d17_status": "blocked", "d17_block_reason": D17_BLOCK_REASON}

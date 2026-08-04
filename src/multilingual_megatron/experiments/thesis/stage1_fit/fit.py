@@ -1,4 +1,4 @@
-"""Pure D1--D14 models, objectives, variable projection, and numerical checks."""
+"""Pure scaling models, variable projection, and deterministic numerical starts."""
 from __future__ import annotations
 from dataclasses import dataclass
 import math
@@ -11,6 +11,8 @@ E_MIN = 1.0
 E_MAX = 32.0
 LOG_E_SPAN = math.log(E_MAX / E_MIN)
 PRIMARY_MODELS: tuple[ModelName, ...] = ('M0', 'M1', 'M2')
+D16_ADAPTIVE_PROTOCOL = 'stage1_fit_d16_adaptive_starts/v1'
+D16_ADAPTIVE_START_TARGETS = (32, 128, 512)
 OUTER_PARAMETER_NAMES: dict[ModelName, tuple[str, ...]] = {'M0': ('alpha_e1', 'beta_e1', 'phi_e1', 'psi_e1'), 'M1': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega', 'phi_e1', 'psi_e1'), 'M2': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega', 'phi_e1', 'phi_e32', 'psi_e1', 'psi_e32')}
 PARAMETER_KINDS: dict[str, Literal['positive', 'signed']] = {'alpha_e1': 'positive', 'alpha_e32': 'positive', 'beta_e1': 'positive', 'beta_e32': 'positive', 'delta': 'signed', 'omega': 'signed', 'phi_e1': 'signed', 'phi_e32': 'signed', 'psi_e1': 'signed', 'psi_e32': 'signed'}
 
@@ -692,6 +694,57 @@ def start_at(model: str, start_index: int) -> StartPoint:
         remainder, digits[position] = divmod(remainder, 3)
     values = np.asarray([(POSITIVE_START_VALUES if kind == 'positive' else SIGNED_START_VALUES)[digit] for kind, digit in zip(kinds, digits)], dtype=np.float64)
     return StartPoint(start_id=f'grid:{start_index:06d}', start_index=start_index, values=values)
+
+def d16_adaptive_tiers(model: str) -> tuple[int, ...]:
+    """Return the frozen cumulative D16 start targets and full-grid fallback."""
+    full = start_count(model)
+    return tuple(target for target in D16_ADAPTIVE_START_TARGETS if target < full) + (full,)
+
+def d16_adaptive_starts(model: str, center: Any, basin_coordinates: Sequence[Any],
+    bounds: Sequence[OuterBound], *, target: int) -> tuple[StartPoint, ...]:
+    """Build a deterministic, nested D16 start set around the all-data basin.
+
+    The full-data optimum and up to three distinct basin representatives come
+    first.  The remaining starts are unscrambled Halton perturbations with
+    progressively wider radii.  A failed tier ultimately falls back to the
+    registered Cartesian grid; this helper never approximates that fallback.
+    """
+    checked_model = _validate_model(model)
+    tiers = d16_adaptive_tiers(checked_model)
+    if target not in tiers[:-1]:
+        raise ValueError(f'adaptive target must be one of {tiers[:-1]} for {model}')
+    active = tuple(bounds)
+    if tuple(bound.name for bound in active) != outer_parameter_names(checked_model):
+        raise ValueError('D16 bounds do not match the model coordinate order')
+    lower = np.asarray([bound.lower for bound in active], dtype=np.float64)
+    upper = np.asarray([bound.upper for bound in active], dtype=np.float64)
+    widths = upper - lower
+    origin = np.clip(_coordinates(checked_model, center), lower, upper)
+    starts: list[StartPoint] = []
+    seen: set[bytes] = set()
+
+    def append(start_id: str, values: Any, kind: str) -> None:
+        candidate = np.clip(_coordinates(checked_model, values), lower, upper)
+        key = np.asarray(candidate, dtype=np.float64).tobytes()
+        if key not in seen and len(starts) < target:
+            seen.add(key)
+            starts.append(StartPoint(start_id, None, candidate, kind))
+
+    append('d16:full-data-optimum', origin, 'd16_anchor')
+    for index, values in enumerate(basin_coordinates[:3]):
+        append(f'd16:full-data-basin:{index}', values, 'd16_anchor')
+
+    from scipy.stats import qmc
+    engine = qmc.Halton(d=len(active), scramble=False)
+    source_index = 0
+    while len(starts) < target:
+        point = engine.random(1)[0]
+        radius = 0.02 if source_index < 64 else (0.08 if source_index < 256 else 0.25)
+        append(f'd16:halton:{source_index:06d}', origin + (2.0 * point - 1.0) * radius * widths, 'd16_perturbation')
+        source_index += 1
+        if source_index > 100_000:
+            raise RuntimeError('could not construct the frozen D16 start set')
+    return tuple(starts)
 
 def iter_starts(model: str, begin: int=0, end_exclusive: int | None=None) -> Iterator[StartPoint]:
     count = start_count(model)

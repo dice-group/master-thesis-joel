@@ -13,7 +13,7 @@ from typing import Any, Mapping, Sequence
 
 import numpy as np
 
-from .data import canonical_json_sha256
+from .data import canonical_json_sha256, sha256_file
 from .execution import (
     ExecutionError, build_manifest, chunk_path, load_manifest, load_problem,
     read_json, result_path, run_serial, validate_chunk, write_json_once,
@@ -21,8 +21,8 @@ from .execution import (
 )
 from .fit import (
     OBJECTIVE_RELATIVE_TOLERANCE, PREDICTION_ABSOLUTE_TOLERANCE, StartPoint,
-    deterministic_local_perturbations, equivalence_check, expand_contacted_bounds,
-    nested_warm_start, predict,
+    d16_adaptive_starts, d16_adaptive_tiers, deterministic_local_perturbations,
+    equivalence_check, expand_contacted_bounds, nested_warm_start, predict,
 )
 
 PRIMARY_FOLDS = ("largest_N_act", "E32", "K200_common_languages")
@@ -31,7 +31,7 @@ STAGE_MODEL = {"m0_ols": "M0", "m0_huber": "M0", "m1_huber": "M1", "m2_huber": "
 STAGE_OBJECTIVE = {"m0_ols": "ols", "m0_huber": "huber", "m1_huber": "huber", "m2_huber": "huber"}
 TARGET_STAGE = {"M0": "m0_huber", "M1": "m1_huber", "M2": "m2_huber"}
 AUDIT_SCHEMA = "stage1_fit_grid_audit/v1"
-CANDIDATE_REPORT_SCHEMA = "stage1_fit_candidate_report/v4"
+CANDIDATE_REPORT_SCHEMA = "stage1_fit_candidate_report/v5"
 
 
 class CampaignError(RuntimeError):
@@ -230,6 +230,70 @@ def _bounds(manifest: Mapping[str, Any]) -> tuple[Any, ...]:
     return tuple(OuterBound(**item) for item in manifest["fit"]["bounds"])
 
 
+def _validate_all_data_reference(path: Path, *, receipt: Mapping[str, Any], candidate_report_path: Path,
+    model: str, objective: str | None = None) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
+    """Bind one D16 anchor to the selected, audited all-data campaign."""
+    result = scientific_result(path)
+    identity = result.get("fit_identity", {})
+    if (result.get("fit_rows_content_sha256") != receipt["fit_rows_content_sha256"]
+            or result.get("membership", {}).get("kind") != "all"
+            or identity.get("model") != model or identity.get("fold_id") != "all_data"
+            or (objective is not None and identity.get("objective") != objective)):
+        raise CampaignError("D16 all-data anchor has the wrong input, model, objective, or membership")
+    candidate = read_json(candidate_report_path)
+    binding = result.get("selection_report")
+    if (not isinstance(binding, Mapping)
+            or binding.get("path") != str(candidate_report_path.resolve())
+            or binding.get("file_sha256") != sha256_file(candidate_report_path)
+            or binding.get("report_sha256") != candidate.get("report_sha256")):
+        raise CampaignError("D16 all-data anchor is not bound to the selected candidate report")
+    return result, _manifest_for_result(path, result)
+
+
+def _reference_coordinates(result: Mapping[str, Any]) -> tuple[list[float], tuple[list[float], ...]]:
+    selected = result.get("selected")
+    if not isinstance(selected, Mapping) or not isinstance(selected.get("coordinates"), list):
+        raise CampaignError("D16 all-data anchor lacks optimizer coordinates")
+    attempts = [item for item in result.get("attempts", []) if isinstance(item, Mapping)
+        and item.get("success") and isinstance(item.get("objective"), (int, float))
+        and isinstance(item.get("coordinates"), list)]
+    attempts.sort(key=lambda item: (float(item["objective"]), str(item.get("start_id", ""))))
+    return list(selected["coordinates"]), tuple(list(item["coordinates"]) for item in attempts[:3])
+
+
+def _reference_basin_starts(result: Mapping[str, Any], *, model: str, bounds: Sequence[Any], target: int,
+    coordinates: tuple[list[float], tuple[list[float], ...]] | None = None) -> tuple[StartPoint, ...]:
+    center, basin = _reference_coordinates(result) if coordinates is None else coordinates
+    try:
+        return d16_adaptive_starts(model, center, basin, bounds, target=target)
+    except (TypeError, ValueError) as error:
+        raise CampaignError(f"cannot construct frozen D16 starts: {error}") from error
+
+
+def _d16_initial_manifest(*, scope: str, stage: str, membership: Mapping[str, Any], receipt: Mapping[str, Any],
+    profile: Mapping[str, Any], completed: Mapping[str, Path], candidate_report_path: Path, replicate_id: int,
+    reference_bundle: tuple[Path, Mapping[str, Any], Mapping[str, Any], tuple[list[float], tuple[list[float], ...]]]) -> Path:
+    model = STAGE_MODEL[stage]
+    reference_path, reference, reference_manifest, reference_coordinates = reference_bundle
+    parents: dict[str, Path] = {"full_data": reference_path}
+    if stage == "m0_ols":
+        objective, delta = "ols", None
+        bounds = _bounds(reference_manifest)
+    else:
+        scale_path = completed[f"{scope}/m0_ols"]
+        scale = scientific_result(scale_path)
+        objective, delta = _delta(scale, receipt=receipt, membership=membership, fold_id="d16")
+        parents["scale_m0_ols"] = scale_path
+        bounds = _bounds(_manifest_for_result(scale_path, scale)) if model == "M0" else _bounds(reference_manifest)
+    tier = d16_adaptive_tiers(model)[0]
+    starts = _reference_basin_starts(reference, model=model, bounds=bounds, target=tier,
+        coordinates=reference_coordinates)
+    return _make_manifest(receipt=receipt, profile=profile,
+        phase=f"{scope}-{stage}-adaptive-{tier:03d}", model=model, fold_id="d16", objective=objective,
+        membership=membership, delta=delta, parents=parents, bounds=bounds, replicate_id=replicate_id,
+        action="d16_adaptive", explicit_starts=starts, selection_report=candidate_report_path)
+
+
 def _plan_stage(*, scope_memberships: Mapping[str, Mapping[str, Any]], receipt: Mapping[str, Any], profile: Mapping[str, Any],
     completed: Mapping[str, Path], target_stage: str, replicate_ids: Mapping[str, int | None] | None = None,
     selection_report: Path | None = None) -> dict[str, Path]:
@@ -274,7 +338,13 @@ def plan_selected_all_data(*, candidate_report_path: Path, input_receipt_path: P
 
 def plan_d16_refits(*, candidate_report_path: Path, input_receipt_path: Path, resampling_path: Path,
     profile: Mapping[str, Any], completed: Mapping[str, Path] | None = None) -> dict[str, Path]:
-    """Plan only the next common D16 stage; execution remains post-selection."""
+    """Plan D16 estimator-stability refits from audited all-data anchors.
+
+    D16 does not repeat model discovery.  It recomputes the M0 residual scale
+    on each subset, then refits only the already selected law from the frozen
+    all-data basin.  ``audit_grid`` escalates an unresolved 32-start fit through
+    128 and 512 starts and finally the complete Cartesian grid.
+    """
     from .execution import bind_membership
     selected_model = _selected_model(candidate_report_path)
     payload = read_json(resampling_path)
@@ -284,9 +354,31 @@ def plan_d16_refits(*, candidate_report_path: Path, input_receipt_path: Path, re
         raise CampaignError("D16 requires exactly 100 frozen subsets")
     scopes = {f"d16:{int(item['replicate_id']):03d}": bind_membership(resampling_path, kind="d16", membership_id=int(item["replicate_id"])) for item in subsets}
     ids = {scope: int(scope.rsplit(":", 1)[1]) for scope in scopes}
-    return _plan_stage(scope_memberships=scopes, receipt=receipt, profile=profile,
-        completed=dict(completed or {}), target_stage=TARGET_STAGE[selected_model], replicate_ids=ids,
-        selection_report=candidate_report_path)
+    done = dict(completed or {})
+    target_stage = TARGET_STAGE[selected_model]
+    for required in ("all_data/m0_ols", f"all_data/{target_stage}"):
+        if required not in done:
+            raise CampaignError(f"D16 requires the audited selected all-data result {required}")
+    scale_reference, scale_manifest = _validate_all_data_reference(done["all_data/m0_ols"], receipt=receipt,
+        candidate_report_path=candidate_report_path, model="M0", objective="ols")
+    target_reference, target_manifest = _validate_all_data_reference(done[f"all_data/{target_stage}"], receipt=receipt,
+        candidate_report_path=candidate_report_path, model=selected_model)
+    scale_bundle = (done["all_data/m0_ols"], scale_reference, scale_manifest, _reference_coordinates(scale_reference))
+    target_bundle = (done[f"all_data/{target_stage}"], target_reference, target_manifest,
+        _reference_coordinates(target_reference))
+    missing_scale = [scope for scope in sorted(scopes) if f"{scope}/m0_ols" not in done]
+    if missing_scale:
+        return {f"{scope}/m0_ols": _d16_initial_manifest(scope=scope, stage="m0_ols", membership=scopes[scope],
+            receipt=receipt, profile=profile, completed=done, candidate_report_path=candidate_report_path,
+            replicate_id=ids[scope], reference_bundle=scale_bundle) for scope in missing_scale}
+    for scope in sorted(scopes):
+        scale = scientific_result(done[f"{scope}/m0_ols"])
+        _validate_parent(scale, receipt=receipt, membership=scopes[scope], model="M0", objective="ols", fold_id="d16")
+    missing_target = [scope for scope in sorted(scopes) if f"{scope}/{target_stage}" not in done]
+    return {f"{scope}/{target_stage}": _d16_initial_manifest(scope=scope, stage=target_stage,
+        membership=scopes[scope], receipt=receipt, profile=profile, completed=done,
+        candidate_report_path=candidate_report_path, replicate_id=ids[scope],
+        reference_bundle=target_bundle) for scope in missing_target}
 
 
 def plan_secondary_diagnostic(*, diagnostic: str, candidate_report_path: Path, input_receipt_path: Path, holdouts_path: Path,
@@ -387,20 +479,170 @@ def _validate_scale_binding(manifest: Mapping[str, Any]) -> None:
         raise CampaignError("stage does not use its parent’s frozen Huber delta")
     if manifest["fit"]["model"] == "M0" and source.get("fit_bounds") != manifest["fit"]["bounds"]:
         repeat = _parent_paths(manifest).get("bound_repeat")
-        if repeat is None:
+        adaptive = _parent_paths(manifest).get("adaptive_parent")
+        if repeat is None and adaptive is None:
             raise CampaignError("initial M0 Huber stage does not use its M0-OLS parent bounds")
-        previous = _reduced(repeat)
+        previous = _reduced(repeat if repeat is not None else adaptive)
         _validate_parent(previous, receipt=receipt, membership=manifest["membership"], model="M0",
             objective=manifest["fit"]["objective"], fold_id=manifest["fit"]["fold_id"])
-        if previous.get("fit_identity", {}).get("bound_version") != manifest["fit"]["bound_version"] - 1:
-            raise CampaignError("M0 Huber bound repeat has a non-contiguous bound version")
+        expected_version = manifest["fit"]["bound_version"] - 1 if repeat is not None else manifest["fit"]["bound_version"]
+        if previous.get("fit_identity", {}).get("bound_version") != expected_version:
+            raise CampaignError("M0 Huber follow-up has a non-contiguous bound version")
+        if adaptive is not None and previous.get("fit_bounds") != manifest["fit"]["bounds"]:
+            raise CampaignError("M0 Huber adaptive escalation changed bounds")
+
+
+def _d16_followup(*, manifest: Mapping[str, Any], result: Mapping[str, Any], tier: int,
+    bounds: Sequence[Any], bound_repeat: bool) -> Path:
+    """Freeze one adaptive escalation or same-tier bound repeat."""
+    parents = _parent_paths(manifest)
+    parents.pop("grid", None)
+    if bound_repeat:
+        parents["bound_repeat"] = result_path(manifest)
+        phase = f"{manifest['phase']}-bounds-{manifest['fit']['bound_version'] + 1}"
+        bound_version = int(manifest["fit"]["bound_version"]) + 1
+    else:
+        parents.pop("bound_repeat", None)
+        parents["adaptive_parent"] = result_path(manifest)
+        phase = f"{manifest['phase']}-escalate-{tier:06d}"
+        bound_version = int(manifest["fit"]["bound_version"])
+    full_data_path = parents.get("full_data")
+    if full_data_path is None:
+        raise CampaignError("D16 follow-up lost its all-data anchor")
+    reference = scientific_result(full_data_path)
+    full = d16_adaptive_tiers(manifest["fit"]["model"])[-1]
+    explicit = None if tier == full else _reference_basin_starts(reference,
+        model=manifest["fit"]["model"], bounds=bounds, target=tier)
+    return _make_manifest(receipt={"fit_rows_path": manifest["input"]["fit_rows_path"],
+        "fit_rows_content_sha256": manifest["input"]["fit_rows_content_sha256"]}, profile=manifest["execution"],
+        phase=phase, model=manifest["fit"]["model"], fold_id="d16", objective=manifest["fit"]["objective"],
+        membership=manifest["membership"], delta=manifest["fit"]["delta"], parents=parents, bounds=bounds,
+        bound_version=bound_version, replicate_id=manifest["fit"]["replicate_id"],
+        action="d16_full_grid" if tier == full else "d16_adaptive", explicit_starts=explicit,
+        selection_report=Path(manifest["selection_report"]["path"]))
+
+
+def _d16_numerical_checks(*, manifest_path: Path, manifest: Mapping[str, Any],
+    result: Mapping[str, Any]) -> tuple[bool, list[Mapping[str, Any]], str | None]:
+    """Run basin reproducibility and independent projected/direct checks."""
+    selected = result["selected"]
+    usable = [record for record in _records(manifest) if record.get("success") and record.get("coordinates")]
+    usable.sort(key=lambda item: (float(item["objective"]), str(item["start_id"])))
+    actions: list[Mapping[str, Any]] = []
+    basin_ok = False
+    if len(usable) >= 3:
+        starts = tuple(StartPoint(f"basin:{index}", None, np.asarray(item["coordinates"], dtype=np.float64), "basin")
+            for index, item in enumerate(usable[:3]))
+        basin_path, _ = _derived(base=manifest, manifest_path=manifest_path, action="basin", starts=starts)
+        basin_manifest = load_manifest(basin_path)
+        basin_ok = _equivalent_to_retained(_records(basin_manifest), manifest=basin_manifest,
+            retained=selected, retained_manifest=manifest)
+        actions.append({"action": "basin", "resolved": basin_ok, "manifest": str(basin_path)})
+    else:
+        actions.append({"action": "basin", "resolved": False, "successful_starts": len(usable)})
+    if not basin_ok:
+        return False, actions, "adaptive basin unresolved"
+    direct_start = StartPoint("direct:best", None, np.asarray(selected["coordinates"], dtype=np.float64), "direct")
+    direct_path, direct_result = _derived(base=manifest, manifest_path=manifest_path,
+        action="direct", starts=(direct_start,))
+    direct_record = direct_result.get("selected")
+    resolved = bool(direct_record and direct_record.get("direct_equivalence", {}).get("resolved"))
+    actions.append({"action": "direct", "resolved": resolved, "manifest": str(direct_path)})
+    return resolved, actions, None if resolved else "projected/direct equivalence unresolved"
+
+
+def _validate_d16_lineage(manifest: Mapping[str, Any]) -> None:
+    parents = _parent_paths(manifest)
+    full_path = parents.get("full_data")
+    if full_path is None:
+        raise CampaignError("D16 manifest lacks its all-data anchor")
+    full = scientific_result(full_path); identity = full.get("fit_identity", {})
+    if (full.get("fit_rows_content_sha256") != manifest["input"]["fit_rows_content_sha256"]
+            or full.get("membership", {}).get("kind") != "all"
+            or identity.get("model") != manifest["fit"]["model"]
+            or identity.get("fold_id") != "all_data"
+            or full.get("selection_report") != manifest.get("selection_report")):
+        raise CampaignError("D16 all-data anchor changed scientific identity")
+    adaptive_path = parents.get("adaptive_parent")
+    if adaptive_path is not None:
+        previous = _reduced(adaptive_path); _completion_receipt(previous)
+        previous_identity = previous.get("fit_identity", {})
+        if (previous.get("fit_rows_content_sha256") != manifest["input"]["fit_rows_content_sha256"]
+                or previous.get("membership") != manifest.get("membership")
+                or previous_identity.get("model") != manifest["fit"]["model"]
+                or previous_identity.get("replicate_id") != manifest["fit"]["replicate_id"]
+                or previous.get("selection_report") != manifest.get("selection_report")):
+            raise CampaignError("D16 adaptive parent changed scientific identity")
+
+
+def _audit_d16(manifest_path: Path, manifest: Mapping[str, Any], result: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Audit one selected-estimator tier and escalate only on an audit failure."""
+    if result.get("review_only"):
+        raise CampaignError("review-only result cannot enter D16")
+    _validate_d16_lineage(manifest)
+    _validate_scale_binding(manifest)
+    tiers = d16_adaptive_tiers(manifest["fit"]["model"])
+    tier = int(manifest["fit"]["start_count"])
+    if tier not in tiers:
+        raise CampaignError("D16 manifest uses an unregistered adaptive tier")
+    actions: list[Mapping[str, Any]] = [{"action": "adaptive_tier", "start_count": tier,
+        "full_grid": manifest["fit"]["start_mode"] == "grid"}]
+    selected = result.get("selected")
+    if result.get("status") != "reduced" or not isinstance(selected, Mapping):
+        reason = "adaptive tier produced no successful optimizer start"
+        if tier != tiers[-1]:
+            next_tier = tiers[tiers.index(tier) + 1]
+            followup = _d16_followup(manifest=manifest, result=result, tier=next_tier,
+                bounds=_bounds(manifest), bound_repeat=False)
+            actions.append({"action": "escalate", "from": tier, "to": next_tier, "reason": reason})
+            payload = _audit_payload(manifest=manifest, result=result, status="needs_escalation", actions=actions,
+                reason=reason, followup=followup)
+        else:
+            payload = _audit_payload(manifest=manifest, result=result, status="failed", actions=actions,
+                reason=f"full-grid D16 fallback failed: {reason}")
+        write_json_once(audit_path(result, output_root=Path(manifest["execution"]["output_root"])), payload)
+        return payload
+    contacts = selected.get("boundary_contacts", [])
+    if contacts:
+        from .fit import BoundaryContact
+        expansion = expand_contacted_bounds(_bounds(manifest), tuple(BoundaryContact(**item) for item in contacts))
+        actions.append({"action": "boundary", "contacts": contacts, "nonidentified": list(expansion.nonidentified)})
+        if expansion.nonidentified:
+            payload = _audit_payload(manifest=manifest, result=result, status="failed", actions=actions,
+                reason="non-identification after frozen bound-expansion limit")
+        else:
+            followup = _d16_followup(manifest=manifest, result=result, tier=tier,
+                bounds=expansion.bounds, bound_repeat=True)
+            payload = _audit_payload(manifest=manifest, result=result, status="needs_bound_repeat", actions=actions,
+                followup=followup)
+        write_json_once(audit_path(result, output_root=Path(manifest["execution"]["output_root"])), payload)
+        return payload
+    resolved, checks, reason = _d16_numerical_checks(manifest_path=manifest_path, manifest=manifest, result=result)
+    actions.extend(checks)
+    if resolved:
+        payload = _audit_payload(manifest=manifest, result=result, status="complete", actions=actions)
+    elif tier != tiers[-1]:
+        next_tier = tiers[tiers.index(tier) + 1]
+        followup = _d16_followup(manifest=manifest, result=result, tier=next_tier,
+            bounds=_bounds(manifest), bound_repeat=False)
+        actions.append({"action": "escalate", "from": tier, "to": next_tier, "reason": reason})
+        payload = _audit_payload(manifest=manifest, result=result, status="needs_escalation", actions=actions,
+            reason=reason, followup=followup)
+    else:
+        payload = _audit_payload(manifest=manifest, result=result, status="failed", actions=actions,
+            reason=f"full-grid D16 fallback failed: {reason}")
+    write_json_once(audit_path(result, output_root=Path(manifest["execution"]["output_root"])), payload)
+    return payload
 
 
 def audit_grid(manifest_path: Path) -> Mapping[str, Any]:
-    """Run the compact mandatory post-grid sequence, or emit a required bound rerun."""
+    """Run mandatory numerical checks and emit any required follow-up."""
     manifest = load_manifest(manifest_path)
     result = _reduced(result_path(manifest))
     _completion_receipt(result)
+    if (str(manifest.get("membership", {}).get("kind", "")).startswith("d16:")
+            and manifest["fit"].get("action") in {"d16_adaptive", "d16_full_grid"}):
+        return _audit_d16(manifest_path, manifest, result)
     if result.get("review_only") or result.get("status") != "reduced" or not result.get("selected"):
         raise CampaignError("only a complete definitive reduced grid may be audited")
     if manifest["fit"]["start_mode"] != "grid" or manifest["fit"]["start_count"] != {"M0": 81, "M1": 6561, "M2": 59049}[manifest["fit"]["model"]]:
