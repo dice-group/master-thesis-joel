@@ -40,6 +40,7 @@ result_analysis/stage1_abcd_v1/receipts/*
 result_analysis/stage1_abcd_analysis_outputs/
 result_analysis/stage1_abcd_deep_analysis_outputs/
 result_analysis/stage1_cd_analysis/
+result_analysis/stage1_scaling_fit_d1_d17_v1/
 
 # Regenerable binary mirrors and smoke-test outputs; keep their CSV/JSON
 # manifests and validation receipts as the durable Git records.

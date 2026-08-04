@@ -10,8 +10,9 @@ from unittest.mock import patch
 import pandas as pd
 
 from multilingual_megatron.experiments.thesis.stage1_fit.campaign import (CampaignError, _equivalent_to_retained,
-    audit_grid, audit_path, plan_candidate_campaign, plan_d16_refits, plan_secondary_diagnostic, scientific_result)
-from multilingual_megatron.experiments.thesis.stage1_fit.cli import _prepare
+    audit_grid, audit_path, plan_candidate_campaign, plan_d16_refits, plan_literature_comparison,
+    plan_secondary_diagnostic, scientific_result)
+from multilingual_megatron.experiments.thesis.stage1_fit.cli import _prepare, parser as cli_parser
 from multilingual_megatron.experiments.thesis.stage1_fit.data import (INPUT_RECEIPT_SCHEMA_VERSION, FitRow,
     canonical_json_sha256, fit_rows_content_sha256, sha256_file)
 from multilingual_megatron.experiments.thesis.stage1_fit.execution import (
@@ -20,8 +21,8 @@ from multilingual_megatron.experiments.thesis.stage1_fit.execution import (
 )
 from multilingual_megatron.experiments.thesis.stage1_fit.fit import OuterBound, d16_adaptive_starts, initial_bounds
 from multilingual_megatron.experiments.thesis.stage1_fit.report import (ReportError, build_candidate_report,
-    _d16_adaptive_history, build_d16_report, build_final_report, build_secondary_diagnostics_report, write_final_report,
-    write_secondary_diagnostics_report)
+    _d16_adaptive_history, build_d16_report, build_final_report, build_literature_comparison_report,
+    build_secondary_diagnostics_report, write_final_report, write_secondary_diagnostics_report)
 from multilingual_megatron.experiments.thesis.stage1_fit.selection import build_holdout_manifest, build_resampling_manifest
 
 
@@ -111,17 +112,24 @@ class Stage1FitCampaignTest(unittest.TestCase):
     def _report_result(self, *, root: Path, name: str, model: str, fold_id: str, membership: dict[str, object], content: str,
         replicate_id: int | None = None, selection_report: Path | None = None,
         bound_repeat: Path | None = None, bound_version: int = 0,
-        boundary_contacts: list[dict[str, object]] | None = None, full_data: Path | None = None) -> Path:
+        boundary_contacts: list[dict[str, object]] | None = None, full_data: Path | None = None,
+        scale_parent: Path | None = None) -> Path:
         shared = {"alpha_0": .25, "alpha_1": 0.0, "beta_0": .25, "beta_1": 0.0, "delta": 0.0, "omega": 0.0,
             "phi_0": 0.0, "phi_1": 0.0, "psi_0": 0.0, "psi_1": 0.0}
-        coordinates = {"M0": [.25, .25, 0.0, 0.0],
+        coordinates = {"C0": [.25, .25],
+            "J0": [.25, .25, .25, .25, 0.0, 0.0],
+            "JH": [.25, .25, .25, .25, 0.0, 0.0],
+            "M0": [.25, .25, 0.0, 0.0],
             "M1": [.25, .25, .25, .25, 0.0, 0.0, 0.0, 0.0],
             "M2": [.25, .25, .25, .25, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}[model]
         selected = {"objective": 1.0, "coordinates": coordinates, "shared_parameters": shared, "language_coefficients": [
             {"language": "eng", "L_inf": 1.0, "A": .1, "B": .1, "floor_fraction": .5, "floor_saturated": False}],
             "boundary_contacts": list(boundary_contacts or [])}
-        parent_unsigned = {"fixture": name}; parent = {**parent_unsigned, "result_sha256": canonical_json_sha256(parent_unsigned)}
-        parent_path = root / "parents" / f"{name}.json"; write_json_once(parent_path, parent)
+        parent_path = scale_parent
+        if parent_path is None:
+            parent_unsigned = {"fixture": name}
+            parent = {**parent_unsigned, "result_sha256": canonical_json_sha256(parent_unsigned)}
+            parent_path = root / "parents" / f"{name}.json"; write_json_once(parent_path, parent)
         parents = {"scale_m0_ols": parent_path}
         if bound_repeat is not None: parents["bound_repeat"] = bound_repeat
         explicit_starts = None; action = "grid"
@@ -182,6 +190,14 @@ class Stage1FitCampaignTest(unittest.TestCase):
                 fit_rows_content_sha256=receipt["content"], phase="terminal", model="M0", fold_id="terminal", objective="ols",
                 chunk_size=1, start_total=1, membership=terminal, review_only=True)
             self.assertEqual(len(load_problem(terminal_manifest).y), 8)
+            joint_manifest = build_manifest(output_root=root / "out", fit_rows_path=fit_rows,
+                fit_rows_content_sha256=receipt["content"], phase="joint-published", model="JH",
+                fold_id="largest_N_act", objective="ols", chunk_size=1, start_total=1,
+                membership=primary, review_only=True)
+            joint_problem = load_problem(joint_manifest)
+            expected = pd.read_parquet(fit_rows)
+            expected = expected[expected["trajectory_id"].isin(primary["train_trajectory_ids"])]
+            self.assertEqual(joint_problem.D.tolist(), expected["D_total"].astype(float).tolist())
             holdouts.write_text("{}\n")
             with self.assertRaisesRegex(ExecutionError, "membership file hash changed"):
                 validate_manifest(manifest)
@@ -229,6 +245,87 @@ class Stage1FitCampaignTest(unittest.TestCase):
                     input_receipt_path=Path(str(receipt["path"])), holdouts_path=holdouts,
                     profile=profile)
             self.assertEqual(planner.call_args.kwargs["target_stage"], "m2_huber")
+
+    def test_literature_planner_reuses_scales_and_plans_only_three_new_forms(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary); fit_rows, holdouts, receipt, profile = self._fixture(root)
+            candidate = self._candidate_report(root, model="M1", input_sha256=receipt["content"])
+            completed = {}
+            for fold in ("largest_N_act", "E32", "K200_common_languages"):
+                membership = bind_membership(holdouts, kind="primary", membership_id=fold)
+                completed[f"{fold}/m0_ols"] = self._fake_scientific_m0(root=root, fit_rows=fit_rows,
+                    receipt=receipt, profile=profile, membership=membership, fold_id=fold)
+            lowest = bind_membership(holdouts, kind="lowest", membership_id="lowest_terminal_macro_loss_30")
+            completed["secondary:lowest/m0_ols"] = self._fake_scientific_m0(root=root,
+                fit_rows=fit_rows, receipt=receipt, profile=profile, membership=lowest, fold_id="lowest",
+                selection_report=candidate)
+            all_data = bind_membership(holdouts, kind="all")
+            completed["all_data/m0_ols"] = self._fake_scientific_m0(root=root, fit_rows=fit_rows,
+                receipt=receipt, profile=profile, membership=all_data, fold_id="all_data",
+                selection_report=candidate)
+            planned = plan_literature_comparison(candidate_report_path=candidate,
+                input_receipt_path=Path(str(receipt["path"])), holdouts_path=holdouts,
+                profile=profile, completed=completed)
+            self.assertEqual(len(planned), 15)
+            self.assertEqual({key.rsplit("/", 1)[1] for key in planned}, {"C0", "J0", "JH"})
+            for key, path in planned.items():
+                manifest = load_manifest(path)
+                expected = {"C0": 9, "J0": 729, "JH": 729}[key.rsplit("/", 1)[1]]
+                self.assertEqual(manifest["fit"]["start_count"], expected)
+                self.assertEqual(manifest["selection_report"]["path"], str(candidate.resolve()))
+
+    def test_literature_report_separates_harmonized_and_published_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary); _, holdouts, receipt, _ = self._fixture(root)
+            primary_results = {model: {} for model in ("M0", "M1", "M2")}
+            scale_parents = {}
+            for fold in ("largest_N_act", "E32", "K200_common_languages", "lowest", "all_data"):
+                unsigned = {"fixture": f"scale-{fold}"}
+                payload = {**unsigned, "result_sha256": canonical_json_sha256(unsigned)}
+                scale_parents[fold] = root / "parents" / f"scale-{fold}.json"
+                write_json_once(scale_parents[fold], payload)
+            for model in primary_results:
+                for fold in ("largest_N_act", "E32", "K200_common_languages"):
+                    membership = bind_membership(holdouts, kind="primary", membership_id=fold)
+                    primary_results[model][fold] = self._report_result(root=root,
+                        name=f"primary-{model}-{fold}", model=model, fold_id=fold,
+                        membership=membership, content=receipt["content"], scale_parent=scale_parents[fold])
+            candidate = build_candidate_report(input_receipt_path=Path(receipt["path"]),
+                holdouts_path=holdouts, results=primary_results)
+            candidate["selection"]["selected_model"] = "M1"
+            candidate.pop("report_sha256"); candidate["report_sha256"] = canonical_json_sha256(candidate)
+            candidate_path = root / "candidate-literature.json"; write_json_once(candidate_path, candidate)
+            results = {}
+            for view in ("largest_N_act", "E32", "K200_common_languages"):
+                membership = bind_membership(holdouts, kind="primary", membership_id=view)
+                results[view] = {"M0": primary_results["M0"][view], "M1": primary_results["M1"][view]}
+                for model in ("C0", "J0", "JH"):
+                    results[view][model] = self._report_result(root=root, name=f"lit-{view}-{model}",
+                        model=model, fold_id=view, membership=membership, content=receipt["content"],
+                        selection_report=candidate_path, scale_parent=scale_parents[view])
+            for view, membership in (("lowest", bind_membership(holdouts, kind="lowest",
+                    membership_id="lowest_terminal_macro_loss_30")),
+                    ("all_data", bind_membership(holdouts, kind="all"))):
+                results[view] = {model: self._report_result(root=root, name=f"lit-{view}-{model}",
+                    model=model, fold_id=view, membership=membership, content=receipt["content"],
+                    selection_report=candidate_path, scale_parent=scale_parents[view])
+                    for model in ("C0", "M0", "J0", "JH", "M1")}
+            report = build_literature_comparison_report(candidate_report_path=candidate_path,
+                input_receipt_path=Path(receipt["path"]), holdouts_path=holdouts, results=results)
+            self.assertEqual(report["fair_primary_models"], ["C0", "M0", "J0", "M1"])
+            self.assertEqual(report["published_input_sensitivity"], "JH")
+            self.assertEqual(report["model_contracts"]["JH"]["data"], "D_total")
+            self.assertEqual(report["paired_comparison_not_model_selection"]["bootstrap_replicates"], 10_000)
+            self.assertIn("training_plus_extrapolation_rmse", report["lowest_loss_metrics"]["M1"])
+            self.assertEqual(set(report["all_data_fits_for_d20"]), {"C0", "M0", "J0", "JH", "M1"})
+            mismatched = {view: dict(models) for view, models in results.items()}
+            membership = bind_membership(holdouts, kind="primary", membership_id="largest_N_act")
+            mismatched["largest_N_act"]["C0"] = self._report_result(root=root,
+                name="lit-mismatched-scale", model="C0", fold_id="largest_N_act",
+                membership=membership, content=receipt["content"], selection_report=candidate_path)
+            with self.assertRaisesRegex(ReportError, "fold-specific Huber scale"):
+                build_literature_comparison_report(candidate_report_path=candidate_path,
+                    input_receipt_path=Path(receipt["path"]), holdouts_path=holdouts, results=mismatched)
 
     def test_wrong_m0_parent_membership_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -518,6 +615,14 @@ class Stage1FitCampaignTest(unittest.TestCase):
             self.assertTrue(result["written"])
             self.assertEqual(read_json(root / "input" / "holdouts.json")["kind"], "holdouts")
             self.assertEqual(read_json(root / "input" / "resampling.json")["kind"], "resampling")
+
+    def test_cli_exposes_literature_planning_and_reporting(self) -> None:
+        planned = cli_parser().parse_args(["plan-literature", "--profile", "profile.json",
+            "--input-receipt", "receipt.json", "--holdouts", "holdouts.json",
+            "--candidate-report", "candidate.json"])
+        self.assertEqual(planned.command, "plan-literature")
+        reported = cli_parser().parse_args(["report", "--literature-index", "literature.json"])
+        self.assertEqual(reported.literature_index, Path("literature.json"))
 
     def test_notebook_import_cell_matches_shipped_fit_module(self) -> None:
         notebook = Path(__file__).resolve().parents[1] / "result_analysis" / "stage1_scaling_law_step_by_step.ipynb"

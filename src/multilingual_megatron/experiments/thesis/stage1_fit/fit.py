@@ -4,16 +4,25 @@ from dataclasses import dataclass
 import math
 from typing import Any, Hashable, Iterator, Literal, Mapping, Sequence
 import numpy as np
-ModelName = Literal['M0', 'M1', 'M2']
+ModelName = Literal['C0', 'J0', 'JH', 'M0', 'M1', 'M2']
 N_SCALE = 100000000.0
 D_SCALE = 1000000000.0
 E_MIN = 1.0
 E_MAX = 32.0
 LOG_E_SPAN = math.log(E_MAX / E_MIN)
 PRIMARY_MODELS: tuple[ModelName, ...] = ('M0', 'M1', 'M2')
+LITERATURE_MODELS: tuple[ModelName, ...] = ('C0', 'J0', 'JH')
+JOINT_MOE_E_START = 2.0732
+JOINT_MOE_E_MAX = 290.4521
 D16_ADAPTIVE_PROTOCOL = 'stage1_fit_d16_adaptive_starts/v1'
 D16_ADAPTIVE_START_TARGETS = (32, 128, 512)
-OUTER_PARAMETER_NAMES: dict[ModelName, tuple[str, ...]] = {'M0': ('alpha_e1', 'beta_e1', 'phi_e1', 'psi_e1'), 'M1': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega', 'phi_e1', 'psi_e1'), 'M2': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega', 'phi_e1', 'phi_e32', 'psi_e1', 'psi_e32')}
+OUTER_PARAMETER_NAMES: dict[ModelName, tuple[str, ...]] = {
+    'C0': ('alpha_e1', 'beta_e1'),
+    'J0': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega'),
+    'JH': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega'),
+    'M0': ('alpha_e1', 'beta_e1', 'phi_e1', 'psi_e1'),
+    'M1': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega', 'phi_e1', 'psi_e1'),
+    'M2': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega', 'phi_e1', 'phi_e32', 'psi_e1', 'psi_e32')}
 PARAMETER_KINDS: dict[str, Literal['positive', 'signed']] = {'alpha_e1': 'positive', 'alpha_e32': 'positive', 'beta_e1': 'positive', 'beta_e32': 'positive', 'delta': 'signed', 'omega': 'signed', 'phi_e1': 'signed', 'phi_e32': 'signed', 'psi_e1': 'signed', 'psi_e32': 'signed'}
 
 @dataclass(frozen=True)
@@ -104,12 +113,37 @@ def outer_from_shared(model: str, parameters: SharedParameters) -> np.ndarray:
     lookup = {'alpha_e1': alpha_e1, 'alpha_e32': alpha_e32, 'beta_e1': beta_e1, 'beta_e32': beta_e32, 'delta': parameters.delta, 'omega': parameters.omega, 'phi_e1': phi_e1, 'phi_e32': phi_e32, 'psi_e1': psi_e1, 'psi_e32': psi_e32}
     return np.asarray([lookup[name] for name in outer_parameter_names(checked_model)], dtype=np.float64)
 
-def effective_exponents(parameters: SharedParameters, experts: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Return ``alpha(E), beta(E), phi(E), psi(E)`` as float64 arrays."""
+def data_column(model: str) -> Literal['D_t', 'D_total']:
+    """Return the frozen data predictor for one registered form."""
+    return 'D_total' if _validate_model(model) == 'JH' else 'D_t'
+
+def transformed_experts(experts: Any) -> np.ndarray:
+    """Joint-MoE's published saturating expert-count transformation."""
     e = np.asarray(experts, dtype=np.float64)
     if not np.isfinite(e).all() or np.any(e <= 0.0):
         raise ValueError('expert counts must be finite and strictly positive')
-    log_e = np.log(e)
+    bridge = 1.0 / (1.0 / JOINT_MOE_E_START - 1.0 / JOINT_MOE_E_MAX)
+    result = 1.0 / (1.0 / (e - 1.0 + bridge) + 1.0 / JOINT_MOE_E_MAX)
+    if not np.isfinite(result).all() or np.any(result <= 0.0):
+        raise FloatingPointError('transformed expert counts are invalid')
+    return np.asarray(result, dtype=np.float64)
+
+def expert_log_coordinate(model: str, experts: Any) -> np.ndarray:
+    """Return log-E, normalized at E=1/32 for the published-input sensitivity."""
+    checked_model = _validate_model(model)
+    e = np.asarray(experts, dtype=np.float64)
+    if not np.isfinite(e).all() or np.any(e <= 0.0):
+        raise ValueError('expert counts must be finite and strictly positive')
+    if checked_model != 'JH':
+        return np.asarray(np.log(e), dtype=np.float64)
+    log_hat = np.log(transformed_experts(e))
+    lower = math.log(JOINT_MOE_E_START)
+    upper = math.log(float(transformed_experts(np.asarray(E_MAX))))
+    return np.asarray((log_hat - lower) * LOG_E_SPAN / (upper - lower), dtype=np.float64)
+
+def effective_exponents(parameters: SharedParameters, experts: Any, *, model: str='M2') -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Return ``alpha(E), beta(E), phi(E), psi(E)`` as float64 arrays."""
+    log_e = expert_log_coordinate(model, experts)
     return (np.asarray(parameters.alpha_0 + parameters.alpha_1 * log_e, dtype=np.float64), np.asarray(parameters.beta_0 + parameters.beta_1 * log_e, dtype=np.float64), np.asarray(parameters.phi_0 + parameters.phi_1 * log_e, dtype=np.float64), np.asarray(parameters.psi_0 + parameters.psi_1 * log_e, dtype=np.float64))
 
 def _predictor_arrays(N: Any, D: Any, E: Any, K: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -127,7 +161,7 @@ def _predictor_arrays(N: Any, D: Any, E: Any, K: Any) -> tuple[np.ndarray, np.nd
     return broadcast
 
 def predictor_terms(model: str, parameters: SharedParameters, N: Any, D: Any, E: Any, K: Any, *, n_scale: float=N_SCALE, d_scale: float=D_SCALE) -> tuple[np.ndarray, np.ndarray]:
-    """Return the registered M0--M2 unit-coefficient capacity and data terms."""
+    """Return one registered law's unit-coefficient capacity and data terms."""
     checked_model = _validate_model(model)
     if not (math.isfinite(n_scale) and n_scale > 0.0):
         raise ValueError('n_scale must be finite and positive')
@@ -136,9 +170,9 @@ def predictor_terms(model: str, parameters: SharedParameters, N: Any, D: Any, E:
     n, d, e, k = _predictor_arrays(N, D, E, K)
     log_n = np.log(n / np.float64(n_scale))
     log_d = np.log(d / np.float64(d_scale))
-    log_e = np.log(e)
+    log_e = expert_log_coordinate(checked_model, e)
     log_k = np.log(k)
-    alpha, beta, phi, psi = effective_exponents(parameters, e)
+    alpha, beta, phi, psi = effective_exponents(parameters, e, model=checked_model)
     log_capacity = parameters.delta * log_e + phi * log_k - alpha * log_n
     log_data = parameters.omega * log_e + psi * log_k - beta * log_d
     capacity = np.asarray(np.exp(log_capacity), dtype=np.float64)
@@ -157,7 +191,7 @@ def predictor_terms_and_jacobian(model: str, values: Mapping[str, float] | Seque
     shape = capacity.shape
     flat_n = np.log(n / np.float64(n_scale)).reshape(-1)
     flat_d = np.log(d / np.float64(d_scale)).reshape(-1)
-    flat_e = np.log(e).reshape(-1)
+    flat_e = expert_log_coordinate(checked_model, e).reshape(-1)
     flat_k = np.log(k).reshape(-1)
     q = flat_e / np.float64(LOG_E_SPAN)
     one_minus_q = 1.0 - q
@@ -517,7 +551,7 @@ def solve_all_languages(*, y: Any, capacity: Any, data: Any, weights: Any, langu
 POSITIVE_START_VALUES = (0.05, 0.25, 0.5)
 SIGNED_START_VALUES = (-0.5, 0.0, 0.5)
 START_GRID_ORDERING_VERSION = 'stage1_fit_lexicographic_endpoints/v1'
-EXPECTED_PRIMARY_START_COUNTS = {'M0': 81, 'M1': 6561, 'M2': 59049}
+EXPECTED_PRIMARY_START_COUNTS = {'C0': 9, 'J0': 729, 'JH': 729, 'M0': 81, 'M1': 6561, 'M2': 59049}
 OUTER_FTOL = 1e-12
 OUTER_GTOL = 1e-06
 OUTER_MAX_ITERATIONS = 10000

@@ -1,4 +1,4 @@
-"""Small, fail-closed D15/D16 reports; secondary diagnostics are never selection data."""
+"""Small, fail-closed Stage 1 fit reports; secondary diagnostics never select the law."""
 from __future__ import annotations
 
 import math
@@ -12,16 +12,17 @@ from .data import (RESAMPLING_MANIFEST_SCHEMA_VERSION, UNCERTAINTY_REPLICATES,
     UNCERTAINTY_SUBSAMPLE_SEED, UNCERTAINTY_SUBSET_TRAJECTORIES, Stage1FitDataError,
     canonical_json_sha256, load_fit_rows_snapshot, sha256_file)
 from .execution import ExecutionError, bind_membership, load_manifest, read_json, validate_manifest, write_json_once, write_text_once
-from .fit import SharedParameters, d16_adaptive_tiers, predict
+from .fit import (JOINT_MOE_E_MAX, JOINT_MOE_E_START, SharedParameters, d16_adaptive_tiers,
+    data_column, outer_parameter_names, predict)
 from .selection import (PAIRED_BOOTSTRAP_REPLICATES, select_model_paired_one_standard_error, trajectory_balanced_r2,
     trajectory_balanced_rmse, trajectory_mean_squared_errors)
 
 REPORT_SCHEMA = "stage1_fit_candidate_report/v5"
 SECONDARY_REPORT_SCHEMA = "stage1_fit_secondary_diagnostics/v1"
+D17_LITERATURE_REPORT_SCHEMA = "stage1_fit_d17_literature/v1"
 D16_REPORT_SCHEMA = "stage1_fit_d16_report/v4"
 FINAL_REPORT_SCHEMA = "stage1_fit_final_report/v1"
-D17_BLOCK_REASON = ("the literal Joint-MoE fitting contract (parameterization, bounds, start grid/order, "
-                    "and admissibility constraints) is not frozen")
+D17_BLOCK_REASON = "the remaining analysis-choice sensitivities in D17 are not executable"
 
 
 class ReportError(RuntimeError):
@@ -60,7 +61,7 @@ def _prediction(frame: Any, membership: Mapping[str, Any], selected: Mapping[str
         raise ReportError(f"{split} language lacks a fitted nuisance coefficient")
     shared = SharedParameters(**selected["shared_parameters"])
     nuisance = [coefficients[str(language)] for language in rows["language"]]
-    prediction = predict(model, shared, rows["N_act"], rows["D_t"], rows["E"], rows["K"],
+    prediction = predict(model, shared, rows["N_act"], rows[data_column(model)], rows["E"], rows["K"],
         [item["L_inf"] for item in nuisance], [item["A"] for item in nuisance], [item["B"] for item in nuisance])
     return rows, np.asarray(prediction, dtype=np.float64)
 
@@ -207,6 +208,122 @@ def write_secondary_diagnostics_report(output_root: Path, report: Mapping[str, A
     if report.get("schema_version") != SECONDARY_REPORT_SCHEMA or digest != canonical_json_sha256(unsigned):
         raise ReportError("secondary diagnostics report hash differs")
     path = output_root / "reports" / "secondary_diagnostics.json"
+    write_json_once(path, report); return path
+
+
+def _literature_diagnostic(result: Mapping[str, Any], model: str) -> dict[str, Any]:
+    selected = result["selected"]
+    path = Path(str(result["manifest_path"]))
+    try:
+        manifest = load_manifest(path)
+    except ExecutionError:
+        manifest = load_manifest(path, require_current_provenance=False)
+    languages = len(selected["language_coefficients"]); shared = len(outer_parameter_names(model))
+    attempts = result.get("attempts", []); successful = sum(item.get("success") is True for item in attempts)
+    return {"objective": float(selected["objective"]), "shared_parameter_count": shared,
+        "language_nuisance_parameter_count": 3 * languages, "total_parameter_count": shared + 3 * languages,
+        "languages": languages, "start_count": int(manifest["fit"]["start_count"]),
+        "successful_starts": successful, "failed_starts": len(attempts) - successful,
+        "post_grid_audit": "accepted_by_scientific_result",
+        "bound_version": int(manifest["fit"]["bound_version"]),
+        "boundary_contacts": list(selected.get("boundary_contacts", []))}
+
+
+def _scale_binding(result: Mapping[str, Any]) -> Mapping[str, Any]:
+    parents = [item for item in result.get("parents", [])
+        if isinstance(item, Mapping) and item.get("kind") == "scale_m0_ols"]
+    if len(parents) != 1:
+        raise ReportError("literature result lacks one exact M0-OLS scale parent")
+    return parents[0]
+
+
+def build_literature_comparison_report(*, candidate_report_path: Path, input_receipt_path: Path,
+    holdouts_path: Path, results: Mapping[str, Mapping[str, Path]]) -> dict[str, Any]:
+    """Compare harmonized literature forms without reopening candidate selection."""
+    candidate = _sealed_report(candidate_report_path, REPORT_SCHEMA)
+    if candidate.get("selection", {}).get("selected_model") != "M1":
+        raise ReportError("the frozen literature comparison currently requires selected model M1")
+    frame, receipt, input_binding = _snapshot(input_receipt_path)
+    input_sha256 = str(receipt["fit_rows_content_sha256"]); holdouts = _holdout(holdouts_path, input_sha256)
+    if candidate.get("input_sha256") != input_sha256 or candidate.get("input_receipt") != input_binding:
+        raise ReportError("literature comparison uses a different input snapshot")
+    if candidate.get("holdout_manifest_sha256") != holdouts["manifest_sha256"]:
+        raise ReportError("literature comparison uses a different holdout manifest")
+    memberships = {item["fold_id"]: bind_membership(holdouts_path, kind="primary", membership_id=item["fold_id"])
+        for item in holdouts["primary_folds"]}
+    memberships.update({"lowest": bind_membership(holdouts_path, kind="lowest",
+        membership_id="lowest_terminal_macro_loss_30"), "all_data": bind_membership(holdouts_path, kind="all")})
+    models = ("C0", "M0", "J0", "JH", "M1"); primary_models = ("C0", "M0", "J0", "M1")
+    if set(results) != set(memberships) or any(set(results[view]) != set(models) for view in memberships):
+        raise ReportError("literature comparison requires C0/M0/J0/JH/M1 for every frozen view")
+    candidate_sources = {(item["model"], item["fold_id"]): item["sha256"]
+        for item in candidate.get("source_results", []) if item.get("role") == "primary"}
+    loaded: dict[str, dict[str, Mapping[str, Any]]] = {}; sources: list[dict[str, Any]] = []
+    for view, membership in memberships.items():
+        loaded[view] = {}
+        for model in models:
+            path = results[view][model]; result = _result(path)
+            _validate_result(result=result, input_sha256=input_sha256, membership=membership, model=model, fold_id=view)
+            if view not in {"lowest", "all_data"} and model in {"M0", "M1"}:
+                if candidate_sources.get((model, view)) != result["result_sha256"]:
+                    raise ReportError("primary M0/M1 result is not sealed by the candidate report")
+            else:
+                _selection_bound(result, candidate_report_path, candidate=candidate)
+            loaded[view][model] = result
+            sources.append({"view": view, "model": model, "path": str(path.resolve()),
+                "sha256": result["result_sha256"]})
+        scale = _scale_binding(loaded[view]["M0"])
+        if any(_scale_binding(loaded[view][model]) != scale for model in models):
+            raise ReportError("literature forms do not share the frozen fold-specific Huber scale")
+    primary_metrics: dict[str, dict[str, Any]] = {model: {} for model in models}
+    errors: dict[str, dict[str, dict[str, float]]] = {model: {} for model in primary_models}
+    for view in memberships:
+        if view in {"lowest", "all_data"}: continue
+        membership = memberships[view]
+        for model in models:
+            result = loaded[view][model]
+            training = _metrics(frame, membership, result["selected"], model, split="train")
+            heldout = _metrics(frame, membership, result["selected"], model)
+            primary_metrics[model][view] = {"training": training, "heldout": heldout,
+                "fit": _literature_diagnostic(result, model)}
+            if model in errors: errors[model][view] = heldout["trajectory_mse"]
+    comparison = select_model_paired_one_standard_error(errors, model_order=primary_models,
+        fold_order=tuple(item["fold_id"] for item in holdouts["primary_folds"]),
+        replicates=PAIRED_BOOTSTRAP_REPLICATES)
+    lowest_metrics = {}
+    for model in models:
+        result = loaded["lowest"][model]
+        training = _metrics(frame, memberships["lowest"], result["selected"], model, split="train")
+        heldout = _metrics(frame, memberships["lowest"], result["selected"], model)
+        lowest_metrics[model] = {"training": training, "heldout": heldout,
+            "training_plus_extrapolation_rmse": training["trajectory_balanced_rmse"] + heldout["trajectory_balanced_rmse"],
+            "fit": _literature_diagnostic(result, model)}
+    all_data = {model: {"shared_parameters": loaded["all_data"][model]["selected"]["shared_parameters"],
+        "language_coefficients": loaded["all_data"][model]["selected"]["language_coefficients"],
+        "fit": _literature_diagnostic(loaded["all_data"][model], model)} for model in models}
+    unsigned = {"schema_version": D17_LITERATURE_REPORT_SCHEMA,
+        "source_candidate": {"path": str(candidate_report_path.resolve()), "file_sha256": sha256_file(candidate_report_path),
+            "report_sha256": candidate["report_sha256"]}, "input_sha256": input_sha256,
+        "input_receipt": input_binding, "holdout_manifest_sha256": holdouts["manifest_sha256"],
+        "fair_primary_models": list(primary_models), "published_input_sensitivity": "JH",
+        "model_contracts": {"C0": {"label": "Chinchilla-form harmonized", "data": "D_t", "experts": "ignored", "languages": "ignored"},
+            "M0": {"label": "ATLAS-form harmonized", "data": "D_t", "experts": "ignored", "languages": "K"},
+            "J0": {"label": "Joint-MoE-form harmonized", "data": "D_t", "experts": "E", "languages": "ignored"},
+            "JH": {"label": "Joint-MoE published-input sensitivity", "data": "D_total",
+                "experts": "E_hat_fixed_published_endpoints", "E_start": JOINT_MOE_E_START,
+                "E_max": JOINT_MOE_E_MAX, "languages": "ignored"},
+            "M1": {"label": "selected multilingual-MoE law", "data": "D_t", "experts": "E", "languages": "K"}},
+        "primary_metrics": primary_metrics, "paired_comparison_not_model_selection": comparison.to_dict(),
+        "lowest_loss_metrics": lowest_metrics, "all_data_fits_for_d20": all_data,
+        "source_results": sources, "status": "literature_forms_complete_analysis_choice_sensitivities_pending"}
+    return {**unsigned, "report_sha256": canonical_json_sha256(unsigned)}
+
+
+def write_literature_comparison_report(output_root: Path, report: Mapping[str, Any]) -> Path:
+    unsigned = dict(report); digest = unsigned.pop("report_sha256", None)
+    if report.get("schema_version") != D17_LITERATURE_REPORT_SCHEMA or digest != canonical_json_sha256(unsigned):
+        raise ReportError("literature comparison report hash differs")
+    path = output_root / "reports" / "d17_literature_comparison.json"
     write_json_once(path, report); return path
 
 def _bound_activated(result: Mapping[str, Any]) -> bool:
@@ -451,7 +568,7 @@ def write_d16_report(output_root: Path, report: Mapping[str, Any]) -> Path:
 
 
 def build_final_report(*, candidate_report_path: Path, all_data_result: Path, d16_report_path: Path) -> dict[str, Any]:
-    """Validate D16 lineage, then fail closed until the missing D17 contract exists."""
+    """Validate D16 lineage, then fail closed until all D17 work is sealed."""
     candidate = read_json(candidate_report_path); unsigned = dict(candidate); digest = unsigned.pop("report_sha256", None)
     if candidate.get("schema_version") != REPORT_SCHEMA or digest != canonical_json_sha256(unsigned):
         raise ReportError("candidate report hash differs")
@@ -471,7 +588,7 @@ def build_final_report(*, candidate_report_path: Path, all_data_result: Path, d1
         raise ReportError("D16 report is not sealed for this all-data result")
     if d16.get("convergence_failures"):
         raise ReportError("finalization requires a complete D16 uncertainty campaign")
-    raise ReportError(f"finalization blocked until D17 is executable: {D17_BLOCK_REASON}")
+    raise ReportError(f"finalization blocked until D17 is complete: {D17_BLOCK_REASON}")
 
 
 def write_final_report(output_root: Path, report: Mapping[str, Any]) -> tuple[Path, Path]:

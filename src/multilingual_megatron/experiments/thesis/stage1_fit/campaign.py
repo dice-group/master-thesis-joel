@@ -1,4 +1,4 @@
-"""Small D1--D16 campaign planner and the required post-grid checks.
+"""Small Stage 1 campaign planner and the required post-grid checks.
 
 This module deliberately has no scheduler state.  A caller supplies immutable
 completed result paths; the planner emits the next immutable manifests.  The
@@ -20,9 +20,9 @@ from .execution import (
     write_manifest,
 )
 from .fit import (
-    OBJECTIVE_RELATIVE_TOLERANCE, PREDICTION_ABSOLUTE_TOLERANCE, StartPoint,
+    LITERATURE_MODELS, OBJECTIVE_RELATIVE_TOLERANCE, PREDICTION_ABSOLUTE_TOLERANCE, StartPoint,
     d16_adaptive_starts, d16_adaptive_tiers, deterministic_local_perturbations,
-    equivalence_check, expand_contacted_bounds, nested_warm_start, predict,
+    equivalence_check, expand_contacted_bounds, nested_warm_start, predict, start_count,
 )
 
 PRIMARY_FOLDS = ("largest_N_act", "E32", "K200_common_languages")
@@ -68,21 +68,30 @@ def audit_path(result: Mapping[str, Any], *, output_root: Path) -> Path:
 
 
 def scientific_result(path: Path) -> Mapping[str, Any]:
-    """Return only a non-review result that passed its immutable grid audit."""
+    """Return only a non-review result that passed its immutable audit chain."""
     result = _reduced(path)
     _completion_receipt(result)
     if result.get("review_only") or result.get("status") != "reduced" or not result.get("selected"):
         raise CampaignError(f"result is not a complete definitive grid: {path}")
     audit = _sealed(read_json(audit_path(result, output_root=path.parent.parent)), "audit_sha256")
-    if audit.get("schema_version") != AUDIT_SCHEMA or audit.get("status") != "complete":
-        raise CampaignError(f"post-grid checks are incomplete: {path}")
+    if audit.get("schema_version") != AUDIT_SCHEMA:
+        raise CampaignError(f"post-grid audit schema changed: {path}")
     if audit.get("manifest_sha256") != result["manifest_sha256"] or audit.get("result_sha256") != result["result_sha256"]:
         raise CampaignError(f"audit does not bind result: {path}")
+    if audit.get("status") != "complete":
+        try:
+            from .amendment import AmendmentError, validate_accepted_amendment
+            validate_accepted_amendment(result, audit, output_root=path.parent.parent)
+        except (AmendmentError, ExecutionError, OSError, KeyError, TypeError, ValueError) as error:
+            raise CampaignError(f"post-grid checks are incomplete: {path}: {error}") from error
     manifest_path = result.get("manifest_path")
     if not isinstance(manifest_path, str):
         raise CampaignError(f"result lacks its immutable manifest: {path}")
     try:
-        manifest = load_manifest(Path(manifest_path))
+        try:
+            manifest = load_manifest(Path(manifest_path))
+        except ExecutionError:
+            manifest = load_manifest(Path(manifest_path), require_current_provenance=False)
     except ExecutionError as error:
         raise CampaignError(f"result manifest is no longer valid: {error}") from error
     identity = {key: manifest["fit"][key] for key in
@@ -398,6 +407,51 @@ def plan_secondary_diagnostic(*, diagnostic: str, candidate_report_path: Path, i
         selection_report=candidate_report_path)
 
 
+def plan_literature_comparison(*, candidate_report_path: Path, input_receipt_path: Path, holdouts_path: Path,
+    profile: Mapping[str, Any], completed: Mapping[str, Path] | None = None) -> dict[str, Path]:
+    """Plan only the missing C0/J0/JH fits on the frozen D17 literature views."""
+    from .execution import bind_membership
+    if _selected_model(candidate_report_path) != "M1":
+        raise CampaignError("the frozen literature comparison currently requires selected model M1")
+    receipt = _input_receipt(input_receipt_path); _check_membership_input(holdouts_path, receipt)
+    memberships = {fold: bind_membership(holdouts_path, kind="primary", membership_id=fold)
+        for fold in PRIMARY_FOLDS}
+    memberships.update({
+        "lowest": bind_membership(holdouts_path, kind="lowest", membership_id="lowest_terminal_macro_loss_30"),
+        "all_data": bind_membership(holdouts_path, kind="all"),
+    })
+    scale_keys = {**{fold: f"{fold}/m0_ols" for fold in PRIMARY_FOLDS},
+        "lowest": "secondary:lowest/m0_ols", "all_data": "all_data/m0_ols"}
+    candidate = read_json(candidate_report_path)
+    expected_selection = {"path": str(candidate_report_path.resolve()),
+        "file_sha256": sha256_file(candidate_report_path), "report_sha256": candidate["report_sha256"]}
+    done = dict(completed or {}); planned: dict[str, Path] = {}
+    for view, membership in memberships.items():
+        scale_key = scale_keys[view]
+        if scale_key not in done:
+            raise CampaignError(f"literature comparison requires prerequisite {scale_key}")
+        scale_path = done[scale_key]; scale = scientific_result(scale_path)
+        objective, delta = _delta(scale, receipt=receipt, membership=membership, fold_id=view)
+        for model in LITERATURE_MODELS:
+            key = f"d17:{view}/{model}"
+            if key in done:
+                result = scientific_result(done[key])
+                _validate_parent(result, receipt=receipt, membership=membership, model=model,
+                    objective=objective, fold_id=view)
+                expected_scale = {"kind": "scale_m0_ols", "path": str(scale_path.resolve()),
+                    "file_sha256": sha256_file(scale_path), "result_sha256": scale["result_sha256"]}
+                if [item for item in result.get("parents", []) if isinstance(item, Mapping)
+                        and item.get("kind") == "scale_m0_ols"] != [expected_scale]:
+                    raise CampaignError(f"{key} does not use the frozen M0-OLS scale parent")
+                if result.get("selection_report") != expected_selection:
+                    raise CampaignError(f"{key} is not bound to the selected candidate report")
+                continue
+            planned[key] = _make_manifest(receipt=receipt, profile=profile, phase=key, model=model,
+                fold_id=view, objective=objective, membership=membership, delta=delta,
+                parents={"scale_m0_ols": scale_path}, selection_report=candidate_report_path)
+    return planned
+
+
 def _records(manifest: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     records: list[Mapping[str, Any]] = []
     for task in manifest["tasks"]:
@@ -645,7 +699,7 @@ def audit_grid(manifest_path: Path) -> Mapping[str, Any]:
         return _audit_d16(manifest_path, manifest, result)
     if result.get("review_only") or result.get("status") != "reduced" or not result.get("selected"):
         raise CampaignError("only a complete definitive reduced grid may be audited")
-    if manifest["fit"]["start_mode"] != "grid" or manifest["fit"]["start_count"] != {"M0": 81, "M1": 6561, "M2": 59049}[manifest["fit"]["model"]]:
+    if manifest["fit"]["start_mode"] != "grid" or manifest["fit"]["start_count"] != start_count(manifest["fit"]["model"]):
         raise CampaignError("partial grid cannot be scientifically audited")
     _validate_scale_binding(manifest)
     selected = result["selected"]; actions: list[Mapping[str, Any]] = []

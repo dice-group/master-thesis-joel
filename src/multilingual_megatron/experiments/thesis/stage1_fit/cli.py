@@ -5,16 +5,18 @@ import argparse
 import json
 import os
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 from .data import DEFAULT_ARCHIVED_MANIFEST_PATH, DEFAULT_RELEASE_ROOT, prepare_fit_data
 from .execution import (build_manifest, execute_task, load_manifest, read_json, reduce,
     render_slurm, run_serial, write_json_once, write_manifest, write_text_once)
-from .campaign import (audit_grid, plan_candidate_campaign, plan_d16_refits, plan_secondary_diagnostic,
-    plan_selected_all_data)
+from .campaign import (audit_grid, plan_candidate_campaign, plan_d16_refits,
+    plan_literature_comparison, plan_secondary_diagnostic, plan_selected_all_data)
+from .amendment import plan_warm_audit_amendment, run_warm_audit_amendment
 from .fit import OuterBound
-from .report import (build_candidate_report, build_d16_report, build_secondary_diagnostics_report,
-    execution_summary, write_candidate_report, write_d16_report, write_secondary_diagnostics_report)
+from .report import (build_candidate_report, build_d16_report, build_literature_comparison_report,
+    build_secondary_diagnostics_report, execution_summary, write_candidate_report, write_d16_report,
+    write_literature_comparison_report, write_secondary_diagnostics_report)
 from .selection import build_holdout_manifest, build_resampling_manifest
 
 def _print(value: Any) -> None: print(json.dumps(value,sort_keys=True,allow_nan=False))
@@ -82,9 +84,20 @@ def _campaign(args: argparse.Namespace) -> dict[str,Any]:
         planned=plan_selected_all_data(candidate_report_path=args.candidate_report,input_receipt_path=args.input_receipt,holdouts_path=args.holdouts,profile=profile,completed=completed)
     elif args.command=="plan-d16":
         planned=plan_d16_refits(candidate_report_path=args.candidate_report,input_receipt_path=args.input_receipt,resampling_path=args.resampling,profile=profile,completed=completed)
+    elif args.command=="plan-literature":
+        planned=plan_literature_comparison(candidate_report_path=args.candidate_report,
+            input_receipt_path=args.input_receipt,holdouts_path=args.holdouts,profile=profile,completed=completed)
     else:
         planned=plan_secondary_diagnostic(diagnostic=args.diagnostic,candidate_report_path=args.candidate_report,input_receipt_path=args.input_receipt,holdouts_path=args.holdouts,profile=profile,completed=completed)
     return {"planned":{key:str(value) for key,value in planned.items()},"count":len(planned),"submitted":False}
+
+def _warm_amendment(args: argparse.Namespace) -> Mapping[str,Any]:
+    if args.command=="plan-warm-amendment":
+        plan,path,script=plan_warm_audit_amendment(grid_manifest_path=args.grid_manifest,
+            warm_manifest_path=args.warm_manifest,profile=_profile(args.profile))
+        return {"plan_sha256":plan["plan_sha256"],"plan_path":str(path),"script_path":str(script),
+            "submitted":False}
+    return run_warm_audit_amendment(args.plan)
 
 def _task(args: argparse.Namespace) -> dict[str,Any]:
     manifest=load_manifest(args.manifest); index=args.task_index
@@ -94,7 +107,7 @@ def _task(args: argparse.Namespace) -> dict[str,Any]:
     return execute_task(manifest,index)
 
 def _report(args: argparse.Namespace) -> dict[str,Any]:
-    indices=[args.candidate_index,args.secondary_index,args.d16_index]
+    indices=[args.candidate_index,args.secondary_index,args.d16_index,args.literature_index]
     if sum(item is not None for item in indices)>1: raise ValueError("report indices are mutually exclusive")
     if args.candidate_index is not None:
         index=read_json(args.candidate_index)
@@ -119,24 +132,36 @@ def _report(args: argparse.Namespace) -> dict[str,Any]:
             prediction_points=index["prediction_points"])
         path=write_d16_report(Path(index["output_root"]),report)
         return {"report_sha256":report["report_sha256"],"path":str(path)}
+    if args.literature_index is not None:
+        index=read_json(args.literature_index)
+        results={view:{model:Path(path) for model,path in models.items()}
+            for view,models in index["results"].items()}
+        report=build_literature_comparison_report(
+            candidate_report_path=Path(index["candidate_report_path"]),
+            input_receipt_path=Path(index["input_receipt_path"]),
+            holdouts_path=Path(index["holdouts_path"]),results=results)
+        path=write_literature_comparison_report(Path(index["output_root"]),report)
+        return {"report_sha256":report["report_sha256"],"path":str(path)}
     if args.manifest is None: raise ValueError("report requires a manifest or report index")
     return execution_summary(args.manifest)
 
 def parser() -> argparse.ArgumentParser:
     root=argparse.ArgumentParser(); commands=root.add_subparsers(dest="command",required=True)
     prepare=commands.add_parser("prepare-data"); prepare.add_argument("--release-root",type=Path,default=DEFAULT_RELEASE_ROOT); prepare.add_argument("--archive-manifest",type=Path,default=DEFAULT_ARCHIVED_MANIFEST_PATH); prepare.add_argument("--output-root",type=Path); prepare.add_argument("--dry-run",action="store_true")
-    plan=commands.add_parser("plan"); plan.add_argument("--profile",type=Path,required=True); plan.add_argument("--input-receipt",type=Path,required=True); plan.add_argument("--phase",required=True); plan.add_argument("--model",choices=("M0","M1","M2"),required=True); plan.add_argument("--fold",required=True); plan.add_argument("--objective",choices=("ols","huber"),required=True); plan.add_argument("--bounds",type=Path); plan.add_argument("--bound-version",type=int,default=0); plan.add_argument("--replicate",type=int); plan.add_argument("--parent",type=Path); plan.add_argument("--start-count",type=int); plan.add_argument("--review-only",action="store_true"); plan.add_argument("--dry-run",action="store_true")
-    for name in ("plan-candidate","plan-all-data","plan-d16","plan-secondary"):
+    plan=commands.add_parser("plan"); plan.add_argument("--profile",type=Path,required=True); plan.add_argument("--input-receipt",type=Path,required=True); plan.add_argument("--phase",required=True); plan.add_argument("--model",choices=("C0","J0","JH","M0","M1","M2"),required=True); plan.add_argument("--fold",required=True); plan.add_argument("--objective",choices=("ols","huber"),required=True); plan.add_argument("--bounds",type=Path); plan.add_argument("--bound-version",type=int,default=0); plan.add_argument("--replicate",type=int); plan.add_argument("--parent",type=Path); plan.add_argument("--start-count",type=int); plan.add_argument("--review-only",action="store_true"); plan.add_argument("--dry-run",action="store_true")
+    for name in ("plan-candidate","plan-all-data","plan-d16","plan-secondary","plan-literature"):
         item=commands.add_parser(name); item.add_argument("--profile",type=Path,required=True); item.add_argument("--input-receipt",type=Path,required=True); item.add_argument("--completed",type=Path)
-        if name in {"plan-candidate","plan-all-data","plan-secondary"}: item.add_argument("--holdouts",type=Path,required=True)
+        if name in {"plan-candidate","plan-all-data","plan-secondary","plan-literature"}: item.add_argument("--holdouts",type=Path,required=True)
         if name=="plan-d16": item.add_argument("--resampling",type=Path,required=True)
         if name!="plan-candidate": item.add_argument("--candidate-report",type=Path,required=True)
         if name=="plan-secondary": item.add_argument("--diagnostic",choices=("random","lowest","terminal"),required=True)
     audit=commands.add_parser("audit"); audit.add_argument("--manifest",type=Path,required=True)
+    amendment=commands.add_parser("plan-warm-amendment"); amendment.add_argument("--grid-manifest",type=Path,required=True); amendment.add_argument("--warm-manifest",type=Path,required=True); amendment.add_argument("--profile",type=Path,required=True)
+    run_amendment=commands.add_parser("run-warm-amendment"); run_amendment.add_argument("--plan",type=Path,required=True)
     task=commands.add_parser("run-task"); task.add_argument("--manifest",type=Path,required=True); task.add_argument("--task-index",type=int)
     reduce_p=commands.add_parser("reduce"); reduce_p.add_argument("--manifest",type=Path,required=True)
     serial=commands.add_parser("run-serial"); serial.add_argument("--manifest",type=Path,required=True)
-    report=commands.add_parser("report"); report.add_argument("--manifest",type=Path); report.add_argument("--candidate-index",type=Path); report.add_argument("--secondary-index",type=Path); report.add_argument("--d16-index",type=Path)
+    report=commands.add_parser("report"); report.add_argument("--manifest",type=Path); report.add_argument("--candidate-index",type=Path); report.add_argument("--secondary-index",type=Path); report.add_argument("--d16-index",type=Path); report.add_argument("--literature-index",type=Path)
     slurm=commands.add_parser("emit-slurm"); slurm.add_argument("--manifest",type=Path,required=True); slurm.add_argument("--output",type=Path)
     return root
 
@@ -144,7 +169,8 @@ def main(argv: Sequence[str]|None=None) -> int:
     args=parser().parse_args(argv)
     if args.command=="prepare-data": result=_prepare(args)
     elif args.command=="plan": result=_plan(args)
-    elif args.command in {"plan-candidate","plan-all-data","plan-d16","plan-secondary"}: result=_campaign(args)
+    elif args.command in {"plan-candidate","plan-all-data","plan-d16","plan-secondary","plan-literature"}: result=_campaign(args)
+    elif args.command in {"plan-warm-amendment","run-warm-amendment"}: result=_warm_amendment(args)
     elif args.command=="audit": result=audit_grid(args.manifest)
     elif args.command=="run-task": result=_task(args)
     elif args.command=="reduce": result=reduce(load_manifest(args.manifest))

@@ -9,7 +9,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = REPO_ROOT / 'src'
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
-from multilingual_megatron.experiments.thesis.stage1_fit.fit import endpoints_from_line, line_from_endpoints, outer_from_shared, predict, predictor_terms, predictor_terms_and_jacobian, shared_from_outer
+from multilingual_megatron.experiments.thesis.stage1_fit.fit import (data_column, endpoints_from_line,
+    expert_log_coordinate, line_from_endpoints, outer_from_shared, predict, predictor_terms,
+    predictor_terms_and_jacobian, shared_from_outer, transformed_experts)
 from multilingual_megatron.experiments.thesis.stage1_fit.fit import adaptive_huber_scale, huber_loss, huber_score, trajectory_weights, weighted_mad, weighted_mad_scale, weighted_median, weighted_objective_and_gradient
 from multilingual_megatron.experiments.thesis.stage1_fit.fit import DIRECT_PENALTY_OBJECTIVE, BoundaryContact, LanguageProblem, OuterBound, ProjectedOptimizationError, ProjectedProblem, ProjectedStartResult, _direct_objective_gradient, best_basin, boundary_contacts, d16_adaptive_starts, d16_adaptive_tiers, deterministic_local_perturbations, direct_joint_check, equivalence_check, expand_contacted_bounds, floor_is_saturated, initial_bounds, iter_starts, nested_warm_start, run_projected_start, solve_language, solve_language_reference, start_at, start_count, weighted_objective
 
@@ -39,6 +41,29 @@ class Stage1FitModelsObjectiveTest(unittest.TestCase):
                 self.assertEqual(actual.dtype, np.dtype(np.float64))
                 self.assertAlmostEqual(float(actual[0]), expected, places=13)
 
+    def test_literature_forms_are_nested_and_published_transform_is_fixed(self) -> None:
+        predictors = (np.asarray([1.0e8, 4.0e8]), np.asarray([1.0e9, 3.0e9]),
+            np.asarray([1.0, 32.0]), np.asarray([12.0, 200.0]))
+        c0 = shared_from_outer('C0', np.asarray([.3, .2]))
+        m0 = shared_from_outer('M0', np.asarray([.3, .2, 0.0, 0.0]))
+        for first, second in zip(predictor_terms('C0', c0, *predictors),
+                predictor_terms('M0', m0, *predictors)):
+            np.testing.assert_allclose(first, second, rtol=0.0, atol=1e-15)
+        joint = np.asarray([.3, .4, .2, .16, -.1, .06])
+        j0 = shared_from_outer('J0', joint)
+        m1 = shared_from_outer('M1', np.r_[joint, 0.0, 0.0])
+        for first, second in zip(predictor_terms('J0', j0, *predictors),
+                predictor_terms('M1', m1, *predictors)):
+            np.testing.assert_allclose(first, second, rtol=0.0, atol=1e-15)
+        transformed = transformed_experts(np.asarray([1.0, 4.0, 16.0, 32.0]))
+        self.assertAlmostEqual(float(transformed[0]), 2.0732, places=12)
+        self.assertTrue(np.all(np.diff(transformed) > 0.0))
+        self.assertTrue(np.all(transformed < 290.4521))
+        np.testing.assert_allclose(expert_log_coordinate('JH', [1.0, 32.0]),
+            [0.0, math.log(32.0)], rtol=0.0, atol=5e-15)
+        self.assertEqual(data_column('JH'), 'D_total')
+        self.assertEqual(data_column('J0'), 'D_t')
+
     def test_endpoint_round_trip_and_outer_round_trip(self) -> None:
         intercept, slope = line_from_endpoints(0.11, 0.47)
         first, last = endpoints_from_line(intercept, slope)
@@ -64,6 +89,24 @@ class Stage1FitModelsObjectiveTest(unittest.TestCase):
             cap_minus, data_minus = predictor_terms('M2', shared_from_outer('M2', minus), *predictors)
             np.testing.assert_allclose(capacity_jac[:, column], (cap_plus - cap_minus) / (2.0 * epsilon), rtol=2e-08, atol=2e-10)
             np.testing.assert_allclose(data_jac[:, column], (data_plus - data_minus) / (2.0 * epsilon), rtol=2e-08, atol=2e-10)
+
+    def test_literature_form_jacobians_match_finite_difference(self) -> None:
+        predictors = (np.asarray([1.0e8, 3.0e8, 6.0e8]), np.asarray([2.0e8, 1.0e9, 5.0e9]),
+            np.asarray([1.0, 4.0, 32.0]), np.asarray([1.0, 12.0, 200.0]))
+        cases = {'C0': np.asarray([.24, .19]),
+            'J0': np.asarray([.24, .34, .19, .23, -.07, .04]),
+            'JH': np.asarray([.24, .34, .19, .23, -.07, .04])}
+        epsilon = 1e-6
+        for model, outer in cases.items():
+            _, _, capacity_jac, data_jac = predictor_terms_and_jacobian(model, outer, *predictors)
+            for column in range(outer.size):
+                plus, minus = outer.copy(), outer.copy(); plus[column] += epsilon; minus[column] -= epsilon
+                cap_plus, data_plus = predictor_terms(model, shared_from_outer(model, plus), *predictors)
+                cap_minus, data_minus = predictor_terms(model, shared_from_outer(model, minus), *predictors)
+                np.testing.assert_allclose(capacity_jac[:, column], (cap_plus-cap_minus)/(2*epsilon),
+                    rtol=3e-8, atol=3e-10)
+                np.testing.assert_allclose(data_jac[:, column], (data_plus-data_minus)/(2*epsilon),
+                    rtol=3e-8, atol=3e-10)
 
     def test_exact_trajectory_weights_have_equal_totals(self) -> None:
         identifiers = ['t0', 't0', 't1', 't1', 't1', 't1', 't2']
@@ -114,7 +157,12 @@ class Stage1FitModelsObjectiveTest(unittest.TestCase):
     def test_numeric_zero_is_not_a_huber_fallback(self) -> None:
         with self.assertRaisesRegex(ValueError, 'strictly positive'):
             huber_loss([1.0], 0.0)
-TRUE_OUTER = {'M0': np.asarray([0.3, 0.22, 0.06, -0.04]), 'M1': np.asarray([0.28, 0.36, 0.22, 0.19, -0.1, 0.04, 0.06, -0.04]), 'M2': np.asarray([0.28, 0.36, 0.22, 0.19, -0.1, 0.04, 0.08, -0.02, -0.04, 0.03])}
+TRUE_OUTER = {'C0': np.asarray([0.3, 0.22]),
+    'J0': np.asarray([0.28, 0.36, 0.22, 0.19, -0.1, 0.04]),
+    'JH': np.asarray([0.28, 0.36, 0.22, 0.19, -0.1, 0.04]),
+    'M0': np.asarray([0.3, 0.22, 0.06, -0.04]),
+    'M1': np.asarray([0.28, 0.36, 0.22, 0.19, -0.1, 0.04, 0.06, -0.04]),
+    'M2': np.asarray([0.28, 0.36, 0.22, 0.19, -0.1, 0.04, 0.08, -0.02, -0.04, 0.03])}
 
 def _synthetic_problem(model: str, *, noise: float=0.0) -> ProjectedProblem:
     rows = list(itertools.product((100000000.0, 250000000.0, 600000000.0), (200000000.0, 1000000000.0, 5000000000.0), (1.0, 4.0, 32.0), (1.0, 12.0, 200.0)))
@@ -141,6 +189,9 @@ def _result(identifier: str, objective: float | None, prediction: np.ndarray | N
 class Stage1FitOptimizerTest(unittest.TestCase):
 
     def test_exact_start_counts_and_lexicographic_indexing(self) -> None:
+        self.assertEqual(start_count('C0'), 9)
+        self.assertEqual(start_count('J0'), 729)
+        self.assertEqual(start_count('JH'), 729)
         self.assertEqual(start_count('M0'), 81)
         self.assertEqual(start_count('M1'), 6561)
         self.assertEqual(start_count('M2'), 59049)
@@ -191,7 +242,7 @@ class Stage1FitOptimizerTest(unittest.TestCase):
         self.assertNotAlmostEqual(fitted.objective, incorrectly_twice, places=8)
 
     def test_synthetic_projected_recovery_for_each_candidate(self) -> None:
-        for model in ('M0', 'M1', 'M2'):
+        for model in ('C0', 'J0', 'JH', 'M0', 'M1', 'M2'):
             with self.subTest(model=model):
                 problem = _synthetic_problem(model)
                 result = run_projected_start(model, TRUE_OUTER[model], problem, delta=None, maximum_iterations=25)
