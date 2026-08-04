@@ -17,6 +17,8 @@ admissibility constraints.
   strict reduction, serial execution, and ordinary CPU Slurm arrays.
 - `campaign.py`: the exact three-fold M0-OLS → M0-Huber → M1 → M2 planner and
   its mandatory boundary, warm-start, basin, and direct-joint audit actions.
+- `amendment.py`: one versioned, fail-closed strict-convergence retry for a
+  narrowly failed historical nested-warm audit; it never replaces audit v1.
 - `report.py`: concise candidate-selection and execution reports.
 - `cli.py`: thin command routing; it never submits Slurm jobs.
 
@@ -64,3 +66,37 @@ precondition for any future finalization.
 The generic `plan` command is intentionally review-only and requires
 `--review-only`; a shortened grid can therefore never become a candidate, final,
 or D16 report input.
+
+## Otus production profile
+
+`configs/stage1_fit/slurm_cpu_otus.json` is the definitive CPU execution
+profile.  Its concurrency value equals Otus's array-size ceiling, so each
+manifest is effectively uncapped and Slurm controls placement through normal
+priority, backfill, core, and memory accounting.  Do not select the
+`express_joeldag` QoS: its per-user submit limit is too small for the candidate
+arrays.  The one-hour limit leaves margin above the measured approximately
+30-minute worst-model chunks; tasks still finish as soon as their chunk is
+complete.
+
+Generate definitive manifests only from a clean committed fitter checkout.
+Every manifest freezes the Git commit, dirty flag, source hash, numerical
+library versions, input hash, and execution profile.  Planning is intentionally
+stagewise: M0--OLS determines the Huber scale, and later audits may emit bound or
+basin follow-ups, so downstream manifests cannot be created truthfully before
+their parents finish.
+
+## Nested-warm audit amendment
+
+The amendment is a post-observation numerical remediation, not a threshold
+change or a new model fit. It binds the original grid, result, failed audit,
+and default warm result; retries the identical warm start once with frozen
+strict optimizer settings; and, only after equivalence at the original
+thresholds, runs the three-start basin and projected/direct checks. Candidate
+reporting accepts the historical result only through the complete sealed
+amendment chain. Planning and execution are separate and neither command
+submits a scheduler job:
+
+```bash
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.cli plan-warm-amendment --grid-manifest GRID.json --warm-manifest WARM.json --profile configs/stage1_fit/slurm_cpu_otus_audit_amendment.json
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.cli run-warm-amendment --plan PLAN.json
+```

@@ -68,21 +68,30 @@ def audit_path(result: Mapping[str, Any], *, output_root: Path) -> Path:
 
 
 def scientific_result(path: Path) -> Mapping[str, Any]:
-    """Return only a non-review result that passed its immutable grid audit."""
+    """Return only a non-review result that passed its immutable audit chain."""
     result = _reduced(path)
     _completion_receipt(result)
     if result.get("review_only") or result.get("status") != "reduced" or not result.get("selected"):
         raise CampaignError(f"result is not a complete definitive grid: {path}")
     audit = _sealed(read_json(audit_path(result, output_root=path.parent.parent)), "audit_sha256")
-    if audit.get("schema_version") != AUDIT_SCHEMA or audit.get("status") != "complete":
-        raise CampaignError(f"post-grid checks are incomplete: {path}")
+    if audit.get("schema_version") != AUDIT_SCHEMA:
+        raise CampaignError(f"post-grid audit schema changed: {path}")
     if audit.get("manifest_sha256") != result["manifest_sha256"] or audit.get("result_sha256") != result["result_sha256"]:
         raise CampaignError(f"audit does not bind result: {path}")
+    if audit.get("status") != "complete":
+        try:
+            from .amendment import AmendmentError, validate_accepted_amendment
+            validate_accepted_amendment(result, audit, output_root=path.parent.parent)
+        except (AmendmentError, ExecutionError, OSError, KeyError, TypeError, ValueError) as error:
+            raise CampaignError(f"post-grid checks are incomplete: {path}: {error}") from error
     manifest_path = result.get("manifest_path")
     if not isinstance(manifest_path, str):
         raise CampaignError(f"result lacks its immutable manifest: {path}")
     try:
-        manifest = load_manifest(Path(manifest_path))
+        try:
+            manifest = load_manifest(Path(manifest_path))
+        except ExecutionError:
+            manifest = load_manifest(Path(manifest_path), require_current_provenance=False)
     except ExecutionError as error:
         raise CampaignError(f"result manifest is no longer valid: {error}") from error
     identity = {key: manifest["fit"][key] for key in

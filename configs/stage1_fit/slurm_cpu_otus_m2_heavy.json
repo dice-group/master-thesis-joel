@@ -1,0 +1,12 @@
+{
+  "output_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/result_analysis/stage1_scaling_fit_d1_d17_v1",
+  "mode": "slurm_array",
+  "chunk_size": 12,
+  "memory": "2G",
+  "time_limit": "03:00:00",
+  "array_concurrency": 20000,
+  "blas_threads": 1,
+  "partition": "normal",
+  "account": "hpc-prf-merlin",
+  "reservation": null
+}

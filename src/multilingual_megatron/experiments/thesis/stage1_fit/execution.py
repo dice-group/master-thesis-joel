@@ -102,14 +102,47 @@ def _verify_seal(payload: Mapping[str, Any], field: str) -> str:
         raise ExecutionError(f"invalid {field}")
     return digest
 
+SOURCE_FILES = ("data.py", "fit.py", "selection.py", "execution.py", "campaign.py", "amendment.py", "report.py", "cli.py")
+
+
 def source_sha256() -> str:
     digest = hashlib.sha256()
     root = Path(__file__).parent
-    for name in ("data.py", "fit.py", "selection.py", "execution.py", "campaign.py", "report.py", "cli.py"):
+    for name in SOURCE_FILES:
         path = root / name
         if path.exists():
             content = path.read_bytes(); digest.update(name.encode()); digest.update(len(content).to_bytes(8,"big")); digest.update(content)
     return digest.hexdigest()
+
+
+def source_sha256_at_commit(commit: str) -> str:
+    """Recompute the recorded fitter source hash from an immutable Git commit."""
+    if not isinstance(commit, str) or not commit:
+        raise ExecutionError("recorded provenance lacks a Git commit")
+    repository = Path(__file__).resolve().parents[5]
+    digest = hashlib.sha256()
+    prefix = "src/multilingual_megatron/experiments/thesis/stage1_fit"
+    for name in SOURCE_FILES:
+        try:
+            content = subprocess.run(["git", "show", f"{commit}:{prefix}/{name}"], cwd=repository,
+                check=True, capture_output=True).stdout
+        except (OSError, subprocess.CalledProcessError):
+            if name == "amendment.py":
+                continue
+            raise ExecutionError(f"cannot recover recorded fitter source {name} at {commit}")
+        digest.update(name.encode()); digest.update(len(content).to_bytes(8, "big")); digest.update(content)
+    return digest.hexdigest()
+
+
+def validate_recorded_provenance(provenance: object) -> None:
+    """Validate a historical clean-commit source binding without equating it to the current runtime."""
+    if not isinstance(provenance, Mapping):
+        raise ExecutionError("recorded provenance is malformed")
+    commit = provenance.get("git_commit"); source = provenance.get("source_sha256")
+    if provenance.get("git_dirty") is not False or not isinstance(source, str):
+        raise ExecutionError("historical definitive work must bind a clean commit and source hash")
+    if source_sha256_at_commit(str(commit)) != source:
+        raise ExecutionError("recorded source hash does not match its Git commit")
 
 @lru_cache(maxsize=1)
 def _repository_provenance() -> tuple[str, bool]:
@@ -231,15 +264,19 @@ def build_manifest(*, output_root: Path, fit_rows_path: Path, fit_rows_content_s
     }
     return _seal(unsigned, "manifest_sha256")
 
-def validate_manifest(manifest: Mapping[str, Any], *, verify_files: bool = True) -> str:
+def validate_manifest(manifest: Mapping[str, Any], *, verify_files: bool = True,
+    require_current_provenance: bool = True) -> str:
     digest = _verify_seal(manifest, "manifest_sha256")
     if manifest.get("schema_version") != MANIFEST_SCHEMA or manifest.get("contract_version") != CONTRACT_VERSION:
         raise ExecutionError("manifest schema or contract changed")
     fit = manifest.get("fit"); execution = manifest.get("execution"); tasks = manifest.get("tasks"); input_ = manifest.get("input")
     if not all(isinstance(value, Mapping) for value in (fit, execution, input_)) or not isinstance(tasks, list):
         raise ExecutionError("malformed manifest")
-    if manifest.get("provenance") != runtime_provenance():
-        raise ExecutionError("numerical environment or repository provenance changed")
+    if require_current_provenance:
+        if manifest.get("provenance") != runtime_provenance():
+            raise ExecutionError("numerical environment or repository provenance changed")
+    else:
+        validate_recorded_provenance(manifest.get("provenance"))
     if fit["grid_version"] != START_GRID_ORDERING_VERSION:
         raise ExecutionError("grid contract changed")
     mode = fit.get("start_mode")
@@ -386,8 +423,12 @@ def write_manifest(manifest: Mapping[str, Any]) -> Path:
     path = root / "manifests" / f"{manifest['phase']}-{digest[:20]}.json"
     write_json_once(path, manifest); return path
 
-def load_manifest(path: Path, *, verify_files: bool = True) -> dict[str, Any]:
-    manifest = read_json(path); validate_manifest(manifest, verify_files=verify_files); return manifest
+def load_manifest(path: Path, *, verify_files: bool = True,
+    require_current_provenance: bool = True) -> dict[str, Any]:
+    manifest = read_json(path)
+    validate_manifest(manifest, verify_files=verify_files,
+        require_current_provenance=require_current_provenance)
+    return manifest
 
 def _bounds(manifest: Mapping[str, Any]) -> tuple[OuterBound, ...]:
     return tuple(OuterBound(**item) for item in manifest["fit"]["bounds"])

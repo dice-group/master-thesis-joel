@@ -12,6 +12,7 @@ from .execution import (build_manifest, execute_task, load_manifest, read_json, 
     render_slurm, run_serial, write_json_once, write_manifest, write_text_once)
 from .campaign import (audit_grid, plan_candidate_campaign, plan_d16_refits, plan_secondary_diagnostic,
     plan_selected_all_data)
+from .amendment import plan_warm_audit_amendment, run_warm_audit_amendment
 from .fit import OuterBound
 from .report import (build_candidate_report, build_d16_report, build_secondary_diagnostics_report,
     execution_summary, write_candidate_report, write_d16_report, write_secondary_diagnostics_report)
@@ -86,6 +87,14 @@ def _campaign(args: argparse.Namespace) -> dict[str,Any]:
         planned=plan_secondary_diagnostic(diagnostic=args.diagnostic,candidate_report_path=args.candidate_report,input_receipt_path=args.input_receipt,holdouts_path=args.holdouts,profile=profile,completed=completed)
     return {"planned":{key:str(value) for key,value in planned.items()},"count":len(planned),"submitted":False}
 
+def _warm_amendment(args: argparse.Namespace) -> Mapping[str,Any]:
+    if args.command=="plan-warm-amendment":
+        plan,path,script=plan_warm_audit_amendment(grid_manifest_path=args.grid_manifest,
+            warm_manifest_path=args.warm_manifest,profile=_profile(args.profile))
+        return {"plan_sha256":plan["plan_sha256"],"plan_path":str(path),"script_path":str(script),
+            "submitted":False}
+    return run_warm_audit_amendment(args.plan)
+
 def _task(args: argparse.Namespace) -> dict[str,Any]:
     manifest=load_manifest(args.manifest); index=args.task_index
     if index is None:
@@ -133,6 +142,8 @@ def parser() -> argparse.ArgumentParser:
         if name!="plan-candidate": item.add_argument("--candidate-report",type=Path,required=True)
         if name=="plan-secondary": item.add_argument("--diagnostic",choices=("random","lowest","terminal"),required=True)
     audit=commands.add_parser("audit"); audit.add_argument("--manifest",type=Path,required=True)
+    amendment=commands.add_parser("plan-warm-amendment"); amendment.add_argument("--grid-manifest",type=Path,required=True); amendment.add_argument("--warm-manifest",type=Path,required=True); amendment.add_argument("--profile",type=Path,required=True)
+    run_amendment=commands.add_parser("run-warm-amendment"); run_amendment.add_argument("--plan",type=Path,required=True)
     task=commands.add_parser("run-task"); task.add_argument("--manifest",type=Path,required=True); task.add_argument("--task-index",type=int)
     reduce_p=commands.add_parser("reduce"); reduce_p.add_argument("--manifest",type=Path,required=True)
     serial=commands.add_parser("run-serial"); serial.add_argument("--manifest",type=Path,required=True)
@@ -145,6 +156,7 @@ def main(argv: Sequence[str]|None=None) -> int:
     if args.command=="prepare-data": result=_prepare(args)
     elif args.command=="plan": result=_plan(args)
     elif args.command in {"plan-candidate","plan-all-data","plan-d16","plan-secondary"}: result=_campaign(args)
+    elif args.command in {"plan-warm-amendment","run-warm-amendment"}: result=_warm_amendment(args)
     elif args.command=="audit": result=audit_grid(args.manifest)
     elif args.command=="run-task": result=_task(args)
     elif args.command=="reduce": result=reduce(load_manifest(args.manifest))
