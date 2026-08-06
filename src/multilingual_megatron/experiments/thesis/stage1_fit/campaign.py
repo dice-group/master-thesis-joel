@@ -13,7 +13,7 @@ from typing import Any, Mapping, Sequence
 
 import numpy as np
 
-from .data import canonical_json_sha256, sha256_file
+from .data import FitRow, canonical_json_sha256, load_fit_rows_snapshot, sha256_file
 from .execution import (
     ExecutionError, build_manifest, chunk_path, load_manifest, load_problem,
     read_json, result_path, run_serial, validate_chunk, write_json_once,
@@ -24,6 +24,7 @@ from .fit import (
     d16_adaptive_starts, d16_adaptive_tiers, deterministic_local_perturbations,
     equivalence_check, expand_contacted_bounds, nested_warm_start, predict, start_count,
 )
+from .selection import LARGEST_COMPUTE_VIEW, build_generalization_holdout_manifest
 
 PRIMARY_FOLDS = ("largest_N_act", "E32", "K200_common_languages")
 STAGES = ("m0_ols", "m0_huber", "m1_huber", "m2_huber")
@@ -32,6 +33,7 @@ STAGE_OBJECTIVE = {"m0_ols": "ols", "m0_huber": "huber", "m1_huber": "huber", "m
 TARGET_STAGE = {"M0": "m0_huber", "M1": "m1_huber", "M2": "m2_huber"}
 AUDIT_SCHEMA = "stage1_fit_grid_audit/v1"
 CANDIDATE_REPORT_SCHEMA = "stage1_fit_candidate_report/v5"
+GENERALIZATION_MODELS = ("C0", "M0", "J0", "M1")
 
 
 class CampaignError(RuntimeError):
@@ -180,7 +182,8 @@ def _make_manifest(*, receipt: Mapping[str, Any], profile: Mapping[str, Any], ph
     fold_id: str, objective: str, membership: Mapping[str, Any], delta: float | None = None,
     parents: Mapping[str, Path] | None = None, bounds: Sequence[Any] | None = None,
     bound_version: int = 0, replicate_id: int | None = None, action: str = "grid",
-    explicit_starts: Sequence[StartPoint] | None = None, selection_report: Path | None = None) -> Path:
+    explicit_starts: Sequence[StartPoint] | None = None, selection_report: Path | None = None,
+    persist: bool = True) -> Path | Mapping[str, Any]:
     profile = _profile(profile)
     manifest = build_manifest(
         output_root=Path(str(profile["output_root"])), fit_rows_path=Path(str(receipt["fit_rows_path"])),
@@ -192,7 +195,7 @@ def _make_manifest(*, receipt: Mapping[str, Any], profile: Mapping[str, Any], ph
         account=profile.get("account"), reservation=profile.get("reservation"), memory=str(profile["memory"]),
         time_limit=str(profile["time_limit"]), concurrency=int(profile["array_concurrency"]),
     )
-    return write_manifest(manifest)
+    return write_manifest(manifest) if persist else manifest
 
 
 def _stage_manifest(*, stage: str, scope: str, fold_id: str, membership: Mapping[str, Any], receipt: Mapping[str, Any],
@@ -425,13 +428,16 @@ def plan_literature_comparison(*, candidate_report_path: Path, input_receipt_pat
     candidate = read_json(candidate_report_path)
     expected_selection = {"path": str(candidate_report_path.resolve()),
         "file_sha256": sha256_file(candidate_report_path), "report_sha256": candidate["report_sha256"]}
-    done = dict(completed or {}); planned: dict[str, Path] = {}
+    done = dict(completed or {}); preflight: dict[str, tuple[Path, str, float | None]] = {}
     for view, membership in memberships.items():
         scale_key = scale_keys[view]
         if scale_key not in done:
             raise CampaignError(f"literature comparison requires prerequisite {scale_key}")
         scale_path = done[scale_key]; scale = scientific_result(scale_path)
         objective, delta = _delta(scale, receipt=receipt, membership=membership, fold_id=view)
+        if view in {"lowest", "all_data"} and scale.get("selection_report") != expected_selection:
+            raise CampaignError(f"{scale_key} is not bound to the selected candidate report")
+        preflight[view] = (scale_path, objective, delta)
         for model in LITERATURE_MODELS:
             key = f"d17:{view}/{model}"
             if key in done:
@@ -445,11 +451,104 @@ def plan_literature_comparison(*, candidate_report_path: Path, input_receipt_pat
                     raise CampaignError(f"{key} does not use the frozen M0-OLS scale parent")
                 if result.get("selection_report") != expected_selection:
                     raise CampaignError(f"{key} is not bound to the selected candidate report")
+    payloads: dict[str, Mapping[str, Any]] = {}
+    for view, membership in memberships.items():
+        scale_path, objective, delta = preflight[view]
+        for model in LITERATURE_MODELS:
+            key = f"d17:{view}/{model}"
+            if key in done:
                 continue
-            planned[key] = _make_manifest(receipt=receipt, profile=profile, phase=key, model=model,
+            payload = _make_manifest(receipt=receipt, profile=profile, phase=key, model=model,
                 fold_id=view, objective=objective, membership=membership, delta=delta,
-                parents={"scale_m0_ols": scale_path}, selection_report=candidate_report_path)
-    return planned
+                parents={"scale_m0_ols": scale_path}, selection_report=candidate_report_path, persist=False)
+            if not isinstance(payload, Mapping):
+                raise AssertionError("non-persistent manifest planning returned a path")
+            payloads[key] = payload
+    return {key: write_manifest(payload) for key, payload in payloads.items()}
+
+
+def _generalization_memberships(*, holdouts_path: Path, generalization_path: Path,
+    receipt: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    from .execution import bind_membership
+    _check_membership_input(holdouts_path, receipt); _check_membership_input(generalization_path, receipt)
+    holdouts = read_json(holdouts_path); supplement = _sealed(read_json(generalization_path), 'manifest_sha256')
+    source = {'path': str(holdouts_path.resolve()), 'file_sha256': sha256_file(holdouts_path), 'manifest_sha256': holdouts.get('manifest_sha256')}
+    frame = load_fit_rows_snapshot(receipt); rows = tuple(FitRow(**record) for record in frame.to_dict('records'))
+    expected = build_generalization_holdout_manifest(rows, input_sha256=str(receipt['fit_rows_content_sha256']), source_holdouts=source)
+    if supplement != expected: raise CampaignError('generalization holdout differs from the recomputed frozen split')
+    return {'random_13_of_64': bind_membership(holdouts_path, kind='random', membership_id='random_13_of_64'),
+        'terminal_max_exposure': bind_membership(holdouts_path, kind='terminal'),
+        LARGEST_COMPUTE_VIEW: bind_membership(generalization_path, kind='compute', membership_id=LARGEST_COMPUTE_VIEW)}
+
+
+def _generalization_result(path: Path, *, receipt: Mapping[str, Any], membership: Mapping[str, Any],
+    candidate_binding: Mapping[str, Any], model: str, fold_id: str, objective: str, delta: float | None,
+    parents: Mapping[str, tuple[Path, Mapping[str, Any]]]) -> Mapping[str, Any]:
+    result = scientific_result(path)
+    _validate_parent(result, receipt=receipt, membership=membership, model=model, objective=objective, fold_id=fold_id)
+    if result.get('frozen_delta') != delta: raise CampaignError('generalization result uses a different frozen Huber delta')
+    if result.get('selection_report') != candidate_binding: raise CampaignError('generalization result is not bound to the selected candidate report')
+    for kind, (parent_path, parent) in parents.items():
+        expected = {'kind': kind, 'path': str(parent_path.resolve()), 'file_sha256': sha256_file(parent_path), 'result_sha256': parent['result_sha256']}
+        if [item for item in result.get('parents', []) if item.get('kind') == kind] != [expected]:
+            raise CampaignError(f'generalization result has the wrong {kind} parent')
+    return result
+
+
+def plan_generalization_comparison(*, candidate_report_path: Path, input_receipt_path: Path,
+    holdouts_path: Path, generalization_holdouts_path: Path, profile: Mapping[str, Any],
+    completed: Mapping[str, Path] | None = None) -> dict[str, Path]:
+    """Plan the three-wave, post-selection C0/M0/J0/M1 battery."""
+    if _selected_model(candidate_report_path) != 'M1':
+        raise CampaignError('generalization comparison requires the frozen selected M1 law')
+    receipt = _input_receipt(input_receipt_path)
+    memberships = _generalization_memberships(holdouts_path=holdouts_path, generalization_path=generalization_holdouts_path, receipt=receipt)
+    candidate = read_json(candidate_report_path)
+    input_binding = {'path': str(input_receipt_path.resolve()), 'file_sha256': sha256_file(input_receipt_path)}
+    if (candidate.get('input_sha256') != receipt['fit_rows_content_sha256'] or candidate.get('input_receipt') != input_binding
+            or candidate.get('holdout_manifest_sha256') != read_json(holdouts_path).get('manifest_sha256')): raise CampaignError('generalization comparison differs from the selected candidate inputs')
+    binding = {'path': str(candidate_report_path.resolve()), 'file_sha256': sha256_file(candidate_report_path), 'report_sha256': candidate['report_sha256']}
+    done = dict(completed or {}); scales: dict[str, tuple[Path, Mapping[str, Any]]] = {}; payloads = {}
+    scale_keys = {f'generalization:{view}/m0_ols' for view in memberships}; form_keys = {f'generalization:{view}/{model}' for view in memberships for model in GENERALIZATION_MODELS}
+    present = {key for key in done if key.startswith('generalization:')}
+    if not present <= scale_keys | form_keys: raise CampaignError('completed index contains an unknown generalization stage')
+    if (scale_keys - set(done)) and (present - scale_keys): raise CampaignError('generalization result precedes a complete M0-OLS wave')
+    for view, membership in memberships.items():
+        key = f'generalization:{view}/m0_ols'
+        if key not in done:
+            payloads[key] = _make_manifest(receipt=receipt, profile=profile, phase=key, model='M0', fold_id=view,
+                objective='ols', membership=membership, selection_report=candidate_report_path, persist=False)
+        else:
+            scale = _generalization_result(done[key], receipt=receipt, membership=membership, candidate_binding=binding, model='M0', fold_id=view, objective='ols', delta=None, parents={})
+            scales[view] = (done[key], scale)
+    if payloads: return {key: write_manifest(payload) for key, payload in payloads.items()}
+    objectives = {view: _delta(scale, receipt=receipt, membership=memberships[view], fold_id=view) for view, (_, scale) in scales.items()}
+    for view, membership in memberships.items():
+        scale_path, scale = scales[view]; objective, delta = objectives[view]
+        for model in ('C0', 'M0', 'J0'):
+            key = f'generalization:{view}/{model}'
+            if key in done:
+                _generalization_result(done[key], receipt=receipt, membership=membership, candidate_binding=binding,
+                    model=model, fold_id=view, objective=objective, delta=delta, parents={'scale_m0_ols': (scale_path, scale)})
+            else:
+                payloads[key] = _make_manifest(receipt=receipt, profile=profile, phase=key, model=model, fold_id=view,
+                    objective=objective, membership=membership, delta=delta, parents={'scale_m0_ols': scale_path}, selection_report=candidate_report_path, persist=False)
+    if payloads:
+        if any(f'generalization:{view}/M1' in done for view in memberships): raise CampaignError('M1 generalization result precedes a complete baseline wave')
+        return {key: write_manifest(payload) for key, payload in payloads.items()}
+    for view, membership in memberships.items():
+        key = f'generalization:{view}/M1'; scale_path, scale = scales[view]
+        warm_path = done[f'generalization:{view}/M0']
+        warm = _generalization_result(warm_path, receipt=receipt, membership=membership, candidate_binding=binding,
+            model='M0', fold_id=view, objective=objectives[view][0], delta=objectives[view][1], parents={'scale_m0_ols': (scale_path, scale)})
+        if key in done:
+            _generalization_result(done[key], receipt=receipt, membership=membership, candidate_binding=binding,
+                model='M1', fold_id=view, objective=objectives[view][0], delta=objectives[view][1], parents={'scale_m0_ols': (scale_path, scale), 'warm': (warm_path, warm)})
+        else:
+            payloads[key] = _make_manifest(receipt=receipt, profile=profile, phase=key, model='M1', fold_id=view,
+                objective=objectives[view][0], membership=membership, delta=objectives[view][1],
+                parents={'scale_m0_ols': scale_path, 'warm': warm_path}, selection_report=candidate_report_path, persist=False)
+    return {key: write_manifest(payload) for key, payload in payloads.items()}
 
 
 def _records(manifest: Mapping[str, Any]) -> list[Mapping[str, Any]]:

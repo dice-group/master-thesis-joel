@@ -71,16 +71,41 @@ separately with `D_total` and Joint MoE's fixed published transform endpoints
 coefficients are never transplanted. The complete literature result index is:
 
 ```json
-{"candidate_report_path":"...","input_receipt_path":"...","holdouts_path":"...","output_root":"...","results":{"largest_N_act":{"C0":"...","M0":"...","J0":"...","JH":"...","M1":"..."}}}
+{"candidate_report_path":"...","input_receipt_path":"...","holdouts_path":"...","logical_compute_contract_path":"...","output_root":"...","results":{"largest_N_act":{"C0":"...","M0":"...","J0":"...","JH":"...","M1":"..."}}}
 ```
 
 Include the analogous `E32`, `K200_common_languages`, `lowest`, and `all_data`
 views, then run `report --literature-index INDEX.json`. The report is a
 post-selection comparison and cannot reopen M0/M1/M2 selection. C0 uses 9
 starts; J0 and JH use 729 each, for 7,335 new starts across all five views.
+The sealed logical-compute contract declares the formula
+`F=6*N_act*D_total`, FLOP budgets, admissible domain, and a finite candidate
+point set. The report derives every law's discrete optimum from its bound
+all-data fit, both overall and at every declared expert count; physical H100
+optimization remains a separate D20 ledger. The
+paired literature output is descriptive and emits no second selected model.
 No finalization receipt can be issued until a sealed D16 campaign and the
 remaining D17 raw-NLL, weighting, coefficient-sharing, non-embedding-size, and
 physical-compute sensitivities are complete.
+
+## Post-selection generalization battery
+
+`prepare-generalization` seals a sidecar for the top 20% of unique readouts by
+exact integer logical compute `F=6*N_act*D_total`; use `--dry-run` before
+writing it. The canonical split is 320/80 at
+`28,313,798,804,766,720,000` FLOPs. It is combined with the original frozen
+random-13 trajectory holdout and terminal-readout continuation diagnostic.
+
+`plan-generalization` emits one complete wave at a time: M0-OLS scales; then
+C0/M0/J0; then full 6,561-start M1 grids bound to the exact M0 results. The
+mandatory grid audit separately recomputes each exact M0-derived M1 warm start
+and rejects numerical disagreement. All forms share adjusted loss, `D_t`,
+nuisance coefficients, trajectory weights, membership, and Huber scale.
+The separate profile is `configs/stage1_fit/slurm_cpu_otus_generalization_v1.json`.
+The completed report index maps each view to C0/M0/J0/M1 results, then
+`report --generalization-index INDEX.json` writes `generalization_battery.json`.
+It has no selector or aggregate: random is independent, while terminal and
+compute are dependent repeated-checkpoint diagnostics.
 
 The generic `plan` command is intentionally review-only and requires
 `--review-only`; a shortened grid can therefore never become a candidate, final,
@@ -97,7 +122,9 @@ arrays.  The one-hour limit leaves margin above the measured approximately
 30-minute worst-model chunks; tasks still finish as soon as their chunk is
 complete.
 
-Generate definitive manifests only from a clean committed fitter checkout.
+Definitive manifest and amendment planning fail before writing unless the
+entire repository is a clean committed checkout. Use a dedicated worktree if
+unrelated development changes must remain present elsewhere.
 Every manifest freezes the Git commit, dirty flag, source hash, numerical
 library versions, input hash, and execution profile.  Planning is intentionally
 stagewise: M0--OLS determines the Huber scale, and later audits may emit bound or

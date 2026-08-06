@@ -7,17 +7,18 @@ import os
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from .data import DEFAULT_ARCHIVED_MANIFEST_PATH, DEFAULT_RELEASE_ROOT, prepare_fit_data
-from .execution import (build_manifest, execute_task, load_manifest, read_json, reduce,
+from .data import DEFAULT_ARCHIVED_MANIFEST_PATH, DEFAULT_RELEASE_ROOT, FitRow, load_fit_rows_snapshot, prepare_fit_data, sha256_file
+from .execution import (bind_membership, build_manifest, execute_task, load_manifest, read_json, reduce,
     render_slurm, run_serial, write_json_once, write_manifest, write_text_once)
 from .campaign import (audit_grid, plan_candidate_campaign, plan_d16_refits,
-    plan_literature_comparison, plan_secondary_diagnostic, plan_selected_all_data)
+    plan_generalization_comparison, plan_literature_comparison, plan_secondary_diagnostic, plan_selected_all_data)
 from .amendment import plan_warm_audit_amendment, run_warm_audit_amendment
 from .fit import OuterBound
 from .report import (build_candidate_report, build_d16_report, build_literature_comparison_report,
-    build_secondary_diagnostics_report, execution_summary, write_candidate_report, write_d16_report,
-    write_literature_comparison_report, write_secondary_diagnostics_report)
-from .selection import build_holdout_manifest, build_resampling_manifest
+    build_generalization_report, build_secondary_diagnostics_report, execution_summary, write_candidate_report,
+    write_d16_report, write_generalization_report, write_literature_comparison_report,
+    write_secondary_diagnostics_report)
+from .selection import build_generalization_holdout_manifest, build_holdout_manifest, build_resampling_manifest
 
 def _print(value: Any) -> None: print(json.dumps(value,sort_keys=True,allow_nan=False))
 def _prepare(args: argparse.Namespace) -> dict[str,Any]:
@@ -33,6 +34,19 @@ def _prepare(args: argparse.Namespace) -> dict[str,Any]:
         resampling_path=Path(args.output_root)/"input"/"resampling.json"
         write_json_once(holdout_path,holdouts.to_dict()); write_json_once(resampling_path,resampling.to_dict())
         result.update({"holdouts_path":str(holdout_path),"resampling_path":str(resampling_path)})
+    return result
+
+def _prepare_generalization(args: argparse.Namespace) -> dict[str, Any]:
+    receipt = read_json(args.input_receipt); frame = load_fit_rows_snapshot(receipt); bind_membership(args.holdouts, kind='all')
+    holdouts = read_json(args.holdouts)
+    if holdouts.get('input_sha256') != receipt['fit_rows_content_sha256']: raise ValueError('holdouts belong to different fit rows')
+    source = {'path': str(args.holdouts.resolve()), 'file_sha256': sha256_file(args.holdouts), 'manifest_sha256': holdouts['manifest_sha256']}
+    rows = tuple(FitRow(**record) for record in frame.to_dict('records'))
+    manifest = build_generalization_holdout_manifest(rows, input_sha256=receipt['fit_rows_content_sha256'], source_holdouts=source)
+    result = {'manifest_sha256': manifest['manifest_sha256'], **manifest['logical_compute'], 'written': False}
+    if not args.dry_run:
+        path = args.output_root / 'input' / 'generalization_holdouts.json'; write_json_once(path, manifest)
+        result.update({'path': str(path), 'written': True})
     return result
 
 def _profile(path: Path) -> dict[str,Any]:
@@ -84,6 +98,9 @@ def _campaign(args: argparse.Namespace) -> dict[str,Any]:
         planned=plan_selected_all_data(candidate_report_path=args.candidate_report,input_receipt_path=args.input_receipt,holdouts_path=args.holdouts,profile=profile,completed=completed)
     elif args.command=="plan-d16":
         planned=plan_d16_refits(candidate_report_path=args.candidate_report,input_receipt_path=args.input_receipt,resampling_path=args.resampling,profile=profile,completed=completed)
+    elif args.command=="plan-generalization":
+        planned=plan_generalization_comparison(candidate_report_path=args.candidate_report,input_receipt_path=args.input_receipt,
+            holdouts_path=args.holdouts,generalization_holdouts_path=args.generalization_holdouts,profile=profile,completed=completed)
     elif args.command=="plan-literature":
         planned=plan_literature_comparison(candidate_report_path=args.candidate_report,
             input_receipt_path=args.input_receipt,holdouts_path=args.holdouts,profile=profile,completed=completed)
@@ -107,7 +124,7 @@ def _task(args: argparse.Namespace) -> dict[str,Any]:
     return execute_task(manifest,index)
 
 def _report(args: argparse.Namespace) -> dict[str,Any]:
-    indices=[args.candidate_index,args.secondary_index,args.d16_index,args.literature_index]
+    indices=[args.candidate_index,args.secondary_index,args.d16_index,args.literature_index,args.generalization_index]
     if sum(item is not None for item in indices)>1: raise ValueError("report indices are mutually exclusive")
     if args.candidate_index is not None:
         index=read_json(args.candidate_index)
@@ -139,37 +156,48 @@ def _report(args: argparse.Namespace) -> dict[str,Any]:
         report=build_literature_comparison_report(
             candidate_report_path=Path(index["candidate_report_path"]),
             input_receipt_path=Path(index["input_receipt_path"]),
-            holdouts_path=Path(index["holdouts_path"]),results=results)
+            holdouts_path=Path(index["holdouts_path"]),
+            logical_compute_contract_path=Path(index["logical_compute_contract_path"]), results=results)
         path=write_literature_comparison_report(Path(index["output_root"]),report)
         return {"report_sha256":report["report_sha256"],"path":str(path)}
+    if args.generalization_index is not None:
+        index=read_json(args.generalization_index)
+        results={view:{model:Path(path) for model,path in models.items()} for view,models in index["results"].items()}
+        report=build_generalization_report(candidate_report_path=Path(index["candidate_report_path"]),
+            input_receipt_path=Path(index["input_receipt_path"]),holdouts_path=Path(index["holdouts_path"]),
+            generalization_holdouts_path=Path(index["generalization_holdouts_path"]),results=results)
+        path=write_generalization_report(Path(index["output_root"]),report); return {"report_sha256":report["report_sha256"],"path":str(path)}
     if args.manifest is None: raise ValueError("report requires a manifest or report index")
     return execution_summary(args.manifest)
 
 def parser() -> argparse.ArgumentParser:
     root=argparse.ArgumentParser(); commands=root.add_subparsers(dest="command",required=True)
     prepare=commands.add_parser("prepare-data"); prepare.add_argument("--release-root",type=Path,default=DEFAULT_RELEASE_ROOT); prepare.add_argument("--archive-manifest",type=Path,default=DEFAULT_ARCHIVED_MANIFEST_PATH); prepare.add_argument("--output-root",type=Path); prepare.add_argument("--dry-run",action="store_true")
+    generalization=commands.add_parser("prepare-generalization"); generalization.add_argument("--input-receipt",type=Path,required=True); generalization.add_argument("--holdouts",type=Path,required=True); generalization.add_argument("--output-root",type=Path,required=True); generalization.add_argument("--dry-run",action="store_true")
     plan=commands.add_parser("plan"); plan.add_argument("--profile",type=Path,required=True); plan.add_argument("--input-receipt",type=Path,required=True); plan.add_argument("--phase",required=True); plan.add_argument("--model",choices=("C0","J0","JH","M0","M1","M2"),required=True); plan.add_argument("--fold",required=True); plan.add_argument("--objective",choices=("ols","huber"),required=True); plan.add_argument("--bounds",type=Path); plan.add_argument("--bound-version",type=int,default=0); plan.add_argument("--replicate",type=int); plan.add_argument("--parent",type=Path); plan.add_argument("--start-count",type=int); plan.add_argument("--review-only",action="store_true"); plan.add_argument("--dry-run",action="store_true")
-    for name in ("plan-candidate","plan-all-data","plan-d16","plan-secondary","plan-literature"):
+    for name in ("plan-candidate","plan-all-data","plan-d16","plan-secondary","plan-literature","plan-generalization"):
         item=commands.add_parser(name); item.add_argument("--profile",type=Path,required=True); item.add_argument("--input-receipt",type=Path,required=True); item.add_argument("--completed",type=Path)
-        if name in {"plan-candidate","plan-all-data","plan-secondary","plan-literature"}: item.add_argument("--holdouts",type=Path,required=True)
+        if name in {"plan-candidate","plan-all-data","plan-secondary","plan-literature","plan-generalization"}: item.add_argument("--holdouts",type=Path,required=True)
         if name=="plan-d16": item.add_argument("--resampling",type=Path,required=True)
         if name!="plan-candidate": item.add_argument("--candidate-report",type=Path,required=True)
         if name=="plan-secondary": item.add_argument("--diagnostic",choices=("random","lowest","terminal"),required=True)
+        if name=="plan-generalization": item.add_argument("--generalization-holdouts",type=Path,required=True)
     audit=commands.add_parser("audit"); audit.add_argument("--manifest",type=Path,required=True)
     amendment=commands.add_parser("plan-warm-amendment"); amendment.add_argument("--grid-manifest",type=Path,required=True); amendment.add_argument("--warm-manifest",type=Path,required=True); amendment.add_argument("--profile",type=Path,required=True)
     run_amendment=commands.add_parser("run-warm-amendment"); run_amendment.add_argument("--plan",type=Path,required=True)
     task=commands.add_parser("run-task"); task.add_argument("--manifest",type=Path,required=True); task.add_argument("--task-index",type=int)
     reduce_p=commands.add_parser("reduce"); reduce_p.add_argument("--manifest",type=Path,required=True)
     serial=commands.add_parser("run-serial"); serial.add_argument("--manifest",type=Path,required=True)
-    report=commands.add_parser("report"); report.add_argument("--manifest",type=Path); report.add_argument("--candidate-index",type=Path); report.add_argument("--secondary-index",type=Path); report.add_argument("--d16-index",type=Path); report.add_argument("--literature-index",type=Path)
+    report=commands.add_parser("report"); report.add_argument("--manifest",type=Path); report.add_argument("--candidate-index",type=Path); report.add_argument("--secondary-index",type=Path); report.add_argument("--d16-index",type=Path); report.add_argument("--literature-index",type=Path); report.add_argument("--generalization-index",type=Path)
     slurm=commands.add_parser("emit-slurm"); slurm.add_argument("--manifest",type=Path,required=True); slurm.add_argument("--output",type=Path)
     return root
 
 def main(argv: Sequence[str]|None=None) -> int:
     args=parser().parse_args(argv)
     if args.command=="prepare-data": result=_prepare(args)
+    elif args.command=="prepare-generalization": result=_prepare_generalization(args)
     elif args.command=="plan": result=_plan(args)
-    elif args.command in {"plan-candidate","plan-all-data","plan-d16","plan-secondary","plan-literature"}: result=_campaign(args)
+    elif args.command in {"plan-candidate","plan-all-data","plan-d16","plan-secondary","plan-literature","plan-generalization"}: result=_campaign(args)
     elif args.command in {"plan-warm-amendment","run-warm-amendment"}: result=_warm_amendment(args)
     elif args.command=="audit": result=audit_grid(args.manifest)
     elif args.command=="run-task": result=_task(args)

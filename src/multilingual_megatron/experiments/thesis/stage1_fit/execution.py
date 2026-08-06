@@ -150,7 +150,7 @@ def _repository_provenance() -> tuple[str, bool]:
     try:
         commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repository, check=True,
             capture_output=True, text=True).stdout.strip()
-        dirty = bool(subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=repository,
+        dirty = bool(subprocess.run(["git", "status", "--porcelain"], cwd=repository,
             check=True, capture_output=True, text=True).stdout.strip())
     except (OSError, subprocess.CalledProcessError) as error:
         raise ExecutionError(f"cannot record repository provenance: {error}") from error
@@ -165,6 +165,11 @@ def runtime_provenance() -> dict[str, Any]:
     return {"source_sha256": source_sha256(), "python": platform.python_version(), "numpy": np.__version__,
         "scipy": scipy.__version__, "pandas": pd.__version__, "pyarrow": pyarrow.__version__,
         "platform": platform.platform(), "float_dtype": "float64", "git_commit": commit, "git_dirty": dirty}
+
+def require_clean_definitive_provenance(provenance: object, *, review_only: bool) -> None:
+    """Reject definitive work that cannot remain valid after the checkout changes."""
+    if not review_only and (not isinstance(provenance, Mapping) or provenance.get("git_dirty") is not False):
+        raise ExecutionError("definitive work requires a clean committed Git checkout")
 
 def build_manifest(*, output_root: Path, fit_rows_path: Path, fit_rows_content_sha256: str,
     phase: str, model: str, fold_id: str, objective: str, chunk_size: int,
@@ -240,6 +245,8 @@ def build_manifest(*, output_root: Path, fit_rows_path: Path, fit_rows_content_s
     if explicit_starts is not None:
         starts = [{"start_id": item.start_id, "values": np.asarray(item.values, dtype=np.float64).tolist(),
                    "kind": item.kind} for item in explicit_starts]
+    provenance = runtime_provenance()
+    require_clean_definitive_provenance(provenance, review_only=review_only)
     unsigned = {
         "schema_version": MANIFEST_SCHEMA, "contract_version": CONTRACT_VERSION,
         "phase": phase,
@@ -260,7 +267,7 @@ def build_manifest(*, output_root: Path, fit_rows_path: Path, fit_rows_content_s
                       "concurrency": concurrency},
         "parents": parents, "selection_report": selection, "membership": None if membership is None else dict(membership),
         "review_only": bool(review_only), "tasks": tasks,
-        "provenance": runtime_provenance(),
+        "provenance": provenance,
     }
     return _seal(unsigned, "manifest_sha256")
 
@@ -272,6 +279,8 @@ def validate_manifest(manifest: Mapping[str, Any], *, verify_files: bool = True,
     fit = manifest.get("fit"); execution = manifest.get("execution"); tasks = manifest.get("tasks"); input_ = manifest.get("input")
     if not all(isinstance(value, Mapping) for value in (fit, execution, input_)) or not isinstance(tasks, list):
         raise ExecutionError("malformed manifest")
+    require_clean_definitive_provenance(manifest.get("provenance"),
+        review_only=bool(manifest.get("review_only")))
     if require_current_provenance:
         if manifest.get("provenance") != runtime_provenance():
             raise ExecutionError("numerical environment or repository provenance changed")
@@ -374,11 +383,9 @@ def _validate_membership(membership: object, *, review_only: bool) -> None:
             raise ExecutionError(f"membership {key} is not canonical")
 
 def bind_membership(path: Path, *, kind: str, membership_id: str | int | None = None) -> dict[str, Any]:
-    """Freeze one declared holdout, terminal split, all-data view, or D16 subset."""
+    """Freeze one declared trajectory, readout, all-data, or D16 membership."""
     payload = read_json(path)
-    embedded = payload.get("manifest_sha256")
-    if not isinstance(embedded, str):
-        raise ExecutionError("membership manifest lacks manifest_sha256")
+    embedded = _verify_seal(payload, "manifest_sha256")
     train: list[str]; test: list[str] = []; score: list[str] = []; train_reads: list[str] = []; test_reads: list[str] = []
     if kind in {"primary", "random", "lowest"}:
         groups = payload.get("primary_folds", []) if kind == "primary" else [payload.get("random_holdout") if kind == "random" else payload.get("lowest_loss_extrapolation")]
@@ -391,6 +398,13 @@ def bind_membership(path: Path, *, kind: str, membership_id: str | int | None = 
         if not isinstance(item, Mapping):
             raise ExecutionError("terminal membership is absent")
         train = list(item["trajectory_ids"]); test = list(item["trajectory_ids"])
+        train_reads = list(item["train_readout_ids"]); test_reads = list(item["test_readout_ids"])
+    elif kind == "compute":
+        item = payload.get(str(membership_id))
+        if not isinstance(item, Mapping) or item.get("fold_id") != membership_id:
+            raise ExecutionError("logical-compute membership is absent")
+        train = list(item["train_trajectory_ids"]); test = list(item["test_trajectory_ids"])
+        score = list(item["score_languages"])
         train_reads = list(item["train_readout_ids"]); test_reads = list(item["test_readout_ids"])
     elif kind == "all":
         groups = payload.get("primary_folds", [])

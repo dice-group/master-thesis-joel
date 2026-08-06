@@ -9,6 +9,7 @@ import numpy as np
 
 from .data import canonical_json_sha256, sha256_file
 from .execution import (
+    ExecutionError,
     _bounds,
     _direct_fit_record,
     _fit_record,
@@ -16,6 +17,7 @@ from .execution import (
     load_manifest,
     load_problem,
     read_json,
+    require_clean_definitive_provenance,
     result_path,
     runtime_provenance,
     validate_recorded_provenance,
@@ -194,6 +196,8 @@ def plan_warm_audit_amendment(*, grid_manifest_path: Path, warm_manifest_path: P
     if (not required_profile <= set(profile) or int(profile["blas_threads"]) != 1
             or not isinstance(profile["python_executable"], str) or not profile["python_executable"].strip()):
         raise AmendmentError("audit-amendment profile is incomplete or not single-threaded")
+    provenance = runtime_provenance()
+    require_clean_definitive_provenance(provenance, review_only=False)
     unsigned = {
         "schema_version": PLAN_SCHEMA,
         "protocol": PROTOCOL,
@@ -209,7 +213,7 @@ def plan_warm_audit_amendment(*, grid_manifest_path: Path, warm_manifest_path: P
             "maximum_iterations": STRICT_MAX_ITERATIONS},
         "actions": ["strict_warm_retry", "three_start_basin", "projected_direct"],
         "execution": {key: profile[key] for key in sorted(required_profile)},
-        "provenance": runtime_provenance(),
+        "provenance": provenance,
     }
     plan = _seal(unsigned, "plan_sha256")
     root = Path(plan["output_root"]); plan_path = root / "audit_amendments" / "plans" / f"{plan['plan_sha256'][:20]}.json"
@@ -263,6 +267,10 @@ def _validate_plan(path: Path, *, require_current: bool) -> Mapping[str, Any]:
     _validate_nested_warm_input(grid_manifest=grid_manifest, grid_result_path=paths["grid_result"],
         grid_result=grid_result,
         warm_manifest=warm_manifest, warm_result=warm_result)
+    try:
+        require_clean_definitive_provenance(plan.get("provenance"), review_only=False)
+    except ExecutionError as error:
+        raise AmendmentError(str(error)) from error
     execution = plan.get("execution")
     if require_current and (not isinstance(execution, Mapping)
             or not isinstance(execution.get("python_executable"), str)

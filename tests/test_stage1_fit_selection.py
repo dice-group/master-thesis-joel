@@ -7,7 +7,7 @@ SRC_ROOT = REPO_ROOT / 'src'
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 from multilingual_megatron.experiments.thesis.stage1_fit.data import FitRow, canonical_json_sha256
-from multilingual_megatron.experiments.thesis.stage1_fit.selection import aggregate_equal_fold_rmse, build_holdout_manifest, select_model_paired_one_standard_error, trajectory_balanced_r2, trajectory_balanced_rmse
+from multilingual_megatron.experiments.thesis.stage1_fit.selection import Stage1FitSelectionError, aggregate_equal_fold_rmse, build_generalization_holdout_manifest, build_holdout_manifest, select_model_paired_one_standard_error, trajectory_balanced_r2, trajectory_balanced_rmse
 from multilingual_megatron.experiments.thesis.stage1_fit.selection import Stage1FitUncertaintyError, build_resampling_manifest, generate_uncertainty_subsets
 
 def _row(trajectory_id: str, readout: int, *, n_act: float, experts: int, language_count: int, language: str, loss: float) -> FitRow:
@@ -37,6 +37,27 @@ class Stage1FitSelectionTest(unittest.TestCase):
         self.assertEqual(len(manifest.terminal_continuation.test_readout_ids), 4)
         self.assertEqual(len(manifest.lowest_loss_extrapolation.test_trajectory_ids), 2)
         self.assertIn('Secondary only', manifest.lowest_loss_definition)
+
+    def test_logical_compute_split_is_exact_and_tie_safe(self) -> None:
+        rows = [_row(trajectory, readout, n_act=n_act, experts=1, language_count=12,
+            language='eng', loss=1.0) for trajectory, n_act in (('t0', 100.0), ('t1', 200.0))
+            for readout in range(1, 6)]
+        source = {'path': '/frozen/holdouts.json', 'file_sha256': 'a' * 64, 'manifest_sha256': 'b' * 64}
+        manifest = build_generalization_holdout_manifest(rows, input_sha256='c' * 64,
+            source_holdouts=source, require_canonical_population=False)
+        split = manifest['largest_logical_compute_top20']
+        self.assertEqual((len(split['train_readout_ids']), len(split['test_readout_ids'])), (8, 2))
+        self.assertEqual(manifest['logical_compute']['threshold_flops'], 4_800_000)
+        self.assertEqual(split['test_readout_ids'], ['t1:r4', 't1:r5'])
+        self.assertFalse(set(split['train_readout_ids']) & set(split['test_readout_ids']))
+        self.assertEqual(set(split['train_readout_ids']) | set(split['test_readout_ids']), {row.readout_id for row in rows})
+        self.assertEqual(split['score_languages'], ['eng'])
+        self.assertTrue(set(split['test_trajectory_ids']) <= set(split['train_trajectory_ids']))
+        tied = [FitRow(**{**row.to_dict(), 'D_total': 4000.0}) if row.readout_id == 't1:r3' else row
+            for row in rows]
+        with self.assertRaisesRegex(Stage1FitSelectionError, 'tie crosses'):
+            build_generalization_holdout_manifest(tied, input_sha256='c' * 64,
+                source_holdouts=source, require_canonical_population=False)
 
     def test_trajectory_balancing_and_equal_fold_aggregation(self) -> None:
         observed = [0.0, 0.0, 0.0, 0.0]

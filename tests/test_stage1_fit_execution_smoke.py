@@ -20,6 +20,32 @@ from multilingual_megatron.experiments.thesis.stage1_fit.fit import (DirectCheck
 from multilingual_megatron.experiments.thesis.stage1_fit.report import execution_summary
 
 class Stage1FitExecutionSmokeTest(unittest.TestCase):
+    def setUp(self) -> None:
+        clean = patch('multilingual_megatron.experiments.thesis.stage1_fit.execution._repository_provenance',
+            return_value=('f' * 40, False))
+        clean.start(); self.addCleanup(clean.stop)
+
+    def test_dirty_checkout_cannot_create_definitive_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary); fit_rows = root / 'fit_rows.parquet'
+            pd.DataFrame({'sentinel': [1]}).to_parquet(fit_rows, index=False)
+            clean_manifest = build_manifest(output_root=root / 'clean', fit_rows_path=fit_rows,
+                fit_rows_content_sha256='a' * 64, phase='definitive', model='M0',
+                fold_id='synthetic', objective='ols', chunk_size=81, membership={})
+            with patch('multilingual_megatron.experiments.thesis.stage1_fit.execution.runtime_provenance',
+                    return_value={'git_dirty': True}), \
+                    self.assertRaisesRegex(ExecutionError, 'clean committed Git checkout'):
+                build_manifest(output_root=root / 'output', fit_rows_path=fit_rows,
+                    fit_rows_content_sha256='a' * 64, phase='definitive', model='M0',
+                    fold_id='synthetic', objective='ols', chunk_size=81, membership={})
+            dirty_manifest = {**clean_manifest, 'provenance': {'git_dirty': True}}
+            unsigned = dict(dirty_manifest); unsigned.pop('manifest_sha256')
+            dirty_manifest['manifest_sha256'] = canonical_json_sha256(unsigned)
+            with self.assertRaisesRegex(ExecutionError, 'clean committed Git checkout'):
+                validate_manifest(dirty_manifest, verify_files=False,
+                    require_current_provenance=False)
+            self.assertFalse((root / 'output').exists())
+
     def test_local_and_array_resume_reduce_and_report(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary); fit_rows=root/'fit_rows.parquet'

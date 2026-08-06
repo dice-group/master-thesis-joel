@@ -4,8 +4,6 @@ __pycache__/
 .mypy_cache/
 .pytest_cache/
 outputs/*
-!outputs/sample_data/
-!outputs/sample_data/**
 logs/
 nemo_experiments/
 *.log

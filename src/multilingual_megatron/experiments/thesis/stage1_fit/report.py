@@ -7,7 +7,7 @@ from typing import Any, Mapping
 
 import numpy as np
 
-from .campaign import CampaignError, scientific_result
+from .campaign import CampaignError, GENERALIZATION_MODELS, _generalization_memberships, scientific_result
 from .data import (RESAMPLING_MANIFEST_SCHEMA_VERSION, UNCERTAINTY_REPLICATES,
     UNCERTAINTY_SUBSAMPLE_SEED, UNCERTAINTY_SUBSET_TRAJECTORIES, Stage1FitDataError,
     canonical_json_sha256, load_fit_rows_snapshot, sha256_file)
@@ -19,7 +19,10 @@ from .selection import (PAIRED_BOOTSTRAP_REPLICATES, select_model_paired_one_sta
 
 REPORT_SCHEMA = "stage1_fit_candidate_report/v5"
 SECONDARY_REPORT_SCHEMA = "stage1_fit_secondary_diagnostics/v1"
-D17_LITERATURE_REPORT_SCHEMA = "stage1_fit_d17_literature/v1"
+D17_LITERATURE_REPORT_SCHEMA = "stage1_fit_d17_literature/v2"
+LOGICAL_COMPUTE_CONTRACT_SCHEMA = "stage1_fit_logical_compute_contract/v1"
+LOGICAL_COMPUTE_FORMULA = "F=6*N_act*D_total"
+GENERALIZATION_REPORT_SCHEMA = "stage1_fit_generalization_battery/v1"
 D16_REPORT_SCHEMA = "stage1_fit_d16_report/v4"
 FINAL_REPORT_SCHEMA = "stage1_fit_final_report/v1"
 D17_BLOCK_REASON = "the remaining analysis-choice sensitivities in D17 are not executable"
@@ -237,8 +240,135 @@ def _scale_binding(result: Mapping[str, Any]) -> Mapping[str, Any]:
     return parents[0]
 
 
+def _logical_compute_contract(path: Path) -> tuple[Mapping[str, Any], dict[str, str]]:
+    contract = read_json(path); unsigned = dict(contract); digest = unsigned.pop("contract_sha256", None)
+    expected = {"schema_version", "logical_compute", "physical_compute", "admissible_domain",
+        "budgets", "prediction_points"}
+    if (set(unsigned) != expected or contract.get("schema_version") != LOGICAL_COMPUTE_CONTRACT_SCHEMA
+            or digest != canonical_json_sha256(unsigned)):
+        raise ReportError("logical-compute contract is malformed or unsealed")
+    if contract["logical_compute"] != {"formula": LOGICAL_COMPUTE_FORMULA, "unit": "FLOPs"}:
+        raise ReportError("logical-compute formula changed")
+    if contract["physical_compute"] != "excluded_separate_measured_h100_ledger":
+        raise ReportError("logical report must not contain a physical-compute ledger")
+    domain = contract["admissible_domain"]
+    if not isinstance(domain, Mapping) or set(domain) != {"label", "N_act", "D_total", "E", "K"}:
+        raise ReportError("logical-compute admissible domain is malformed")
+    if not isinstance(domain["label"], str) or not domain["label"].strip():
+        raise ReportError("logical-compute domain needs a label")
+    ranges: dict[str, tuple[float, float]] = {}
+    for name in ("N_act", "D_total"):
+        value = domain[name]
+        if not isinstance(value, Mapping) or set(value) != {"minimum", "maximum"}:
+            raise ReportError(f"{name} domain is malformed")
+        lower, upper = float(value["minimum"]), float(value["maximum"])
+        if not math.isfinite(lower) or not math.isfinite(upper) or not 0.0 < lower <= upper:
+            raise ReportError(f"{name} domain is invalid")
+        ranges[name] = (lower, upper)
+    discrete: dict[str, tuple[int, ...]] = {}
+    for name in ("E", "K"):
+        values = domain[name]
+        if (not isinstance(values, list) or not values or any(isinstance(item, bool) for item in values)
+                or any(int(item) != item or int(item) < 1 for item in values)):
+            raise ReportError(f"{name} domain is invalid")
+        normalized = tuple(int(item) for item in values)
+        if tuple(sorted(set(normalized))) != normalized:
+            raise ReportError(f"{name} domain must be sorted and unique")
+        discrete[name] = normalized
+    budgets = contract["budgets"]
+    if not isinstance(budgets, list) or not budgets:
+        raise ReportError("logical-compute contract needs budgets")
+    budget_ids: set[str] = set()
+    for budget in budgets:
+        if not isinstance(budget, Mapping) or set(budget) != {"budget_id", "maximum_flops"}:
+            raise ReportError("logical-compute budget is malformed")
+        identifier = budget["budget_id"]; maximum = float(budget["maximum_flops"])
+        if (not isinstance(identifier, str) or not identifier or identifier in budget_ids
+                or not math.isfinite(maximum) or maximum <= 0.0):
+            raise ReportError("logical-compute budget is invalid")
+        budget_ids.add(identifier)
+    points = contract["prediction_points"]
+    if not isinstance(points, list) or not points:
+        raise ReportError("logical-compute contract needs prediction points")
+    point_ids: set[str] = set()
+    for point in points:
+        if not isinstance(point, Mapping) or set(point) != {"point_id", "N_act", "D_total", "E", "K", "D_t_by_language"}:
+            raise ReportError("logical-compute prediction point is malformed")
+        identifier = point["point_id"]; n_act = float(point["N_act"]); d_total = float(point["D_total"])
+        experts, languages = point["E"], point["K"]
+        if (not isinstance(identifier, str) or not identifier or identifier in point_ids
+                or isinstance(experts, bool) or isinstance(languages, bool)
+                or int(experts) != experts or int(languages) != languages):
+            raise ReportError("logical-compute prediction point identity is invalid")
+        point_ids.add(identifier); experts = int(experts); languages = int(languages)
+        if (not ranges["N_act"][0] <= n_act <= ranges["N_act"][1]
+                or not ranges["D_total"][0] <= d_total <= ranges["D_total"][1]
+                or experts not in discrete["E"] or languages not in discrete["K"]):
+            raise ReportError("logical-compute prediction point is outside the admissible domain")
+        d_t = point["D_t_by_language"]
+        if (not isinstance(d_t, Mapping) or len(d_t) != languages
+                or any(not isinstance(language, str) or not language for language in d_t)
+                or any(not math.isfinite(float(value)) or float(value) <= 0.0 for value in d_t.values())
+                or not math.isclose(sum(float(value) for value in d_t.values()), d_total, rel_tol=1e-9, abs_tol=0.0)):
+            raise ReportError("prediction point D_t values must be positive and sum to D_total")
+    if any(not any(int(point["E"]) == expert
+            and 6.0 * float(point["N_act"]) * float(point["D_total"]) <= float(budget["maximum_flops"])
+            for point in points) for budget in budgets for expert in discrete["E"]):
+        raise ReportError("every logical-compute budget and expert count needs an admissible prediction point")
+    binding = {"path": str(path.resolve()), "file_sha256": sha256_file(path),
+        "contract_sha256": str(digest)}
+    return contract, binding
+
+
+def _logical_compute_predictions(all_data: Mapping[str, Mapping[str, Any]],
+    contract: Mapping[str, Any]) -> dict[str, Any]:
+    output: dict[str, Any] = {}
+    for model, result in all_data.items():
+        selected = result["selected"]; coefficients = {item["language"]: item for item in selected["language_coefficients"]}
+        point_predictions = []
+        for point in contract["prediction_points"]:
+            languages = tuple(sorted(str(item) for item in point["D_t_by_language"]))
+            if not set(languages) <= set(coefficients):
+                raise ReportError(f"{model} all-data fit lacks a declared prediction language")
+            nuisance = [coefficients[language] for language in languages]
+            data = ([float(point["D_total"])] * len(languages) if data_column(model) == "D_total"
+                else [float(point["D_t_by_language"][language]) for language in languages])
+            values = predict(model, SharedParameters(**selected["shared_parameters"]),
+                np.full(len(languages), float(point["N_act"])), data,
+                np.full(len(languages), int(point["E"])), np.full(len(languages), int(point["K"])),
+                [item["L_inf"] for item in nuisance], [item["A"] for item in nuisance],
+                [item["B"] for item in nuisance])
+            point_predictions.append({"point_id": point["point_id"],
+                "N_act": float(point["N_act"]), "D_total": float(point["D_total"]),
+                "E": int(point["E"]), "K": int(point["K"]),
+                "logical_flops": 6.0 * float(point["N_act"]) * float(point["D_total"]),
+                "macro_adjusted_loss": float(np.mean(values)),
+                "per_language_adjusted_loss": {language: float(value) for language, value in zip(languages, values)}})
+        optima = []; optima_by_expert = []
+        for budget in contract["budgets"]:
+            eligible = [item for item in point_predictions if item["logical_flops"] <= float(budget["maximum_flops"])]
+            best = min(eligible, key=lambda item: (item["macro_adjusted_loss"], item["point_id"]))
+            optima.append({"budget_id": budget["budget_id"], "maximum_flops": float(budget["maximum_flops"]),
+                "point_id": best["point_id"], "logical_flops": best["logical_flops"],
+                "macro_adjusted_loss": best["macro_adjusted_loss"]})
+            for expert in contract["admissible_domain"]["E"]:
+                expert_eligible = [item for item in eligible if item["E"] == int(expert)]
+                expert_best = min(expert_eligible,
+                    key=lambda item: (item["macro_adjusted_loss"], item["point_id"]))
+                optima_by_expert.append({"budget_id": budget["budget_id"],
+                    "maximum_flops": float(budget["maximum_flops"]), "E": int(expert),
+                    "point_id": expert_best["point_id"], "logical_flops": expert_best["logical_flops"],
+                    "macro_adjusted_loss": expert_best["macro_adjusted_loss"]})
+        output[model] = {"all_data_result_sha256": result["result_sha256"],
+            "point_predictions": point_predictions, "optima_overall": optima,
+            "optima_by_expert": optima_by_expert}
+    return {"scope": "discrete_minimum_over_frozen_declared_points",
+        "physical_compute_ledger": "excluded", "models": output}
+
+
 def build_literature_comparison_report(*, candidate_report_path: Path, input_receipt_path: Path,
-    holdouts_path: Path, results: Mapping[str, Mapping[str, Path]]) -> dict[str, Any]:
+    holdouts_path: Path, logical_compute_contract_path: Path,
+    results: Mapping[str, Mapping[str, Path]]) -> dict[str, Any]:
     """Compare harmonized literature forms without reopening candidate selection."""
     candidate = _sealed_report(candidate_report_path, REPORT_SCHEMA)
     if candidate.get("selection", {}).get("selected_model") != "M1":
@@ -290,6 +420,12 @@ def build_literature_comparison_report(*, candidate_report_path: Path, input_rec
     comparison = select_model_paired_one_standard_error(errors, model_order=primary_models,
         fold_order=tuple(item["fold_id"] for item in holdouts["primary_folds"]),
         replicates=PAIRED_BOOTSTRAP_REPLICATES)
+    descriptive = comparison.to_dict(); reference = descriptive.pop("observed_best_model")
+    for key in ("selected_model", "eligible_models", "eligibility_threshold"):
+        descriptive.pop(key)
+    descriptive["reference_model_for_paired_differences"] = reference
+    descriptive["observed_rmse_rank"] = sorted(descriptive["observed_aggregate_rmse"],
+        key=lambda model: (descriptive["observed_aggregate_rmse"][model], primary_models.index(model)))
     lowest_metrics = {}
     for model in models:
         result = loaded["lowest"][model]
@@ -298,9 +434,12 @@ def build_literature_comparison_report(*, candidate_report_path: Path, input_rec
         lowest_metrics[model] = {"training": training, "heldout": heldout,
             "training_plus_extrapolation_rmse": training["trajectory_balanced_rmse"] + heldout["trajectory_balanced_rmse"],
             "fit": _literature_diagnostic(result, model)}
-    all_data = {model: {"shared_parameters": loaded["all_data"][model]["selected"]["shared_parameters"],
+    all_data = {model: {"result_sha256": loaded["all_data"][model]["result_sha256"],
+        "shared_parameters": loaded["all_data"][model]["selected"]["shared_parameters"],
         "language_coefficients": loaded["all_data"][model]["selected"]["language_coefficients"],
         "fit": _literature_diagnostic(loaded["all_data"][model], model)} for model in models}
+    compute_contract, compute_binding = _logical_compute_contract(logical_compute_contract_path)
+    compute_predictions = _logical_compute_predictions(loaded["all_data"], compute_contract)
     unsigned = {"schema_version": D17_LITERATURE_REPORT_SCHEMA,
         "source_candidate": {"path": str(candidate_report_path.resolve()), "file_sha256": sha256_file(candidate_report_path),
             "report_sha256": candidate["report_sha256"]}, "input_sha256": input_sha256,
@@ -311,10 +450,13 @@ def build_literature_comparison_report(*, candidate_report_path: Path, input_rec
             "J0": {"label": "Joint-MoE-form harmonized", "data": "D_t", "experts": "E", "languages": "ignored"},
             "JH": {"label": "Joint-MoE published-input sensitivity", "data": "D_total",
                 "experts": "E_hat_fixed_published_endpoints", "E_start": JOINT_MOE_E_START,
-                "E_max": JOINT_MOE_E_MAX, "languages": "ignored"},
+                "E_max": JOINT_MOE_E_MAX, "languages": "ignored",
+                "fitted_expert_coordinate": "(log(E_hat)-log(E_start))*log(32)/(log(E_hat(32))-log(E_start))",
+                "coefficient_comparability": "affine-normalized; do not compare directly with published coefficients"},
             "M1": {"label": "selected multilingual-MoE law", "data": "D_t", "experts": "E", "languages": "K"}},
-        "primary_metrics": primary_metrics, "paired_comparison_not_model_selection": comparison.to_dict(),
+        "primary_metrics": primary_metrics, "paired_descriptive_comparison": descriptive,
         "lowest_loss_metrics": lowest_metrics, "all_data_fits_for_d20": all_data,
+        "logical_compute_contract": compute_binding, "logical_compute_predictions": compute_predictions,
         "source_results": sources, "status": "literature_forms_complete_analysis_choice_sensitivities_pending"}
     return {**unsigned, "report_sha256": canonical_json_sha256(unsigned)}
 
@@ -325,6 +467,74 @@ def write_literature_comparison_report(output_root: Path, report: Mapping[str, A
         raise ReportError("literature comparison report hash differs")
     path = output_root / "reports" / "d17_literature_comparison.json"
     write_json_once(path, report); return path
+
+
+def build_generalization_report(*, candidate_report_path: Path, input_receipt_path: Path,
+    holdouts_path: Path, generalization_holdouts_path: Path,
+    results: Mapping[str, Mapping[str, Path]]) -> dict[str, Any]:
+    """Report fair supplemental views without selecting or aggregating models."""
+    candidate = _sealed_report(candidate_report_path, REPORT_SCHEMA)
+    frame, receipt, input_binding = _snapshot(input_receipt_path)
+    input_sha256 = str(receipt['fit_rows_content_sha256']); holdouts = _holdout(holdouts_path, input_sha256)
+    if (candidate.get('input_sha256') != input_sha256 or candidate.get('input_receipt') != input_binding
+            or candidate.get('holdout_manifest_sha256') != holdouts['manifest_sha256']):
+        raise ReportError('generalization battery differs from the selected candidate inputs')
+    try:
+        memberships = _generalization_memberships(holdouts_path=holdouts_path, generalization_path=generalization_holdouts_path, receipt=receipt)
+    except CampaignError as error:
+        raise ReportError(str(error)) from error
+    if set(results) != set(memberships) or any(set(results[view]) != set(GENERALIZATION_MODELS) for view in memberships):
+        raise ReportError('generalization battery requires exactly C0/M0/J0/M1 on all three views')
+    metrics: dict[str, Any] = {}; views: dict[str, Any] = {}; sources = []
+    for view, membership in memberships.items():
+        loaded = {}
+        for model in GENERALIZATION_MODELS:
+            path = results[view][model]; result = _result(path)
+            _validate_result(result=result, input_sha256=input_sha256, membership=membership, model=model, fold_id=view)
+            _selection_bound(result, candidate_report_path, candidate=candidate)
+            loaded[model] = result
+            sources.append({'view': view, 'model': model, 'path': str(path.resolve()), 'file_sha256': sha256_file(path), 'result_sha256': result['result_sha256']})
+        scale = _scale_binding(loaded['M0'])
+        if any(_scale_binding(loaded[model]) != scale for model in GENERALIZATION_MODELS):
+            raise ReportError('generalization forms do not share the fold-specific M0-OLS scale')
+        scale_info = _result(Path(str(scale['path'])))['adaptive_huber_scale']
+        expected_delta = None if scale_info['use_ols'] else float(scale_info['delta']); expected_objective = 'ols' if expected_delta is None else 'huber'
+        if any(result.get('frozen_delta') != expected_delta or result.get('fit_identity', {}).get('objective') != expected_objective
+                for result in loaded.values()):
+            raise ReportError('generalization forms do not share the exact frozen Huber objective')
+        m0_path = results[view]['M0']
+        expected_warm = {'kind': 'warm', 'path': str(m0_path.resolve()), 'file_sha256': sha256_file(m0_path), 'result_sha256': loaded['M0']['result_sha256']}
+        if [item for item in loaded['M1']['parents'] if item.get('kind') == 'warm'] != [expected_warm]:
+            raise ReportError('M1 generalization fit does not use the exact M0 warm parent')
+        metrics[view] = {model: {'training': _metrics(frame, membership, loaded[model]['selected'], model, split='train'),
+            'heldout': _metrics(frame, membership, loaded[model]['selected'], model), 'fit': _literature_diagnostic(loaded[model], model)} for model in GENERALIZATION_MODELS}
+        counts = {}
+        for split in ('train', 'test'):
+            rows = frame[frame['trajectory_id'].isin(membership[f'{split}_trajectory_ids'])]
+            if membership[f'{split}_readout_ids']: rows = rows[rows['readout_id'].isin(membership[f'{split}_readout_ids'])]
+            counts[f'{split}_readouts'] = int(rows['readout_id'].nunique())
+        views[view] = {'evidence_class': 'independent_trajectory_holdout' if view == 'random_13_of_64' else 'dependent_repeated_checkpoint_diagnostic',
+            'membership_sha256': membership['membership_sha256'], 'train_trajectories': len(membership['train_trajectory_ids']),
+            'test_trajectories': len(membership['test_trajectory_ids']),
+            'trajectory_overlap': len(set(membership['train_trajectory_ids']) & set(membership['test_trajectory_ids'])), **counts}
+    supplement = read_json(generalization_holdouts_path)
+    unsigned = {'schema_version': GENERALIZATION_REPORT_SCHEMA,
+        'source_candidate': {'path': str(candidate_report_path.resolve()), 'file_sha256': sha256_file(candidate_report_path),
+            'report_sha256': candidate['report_sha256']}, 'input_sha256': input_sha256, 'input_receipt': input_binding,
+        'holdout_manifest': {'path': str(holdouts_path.resolve()), 'file_sha256': sha256_file(holdouts_path), 'manifest_sha256': holdouts['manifest_sha256']},
+        'generalization_holdout_manifest': {'path': str(generalization_holdouts_path.resolve()),
+            'file_sha256': sha256_file(generalization_holdouts_path), 'manifest_sha256': supplement['manifest_sha256']},
+        'fair_models': list(GENERALIZATION_MODELS), 'views': views, 'metrics': metrics, 'source_results': sources,
+        'role': 'post_selection_descriptive_no_model_selection_or_aggregate'}
+    return {**unsigned, 'report_sha256': canonical_json_sha256(unsigned)}
+
+
+def write_generalization_report(output_root: Path, report: Mapping[str, Any]) -> Path:
+    unsigned = dict(report); digest = unsigned.pop('report_sha256', None)
+    if report.get('schema_version') != GENERALIZATION_REPORT_SCHEMA or digest != canonical_json_sha256(unsigned): raise ReportError('generalization report hash differs')
+    path = output_root / 'reports' / 'generalization_battery.json'
+    write_json_once(path, report); return path
+
 
 def _bound_activated(result: Mapping[str, Any]) -> bool:
     """Follow the immutable bound-repeat chain and count resolved contacts."""

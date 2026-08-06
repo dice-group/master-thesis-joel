@@ -3,9 +3,11 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, dataclass
 from typing import Any, Mapping, Sequence
-from .data import EXPECTED_TRAJECTORIES, HOLDOUT_MANIFEST_SCHEMA_VERSION, PAIRED_BOOTSTRAP_REPLICATES, PAIRED_BOOTSTRAP_SEED, RANDOM_HOLDOUT_SEED, RANDOM_HOLDOUT_TRAJECTORIES, RESAMPLING_MANIFEST_SCHEMA_VERSION, UNCERTAINTY_REPLICATES, UNCERTAINTY_SUBSAMPLE_SEED, UNCERTAINTY_SUBSET_TRAJECTORIES, FitRow, Stage1FitContractError, canonical_json_sha256
+from .data import EXPECTED_READOUTS, EXPECTED_TRAJECTORIES, HOLDOUT_MANIFEST_SCHEMA_VERSION, PAIRED_BOOTSTRAP_REPLICATES, PAIRED_BOOTSTRAP_SEED, RANDOM_HOLDOUT_SEED, RANDOM_HOLDOUT_TRAJECTORIES, RESAMPLING_MANIFEST_SCHEMA_VERSION, UNCERTAINTY_REPLICATES, UNCERTAINTY_SUBSAMPLE_SEED, UNCERTAINTY_SUBSET_TRAJECTORIES, FitRow, Stage1FitContractError, canonical_json_sha256
 PRIMARY_FOLD_IDS = ('largest_N_act', 'E32', 'K200_common_languages')
 MODEL_ORDER = ('M0', 'M1', 'M2')
+GENERALIZATION_HOLDOUT_SCHEMA = 'stage1_fit_generalization_holdouts/v1'
+LARGEST_COMPUTE_VIEW = 'largest_logical_compute_top20'
 
 class Stage1FitSelectionError(Stage1FitContractError):
     """Raised when a D15 fold or paired statistic is malformed."""
@@ -169,6 +171,39 @@ def build_holdout_manifest(rows: Sequence[FitRow], *, input_sha256: str, random_
     unsigned['random_holdout'] = random_fold.to_dict()
     unsigned['lowest_loss_extrapolation'] = lowest_fold.to_dict()
     return HoldoutManifest(input_sha256=input_sha256, primary_folds=primary, terminal_continuation=terminal, random_holdout=random_fold, lowest_loss_extrapolation=lowest_fold, random_seed=random_seed, lowest_loss_definition=unsigned['lowest_loss_definition'], manifest_sha256=canonical_json_sha256(unsigned))
+
+def build_generalization_holdout_manifest(rows: Sequence[FitRow], *, input_sha256: str,
+    source_holdouts: Mapping[str, str], require_canonical_population: bool=True) -> dict[str, Any]:
+    """Seal the dependent top-20% logical-compute readout diagnostic."""
+    if set(source_holdouts) != {'path', 'file_sha256', 'manifest_sha256'}: raise Stage1FitSelectionError('source holdout binding is malformed')
+    readouts: dict[str, tuple[str, int, int]] = {}; languages: dict[str, set[str]] = {}
+    for row in rows:
+        if (not math.isfinite(float(row.N_act)) or not float(row.N_act).is_integer()
+                or not math.isfinite(float(row.D_total)) or not float(row.D_total).is_integer()):
+            raise Stage1FitSelectionError('logical compute requires exact integer N_act and D_total')
+        value = (str(row.trajectory_id), int(row.N_act), int(row.D_total))
+        previous = readouts.setdefault(str(row.readout_id), value)
+        if previous != value: raise Stage1FitSelectionError(f'readout {row.readout_id} changes trajectory, N_act, or D_total')
+        languages.setdefault(str(row.readout_id), set()).add(str(row.language))
+    if not readouts or (require_canonical_population and len(readouts) != EXPECTED_READOUTS):
+        raise Stage1FitSelectionError(f'expected {EXPECTED_READOUTS} readouts, got {len(readouts)}')
+    if len(readouts) % 5: raise Stage1FitSelectionError('top-20% split requires a readout count divisible by five')
+    target = len(readouts) // 5; compute = {name: 6 * value[1] * value[2] for name, value in readouts.items()}
+    cutoff = sorted(compute.values(), reverse=True)[target - 1]; test = sorted(name for name, value in compute.items() if value >= cutoff)
+    if len(test) != target: raise Stage1FitSelectionError('logical-compute tie crosses the frozen 20% boundary')
+    train = sorted(set(readouts) - set(test)); test_trajectories = sorted({readouts[name][0] for name in test}); train_trajectories = sorted({readouts[name][0] for name in train})
+    if not set(test_trajectories) <= set(train_trajectories): raise Stage1FitSelectionError('every high-compute test trajectory must retain an earlier training readout')
+    train_languages = set().union(*(languages[name] for name in train)); test_languages = set().union(*(languages[name] for name in test))
+    if not test_languages <= train_languages: raise Stage1FitSelectionError('high-compute test languages must be estimable from training readouts')
+    membership = {'fold_id': LARGEST_COMPUTE_VIEW, 'role': 'dependent_within_trajectory_logical_compute_diagnostic',
+        'train_trajectory_ids': train_trajectories, 'test_trajectory_ids': test_trajectories, 'score_languages': sorted(test_languages),
+        'train_readout_ids': train, 'test_readout_ids': test}
+    membership['membership_sha256'] = canonical_json_sha256(membership)
+    unsigned = {'schema_version': GENERALIZATION_HOLDOUT_SCHEMA, 'input_sha256': input_sha256, 'source_holdouts': dict(source_holdouts),
+        'logical_compute': {'formula': 'F=6*N_act*D_total', 'population_unit': 'unique_readout', 'test_fraction': 0.2,
+            'test_count': target, 'train_count': len(train), 'threshold_flops': cutoff,
+            'tie_policy': 'include_complete_boundary_tie_or_fail'}, LARGEST_COMPUTE_VIEW: membership}
+    return {**unsigned, 'manifest_sha256': canonical_json_sha256(unsigned)}
 
 def trajectory_mean_squared_errors(observed: Sequence[float], predicted: Sequence[float], trajectory_ids: Sequence[str]) -> dict[str, float]:
     """Reduce row residuals to the independent trajectory unit."""
