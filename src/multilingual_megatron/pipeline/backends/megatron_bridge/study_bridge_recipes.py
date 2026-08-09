@@ -1270,6 +1270,89 @@ def qwen3_235b_a22b_moe_proxy_pretrain_config() -> ConfigContainer:
     )
 
 
+def stage2_qwen3_moe_l33_pretrain_config() -> ConfigContainer:
+    """Return the verified Stage 2 Qwen3-derived L33 preflight recipe."""
+    cfg = vanilla_gpt_pretrain_config()
+    cfg.model = GPTModelProvider(
+        num_layers=33,
+        hidden_size=1280,
+        ffn_hidden_size=3840,
+        moe_ffn_hidden_size=480,
+        num_attention_heads=20,
+        num_query_groups=4,
+        kv_channels=128,
+        vocab_size=151936,
+        seq_length=4096,
+        position_embedding_type="rope",
+        rotary_base=1000000,
+        normalization="RMSNorm",
+        layernorm_epsilon=1e-6,
+        activation_func=F.silu,
+        gated_linear_unit=True,
+        add_bias_linear=False,
+        add_qkv_bias=False,
+        qk_layernorm=True,
+        hidden_dropout=0.0,
+        attention_dropout=0.0,
+        share_embeddings_and_output_weights=False,
+        should_pad_vocab=True,
+        num_moe_experts=128,
+        moe_layer_freq=1,
+        moe_router_topk=8,
+        moe_router_pre_softmax=False,
+        moe_router_load_balancing_type="global_aux_loss",
+        moe_aux_loss_coeff=1e-3,
+        moe_z_loss_coeff=0.0,
+        moe_token_dispatcher_type="alltoall",
+        moe_router_score_function="softmax",
+        moe_router_dtype="fp32",
+        moe_grouped_gemm=True,
+        moe_permute_fusion=True,
+        moe_router_padding_for_fp8=False,
+        moe_router_force_load_balancing=False,
+        tensor_model_parallel_size=1,
+        pipeline_model_parallel_size=1,
+        context_parallel_size=1,
+        expert_model_parallel_size=4,
+        expert_tensor_parallel_size=1,
+        sequence_parallel=False,
+        init_method_std=0.02,
+        transformer_impl="transformer_engine",
+        cuda_graph_impl="none",
+        cross_entropy_loss_fusion=True,
+    )
+    cfg.tokenizer.tokenizer_type = "HuggingFaceTokenizer"
+    cfg.tokenizer.tokenizer_model = "Qwen/Qwen3-30B-A3B"
+    cfg.tokenizer.vocab_size = 151669
+    cfg.dataset.seq_length = 4096
+    cfg.train.micro_batch_size = 1
+    cfg.train.global_batch_size = 64
+    cfg.mixed_precision = "bf16_mixed"
+    cfg.model.bf16 = True
+    cfg.optimizer.optimizer = "adam"
+    cfg.optimizer.lr = 2e-4  # Provisional for loss-blind systems preflight.
+    cfg.optimizer.adam_beta1 = 0.9
+    cfg.optimizer.adam_beta2 = 0.95
+    cfg.optimizer.adam_eps = 1e-8
+    cfg.optimizer.weight_decay = 0.1
+    cfg.optimizer.decoupled_weight_decay = True
+    cfg.optimizer.clip_grad = 1.0
+    cfg.optimizer.use_precision_aware_optimizer = False
+    cfg.optimizer.main_grads_dtype = torch.float32
+    cfg.optimizer.main_params_dtype = torch.float32
+    cfg.optimizer.exp_avg_dtype = torch.float32
+    cfg.optimizer.exp_avg_sq_dtype = torch.float32
+    cfg.optimizer.use_distributed_optimizer = True
+    cfg.ddp.use_distributed_optimizer = True
+    cfg.ddp.overlap_grad_reduce = True
+    cfg.ddp.overlap_param_gather = True
+    cfg.ddp.check_for_nan_in_grad = True
+    cfg.scheduler.start_weight_decay = 0.1
+    cfg.scheduler.end_weight_decay = 0.1
+    cfg.scheduler.weight_decay_incr_style = "constant"
+    return cfg
+
+
 def gemma3_1b_native_proxy_pretrain_config() -> ConfigContainer:
     """Return a Gemma3-1B native-provider proxy for local smoke testing.
 
