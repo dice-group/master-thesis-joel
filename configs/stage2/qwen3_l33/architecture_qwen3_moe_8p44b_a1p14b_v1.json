@@ -77,7 +77,7 @@
   "parameter_ledger": {
     "evidence": "Observed by real four-H100 BF16 model initialization with TP1/PP1/CP1/EP4/ETP1; no optimizer, data, forward, backward, or training step.",
     "model_vocab_size": 151936,
-    "tokenizer_vocab_size": 151669,
+    "tokenizer_vocab_size": 151665,
     "embedding_parameters": 388956160,
     "attention_parameters": 259522560,
     "normalization_parameters": 94208,
@@ -129,7 +129,7 @@
     "tokenizer_type": "HuggingFaceTokenizer",
     "tokenizer_model": "Qwen/Qwen3-30B-A3B",
     "tokenizer_revision": "pending exact immutable revision pin",
-    "tokenizer_vocab_size": 151669,
+    "tokenizer_vocab_size": 151665,
     "sequence_length": 4096,
     "objective": "packed causal next-token prediction",
     "comparison_note": "Cross-tokenizer loss is not directly comparable; prioritize frozen benchmarks and byte-normalized validation."

@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -15,6 +16,27 @@ if str(SRC_ROOT) not in sys.path:
 
 
 class MegatronBridgeRuntimeEnvTest(unittest.TestCase):
+    def test_multinode_nsys_reports_are_host_unique(self) -> None:
+        from multilingual_megatron.pipeline.backends.megatron_bridge.run_megatron_bridge_training import (
+            _with_nsys_profile,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            nsys = root / "nsys"
+            nsys.touch()
+            args = SimpleNamespace(
+                nsys_profile=True,
+                nsys_bin=str(nsys),
+                nsys_output_dir=str(root / "reports"),
+                nsys_trace="cuda,nvtx",
+                nsys_extra_arg=[],
+                nnodes=2,
+            )
+            command = _with_nsys_profile(["python", "train.py"], args, root)
+
+        self.assertIn(str(root / "reports" / "profile_%h"), command)
+
     def test_srun_uses_absolute_bash_under_clean_slurm_path(self) -> None:
         from multilingual_megatron.pipeline.backends.megatron_bridge.run_megatron_bridge_training import (
             _srun_cmd,

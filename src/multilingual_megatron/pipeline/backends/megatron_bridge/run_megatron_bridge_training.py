@@ -513,7 +513,10 @@ def _with_nsys_profile(cmd: list[str], args: argparse.Namespace, output_dir: Pat
         raise FileNotFoundError(f"Configured nsys binary does not exist or is not executable in PATH: {requested_bin}")
     nsys_dir = Path(args.nsys_output_dir).resolve() if args.nsys_output_dir else output_dir / "nsys"
     nsys_dir.mkdir(parents=True, exist_ok=True)
-    report_base = nsys_dir / "profile"
+    # One launcher runs on each node for multi-node training.  Nsight expands
+    # ``%h`` to the host name, preventing those launchers from racing on the
+    # same shared-filesystem report path.
+    report_base = nsys_dir / ("profile_%h" if int(args.nnodes) > 1 else "profile")
     nsys_cmd = [
         str(nsys_bin),
         "profile",

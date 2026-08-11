@@ -1323,7 +1323,9 @@ def stage2_qwen3_moe_l33_pretrain_config() -> ConfigContainer:
     )
     cfg.tokenizer.tokenizer_type = "HuggingFaceTokenizer"
     cfg.tokenizer.tokenizer_model = "Qwen/Qwen3-30B-A3B"
-    cfg.tokenizer.vocab_size = 151669
+    # S2-D11: 151,643 learned lexical entries plus 22 frozen added tokens.
+    # The model vocabulary stays padded independently to 151,936.
+    cfg.tokenizer.vocab_size = 151665
     cfg.dataset.seq_length = 4096
     cfg.train.micro_batch_size = 1
     cfg.train.global_batch_size = 64
