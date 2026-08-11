@@ -799,9 +799,11 @@ def install_te_grouped_mlp_inspector() -> bool:
         return False
 
     try:
+        import inspect
         import importlib.metadata as importlib_metadata
 
         from megatron.bridge.models.gpt_provider import GPTModelProvider
+        from transformer_engine.pytorch.ops import ScaledSwiGLU
     except Exception as exc:  # pragma: no cover - depends on Bridge runtime.
         print(f"[study_te_grouped_mlp] could not install inspector: {exc}", flush=True)
         return False
@@ -811,6 +813,15 @@ def install_te_grouped_mlp_inspector() -> bool:
         return True
 
     require_fused = str(os.environ.get("PROOF_REQUIRE_TE_GROUPED_MLP_FUSED", "")).strip() == "1"
+    require_moe_act_recompute = (
+        str(os.environ.get("PROOF_REQUIRE_TE_MOE_ACT_RECOMPUTE", "")).strip() == "1"
+    )
+    require_layernorm_recompute = (
+        str(os.environ.get("PROOF_REQUIRE_LAYERNORM_RECOMPUTE", "")).strip() == "1"
+    )
+    activation_recompute_api = (
+        "activation_recompute_in_mlp" in inspect.signature(ScaledSwiGLU).parameters
+    )
     original_provide = current
 
     def _version(package: str) -> str:
@@ -836,7 +847,35 @@ def install_te_grouped_mlp_inspector() -> bool:
         grouped_mlp_count = 0
         fused_true_count = 0
         fused_attr_absent_count = 0
+        activation_recompute_true_count = 0
+        layernorm_layer_count = 0
+        layernorm_recompute_true_count = 0
         for name, module in model.named_modules():
+            if hasattr(module, "recompute_input_layernorm") and hasattr(
+                module, "recompute_pre_mlp_layernorm"
+            ):
+                layernorm_layer_count += 1
+                input_recompute = bool(module.recompute_input_layernorm)
+                pre_mlp_recompute = bool(module.recompute_pre_mlp_layernorm)
+                input_class = module.input_layernorm.__class__.__name__
+                pre_mlp_class = module.pre_mlp_layernorm.__class__.__name__
+                input_required = input_class != "IdentityOp"
+                pre_mlp_required = pre_mlp_class != "IdentityOp"
+                enabled = (not input_required or input_recompute) and (
+                    not pre_mlp_required or pre_mlp_recompute
+                )
+                if enabled:
+                    layernorm_recompute_true_count += 1
+                print(
+                    "[study_layernorm_recompute] "
+                    f"module={name} layernorm_recompute={enabled} "
+                    "available_layernorm_paths_recomputed="
+                    f"{enabled} input_layernorm={input_recompute} "
+                    f"input_layernorm_class={input_class} "
+                    f"pre_mlp_layernorm={pre_mlp_recompute} "
+                    f"pre_mlp_layernorm_class={pre_mlp_class}",
+                    flush=True,
+                )
             if module.__class__.__name__ != "TEGroupedMLP":
                 continue
             grouped_mlp_count += 1
@@ -846,10 +885,15 @@ def install_te_grouped_mlp_inspector() -> bool:
                 fused_attr_absent_count += 1
             if fused_attr is True:
                 fused_true_count += 1
+            activation_recompute = bool(getattr(module, "activation_recompute", False))
+            if activation_recompute:
+                activation_recompute_true_count += 1
             print(
                 "[study_te_grouped_mlp] "
                 f"module={name} class={module.__class__.__name__} "
                 f"with_fused_impl={fused_attr} has_fused_forward={fused_forward} "
+                f"activation_recompute={activation_recompute} "
+                f"activation_recompute_api={activation_recompute_api} "
                 f"linear_fc1={module.linear_fc1.__class__.__name__} "
                 f"linear_fc2={module.linear_fc2.__class__.__name__} "
                 f"activation={getattr(getattr(module, 'activation_func', None), '__class__', type(None)).__name__}",
@@ -859,13 +903,38 @@ def install_te_grouped_mlp_inspector() -> bool:
         print(
             "[study_te_grouped_mlp] "
             f"summary count={grouped_mlp_count} fused_true={fused_true_count} "
-            f"fused_attr_absent={fused_attr_absent_count}",
+            f"fused_attr_absent={fused_attr_absent_count} "
+            f"activation_recompute_true={activation_recompute_true_count} "
+            f"activation_recompute_api={activation_recompute_api}",
+            flush=True,
+        )
+        print(
+            "[study_layernorm_recompute] "
+            f"summary count={layernorm_layer_count} "
+            f"enabled={layernorm_recompute_true_count}",
             flush=True,
         )
         if require_fused and (grouped_mlp_count == 0 or fused_true_count != grouped_mlp_count):
             raise RuntimeError(
                 "PROOF_REQUIRE_TE_GROUPED_MLP_FUSED=1 but not all TEGroupedMLP modules "
                 "reported _with_fused_impl=True."
+            )
+        if require_moe_act_recompute and (
+            not activation_recompute_api
+            or grouped_mlp_count == 0
+            or activation_recompute_true_count != grouped_mlp_count
+        ):
+            raise RuntimeError(
+                "PROOF_REQUIRE_TE_MOE_ACT_RECOMPUTE=1 but the Transformer Engine API "
+                "or one or more TEGroupedMLP modules did not enable fused moe_act recomputation."
+            )
+        if require_layernorm_recompute and (
+            layernorm_layer_count == 0
+            or layernorm_recompute_true_count != layernorm_layer_count
+        ):
+            raise RuntimeError(
+                "PROOF_REQUIRE_LAYERNORM_RECOMPUTE=1 but one or more TransformerLayer "
+                "modules did not enable every materialized LayerNorm recomputation path."
             )
         return model
 
@@ -931,4 +1000,235 @@ def install_mtp_full_recompute_padding_mask_compat_patch() -> bool:
         "[study_mtp_recompute_compat] installed full-recompute padding_mask signature wrapper",
         flush=True,
     )
+    return True
+
+
+def install_fused_te_moe_act_checkpoint_patch() -> bool:
+    """Checkpoint scaled activation output in the narrow fused-TE H100 MoE path.
+
+    Megatron Core's non-fused ``TEGroupedMLP`` path already uses
+    ``CheckpointWithoutOutput`` to release the activation between FC1 and FC2.
+    The current Transformer Engine operation-fuser path bypasses that mechanism
+    on H100 BF16.  This study-local, opt-in shim splits the existing three TE
+    operations into FC1 / scaled activation / FC2 containers and applies the
+    same MCore checkpoint around only that activation.  It supports the exact
+    TE scaled operations constructed by MCore (SwiGLU, clamped QGeGLU, or
+    weighted squared ReLU), retains the real TE GroupedLinear ops, and does not
+    edit Megatron-LM.
+
+    This is deliberately fail-closed.  It is valid only for the configuration
+    exercised by the campaign: fused BF16, TP/ETP1, no FP8/FP4, no activation
+    offload/paged stash, and no delayed expert weight-gradient computation.
+    """
+
+    if str(os.environ.get("PROOF_ENABLE_FUSED_TE_MOE_ACT_CHECKPOINT", "")).strip() != "1":
+        return False
+
+    try:
+        import torch
+
+        from megatron.core import tensor_parallel
+        from megatron.core.transformer.moe.experts import TEGroupedMLP
+    except Exception as exc:  # pragma: no cover - depends on the cluster runtime.
+        print(f"[study_te_fused_moe_act] could not install checkpoint patch: {exc}", flush=True)
+        return False
+
+    current = TEGroupedMLP._fused_forward
+    if getattr(current, "_study_fused_te_moe_act_checkpoint", False):
+        return True
+
+    def _unsupported_reason(module: Any, hidden_states: Any) -> str | None:
+        config = getattr(module, "config", None)
+        if config is None:
+            return "missing configuration"
+        if not bool(getattr(module, "_with_fused_impl", False)):
+            return "TEGroupedMLP is not using the fused implementation"
+        if not bool(getattr(module, "activation_recompute", False)):
+            return "moe_act activation recomputation is not enabled"
+        if bool(getattr(config, "fp8", False)) or bool(getattr(config, "fp4", False)):
+            return "FP8/FP4 is not supported by this BF16-only checkpoint shim"
+        if bool(getattr(config, "moe_paged_stash", False)):
+            return "paged MoE stash is not supported"
+        if bool(getattr(config, "moe_apply_probs_on_input", False)):
+            return "pre-multiplied router probabilities are not supported"
+        if bool(getattr(module, "offload_expert_fc1", False)) or bool(
+            getattr(module, "offload_moe_act", False)
+        ):
+            return "expert activation offload is not supported"
+        if bool(getattr(getattr(module, "linear_fc1", None), "delay_wgrad_compute", False)) or bool(
+            getattr(getattr(module, "linear_fc2", None), "delay_wgrad_compute", False)
+        ):
+            return "delayed expert weight-gradient computation is not supported"
+        try:
+            if int(module.tp_group.size()) != 1:
+                return "TP/ETP must be exactly one"
+        except Exception:
+            return "could not verify the TP/ETP group size"
+        if not isinstance(hidden_states, torch.Tensor) or hidden_states.dtype != torch.bfloat16:
+            return "the fused checkpoint shim only supports BF16 hidden states"
+        return None
+
+    def _require_tensor(value: Any, operation: str) -> Any:
+        if not isinstance(value, torch.Tensor):
+            raise RuntimeError(
+                "fused MoE activation checkpoint expected a tensor from "
+                f"{operation}, received {type(value).__name__}"
+            )
+        return value
+
+    def _split_ops(module: Any) -> tuple[Any, Any, Any]:
+        cached = getattr(module, "_study_fused_moe_act_checkpoint_ops", None)
+        if cached is not None:
+            return cached
+        if getattr(module, "_fused_ops", None) is not None:
+            raise RuntimeError(
+                "fused MoE activation checkpoint must be installed before the first fused "
+                "TEGroupedMLP forward; refusing to mix cached fused operation containers"
+            )
+
+        # _make_fused_ops constructs TE operation shells backed by the original
+        # GroupedLinear weights.  The temporary full container is intentionally
+        # not retained; the split containers below are held in a tuple, matching
+        # MCore's own convention of avoiding duplicate module registration.
+        full_ops = module._make_fused_ops()
+        if len(full_ops) != 3:
+            raise RuntimeError(
+                "fused MoE activation checkpoint expected exactly FC1, activation, and FC2 ops"
+            )
+        fc1_ops = full_ops[0:1]
+        activation_ops = full_ops[1:2]
+        fc2_ops = full_ops[2:3]
+        activation_op = activation_ops[0]
+        supported_activation_names = {
+            "ScaledSwiGLU",
+            "ScaledClampedQGeGLU",
+            "ScaledSReLU",
+        }
+        if activation_op.__class__.__name__ not in supported_activation_names:
+            raise RuntimeError(
+                "fused MoE activation checkpoint received unsupported TE activation "
+                f"{activation_op.__class__.__name__}"
+            )
+        # This shim owns output-discarding recomputation.  A split TE activation
+        # is no longer inside TE's joint GroupedMLP fused op, whose basic path
+        # rejects activation_recompute_in_mlp=True.
+        if hasattr(activation_op, "activation_recompute_in_mlp"):
+            activation_op.activation_recompute_in_mlp = False
+        # The original full container emulates DDP pre-forward hooks.  Since it
+        # is not executed after splitting, run that exact hook once before FC1.
+        fc1_ops.register_forward_pre_hook(module._make_fused_impl_pre_forward_hook())
+        module._study_fused_moe_act_checkpoint_ops = (fc1_ops, activation_ops, fc2_ops)
+        return module._study_fused_moe_act_checkpoint_ops
+
+    def _fused_forward_with_moe_act_checkpoint(
+        self: Any,
+        permuted_local_hidden_states: Any,
+        tokens_per_expert: Any,
+        permuted_probs: Any,
+        output_buffer: Any = None,
+        grad_input_buffer: Any = None,
+    ) -> Any:
+        if output_buffer is not None or grad_input_buffer is not None:
+            raise RuntimeError(
+                "fused MoE activation checkpoint does not support NCCL-EP zero-copy buffers"
+            )
+        reason = _unsupported_reason(self, permuted_local_hidden_states)
+        if reason is not None:
+            raise RuntimeError(f"fused MoE activation checkpoint is unsupported: {reason}")
+
+        fc1_ops, activation_ops, fc2_ops = _split_ops(self)
+        fc1_output = _require_tensor(
+            fc1_ops(permuted_local_hidden_states, tokens_per_expert), "TE GroupedLinear FC1"
+        )
+
+        activation_checkpoint = tensor_parallel.CheckpointWithoutOutput()
+        self.activation_checkpoint = activation_checkpoint
+
+        def _activation_forward(fc1_input: Any, probs: Any) -> Any:
+            return _require_tensor(activation_ops(fc1_input, probs), "TE ScaledSwiGLU")
+
+        activation_output = _require_tensor(
+            activation_checkpoint.checkpoint(_activation_forward, fc1_output, permuted_probs),
+            "checkpointed TE ScaledSwiGLU",
+        )
+        output = _require_tensor(
+            fc2_ops(activation_output, tokens_per_expert), "TE GroupedLinear FC2"
+        )
+        # FC2 is the direct consumer that saves activation-output views for its
+        # backward pass, exactly the contract required by CheckpointWithoutOutput.
+        activation_checkpoint.discard_output_and_register_recompute(output)
+
+        if not bool(getattr(self, "_study_fused_moe_act_checkpoint_announced", False)):
+            print(
+                "[study_te_fused_moe_act] checkpoint_active=True "
+                "with_fused_impl=True activation_recompute=True bf16=True tp_size=1 "
+                "delay_wgrad_compute=False",
+                flush=True,
+            )
+            self._study_fused_moe_act_checkpoint_announced = True
+        return output
+
+    _fused_forward_with_moe_act_checkpoint._study_fused_te_moe_act_checkpoint = True  # type: ignore[attr-defined]
+    _fused_forward_with_moe_act_checkpoint._study_original = current  # type: ignore[attr-defined]
+    TEGroupedMLP._fused_forward = _fused_forward_with_moe_act_checkpoint
+    print(
+        "[study_te_fused_moe_act] installed BF16 TP1 fused MoE activation checkpoint patch",
+        flush=True,
+    )
+    return True
+
+
+def install_p2p_batch_sync_disabled_guard() -> bool:
+    """Fail closed unless the live PP communicator disables the legacy device sync.
+
+    Megatron Core documents ``batch_p2p_sync`` as a workaround for an older
+    PyTorch ``batch_isend_irecv`` race. The promoted PP4/EP2 run uses PyTorch
+    2.11 and its non-interleaved schedule otherwise performs a device-wide
+    ``torch.cuda.synchronize()`` after every batched pipeline exchange. This
+    guard makes an opt-in configuration experiment auditable without changing
+    Megatron-LM source or communication behavior itself.
+    """
+
+    if str(os.environ.get("PROOF_REQUIRE_P2P_BATCH_SYNC_DISABLED", "")).strip() != "1":
+        return False
+
+    try:
+        from megatron.core.pipeline_parallel.p2p_communication import P2PCommunicator
+    except Exception as exc:  # pragma: no cover - depends on the cluster runtime.
+        print(f"[study_p2p_runtime] could not install P2P guard: {exc}", flush=True)
+        return False
+
+    current = P2PCommunicator._communicate
+    if getattr(current, "_study_p2p_batch_sync_disabled_guard", False):
+        return True
+
+    original_communicate = current
+    announced = False
+
+    def _communicate_with_guard(self: Any, *args: Any, **kwargs: Any):
+        nonlocal announced
+        config = getattr(self, "config", None)
+        batch_p2p_comm = bool(getattr(config, "batch_p2p_comm", False))
+        batch_p2p_sync = bool(getattr(config, "batch_p2p_sync", True))
+        overlap_p2p_comm = bool(getattr(config, "overlap_p2p_comm", False))
+        if not batch_p2p_comm or batch_p2p_sync or overlap_p2p_comm:
+            raise RuntimeError(
+                "PROOF_REQUIRE_P2P_BATCH_SYNC_DISABLED=1 requires the live P2P communicator "
+                "to use batch_p2p_comm=True, batch_p2p_sync=False, and overlap_p2p_comm=False; "
+                f"observed batch_p2p_comm={batch_p2p_comm}, "
+                f"batch_p2p_sync={batch_p2p_sync}, overlap_p2p_comm={overlap_p2p_comm}"
+            )
+        if not announced:
+            print(
+                "[study_p2p_runtime] batch_p2p_comm=True "
+                "batch_p2p_sync=False overlap_p2p_comm=False",
+                flush=True,
+            )
+            announced = True
+        return original_communicate(self, *args, **kwargs)
+
+    _communicate_with_guard._study_p2p_batch_sync_disabled_guard = True  # type: ignore[attr-defined]
+    _communicate_with_guard._study_original = original_communicate  # type: ignore[attr-defined]
+    P2PCommunicator._communicate = _communicate_with_guard
+    print("[study_p2p_runtime] installed P2P batch-sync-disabled guard", flush=True)
     return True

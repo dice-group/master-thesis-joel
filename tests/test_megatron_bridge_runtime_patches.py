@@ -11,6 +11,7 @@ import torch
 from multilingual_megatron.pipeline.backends.megatron_bridge.runtime_patches import (
     install_bridge_cp_rank_compat_patch,
     install_ddp_default_stream_alignment_patch,
+    install_fused_te_moe_act_checkpoint_patch,
     install_mtp_full_recompute_padding_mask_compat_patch,
     install_moe_allgather_ep1_topk1_fastpath,
     install_moe_alltoall_batched_dispatch_patch,
@@ -18,6 +19,7 @@ from multilingual_megatron.pipeline.backends.megatron_bridge.runtime_patches imp
     install_moe_alltoall_nccl_stream_patch,
     install_moe_alltoall_padded_equal_splits_patch,
     install_moe_alltoall_sync_profiler,
+    install_p2p_batch_sync_disabled_guard,
     install_te_grouped_mlp_inspector,
 )
 
@@ -67,6 +69,42 @@ class MegatronBridgeRuntimePatchesTest(unittest.TestCase):
             self.assertIs(torch.cuda.Stream(), regular_stream)
             self.assertEqual(stream_constructor.call_count, 1)
 
+    def test_bridge_cp_rank_compat_patch_is_opt_in(self) -> None:
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertFalse(install_bridge_cp_rank_compat_patch())
+
+    def test_moe_fastpath_is_opt_in(self) -> None:
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertFalse(install_moe_allgather_ep1_topk1_fastpath())
+
+    def test_moe_alltoall_sync_profiler_is_opt_in(self) -> None:
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertFalse(install_moe_alltoall_sync_profiler())
+
+    def test_moe_alltoall_nccl_stream_patch_is_opt_in(self) -> None:
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertFalse(install_moe_alltoall_nccl_stream_patch())
+
+    def test_moe_alltoall_batched_dispatch_patch_is_opt_in(self) -> None:
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertFalse(install_moe_alltoall_batched_dispatch_patch())
+
+    def test_moe_alltoall_cpu_split_list_patch_is_opt_in(self) -> None:
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertFalse(install_moe_alltoall_cpu_split_list_patch())
+
+    def test_moe_alltoall_padded_equal_splits_patch_is_opt_in(self) -> None:
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertFalse(install_moe_alltoall_padded_equal_splits_patch())
+
+    def test_te_grouped_mlp_inspector_is_opt_in(self) -> None:
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertFalse(install_te_grouped_mlp_inspector())
+
+    def test_fused_te_moe_act_checkpoint_patch_is_opt_in(self) -> None:
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertFalse(install_fused_te_moe_act_checkpoint_patch())
+
     def test_mtp_full_recompute_padding_mask_compat_patch_is_opt_in(self) -> None:
         with patch.dict("os.environ", {}, clear=True):
             self.assertFalse(install_mtp_full_recompute_padding_mask_compat_patch())
@@ -108,37 +146,62 @@ class MegatronBridgeRuntimePatchesTest(unittest.TestCase):
 
         self.assertEqual(instance.calls, [(value, "attention")])
 
-    def test_bridge_cp_rank_compat_patch_is_opt_in(self) -> None:
+    def test_p2p_batch_sync_disabled_guard_is_opt_in(self) -> None:
         with patch.dict("os.environ", {}, clear=True):
-            self.assertFalse(install_bridge_cp_rank_compat_patch())
+            self.assertFalse(install_p2p_batch_sync_disabled_guard())
 
-    def test_moe_fastpath_is_opt_in(self) -> None:
-        with patch.dict("os.environ", {}, clear=True):
-            self.assertFalse(install_moe_allgather_ep1_topk1_fastpath())
+    def test_p2p_batch_sync_disabled_guard_checks_live_communicator_config(self) -> None:
+        calls: list[str] = []
 
-    def test_moe_alltoall_sync_profiler_is_opt_in(self) -> None:
-        with patch.dict("os.environ", {}, clear=True):
-            self.assertFalse(install_moe_alltoall_sync_profiler())
+        class FakeP2PCommunicator:
+            def __init__(self, config) -> None:
+                self.config = config
 
-    def test_moe_alltoall_nccl_stream_patch_is_opt_in(self) -> None:
-        with patch.dict("os.environ", {}, clear=True):
-            self.assertFalse(install_moe_alltoall_nccl_stream_patch())
+            def _communicate(self, marker):
+                calls.append(marker)
+                return marker
 
-    def test_moe_alltoall_batched_dispatch_patch_is_opt_in(self) -> None:
-        with patch.dict("os.environ", {}, clear=True):
-            self.assertFalse(install_moe_alltoall_batched_dispatch_patch())
+        module_names = [
+            "megatron",
+            "megatron.core",
+            "megatron.core.pipeline_parallel",
+            "megatron.core.pipeline_parallel.p2p_communication",
+        ]
+        module_map = {name: types.ModuleType(name) for name in module_names}
+        module_map["megatron"].core = module_map["megatron.core"]
+        module_map["megatron.core"].pipeline_parallel = module_map[
+            "megatron.core.pipeline_parallel"
+        ]
+        module_map["megatron.core.pipeline_parallel"].p2p_communication = module_map[
+            "megatron.core.pipeline_parallel.p2p_communication"
+        ]
+        module_map["megatron.core.pipeline_parallel.p2p_communication"].P2PCommunicator = (
+            FakeP2PCommunicator
+        )
 
-    def test_moe_alltoall_cpu_split_list_patch_is_opt_in(self) -> None:
-        with patch.dict("os.environ", {}, clear=True):
-            self.assertFalse(install_moe_alltoall_cpu_split_list_patch())
+        with patch.dict(sys.modules, module_map), patch.dict(
+            "os.environ", {"PROOF_REQUIRE_P2P_BATCH_SYNC_DISABLED": "1"}, clear=True
+        ):
+            self.assertTrue(install_p2p_batch_sync_disabled_guard())
+            healthy = FakeP2PCommunicator(
+                SimpleNamespace(
+                    batch_p2p_comm=True,
+                    batch_p2p_sync=False,
+                    overlap_p2p_comm=False,
+                )
+            )
+            self.assertEqual(healthy._communicate("healthy"), "healthy")
+            unhealthy = FakeP2PCommunicator(
+                SimpleNamespace(
+                    batch_p2p_comm=True,
+                    batch_p2p_sync=True,
+                    overlap_p2p_comm=False,
+                )
+            )
+            with self.assertRaisesRegex(RuntimeError, "batch_p2p_sync=True"):
+                unhealthy._communicate("unhealthy")
 
-    def test_moe_alltoall_padded_equal_splits_patch_is_opt_in(self) -> None:
-        with patch.dict("os.environ", {}, clear=True):
-            self.assertFalse(install_moe_alltoall_padded_equal_splits_patch())
-
-    def test_te_grouped_mlp_inspector_is_opt_in(self) -> None:
-        with patch.dict("os.environ", {}, clear=True):
-            self.assertFalse(install_te_grouped_mlp_inspector())
+        self.assertEqual(calls, ["healthy"])
 
     def test_bridge_cp_rank_compat_patch_adds_is_hybrid_cp_default(self) -> None:
         calls: list[dict[str, object]] = []
@@ -531,6 +594,213 @@ class MegatronBridgeRuntimePatchesTest(unittest.TestCase):
         self.assertTrue(
             getattr(FakeDispatcher.token_combine, "_study_a2a_padded_equal_splits_patch", False)
         )
+
+    def test_fused_te_moe_act_checkpoint_splits_ops_and_preserves_gradients(self) -> None:
+        class FakeCheckpoint:
+            instances: list["FakeCheckpoint"] = []
+
+            def __init__(self) -> None:
+                self.discarded = None
+                FakeCheckpoint.instances.append(self)
+
+            def checkpoint(self, function, *args):
+                return function(*args)
+
+            def discard_output_and_register_recompute(self, output) -> None:
+                self.discarded = output
+
+        class FakeGroup:
+            def size(self) -> int:
+                return 1
+
+        class FakeOp(torch.nn.Module):
+            def __init__(self, name: str) -> None:
+                super().__init__()
+                self.name = name
+
+            def forward(self, value, *extra):
+                if self.name == "fc1":
+                    self.assert_extra_count(extra, 1)
+                    return value * 2
+                if self.name == "activation":
+                    self.assert_extra_count(extra, 1)
+                    return value * extra[0].unsqueeze(-1)
+                self.assert_extra_count(extra, 1)
+                return value + 1
+
+            @staticmethod
+            def assert_extra_count(extra, expected: int) -> None:
+                if len(extra) != expected:
+                    raise RuntimeError(f"expected {expected} extra inputs, got {len(extra)}")
+
+        class ScaledSReLU(FakeOp):
+            def __init__(self) -> None:
+                super().__init__("activation")
+                self.activation_recompute_in_mlp = True
+
+        class FakeOps(torch.nn.Module):
+            def __init__(self, *ops: torch.nn.Module) -> None:
+                super().__init__()
+                self.ops = torch.nn.ModuleList(ops)
+
+            def __len__(self) -> int:
+                return len(self.ops)
+
+            def __getitem__(self, item):
+                if isinstance(item, slice):
+                    return FakeOps(*list(self.ops)[item])
+                return self.ops[item]
+
+            def forward(self, value, *extra):
+                if len(self.ops) != 1:
+                    raise RuntimeError("test fake only executes split operation containers")
+                return self.ops[0](value, *extra)
+
+        class FakeGroupedMLP:
+            def __init__(self) -> None:
+                self.config = SimpleNamespace(
+                    gated_linear_unit=True,
+                    fp8=False,
+                    fp4=False,
+                    moe_paged_stash=False,
+                    moe_apply_probs_on_input=False,
+                )
+                self._with_fused_impl = True
+                self.activation_recompute = True
+                self.tp_group = FakeGroup()
+                self.linear_fc1 = SimpleNamespace(delay_wgrad_compute=False)
+                self.linear_fc2 = SimpleNamespace(delay_wgrad_compute=False)
+                self.offload_expert_fc1 = False
+                self.offload_moe_act = False
+                self._fused_ops = None
+                self.make_ops_calls = 0
+                self.pre_forward_hook_calls = 0
+                self.original_calls = 0
+
+            def _make_fused_ops(self):
+                self.make_ops_calls += 1
+                return FakeOps(FakeOp("fc1"), ScaledSReLU(), FakeOp("fc2"))
+
+            def _make_fused_impl_pre_forward_hook(self):
+                def hook(*_):
+                    self.pre_forward_hook_calls += 1
+
+                return hook
+
+            def _fused_forward(self, value, tokens_per_expert, probs):
+                self.original_calls += 1
+                return value
+
+        module_names = [
+            "megatron",
+            "megatron.core",
+            "megatron.core.tensor_parallel",
+            "megatron.core.transformer",
+            "megatron.core.transformer.moe",
+            "megatron.core.transformer.moe.experts",
+        ]
+        module_map = {name: types.ModuleType(name) for name in module_names}
+        module_map["megatron"].core = module_map["megatron.core"]
+        module_map["megatron.core"].tensor_parallel = module_map["megatron.core.tensor_parallel"]
+        module_map["megatron.core"].transformer = module_map["megatron.core.transformer"]
+        module_map["megatron.core.transformer"].moe = module_map[
+            "megatron.core.transformer.moe"
+        ]
+        module_map["megatron.core.transformer.moe"].experts = module_map[
+            "megatron.core.transformer.moe.experts"
+        ]
+        module_map["megatron.core.tensor_parallel"].CheckpointWithoutOutput = FakeCheckpoint
+        module_map["megatron.core.transformer.moe.experts"].TEGroupedMLP = FakeGroupedMLP
+
+        with patch.dict(sys.modules, module_map), patch.dict(
+            "os.environ", {"PROOF_ENABLE_FUSED_TE_MOE_ACT_CHECKPOINT": "1"}, clear=True
+        ):
+            self.assertTrue(install_fused_te_moe_act_checkpoint_patch())
+            instance = FakeGroupedMLP()
+            hidden_states = torch.tensor([[1.0, 2.0], [3.0, 4.0]], dtype=torch.bfloat16)
+            hidden_states.requires_grad_(True)
+            probs = torch.tensor([0.5, 0.25], dtype=torch.bfloat16)
+            probs.requires_grad_(True)
+            output = instance._fused_forward(hidden_states, torch.tensor([1, 1]), probs)
+            output.float().sum().backward()
+
+        expected = hidden_states.detach() * 2 * probs.detach().unsqueeze(-1) + 1
+        torch.testing.assert_close(output.float(), expected.float())
+        self.assertEqual(instance.make_ops_calls, 1)
+        self.assertEqual(instance.pre_forward_hook_calls, 1)
+        self.assertEqual(instance.original_calls, 0)
+        self.assertEqual(len(FakeCheckpoint.instances), 1)
+        self.assertIs(FakeCheckpoint.instances[0].discarded, output)
+        self.assertIsNotNone(hidden_states.grad)
+        self.assertIsNotNone(probs.grad)
+
+        with self.assertRaisesRegex(RuntimeError, "zero-copy buffers"):
+            instance._fused_forward(
+                hidden_states,
+                torch.tensor([1, 1]),
+                probs,
+                torch.empty_like(hidden_states),
+                None,
+            )
+
+    def test_fused_te_moe_act_checkpoint_fails_closed_for_delayed_wgrad(self) -> None:
+        class FakeCheckpoint:
+            def checkpoint(self, function, *args):
+                return function(*args)
+
+            def discard_output_and_register_recompute(self, output) -> None:
+                return None
+
+        class FakeGroupedMLP:
+            def __init__(self) -> None:
+                self.config = SimpleNamespace(
+                    gated_linear_unit=True,
+                    fp8=False,
+                    fp4=False,
+                    moe_paged_stash=False,
+                    moe_apply_probs_on_input=False,
+                )
+                self._with_fused_impl = True
+                self.activation_recompute = True
+                self.tp_group = SimpleNamespace(size=lambda: 1)
+                self.linear_fc1 = SimpleNamespace(delay_wgrad_compute=True)
+                self.linear_fc2 = SimpleNamespace(delay_wgrad_compute=False)
+                self.offload_expert_fc1 = False
+                self.offload_moe_act = False
+                self._fused_ops = None
+
+            def _fused_forward(self, value, tokens_per_expert, probs):
+                return value
+
+        module_names = [
+            "megatron",
+            "megatron.core",
+            "megatron.core.tensor_parallel",
+            "megatron.core.transformer",
+            "megatron.core.transformer.moe",
+            "megatron.core.transformer.moe.experts",
+        ]
+        module_map = {name: types.ModuleType(name) for name in module_names}
+        module_map["megatron"].core = module_map["megatron.core"]
+        module_map["megatron.core"].tensor_parallel = module_map["megatron.core.tensor_parallel"]
+        module_map["megatron.core"].transformer = module_map["megatron.core.transformer"]
+        module_map["megatron.core.transformer"].moe = module_map[
+            "megatron.core.transformer.moe"
+        ]
+        module_map["megatron.core.transformer.moe"].experts = module_map[
+            "megatron.core.transformer.moe.experts"
+        ]
+        module_map["megatron.core.tensor_parallel"].CheckpointWithoutOutput = FakeCheckpoint
+        module_map["megatron.core.transformer.moe.experts"].TEGroupedMLP = FakeGroupedMLP
+
+        with patch.dict(sys.modules, module_map), patch.dict(
+            "os.environ", {"PROOF_ENABLE_FUSED_TE_MOE_ACT_CHECKPOINT": "1"}, clear=True
+        ):
+            self.assertTrue(install_fused_te_moe_act_checkpoint_patch())
+            with self.assertRaisesRegex(RuntimeError, "delayed expert weight-gradient"):
+                FakeGroupedMLP()._fused_forward(
+                    torch.ones(1, 1, dtype=torch.bfloat16), torch.tensor([1]), torch.ones(1)
+                )
 
 
 if __name__ == "__main__":
