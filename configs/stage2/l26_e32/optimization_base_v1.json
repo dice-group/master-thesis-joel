@@ -1,0 +1,31 @@
+{
+  "schema": "stage2_l26_e32_optimization_preservation/v1",
+  "state": "sealed_systems_baseline_paused_for_other_architectures",
+  "architecture_authority": "configs/stage2/l26_e32/architecture_stage1_l26_e32_v1.json",
+  "runtime_authority": "configs/stage2/l26_e32/runtime_otus_h100_v1.json",
+  "winner_authority": "configs/stage2/l26_e32/winner_pp4_ep2_mbs8_v1.json",
+  "historical_campaign": {
+    "profile": "configs/scaling/otus_l26_e32_iterative_mfu_v2.json",
+    "controller": "src/multilingual_megatron/experiments/throughput/otus_stage2_mfu.py",
+    "allocation_receipts_root": "outputs/pipeline_runs/h100_stage2_baseline_allocation_2349063_v1/iterative_mfu_v2",
+    "active_gpu_hours_recorded_after_final_cuda_graph_gate": 34.604816
+  },
+  "frozen_contract": {
+    "sequence_length": 2048,
+    "global_batch_size": 128,
+    "active_parameters": 1148878848,
+    "precision": "bf16_fp32_adam",
+    "data": "stage1_tokenizer_k200"
+  },
+  "promotion_policy": {
+    "minimum_improvement_pct": 2.0,
+    "maximum_confirmation_delta_pct": 3.0,
+    "minimum_memory_headroom_gib": 2.0,
+    "throughput_authority": "unprofiled late window with finite loss and gradients, zero skips, NaNs, and token drops"
+  },
+  "preserved_decisions": {
+    "accepted": "TP1/PP4/CP1/EP2/ETP1, dense-DP2/expert-DP1, MBS8, alltoall, TE operation fuser, selective core_attn recomputation",
+    "not_promoted": "batch_p2p_sync=false: 18.087688% MFU but only 1.36% over the accepted control",
+    "diagnostic_only": "attention-only CUDA graph capture was healthy but included startup/capture work and is not throughput evidence"
+  }
+}
