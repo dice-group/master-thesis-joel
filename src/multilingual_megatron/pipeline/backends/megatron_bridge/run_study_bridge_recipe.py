@@ -74,6 +74,8 @@ from .megatron_training_import_shim import (
 )
 from .runtime_patches import (
     install_bridge_cp_rank_compat_patch,
+    install_ddp_default_stream_alignment_patch,
+    install_mtp_full_recompute_padding_mask_compat_patch,
     install_moe_allgather_ep1_topk1_fastpath,
     install_moe_alltoall_batched_dispatch_patch,
     install_moe_alltoall_cpu_split_list_patch,
@@ -644,12 +646,14 @@ def main() -> None:
             config.model.seq_length = config.dataset.seq_length
     _patch_cuda_bool_argsort()
     install_bridge_cp_rank_compat_patch()
+    install_ddp_default_stream_alignment_patch()
     install_moe_allgather_ep1_topk1_fastpath()
     install_moe_alltoall_batched_dispatch_patch()
     install_moe_alltoall_padded_equal_splits_patch()
     install_moe_alltoall_nccl_stream_patch()
     install_moe_alltoall_cpu_split_list_patch()
     install_moe_alltoall_sync_profiler()
+    install_mtp_full_recompute_padding_mask_compat_patch()
     install_te_grouped_mlp_inspector()
     if args.per_language_validation_spec:
         from multilingual_megatron.pipeline.stages.final_loss.per_language_checkpoint_eval import (

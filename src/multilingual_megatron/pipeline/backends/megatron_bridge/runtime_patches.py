@@ -57,6 +57,68 @@ def install_bridge_cp_rank_compat_patch() -> bool:
     return True
 
 
+def install_ddp_default_stream_alignment_patch() -> bool:
+    """Construct Bridge DDP on the active CUDA stream.
+
+    Bridge's unimodal ``_ddp_wrap`` constructs DDP on a dedicated stream.
+    PyTorch retains the resulting ``AccumulateGrad`` nodes, so later work on
+    the active stream emits a mismatch warning and makes scoped graph capture
+    unsafe.  Keep the workaround opt-in and process-local, intercepting only
+    the ``torch.cuda.Stream()`` call made directly by ``_ddp_wrap``.
+    """
+
+    if str(os.environ.get("PROOF_ALIGN_DDP_INIT_TO_ACTIVE_STREAM", "")).strip() != "1":
+        return False
+
+    try:
+        import inspect
+
+        import torch
+        import megatron.bridge.models.common.unimodal as unimodal
+        import megatron.bridge.models.model_provider as model_provider
+    except Exception as exc:  # pragma: no cover - depends on Megatron runtime.
+        print(f"[study_ddp_stream] could not install alignment patch: {exc}", flush=True)
+        return False
+
+    current = unimodal._ddp_wrap
+    if getattr(current, "_study_ddp_default_stream_alignment", False):
+        return True
+
+    original_get_model = current
+    original_code = getattr(original_get_model, "__code__", None)
+    if original_code is None:
+        print("[study_ddp_stream] Bridge _ddp_wrap has no Python code object", flush=True)
+        return False
+
+    def _get_model_with_aligned_ddp_stream(*args: Any, **kwargs: Any):
+        original_stream_constructor = torch.cuda.Stream
+
+        def _stream_constructor(*stream_args: Any, **stream_kwargs: Any):
+            caller = inspect.currentframe().f_back
+            if caller is not None and caller.f_code is original_code:
+                return torch.cuda.current_stream()
+            return original_stream_constructor(*stream_args, **stream_kwargs)
+
+        torch.cuda.Stream = _stream_constructor
+        try:
+            return original_get_model(*args, **kwargs)
+        finally:
+            torch.cuda.Stream = original_stream_constructor
+
+    _get_model_with_aligned_ddp_stream._study_ddp_default_stream_alignment = True  # type: ignore[attr-defined]
+    _get_model_with_aligned_ddp_stream._study_original = original_get_model  # type: ignore[attr-defined]
+    if model_provider._ddp_wrap is not original_get_model:
+        print(
+            "[study_ddp_stream] native provider _ddp_wrap alias does not match source",
+            flush=True,
+        )
+        return False
+    unimodal._ddp_wrap = _get_model_with_aligned_ddp_stream
+    model_provider._ddp_wrap = _get_model_with_aligned_ddp_stream
+    print("[study_ddp_stream] aligning DDP initialization to the active CUDA stream", flush=True)
+    return True
+
+
 def install_moe_allgather_ep1_topk1_fastpath() -> bool:
     """Install a narrow EP1/top-k=1 MoE allgather dispatcher fast path.
 
@@ -811,4 +873,62 @@ def install_te_grouped_mlp_inspector() -> bool:
     _provide_with_inspection._study_original = original_provide  # type: ignore[attr-defined]
     GPTModelProvider.provide = _provide_with_inspection
     print("[study_te_grouped_mlp] installed TEGroupedMLP inspector", flush=True)
+    return True
+
+
+def install_mtp_full_recompute_padding_mask_compat_patch() -> bool:
+    """Bridge the pinned MTP full-recompute signature mismatch, opt-in only.
+
+    The pinned ``MultiTokenPredictionLayer.forward`` forwards ``padding_mask``
+    into ``_checkpointed_forward`` when full recomputation is enabled, but the
+    helper has no corresponding parameter.  Its non-recompute path also omits
+    that argument when calling ``_proj_and_transformer_layer``.  This wrapper
+    therefore only drops that already-unused keyword for the exact older
+    helper signature.  It refuses to patch newer runtimes that accept the
+    argument and does not alter any upstream source file.
+    """
+
+    if str(os.environ.get("PROOF_ENABLE_MTP_FULL_RECOMPUTE_PADDING_MASK_COMPAT", "")).strip() != "1":
+        return False
+
+    try:
+        import inspect
+
+        from megatron.core.transformer.multi_token_prediction import MultiTokenPredictionLayer
+    except Exception as exc:  # pragma: no cover - depends on the cluster runtime.
+        print(f"[study_mtp_recompute_compat] could not import MTP layer: {exc}", flush=True)
+        return False
+
+    current = MultiTokenPredictionLayer._checkpointed_forward
+    if getattr(current, "_study_mtp_full_recompute_padding_mask_compat", False):
+        return True
+    try:
+        parameters = inspect.signature(current).parameters
+    except (TypeError, ValueError):
+        return False
+    if "padding_mask" in parameters:
+        return False
+
+    original_checkpointed_forward = current
+
+    def _checkpointed_forward_compat(self: Any, *args: Any, **kwargs: Any):
+        # The MTP non-recompute call path already does not forward this value
+        # to ``_proj_and_transformer_layer``.  Match that established behavior
+        # only for full recompute, where the pinned caller currently errors.
+        if "padding_mask" in kwargs:
+            config = getattr(self, "config", None)
+            if getattr(config, "recompute_granularity", None) != "full":
+                raise RuntimeError(
+                    "MTP padding-mask compatibility wrapper was invoked outside full recompute"
+                )
+            kwargs.pop("padding_mask")
+        return original_checkpointed_forward(self, *args, **kwargs)
+
+    _checkpointed_forward_compat._study_mtp_full_recompute_padding_mask_compat = True  # type: ignore[attr-defined]
+    _checkpointed_forward_compat._study_original = original_checkpointed_forward  # type: ignore[attr-defined]
+    MultiTokenPredictionLayer._checkpointed_forward = _checkpointed_forward_compat
+    print(
+        "[study_mtp_recompute_compat] installed full-recompute padding_mask signature wrapper",
+        flush=True,
+    )
     return True

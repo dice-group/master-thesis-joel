@@ -10,6 +10,8 @@ import torch
 
 from multilingual_megatron.pipeline.backends.megatron_bridge.runtime_patches import (
     install_bridge_cp_rank_compat_patch,
+    install_ddp_default_stream_alignment_patch,
+    install_mtp_full_recompute_padding_mask_compat_patch,
     install_moe_allgather_ep1_topk1_fastpath,
     install_moe_alltoall_batched_dispatch_patch,
     install_moe_alltoall_cpu_split_list_patch,
@@ -21,6 +23,91 @@ from multilingual_megatron.pipeline.backends.megatron_bridge.runtime_patches imp
 
 
 class MegatronBridgeRuntimePatchesTest(unittest.TestCase):
+    def test_ddp_default_stream_alignment_patch_is_opt_in(self) -> None:
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertFalse(install_ddp_default_stream_alignment_patch())
+
+    def test_ddp_default_stream_alignment_patch_changes_only_bridge_ddp_wrap_stream(self) -> None:
+        active_stream = object()
+        regular_stream = object()
+
+        def fake_ddp_wrap():
+            return torch.cuda.Stream()
+
+        unimodal_module = types.ModuleType("megatron.bridge.models.common.unimodal")
+        unimodal_module._ddp_wrap = fake_ddp_wrap
+        model_provider_module = types.ModuleType("megatron.bridge.models.model_provider")
+        model_provider_module._ddp_wrap = fake_ddp_wrap
+        common_package = types.ModuleType("megatron.bridge.models.common")
+        common_package.unimodal = unimodal_module
+        models_package = types.ModuleType("megatron.bridge.models")
+        models_package.common = common_package
+        models_package.model_provider = model_provider_module
+        bridge_package = types.ModuleType("megatron.bridge")
+        bridge_package.models = models_package
+        megatron_package = types.ModuleType("megatron")
+        megatron_package.bridge = bridge_package
+        module_map = {
+            "megatron": megatron_package,
+            "megatron.bridge": bridge_package,
+            "megatron.bridge.models": models_package,
+            "megatron.bridge.models.common": common_package,
+            "megatron.bridge.models.common.unimodal": unimodal_module,
+            "megatron.bridge.models.model_provider": model_provider_module,
+        }
+
+        with patch.dict(sys.modules, module_map), patch.dict(
+            "os.environ", {"PROOF_ALIGN_DDP_INIT_TO_ACTIVE_STREAM": "1"}, clear=True
+        ), patch.object(torch.cuda, "current_stream", return_value=active_stream), patch.object(
+            torch.cuda, "Stream", return_value=regular_stream
+        ) as stream_constructor:
+            self.assertTrue(install_ddp_default_stream_alignment_patch())
+            self.assertIs(unimodal_module._ddp_wrap(), active_stream)
+            self.assertIs(model_provider_module._ddp_wrap(), active_stream)
+            self.assertIs(torch.cuda.Stream(), regular_stream)
+            self.assertEqual(stream_constructor.call_count, 1)
+
+    def test_mtp_full_recompute_padding_mask_compat_patch_is_opt_in(self) -> None:
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertFalse(install_mtp_full_recompute_padding_mask_compat_patch())
+
+    def test_mtp_full_recompute_padding_mask_compat_matches_nonrecompute_path(self) -> None:
+        class FakeMTP:
+            def __init__(self) -> None:
+                self.config = SimpleNamespace(recompute_granularity="full")
+                self.calls: list[tuple[object, object]] = []
+
+            def _checkpointed_forward(self, hidden_states, attention_mask=None):
+                self.calls.append((hidden_states, attention_mask))
+                return hidden_states
+
+        module_names = [
+            "megatron",
+            "megatron.core",
+            "megatron.core.transformer",
+            "megatron.core.transformer.multi_token_prediction",
+        ]
+        module_map = {name: types.ModuleType(name) for name in module_names}
+        module_map["megatron"].core = module_map["megatron.core"]
+        module_map["megatron.core"].transformer = module_map["megatron.core.transformer"]
+        module_map["megatron.core.transformer"].multi_token_prediction = module_map[
+            "megatron.core.transformer.multi_token_prediction"
+        ]
+        module_map["megatron.core.transformer.multi_token_prediction"].MultiTokenPredictionLayer = FakeMTP
+
+        with patch.dict(sys.modules, module_map), patch.dict(
+            "os.environ", {"PROOF_ENABLE_MTP_FULL_RECOMPUTE_PADDING_MASK_COMPAT": "1"}, clear=True
+        ):
+            self.assertTrue(install_mtp_full_recompute_padding_mask_compat_patch())
+            instance = FakeMTP()
+            value = object()
+            self.assertIs(
+                instance._checkpointed_forward(value, attention_mask="attention", padding_mask="unused"),
+                value,
+            )
+
+        self.assertEqual(instance.calls, [(value, "attention")])
+
     def test_bridge_cp_rank_compat_patch_is_opt_in(self) -> None:
         with patch.dict("os.environ", {}, clear=True):
             self.assertFalse(install_bridge_cp_rank_compat_patch())
