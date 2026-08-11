@@ -421,6 +421,81 @@ class TokenizerTrainingPipelineTest(unittest.TestCase):
             self.assertEqual(calls[1][1], ctx.tokenized_dir / "shared")
             self.assertEqual(calls[1][2], "SentencePieceTokenizer")
 
+    def test_stage2_native_bpe_profile_is_frozen_and_fail_closed(self) -> None:
+        from multilingual_megatron.pipeline.stages.tokenizer_training.config import (
+            resolve_tokenizer_training_config,
+        )
+
+        profile_path = REPO_ROOT / "configs/pipeline/profiles/stage2_native_tokenizers.json"
+        profile = json.loads(profile_path.read_text())["stage2_native_tokenizers_v1"]
+        cfg = resolve_tokenizer_training_config(profile["tokenizer_training"], tokenize_cfg={})
+
+        self.assertEqual([spec.id for spec in cfg.specs], [
+            "qwen3_30b_a3b_base_k200_v1",
+            "nemotron3_super_base_k200_v1",
+        ])
+        qwen, nemotron = cfg.specs
+        self.assertEqual((qwen.vocab_size, qwen.model_vocab_size), (151_665, 151_936))
+        self.assertEqual((nemotron.vocab_size, nemotron.model_vocab_size), (131_072, 131_072))
+        self.assertEqual(qwen.eos_token, "<|endoftext|>")
+        self.assertEqual(nemotron.eos_token, "</s>")
+        self.assertIsNotNone(qwen.native_bpe)
+        self.assertIsNotNone(nemotron.native_bpe)
+        assert qwen.native_bpe is not None and nemotron.native_bpe is not None
+        self.assertEqual(qwen.native_bpe.expected_sentence_count, 100_000_000)
+        self.assertEqual(qwen.native_bpe.sentence_jsonl_sha256, nemotron.native_bpe.sentence_jsonl_sha256)
+
+        broken = json.loads(json.dumps(profile["tokenizer_training"]))
+        broken["tokenizers"][0]["native_bpe"]["authority_tokenizer_sha256"] = "0" * 64
+        with self.assertRaisesRegex(SystemExit, "native_bpe configuration mismatch"):
+            resolve_tokenizer_training_config(broken, tokenize_cfg={})
+
+    def test_native_bpe_command_uses_only_frozen_corpus_and_authority(self) -> None:
+        from multilingual_megatron.pipeline.stages.tokenizer_training.config import (
+            resolve_tokenizer_training_config,
+        )
+        from multilingual_megatron.pipeline.stages.tokenizer_training.tokenizer_train_stage import (
+            _build_tokenizer_train_cmd,
+        )
+
+        profile_path = REPO_ROOT / "configs/pipeline/profiles/stage2_native_tokenizers.json"
+        profile = json.loads(profile_path.read_text())["stage2_native_tokenizers_v1"]
+        cfg = resolve_tokenizer_training_config(profile["tokenizer_training"], tokenize_cfg={})
+        ctx = SimpleNamespace(repo_root=REPO_ROOT, sample_shard_dir=REPO_ROOT / "must_not_be_used")
+        cmd = _build_tokenizer_train_cmd(
+            ctx,
+            cfg=cfg,
+            spec=cfg.specs[0],
+            output_dir=REPO_ROOT / "outputs/native_qwen",
+        )
+
+        self.assertNotIn("--input-dir", cmd)
+        self.assertEqual(cmd[cmd.index("--native-bpe-recipe") + 1], "qwen3_30b_a3b_base")
+        self.assertEqual(
+            cmd[cmd.index("--native-bpe-sentence-jsonl-sha256") + 1],
+            "58862993ece79bb8986ead6731790da6e8d2e62b0f0279a4d735e4c323babe6d",
+        )
+        self.assertEqual(
+            cmd[cmd.index("--native-bpe-authority-tokenizer-sha256") + 1],
+            "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+        )
+
+
+    def test_qwen_native_bpe_preserves_empty_affix_fields(self) -> None:
+        from multilingual_megatron.pipeline.stages.tokenizer_training.native_bpe import (
+            QWEN3_BASE,
+            RECIPES,
+            _restore_trainer_serialization,
+        )
+
+        payload = {"added_tokens": [], "model": {}}
+        added = [{"id": 151_643, "content": "<|endoftext|>"}]
+        _restore_trainer_serialization(payload, RECIPES[QWEN3_BASE], added)
+
+        self.assertEqual(payload["added_tokens"], added)
+        self.assertEqual(payload["model"]["continuing_subword_prefix"], "")
+        self.assertEqual(payload["model"]["end_of_word_suffix"], "")
+
 
 if __name__ == "__main__":
     unittest.main()
