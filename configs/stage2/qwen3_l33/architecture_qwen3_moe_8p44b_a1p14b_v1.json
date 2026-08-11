@@ -1,0 +1,158 @@
+{
+  "schema_version": 1,
+  "recipe_id": "stage2_qwen3_moe_8p44b_a1p14b_v1",
+  "human_name": "Stage 2 Qwen3-derived L33 8.44B-A1.14B",
+  "status": "configured_for_loss_blind_preflight_not_production_ready",
+  "scientific_role": "Active-parameter-matched Qwen3-style fine-grained MoE comparison",
+  "source_provenance": {
+    "technical_report": "https://arxiv.org/abs/2505.09388",
+    "reference_model": "Qwen/Qwen3-30B-A3B",
+    "released_config": "https://huggingface.co/Qwen/Qwen3-30B-A3B/raw/main/config.json",
+    "local_bridge": "external/Megatron-Bridge/src/megatron/bridge/models/qwen/qwen3_moe_bridge.py",
+    "local_bridge_recipe": "external/Megatron-Bridge/src/megatron/bridge/recipes/qwen/qwen3_moe.py",
+    "pinning_requirement": "Freeze the Hugging Face revision, tokenizer hash, repository commit, Bridge commit, and Megatron Core commit before launch."
+  },
+  "scale_derivation": {
+    "classification": "Qwen3-derived active-parameter-matched configuration, not an official Qwen release or strict isotropic downscale",
+    "preserved_family_ratios": {
+      "query_projection_width_over_hidden_size": 2.0,
+      "dense_ffn_over_hidden_size": 3.0,
+      "expert_hidden_over_hidden_size": 0.375
+    },
+    "strict_0p625_reference": "L30 gives approximately 1.072B active parameters",
+    "selection_rule": "Use hidden size 1280 and the nearest integer depth matching the frozen L26 active-parameter target; this selects L33."
+  },
+  "architecture": {
+    "model_type": "qwen3_moe_scaled",
+    "decoder_only": true,
+    "num_layers": 33,
+    "hidden_size": 1280,
+    "ffn_hidden_size": 3840,
+    "moe_ffn_hidden_size": 480,
+    "num_attention_heads": 20,
+    "num_query_groups": 4,
+    "kv_channels": 128,
+    "attention_type": "full_causal_gqa",
+    "position_embedding_type": "rope",
+    "rotary_base": 1000000,
+    "rotary_percent": 1.0,
+    "qk_layernorm": true,
+    "normalization": "RMSNorm",
+    "layernorm_epsilon": 1e-06,
+    "activation": "silu_swiglu",
+    "gated_linear_unit": true,
+    "add_bias_linear": false,
+    "add_qkv_bias": false,
+    "hidden_dropout": 0.0,
+    "attention_dropout": 0.0,
+    "vocab_size": 151936,
+    "padded_vocab_size": 151936,
+    "share_embeddings_and_output_weights": false,
+    "seq_length": 4096,
+    "max_position_embeddings": 4096,
+    "moe_layer_freq": 1,
+    "dense_mlp_layers": 0,
+    "num_moe_experts": 128,
+    "moe_router_topk": 8,
+    "num_shared_experts": 0,
+    "mtp_num_layers": 0,
+    "init_method_std": 0.02
+  },
+  "router": {
+    "score_function": "softmax",
+    "normalize_selected_topk_weights": true,
+    "megatron_moe_router_pre_softmax": false,
+    "load_balancing_type": "global_aux_loss",
+    "aux_loss_coefficient": 0.001,
+    "z_loss_coefficient": 0.0,
+    "expert_bias": false,
+    "capacity_factor": null,
+    "pad_to_capacity": false,
+    "drop_tokens": false,
+    "dispatcher": "alltoall",
+    "grouped_gemm": true,
+    "permute_fusion": true,
+    "router_probability_math": "FP32"
+  },
+  "parameter_ledger": {
+    "evidence": "Observed by real four-H100 BF16 model initialization with TP1/PP1/CP1/EP4/ETP1; no optimizer, data, forward, backward, or training step.",
+    "model_vocab_size": 151936,
+    "tokenizer_vocab_size": 151665,
+    "embedding_parameters": 388956160,
+    "attention_parameters": 259522560,
+    "normalization_parameters": 94208,
+    "router_parameters": 5406720,
+    "all_routed_expert_parameters": 7785676800,
+    "active_routed_expert_parameters": 486604800,
+    "total_parameters": 8439656448,
+    "active_parameters": 1140584448,
+    "non_embedding_active_parameters": 751628288,
+    "active_fraction": 0.1351458386,
+    "observed_peak_initialization_gib_per_rank": 4.883,
+    "observed_commits": {
+      "repository": "453d2e5202473397a54e334f687cccef43b47561",
+      "megatron_bridge": "f79fe71e2093e65db3917d9e2ebed66456d4a3f2",
+      "megatron_lm": "d0b3b775498a8ae6870075f1a5fc32bc260aa1b3"
+    }
+  },
+  "compute_ledger": {
+    "stage1_reference_flops": 4.734506723209296e20,
+    "compute_reference_tokens": 69182466520,
+    "stage1_law_flops_formula": "6 * active_parameters * tokens",
+    "stage1_law_flops_per_token": 6843506688,
+    "megatron_model_flops_per_token_at_seq4096": 7720378368,
+    "router_augmented_linear_flops_per_token": 7752818688,
+    "primary_endpoint": "500 productive H100 GPU-hours",
+    "compute_reference_checkpoint": "Save near 69.18B Qwen tokens; this is a bookkeeping reference, not an M1 optimum for Qwen."
+  },
+  "training_policy": {
+    "optimizer": "AdamW",
+    "adam_beta1": 0.9,
+    "adam_beta2": 0.95,
+    "adam_epsilon": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_clip_norm": 1.0,
+    "peak_learning_rate": 0.0002,
+    "peak_learning_rate_status": "provisional_for_loss-blind systems preflight; final value requires the registered LR decision",
+    "learning_rate_candidates_pending_supervisor": [0.00015, 0.0002, 0.0003],
+    "schedule": "pending; must remain valid through both the 69.18B readout and 500-GPU-hour endpoint",
+    "global_batch_sequences": 64,
+    "tokens_per_global_batch": 262144,
+    "micro_batch_size": "systems-profiled; does not change global-batch semantics",
+    "precision": "BF16 computation with FP32 master parameters and Adam moments",
+    "fp8": false
+  },
+  "data_contract": {
+    "decision_reference": "S2-D08, S2-D11, S2-D12",
+    "languages": 200,
+    "raw_documents_and_sampling": "same frozen K200 stream and language probabilities as the matched Stage 2 comparison",
+    "tokenizer_type": "HuggingFaceTokenizer",
+    "tokenizer_model": "Qwen/Qwen3-30B-A3B",
+    "tokenizer_revision": "pending exact immutable revision pin",
+    "tokenizer_vocab_size": 151665,
+    "sequence_length": 4096,
+    "objective": "packed causal next-token prediction",
+    "comparison_note": "Cross-tokenizer loss is not directly comparable; prioritize frozen benchmarks and byte-normalized validation."
+  },
+  "systems_preflight": {
+    "required_hardware": "H100",
+    "verified_initialization_topology": {"tp": 1, "pp": 1, "cp": 1, "ep": 4, "etp": 1},
+    "eight_gpu_topology_candidates": [
+      {"name": "node_local_ep", "tp": 1, "pp": 1, "cp": 1, "ep": 4, "dp": 2, "etp": 1},
+      {"name": "cross_node_ep_control", "tp": 1, "pp": 1, "cp": 1, "ep": 8, "dp": 1, "etp": 1}
+    ],
+    "topology_status": "pending loss-blind memory and throughput profiling",
+    "promotion_gates": {
+      "maximum_peak_memory_fraction": 0.9,
+      "finite_loss_and_gradients": true,
+      "dropped_assignments": 0,
+      "checkpoint_resume": "exact pass"
+    }
+  },
+  "remaining_launch_gates": [
+    "Pin tokenizer revision and all data/tokenizer hashes.",
+    "Resolve peak LR, warmup, minimum LR, and WSD horizon with the supervisor-approved calibration rule.",
+    "Select topology, micro-batch size, dispatcher, and safe execution settings from loss-blind H100 profiles.",
+    "Pass training startup, router-equivalence, checkpoint/resume, evaluator, and 500-hour budget gates."
+  ]
+}

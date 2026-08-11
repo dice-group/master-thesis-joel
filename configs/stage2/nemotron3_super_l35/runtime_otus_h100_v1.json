@@ -1,0 +1,80 @@
+{
+  "schema": "nemotron3_super_l35_otus_h100_runtime/v1",
+  "state": "one_node_bf16_verified_fp8_not_promoted",
+  "architecture_authority": "configs/stage2/nemotron3_super_l35/architecture_nemotron3_super_latentmoe_7p69b_a1p14b_v1.json",
+  "recipe": "stage2_nemotron3_super_l35_pretrain_config",
+  "runtime": {
+    "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-nemotron-te-main-ep4",
+    "torch_observed": "2.12.1+cu132",
+    "torch_cuda_observed": "13.2",
+    "torch_nccl_observed": "2.29.7",
+    "transformer_engine_observed": "2.19.0.dev0+f07a8602",
+    "transformer_engine_commit": "f07a86029d3831d5512e26c3e0791566a72e14f0",
+    "megatron_core_override": "/scratch/hpc-prf-merlin/joel/conda/build_sources/Megatron-LM-78901d8",
+    "megatron_core_override_commit": "78901d8a71b92ed19e3e31e00815e6bde558e9de",
+    "bridge_commit": "f79fe71e2093e65db3917d9e2ebed66456d4a3f2",
+    "checked_in_megatron_lm_commit": "d0b3b775498a8ae6870075f1a5fc32bc260aa1b3",
+    "cuda_home": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-nemotron-te-main-ep4",
+    "portable": false,
+    "portability_blockers": [
+      "The winner uses an isolated CUDA 13.2, Transformer Engine development, and Megatron Core override stack outside the repository.",
+      "The module list in the historical profile is not the effective CUDA runtime; the conda environment supplies PyTorch cu132, NCCL 2.29.7, and the CUDA libraries.",
+      "Rebuild or independently provision this stack before using the profile on another checkout."
+    ]
+  },
+  "topology": {
+    "nodes": 1,
+    "gpus_per_node": 4,
+    "world_size": 4,
+    "tensor_parallel": 1,
+    "pipeline_parallel": 1,
+    "context_parallel": 1,
+    "expert_parallel": 4,
+    "expert_tensor_parallel": 1,
+    "dense_data_parallel": 4,
+    "expert_data_parallel": 1
+  },
+  "selected_candidate": {
+    "profile": "configs/stage2/nemotron3_super_l35/winner_gpu1004_v1.json",
+    "phase": "bf16_ep4_mbs2_gbs32_block27_routerfusion_measure48_v1",
+    "receipt": "outputs/pipeline_runs/otus_nemotron3_super_l35_gpu1004_block30_continuation_v1/bf16_ep4_mbs2_gbs32_block27_routerfusion_measure48_v1/metrics.json",
+    "precision": "bf16_mixed",
+    "micro_batch_size": 2,
+    "global_batch_size": 32,
+    "gradient_accumulation_microbatches": 4,
+    "dispatcher": "allgather",
+    "grouped_gemm": true,
+    "single_grouped_weight": true,
+    "transformer_engine_op_fuser": true,
+    "router_fusion": true,
+    "recompute": {
+      "granularity": "full",
+      "method": "block",
+      "num_layers": 27
+    },
+    "cuda_graphs": false,
+    "ddp_overlap_grad_reduce": true,
+    "ddp_overlap_param_gather": true,
+    "fail_closed_runtime_guards": [
+      "PROOF_REQUIRE_TE_GROUPED_MLP_FUSED=1",
+      "PROOF_ENABLE_MTP_FULL_RECOMPUTE_PADDING_MASK_COMPAT=1"
+    ]
+  },
+  "precision": {
+    "bf16": "verified_on_four_h100s",
+    "fp8": "exploratory_not_promoted",
+    "fp8_note": "Earlier eight-GPU FP8 results and one-node FP8 OOMs remain historical evidence; they are not the selected system candidate."
+  },
+  "profiling": {
+    "profiled_phase": "profile_bf16_ep4_mbs2_gbs32_block27_recompute_late8_v1",
+    "profiled_candidate_difference": "The existing trace profiles the block-27 baseline before router fusion, not the exact selected winner.",
+    "bottleneck": "compute_kernel_efficiency",
+    "compute_pct": 78.15880600996869,
+    "exposed_communication_pct": 9.591457366790825,
+    "idle_pct": 12.249736623240485,
+    "largest_exposed_communication_class": "nccl_allgather",
+    "cpu_synchronization_calls": 25262,
+    "cpu_synchronization_union_ns": 7391941343,
+    "evidence": "outputs/pipeline_runs/otus_nemotron3_super_l35_gpu1004_block30_continuation_v1/profile_bf16_ep4_mbs2_gbs32_block27_recompute_late8_v1/bottleneck_report.json"
+  }
+}

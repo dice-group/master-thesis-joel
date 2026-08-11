@@ -77,6 +77,7 @@ from megatron.bridge.models.mla_provider import MLAModelProvider
 from megatron.bridge.models import gpt_provider as bridge_gpt_provider
 from megatron.bridge.recipes.gpt.vanilla_gpt import vanilla_gpt_pretrain_config
 from megatron.bridge.training.config import ConfigContainer
+from megatron.bridge.training.mixed_precision import MixedPrecisionConfig
 
 from .scaling_registry import (
     ARCHITECTURE_FAMILIES,
@@ -1268,6 +1269,379 @@ def qwen3_235b_a22b_moe_proxy_pretrain_config() -> ConfigContainer:
         num_moe_experts=16,
         moe_router_topk=4,
     )
+
+
+def stage2_qwen3_moe_l33_pretrain_config() -> ConfigContainer:
+    """Return the verified Stage 2 Qwen3-derived L33 preflight recipe."""
+    cfg = vanilla_gpt_pretrain_config()
+    cfg.model = GPTModelProvider(
+        num_layers=33,
+        hidden_size=1280,
+        ffn_hidden_size=3840,
+        moe_ffn_hidden_size=480,
+        num_attention_heads=20,
+        num_query_groups=4,
+        kv_channels=128,
+        vocab_size=151936,
+        seq_length=4096,
+        position_embedding_type="rope",
+        rotary_base=1000000,
+        normalization="RMSNorm",
+        layernorm_epsilon=1e-6,
+        activation_func=F.silu,
+        gated_linear_unit=True,
+        add_bias_linear=False,
+        add_qkv_bias=False,
+        qk_layernorm=True,
+        hidden_dropout=0.0,
+        attention_dropout=0.0,
+        share_embeddings_and_output_weights=False,
+        should_pad_vocab=True,
+        num_moe_experts=128,
+        moe_layer_freq=1,
+        moe_router_topk=8,
+        moe_router_pre_softmax=False,
+        moe_router_load_balancing_type="global_aux_loss",
+        moe_aux_loss_coeff=1e-3,
+        moe_z_loss_coeff=0.0,
+        moe_token_dispatcher_type="alltoall",
+        moe_router_score_function="softmax",
+        moe_router_dtype="fp32",
+        moe_grouped_gemm=True,
+        moe_permute_fusion=True,
+        moe_router_padding_for_fp8=False,
+        moe_router_force_load_balancing=False,
+        tensor_model_parallel_size=1,
+        pipeline_model_parallel_size=1,
+        context_parallel_size=1,
+        expert_model_parallel_size=4,
+        expert_tensor_parallel_size=1,
+        sequence_parallel=False,
+        init_method_std=0.02,
+        transformer_impl="transformer_engine",
+        cuda_graph_impl="none",
+        cross_entropy_loss_fusion=True,
+    )
+    cfg.tokenizer.tokenizer_type = "HuggingFaceTokenizer"
+    cfg.tokenizer.tokenizer_model = "Qwen/Qwen3-30B-A3B"
+    # S2-D11: 151,643 learned lexical entries plus 22 frozen added tokens.
+    # The model vocabulary stays padded independently to 151,936.
+    cfg.tokenizer.vocab_size = 151665
+    cfg.dataset.seq_length = 4096
+    cfg.train.micro_batch_size = 1
+    cfg.train.global_batch_size = 64
+    cfg.mixed_precision = "bf16_mixed"
+    cfg.model.bf16 = True
+    cfg.optimizer.optimizer = "adam"
+    cfg.optimizer.lr = 2e-4  # Provisional for loss-blind systems preflight.
+    cfg.optimizer.adam_beta1 = 0.9
+    cfg.optimizer.adam_beta2 = 0.95
+    cfg.optimizer.adam_eps = 1e-8
+    cfg.optimizer.weight_decay = 0.1
+    cfg.optimizer.decoupled_weight_decay = True
+    cfg.optimizer.clip_grad = 1.0
+    cfg.optimizer.use_precision_aware_optimizer = False
+    cfg.optimizer.main_grads_dtype = torch.float32
+    cfg.optimizer.main_params_dtype = torch.float32
+    cfg.optimizer.exp_avg_dtype = torch.float32
+    cfg.optimizer.exp_avg_sq_dtype = torch.float32
+    cfg.optimizer.use_distributed_optimizer = True
+    cfg.ddp.use_distributed_optimizer = True
+    cfg.ddp.overlap_grad_reduce = True
+    cfg.ddp.overlap_param_gather = True
+    cfg.ddp.check_for_nan_in_grad = True
+    cfg.scheduler.start_weight_decay = 0.1
+    cfg.scheduler.end_weight_decay = 0.1
+    cfg.scheduler.weight_decay_incr_style = "constant"
+    return cfg
+
+
+def stage2_nemotron3_super_l35_pretrain_config() -> ConfigContainer:
+    """Return the authoritative scaled Nemotron 3 Super LatentMoE recipe.
+
+    This is intentionally a focused study-local adaptation of Bridge's native
+    ``nemotron_3_super_pretrain_config``.  It retains the native Super family
+    semantics (hybrid Mamba/attention/LatentMoE stack, sigmoid routing,
+    repeated MTP, Transformer Engine, and AdamW settings), while replacing
+    only the predeclared Stage-2 geometry.  It does not use ``AutoBridge``:
+    resolving the released 120B checkpoint provider would require optional
+    multimodal dataset imports that are not a requirement of this pretraining
+    orchestration recipe.
+
+    The real Mamba provider is deliberately required.  The generic study
+    runner normally installs an import-light Mamba placeholder for unrelated
+    GPT recipes; a Nemotron launch must set
+    ``PROOF_DISABLE_BRIDGE_MAMBA_IMPORT_SHIM=1`` and fail closed otherwise.
+    """
+    from megatron.bridge.models.nemotronh.nemotron_h_provider import NemotronHModelProvider
+
+    if not hasattr(NemotronHModelProvider, "finalize"):
+        raise RuntimeError(
+            "The real Bridge Mamba provider is required for the Nemotron Stage-2 recipe. "
+            "Set PROOF_DISABLE_BRIDGE_MAMBA_IMPORT_SHIM=1 before importing the runner."
+        )
+
+    cfg = vanilla_gpt_pretrain_config()
+    cfg.model = NemotronHModelProvider(
+        # S2-D14 / S2-D17: exactly 35 main decoder blocks.
+        hybrid_layer_pattern="MEMEMEM*EMEMEMEM*EMEMEMEM*EMEMEMEME",
+        hidden_size=1536,
+        num_attention_heads=12,
+        num_query_groups=2,
+        kv_channels=128,
+        mamba_num_heads=48,
+        mamba_head_dim=64,
+        mamba_state_dim=128,
+        mamba_num_groups=8,
+        ffn_hidden_size=2048,
+        seq_length=8192,
+        vocab_size=131072,
+        should_pad_vocab=False,
+        share_embeddings_and_output_weights=False,
+        # S2-D14 / S2-D16: native LatentMoE and router semantics.
+        num_moe_experts=512,
+        moe_latent_size=384,
+        moe_ffn_hidden_size=1024,
+        moe_shared_expert_intermediate_size=2048,
+        moe_router_topk=22,
+        moe_router_topk_scaling_factor=5.0,
+        moe_router_num_groups=1,
+        moe_router_group_topk=1,
+        moe_router_pre_softmax=False,
+        moe_router_score_function="sigmoid",
+        moe_router_enable_expert_bias=True,
+        moe_router_bias_update_rate=1e-3,
+        moe_router_load_balancing_type="seq_aux_loss",
+        moe_router_dtype="fp32",
+        moe_aux_loss_coeff=1e-4,
+        moe_expert_capacity_factor=None,
+        moe_pad_expert_input_to_capacity=False,
+        moe_token_dropping=False,
+        moe_grouped_gemm=True,
+        moe_permute_fusion=True,
+        moe_shared_expert_overlap=False,
+        moe_token_dispatcher_type="alltoall",
+        moe_flex_dispatcher_backend="hybridep",
+        # S2-D17: one physical *E MTP block, recursively used for two depths.
+        mtp_num_layers=2,
+        mtp_hybrid_override_pattern="*E",
+        mtp_use_repeated_layer=True,
+        keep_mtp_spec_in_bf16=True,
+        calculate_per_token_loss=True,
+        mtp_loss_scaling_factor=0.3,
+        # Native Super numerical and residual conventions.
+        position_embedding_type="none",
+        normalization="RMSNorm",
+        layernorm_epsilon=1e-5,
+        activation_func=squared_relu,
+        gated_linear_unit=False,
+        add_bias_linear=False,
+        add_qkv_bias=False,
+        hidden_dropout=0.0,
+        attention_dropout=0.0,
+        init_method_std=0.014,
+        apply_rope_fusion=False,
+        use_fused_weighted_squared_relu=True,
+        tensor_model_parallel_size=1,
+        pipeline_model_parallel_size=1,
+        pipeline_dtype=torch.bfloat16,
+        virtual_pipeline_model_parallel_size=None,
+        context_parallel_size=1,
+        sequence_parallel=False,
+        expert_tensor_parallel_size=1,
+        expert_model_parallel_size=8,
+        transformer_impl="transformer_engine",
+        attention_backend="fused",
+        cross_entropy_loss_fusion=True,
+        cross_entropy_fusion_impl="te",
+        use_te_rng_tracker=True,
+        cuda_graph_impl="transformer_engine",
+        cuda_graph_scope=["attn", "mamba", "moe_router", "moe_preprocess"],
+        cuda_graph_warmup_steps=3,
+    )
+
+    # Native tokenizer and the fixed sequence/global-batch semantics (S2-D15).
+    cfg.tokenizer.tokenizer_type = "HuggingFaceTokenizer"
+    cfg.tokenizer.tokenizer_model = "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16"
+    cfg.tokenizer.vocab_size = 131072
+    cfg.dataset.seq_length = 8192
+    cfg.dataset.blend = None
+    cfg.dataset.num_workers = 1
+    cfg.dataset.mmap_bin_files = False
+    cfg.train.train_iters = 39735
+    cfg.train.global_batch_size = 32
+    cfg.train.micro_batch_size = 1
+    cfg.train.manual_gc = False
+    cfg.train.manual_gc_interval = 0
+    cfg.validation.eval_interval = 1000
+
+    # BF16 parameters/compute with conventional FP32 AdamW master state.
+    cfg.mixed_precision = "bf16_mixed"
+    cfg.model.bf16 = True
+    cfg.model.params_dtype = torch.bfloat16
+    cfg.optimizer.optimizer = "adam"
+    cfg.optimizer.lr = 4.5e-4
+    cfg.optimizer.min_lr = 4.5e-6
+    cfg.optimizer.weight_decay = 0.1
+    cfg.optimizer.decoupled_weight_decay = True
+    cfg.optimizer.adam_beta1 = 0.9
+    cfg.optimizer.adam_beta2 = 0.95
+    cfg.optimizer.adam_eps = 1e-8
+    cfg.optimizer.clip_grad = 1.0
+    cfg.optimizer.use_precision_aware_optimizer = False
+    cfg.optimizer.main_grads_dtype = torch.float32
+    cfg.optimizer.main_params_dtype = torch.float32
+    cfg.optimizer.exp_avg_dtype = torch.float32
+    cfg.optimizer.exp_avg_sq_dtype = torch.float32
+    cfg.scheduler.lr_warmup_iters = 333
+    cfg.scheduler.start_weight_decay = 0.1
+    cfg.scheduler.end_weight_decay = 0.1
+    cfg.scheduler.lr_decay_style = "WSD"
+
+    cfg.checkpoint.save_interval = 200
+    cfg.checkpoint.ckpt_assume_constant_structure = True
+    cfg.checkpoint.dist_ckpt_strictness = "log_all"
+    cfg.checkpoint.async_save = True
+    cfg.ddp.overlap_grad_reduce = True
+    cfg.ddp.overlap_param_gather = True
+    cfg.ddp.check_for_nan_in_grad = True
+    cfg.ddp.use_distributed_optimizer = True
+    cfg.ddp.average_in_collective = False
+    return cfg
+
+
+def stage2_deepseek_v3_mla_moe_l27_pretrain_config() -> ConfigContainer:
+    """Return the analytical Stage 2 scaled DeepSeek-V3 preflight recipe.
+
+    This is a study-local, active-parameter-matched derivative of the native
+    DeepSeek-V3 base-pretraining architecture.  It retains MLA, three dense
+    prefix layers, DeepSeekMoE shared/routed experts, sigmoid expert-bias
+    routing, and one MTP module.  It is not a DeepSeek-V3.2 or V4 recipe.
+
+    The geometry and analytical ledger are frozen in
+    ``configs/stage2/architectures/deepseek_v3_mla_moe_13p95b_a1p149b_v1.json``.
+    Production promotion still requires a real H100 initialization and
+    optimizer-step receipt that reconstructs the unique and active counts.
+    """
+    cfg = vanilla_gpt_pretrain_config()
+    cfg.model = MLAModelProvider(
+        num_layers=27,
+        hidden_size=1536,
+        ffn_hidden_size=3968,
+        num_attention_heads=24,
+        num_query_groups=24,
+        q_lora_rank=320,
+        kv_lora_rank=128,
+        qk_head_dim=128,
+        qk_pos_emb_head_dim=64,
+        v_head_dim=128,
+        multi_latent_attention=True,
+        vocab_size=129280,
+        seq_length=4096,
+        position_embedding_type="rope",
+        rope_type="yarn",
+        rotary_base=10000.0,
+        rotary_scaling_factor=40,
+        original_max_position_embeddings=4096,
+        mscale=1.0,
+        mscale_all_dim=1.0,
+        rotary_percent=1.0,
+        normalization="RMSNorm",
+        layernorm_epsilon=1e-6,
+        activation_func=F.silu,
+        gated_linear_unit=True,
+        add_bias_linear=False,
+        add_qkv_bias=False,
+        qk_layernorm=True,
+        hidden_dropout=0.0,
+        attention_dropout=0.0,
+        share_embeddings_and_output_weights=False,
+        should_pad_vocab=False,
+        num_moe_experts=256,
+        moe_ffn_hidden_size=448,
+        moe_shared_expert_intermediate_size=448,
+        moe_layer_freq=[0, 0, 0] + [1] * 24,
+        moe_router_topk=8,
+        moe_router_num_groups=8,
+        moe_router_group_topk=4,
+        moe_router_topk_scaling_factor=2.5,
+        moe_router_pre_softmax=True,
+        moe_router_score_function="sigmoid",
+        moe_router_enable_expert_bias=True,
+        moe_router_bias_update_rate=1e-3,
+        moe_router_load_balancing_type="seq_aux_loss",
+        moe_router_dtype="fp32",
+        moe_aux_loss_coeff=1e-4,
+        moe_expert_capacity_factor=None,
+        moe_pad_expert_input_to_capacity=False,
+        moe_token_dropping=False,
+        moe_grouped_gemm=True,
+        moe_token_dispatcher_type="alltoall",
+        moe_permute_fusion=True,
+        moe_shared_expert_overlap=True,
+        moe_router_force_load_balancing=False,
+        mtp_num_layers=1,
+        mtp_loss_scaling_factor=0.3,
+        tensor_model_parallel_size=1,
+        pipeline_model_parallel_size=1,
+        pipeline_dtype=torch.bfloat16,
+        virtual_pipeline_model_parallel_size=None,
+        context_parallel_size=1,
+        expert_model_parallel_size=8,
+        expert_tensor_parallel_size=1,
+        sequence_parallel=False,
+        init_method_std=0.006,
+        transformer_impl="transformer_engine",
+        attention_backend=None,
+        apply_rope_fusion=False,
+        cuda_graph_impl="none",
+        cross_entropy_loss_fusion=True,
+        cross_entropy_fusion_impl="te",
+    )
+
+    cfg.tokenizer.tokenizer_type = "HuggingFaceTokenizer"
+    cfg.tokenizer.tokenizer_model = "deepseek-ai/DeepSeek-V3-Base"
+    cfg.tokenizer.vocab_size = 129280
+    cfg.dataset.seq_length = 4096
+    cfg.dataset.blend = None
+    cfg.dataset.num_workers = 1
+    cfg.train.global_batch_size = 64
+    cfg.train.micro_batch_size = 1
+    cfg.train.manual_gc = False
+    cfg.train.manual_gc_interval = 0
+
+    cfg.mixed_precision = MixedPrecisionConfig(
+        bf16=True,
+        params_dtype=torch.bfloat16,
+        pipeline_dtype=torch.bfloat16,
+        autocast_enabled=False,
+        grad_reduce_in_fp32=False,
+    )
+    cfg.optimizer.optimizer = "adam"
+    cfg.optimizer.lr = 2.2e-4
+    cfg.optimizer.min_lr = 2.2e-5
+    cfg.optimizer.weight_decay = 0.1
+    cfg.optimizer.decoupled_weight_decay = True
+    cfg.optimizer.adam_beta1 = 0.9
+    cfg.optimizer.adam_beta2 = 0.95
+    cfg.optimizer.adam_eps = 1e-8
+    cfg.optimizer.clip_grad = 1.0
+    cfg.optimizer.use_precision_aware_optimizer = True
+    cfg.optimizer.main_params_dtype = torch.float32
+    cfg.optimizer.main_grads_dtype = torch.float32
+    cfg.optimizer.exp_avg_dtype = torch.bfloat16
+    cfg.optimizer.exp_avg_sq_dtype = torch.bfloat16
+    cfg.scheduler.start_weight_decay = 0.1
+    cfg.scheduler.end_weight_decay = 0.1
+    cfg.scheduler.weight_decay_incr_style = "constant"
+    cfg.scheduler.lr_warmup_iters = 2000
+
+    cfg.ddp.overlap_grad_reduce = True
+    cfg.ddp.overlap_param_gather = True
+    cfg.ddp.check_for_nan_in_grad = True
+    cfg.ddp.use_distributed_optimizer = True
+    cfg.ddp.grad_reduce_in_fp32 = False
+    return cfg
 
 
 def gemma3_1b_native_proxy_pretrain_config() -> ConfigContainer:

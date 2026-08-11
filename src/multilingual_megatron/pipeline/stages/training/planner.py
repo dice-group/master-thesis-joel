@@ -560,6 +560,9 @@ def _segmented_training_cmd(
     segment_env = dict(env)
     run_env: dict[str, str] = {}
     previous_segment: dict[str, Any] | None = None
+    require_full_state_checkpoint = fixed_dataset_sample_horizon is not None or bool(
+        policy.get("require_full_state_checkpoint", False)
+    )
     for segment in segments:
         segment_index = int(segment["segment_index"])
         segment_dir = output_dir / "segments" / f"{segment_index:02d}_gbs{segment['global_batch_size']}"
@@ -574,13 +577,14 @@ def _segmented_training_cmd(
         segment_train["micro_batch"] = int(segment["micro_batch_size"])
         expected_end_step = int(segment["cumulative_end_step"])
         dataset_train_iters = expected_end_step
-        if fixed_dataset_sample_horizon is not None:
-            gbs = int(segment["global_batch_size"])
-            if fixed_dataset_sample_horizon % gbs:
-                raise SystemExit(
-                    f"Fixed dataset sample horizon {fixed_dataset_sample_horizon} is not divisible by GBS {gbs}"
-                )
-            dataset_train_iters = fixed_dataset_sample_horizon // gbs
+        if require_full_state_checkpoint:
+            if fixed_dataset_sample_horizon is not None:
+                gbs = int(segment["global_batch_size"])
+                if fixed_dataset_sample_horizon % gbs:
+                    raise SystemExit(
+                        f"Fixed dataset sample horizon {fixed_dataset_sample_horizon} is not divisible by GBS {gbs}"
+                    )
+                dataset_train_iters = fixed_dataset_sample_horizon // gbs
             segment_train["expected_end_step"] = expected_end_step
             segment_train["expected_consumed_samples"] = int(segment["actual_end_samples"])
             segment_train["require_full_state_checkpoint"] = True
@@ -609,7 +613,7 @@ def _segmented_training_cmd(
                 f"checkpoint.save_interval={expected_end_step}",
             ]
         )
-        if fixed_dataset_sample_horizon is not None:
+        if require_full_state_checkpoint:
             # A/B-v2 validates the full optimizer/scheduler/RNG checkpoint
             # immediately at each endpoint.  Synchronous save avoids auditing
             # a checkpoint whose async writer has not fully flushed yet.
@@ -621,7 +625,9 @@ def _segmented_training_cmd(
                     "checkpoint.async_strategy=mcore",
                 ]
             )
+        initial_checkpoint: dict[str, Any] | None = None
         if previous_segment is None and branch_parent is not None:
+            initial_checkpoint = dict(branch_parent)
             overrides.extend(
                 [
                     f"checkpoint.load={branch_parent['checkpoint_root']}",
@@ -633,6 +639,12 @@ def _segmented_training_cmd(
                 ]
             )
         if previous_segment is not None:
+            if require_full_state_checkpoint:
+                initial_checkpoint = {
+                    "checkpoint_root": str(Path(str(previous_segment["output_dir"])) / "checkpoints"),
+                    "expected_step": int(previous_segment["cumulative_end_step"]),
+                    "expected_consumed_samples": int(previous_segment["actual_end_samples"]),
+                }
             overrides.extend(
                 [
                     f"checkpoint.load={Path(str(previous_segment['output_dir'])) / 'checkpoints'}",
@@ -674,6 +686,7 @@ def _segmented_training_cmd(
             **segment,
             "dataset_train_iters": dataset_train_iters,
             "fixed_dataset_sample_horizon": fixed_dataset_sample_horizon,
+            "require_full_state_checkpoint": require_full_state_checkpoint,
             "run_id": segment_run["id"],
             "run_name": f"{run_name}.segment_{segment_index:02d}",
             "cmd": segment_cmd,
@@ -681,8 +694,8 @@ def _segmented_training_cmd(
             "log_path": str(segment_log),
             "metadata": segment_metadata,
         }
-        if previous_segment is None and branch_parent is not None:
-            segment_payload["initial_checkpoint"] = dict(branch_parent)
+        if initial_checkpoint is not None:
+            segment_payload["initial_checkpoint"] = initial_checkpoint
         segment_payloads.append(segment_payload)
         previous_segment = segment_payload
 
@@ -712,6 +725,8 @@ def _segmented_training_cmd(
                 "fixed_dataset_final_cumulative_step": endpoint_plan["fixed_dataset_final_cumulative_step"],
                 "stable_checkpoint_tokens": endpoint_plan["stable_checkpoint_tokens"],
                 "checkpoint_horizons_tokens": endpoint_plan["checkpoint_horizons_tokens"],
+                "readout_horizons_tokens": endpoint_plan["readout_horizons_tokens"],
+                "readout_endpoints": endpoint_plan["readout_endpoints"],
                 "branch_target_tokens": branch_target_tokens,
                 "branch_parent_checkpoint_root": (
                     branch_parent["checkpoint_root"] if branch_parent is not None else ""
@@ -801,6 +816,8 @@ def _segmented_training_cmd(
                 "expected_consumed_samples": int(segments[-1]["actual_end_samples"]),
                 "stable_checkpoint_tokens": endpoint_plan["stable_checkpoint_tokens"],
                 "checkpoint_horizons_tokens": endpoint_plan["checkpoint_horizons_tokens"],
+                "readout_horizons_tokens": endpoint_plan["readout_horizons_tokens"],
+                "readout_endpoints": endpoint_plan["readout_endpoints"],
                 "branch_target_tokens": branch_target_tokens,
             }
         )

@@ -4,8 +4,6 @@ __pycache__/
 .mypy_cache/
 .pytest_cache/
 outputs/*
-!outputs/sample_data/
-!outputs/sample_data/**
 logs/
 nemo_experiments/
 *.log
@@ -23,3 +21,30 @@ scripts/eval/latest_checkpoint/lm-evaluation-harness/
 
 # One-off dated launch wrappers with local absolute paths.
 scripts/launch_h100_*_calibration_*.sh
+
+# Stage 1 A-D analysis releases: keep reproducibility metadata in Git, but not
+# generated tables, workbooks, plots, or other derived analysis artifacts.
+result_analysis/stage1_abcd_v1/*
+!result_analysis/stage1_abcd_v1/README.md
+!result_analysis/stage1_abcd_v1/release_manifest.json
+!result_analysis/stage1_abcd_v1/data_dictionary.json
+!result_analysis/stage1_abcd_v1/neurips_checklist.json
+!result_analysis/stage1_abcd_v1/excel_workbook_receipt.json
+!result_analysis/stage1_abcd_v1/receipts/
+result_analysis/stage1_abcd_v1/receipts/*
+!result_analysis/stage1_abcd_v1/receipts/validation_qa_summaries.json
+
+# Regenerable local outputs from Stage 1 analysis notebooks/workflows.
+result_analysis/stage1_abcd_analysis_outputs/
+result_analysis/stage1_abcd_deep_analysis_outputs/
+result_analysis/stage1_cd_analysis/
+result_analysis/stage1_scaling_fit_d1_d17_v1/
+result_analysis/stage1_scaling_fit_generalization_v1/
+result_analysis/stage1_confirmation_v1/
+
+# Regenerable binary mirrors and smoke-test outputs; keep their CSV/JSON
+# manifests and validation receipts as the durable Git records.
+result_analysis/stage1_checkpoint_registry_20260730/*.parquet
+result_analysis/stage1_ab_v2_per_language_candidate_ladder_v2_smoke.json
+
+build/lib.linux-x86_64-cpython-312

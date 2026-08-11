@@ -1,0 +1,88 @@
+schema_version: 1
+hardware: h100_stage1_l26_e32_merlin_phase2_preflight_v1
+peak_tflops_per_gpu: 989.5
+
+# A reservation-bound version of the L26/E32 confirmation matrix. The base
+# profile supplies frozen model/systems settings, the K200 binding, and
+# --reservation=merlin_phase2; this file only sets bounded probe geometry.
+defaults:
+  seq_length: 2048
+  global_batch_size: 128
+  micro_batch_size: 8
+  token_budget_tokens: 134217728
+  warmup_iters: 64
+  log_interval: 8
+  eval_interval: 1000000000
+  eval_iters: 0
+  time: "04:00:00"
+  max_gpus_per_node: 4
+  env:
+    PROOF_GPU_MONITOR_INTERVAL_SECONDS: "10"
+  overrides:
+    - checkpoint.save=null
+    - checkpoint.save_interval=0
+    - checkpoint.async_save=false
+
+candidate_variants: &candidate_variants
+  - label: l26_e32_pp4_ep2_mbs8
+    family: thesis_switch_moe
+    scale: thesis_l26
+    gpus: [8]
+    micro_batch_size: 8
+    parallelism: {tp: 1, pp: 4, cp: 1, ep: 2, etp: 1}
+
+stages:
+  memory_smoke:
+    families: [thesis_switch_moe]
+    scales: [thesis_l26]
+    gpus: [8]
+    data_manifest: "outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3/corpus/tokenized/tiers/K200/megatron_data_manifest.json"
+    token_budget_tokens: 16777216
+    warmup_iters: 16
+    time: "01:00:00"
+    variants: *candidate_variants
+    launch: {preflight_cuda: true}
+  throughput:
+    families: [thesis_switch_moe]
+    scales: [thesis_l26]
+    gpus: [8]
+    data_manifest: "outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3/corpus/tokenized/tiers/K200/megatron_data_manifest.json"
+    token_budget_tokens: 134217728
+    time: "04:00:00"
+    variants: *candidate_variants
+    launch: {preflight_cuda: true}
+  throughput_repeat:
+    families: [thesis_switch_moe]
+    scales: [thesis_l26]
+    gpus: [8]
+    data_manifest: "outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3/corpus/tokenized/tiers/K200/megatron_data_manifest.json"
+    token_budget_tokens: 134217728
+    time: "04:00:00"
+    variants: *candidate_variants
+    launch: {preflight_cuda: true}
+  ramp_throughput:
+    families: [thesis_switch_moe]
+    scales: [thesis_l26]
+    gpus: [8]
+    data_manifest: "outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3/corpus/tokenized/tiers/K200/megatron_data_manifest.json"
+    time: "04:00:00"
+    launch: {preflight_cuda: true}
+    variants:
+      - label: l26_e32_pp4_ep2_gbs32_mbs8
+        family: thesis_switch_moe
+        scale: thesis_l26
+        gpus: [8]
+        global_batch_size: 32
+        micro_batch_size: 8
+        token_budget_tokens: 33554432
+        warmup_iters: 64
+        parallelism: {tp: 1, pp: 4, cp: 1, ep: 2, etp: 1}
+      - label: l26_e32_pp4_ep2_gbs64_mbs8
+        family: thesis_switch_moe
+        scale: thesis_l26
+        gpus: [8]
+        global_batch_size: 64
+        micro_batch_size: 8
+        token_budget_tokens: 67108864
+        warmup_iters: 64
+        parallelism: {tp: 1, pp: 4, cp: 1, ep: 2, etp: 1}

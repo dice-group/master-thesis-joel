@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "id": "stage1_l26_e32_v1",
+  "status": "preprofile_frozen",
+  "decision": "external/research/master_thesis/docs/stage1.5_experimetnal_design_decision.tex#D21",
+  "model": {
+    "family": "thesis_switch_moe",
+    "scale": "thesis_l26",
+    "layers": 26,
+    "hidden_size": 1664,
+    "attention_heads": 26,
+    "head_dim": 64,
+    "ffn_hidden_size": 4992,
+    "experts": 32,
+    "top_k": 1,
+    "vocab_size": 64000,
+    "sequence_length": 2048,
+    "active_parameters": 1148878848,
+    "total_parameters": 21234450432
+  },
+  "selection": {
+    "law": "M1 all-data Huber",
+    "common_logical_flops": 4.734506723209296e20,
+    "continuous_active_parameters": 1205329346.9775608,
+    "continuous_total_tokens": 65466293992.33454,
+    "continuous_macro_adjusted_loss": -4.479569842644339,
+    "selected_total_tokens_provisional": 68682999538.36525,
+    "selected_macro_adjusted_loss": -4.479478656074872,
+    "loss_gap": 9.11865694668279e-05
+  },
+  "provenance": {
+    "candidate_report_sha256": "6ff11e39bdd316970df33aee5a6b830f2f769e72688ba70f3ee2271288b3bc30",
+    "m1_result_sha256": "f890e2ee3c6b1a5d565249d963169c604379107b62defb50930dfe7c3ad9c85b",
+    "fit_rows_content_sha256": "14e0ea701f6a144c1561de7f3e425f3e8442cfaea92fdccf7d9ecc4ea5c5511e",
+    "k200_mixture_file_sha256": "feb0a43aa5d8b9842d5fb2d3d41924cef5ed6a425c5a8a712522f76ca0a342f6"
+  },
+  "execution": {
+    "stage2_systems_baseline": "sealed in configs/stage2/l26_e32/winner_pp4_ep2_mbs8_v1.json; it is not production authorization",
+    "production": "not yet authorized; restore and separately validate the frozen long-run schedule, checkpointing, and evaluation before any production launch",
+    "precision": "BF16 parameters/compute with ordinary FP32 Adam moments and FP32 main parameters; precision-aware optimizer disabled",
+    "morel_role": "functional, memory, relative-MFU and Nsight tuning",
+    "otus_role": "authoritative absolute throughput, communication, MFU and 500-H100-hour token ledger",
+    "final_tokens": "unresolved until Otus calibration",
+    "tunable": "systems topology, micro-batch, accumulation, dispatcher, communication overlap, kernels, fusions, checkpointing and data loading; change only through a new evidence-gated campaign",
+    "fixed": "model geometry, E/top-k, K200 mixture, tokenizer, optimizer, schedule and evaluation semantics"
+  },
+  "revision_rule": "If the scaling-law fit changes, create v2 and recompute the optimum before profiling."
+}

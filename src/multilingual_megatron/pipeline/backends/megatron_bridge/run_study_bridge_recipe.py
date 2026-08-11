@@ -32,6 +32,22 @@ import types
 from collections.abc import Callable
 from pathlib import Path
 
+
+def _isolate_triton_cache_for_local_rank() -> None:
+    """Avoid concurrent Triton cache writes on shared cluster home filesystems."""
+    if os.environ.get("PROOF_ISOLATE_TRITON_CACHE", "").strip() != "1":
+        return
+    if os.environ.get("TRITON_CACHE_DIR"):
+        return
+    job_id = os.environ.get("SLURM_JOB_ID", "no_job")
+    local_rank = os.environ.get("LOCAL_RANK", "0")
+    cache_dir = Path(os.environ.get("TMPDIR", "/tmp")) / "megatron_bridge_triton" / f"job_{job_id}" / f"local_rank_{local_rank}"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    os.environ["TRITON_CACHE_DIR"] = str(cache_dir)
+
+
+_isolate_triton_cache_for_local_rank()
+
 from multilingual_megatron.repo import find_repo_root
 
 _REPO_ROOT = find_repo_root(Path(__file__))
@@ -58,6 +74,8 @@ from .megatron_training_import_shim import (
 )
 from .runtime_patches import (
     install_bridge_cp_rank_compat_patch,
+    install_ddp_default_stream_alignment_patch,
+    install_mtp_full_recompute_padding_mask_compat_patch,
     install_moe_allgather_ep1_topk1_fastpath,
     install_moe_alltoall_batched_dispatch_patch,
     install_moe_alltoall_cpu_split_list_patch,
@@ -628,12 +646,14 @@ def main() -> None:
             config.model.seq_length = config.dataset.seq_length
     _patch_cuda_bool_argsort()
     install_bridge_cp_rank_compat_patch()
+    install_ddp_default_stream_alignment_patch()
     install_moe_allgather_ep1_topk1_fastpath()
     install_moe_alltoall_batched_dispatch_patch()
     install_moe_alltoall_padded_equal_splits_patch()
     install_moe_alltoall_nccl_stream_patch()
     install_moe_alltoall_cpu_split_list_patch()
     install_moe_alltoall_sync_profiler()
+    install_mtp_full_recompute_padding_mask_compat_patch()
     install_te_grouped_mlp_inspector()
     if args.per_language_validation_spec:
         from multilingual_megatron.pipeline.stages.final_loss.per_language_checkpoint_eval import (

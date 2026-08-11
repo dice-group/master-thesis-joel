@@ -450,7 +450,16 @@ class SlurmExecutor:
             module_lines = "\n".join(setup_lines)
 
         # Export key env vars the pipeline needs.
-        export_keys = {"TMPDIR", "TMP_DIR", "TMP", "TEMP", "OMP_NUM_THREADS", "LD_LIBRARY_PATH", "PYTHON_EXEC"}
+        export_keys = {
+            "TMPDIR",
+            "TMP_DIR",
+            "TMP",
+            "TEMP",
+            "OMP_NUM_THREADS",
+            "LD_LIBRARY_PATH",
+            "PATH",
+            "PYTHON_EXEC",
+        }
         export_prefixes = (
             "PYTHONPATH",
             "PROOF_",

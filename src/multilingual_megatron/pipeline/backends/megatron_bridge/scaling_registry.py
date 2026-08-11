@@ -121,6 +121,19 @@ SCALE_SPECS: dict[str, dict[str, int]] = {
         "seq_length": 2048,
         "thesis_default_experts": 4,
     },
+    # D21 pre-outcome Stage 2 confirmation point. Keep this exact Stage 1
+    # geometry distinct from the historical four-layer continuation ladder.
+    "thesis_l26": {
+        "target_active_params": 1_148_878_848,
+        "num_layers": 26,
+        "hidden_size": 1664,
+        "ffn_hidden_size": 4992,
+        "num_attention_heads": 26,
+        "num_query_groups": 26,
+        "vocab_size": 64_000,
+        "seq_length": 2048,
+        "thesis_default_experts": 32,
+    },
     "100m": {
         "target_total_params": 100_000_000,
         "target_active_params": 100_000_000,

@@ -1,0 +1,46 @@
+{
+  "schema": "qwen3_otus_h100_runtime/v1",
+  "state": "bf16_verified_fp8_blockwise_blocked",
+  "architecture_authority": "configs/stage2/qwen3_l33/architecture_qwen3_moe_8p44b_a1p14b_v1.json",
+  "recipe": "stage2_qwen3_moe_l33_pretrain_config",
+  "topology": {
+    "nodes": 1,
+    "gpus_per_node": 4,
+    "world_size": 4,
+    "tensor_parallel": 1,
+    "pipeline_parallel": 1,
+    "context_parallel": 1,
+    "expert_parallel": 4,
+    "expert_tensor_parallel": 1
+  },
+  "qwen_geometry": {
+    "hidden_size": 1280,
+    "num_experts": 128,
+    "router_topk": 8,
+    "sequence_length": 4096
+  },
+  "runtime": {
+    "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-h100-hybridep-cu126",
+    "cuda_module": "system/CUDA/12.9.1",
+    "torch_observed": "2.11.0+cu126",
+    "torch_cuda_observed": "12.6",
+    "deepep_pythonpath": "outputs/pipeline_runs/h100_stage2_baseline_allocation_2349063_v1/runtime_layers/deepep_v2_723716f_nccl230/source/build/lib.linux-x86_64-cpython-312",
+    "nccl_library": "outputs/pipeline_runs/h100_stage2_baseline_allocation_2349063_v1/runtime_layers/deepep_v2_723716f_nccl230/nccl_site/nvidia/nccl/lib/libnccl.so.2",
+    "nccl_observed": "2.30.7",
+    "portable": false,
+    "portability_blocker": "The DeepEP and NCCL layers are generated artifacts under outputs and must be rebuilt or independently provisioned on another checkout."
+  },
+  "precision": {
+    "bf16": "verified_on_four_h100s",
+    "fp8_current_scaling": "experimental_not_promoted",
+    "fp8_block_scaling": "blocked",
+    "fp8_block_scaling_blocker": "Transformer Engine requires a PyTorch/runtime stack built against CUDA 12.9 or newer; the observed PyTorch build is cu126."
+  },
+  "preflight": {
+    "script": "scripts/qwen3_deepep_runtime_preflight.py",
+    "required_world_size": 4,
+    "required_compute_capability_major": 9,
+    "required_zero_drop_training_gate_after_preflight": true,
+    "preflight_is_throughput_evidence": false
+  }
+}

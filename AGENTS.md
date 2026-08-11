@@ -138,6 +138,22 @@ Megatron GPT `bin/idx` prefixes, and launches a tiny
 - Legacy LLaMA-Factory adapter-training profiles and checks are intentionally
   removed from the orchestration layer.
 
+## Agent Environment and Paper Sources
+
+- For a fresh machine, follow `docs/onboarding.md`; let the superproject
+  gitlinks select submodule commits and never use `submodule update --remote`
+  during onboarding.
+- Run repository Python, tests, and analysis through
+  `conda run -n bridge-train ...`; use another environment only when a task or
+  cluster profile explicitly requires it.
+- Complete, local arXiv TeX projects live in the ignored directory
+  `external/research/master_thesis/.reference-paper-sources/`. Reuse these
+  sources before parsing PDFs or downloading another copy, and never stage
+  their contents.
+- The core catalog is ATLAS (`2510.22037`), Joint MoE (`2502.05172`),
+  Chinchilla (`2203.15556`), He et al. (`2410.12883`), and Fine-Grained MoE
+  (`2402.07871`). The local `README.md` records exact paths and provenance.
+
 ## Shared Research Vault
 
 Use the cross-project research vault for durable notes that should survive
@@ -147,14 +163,25 @@ individual agent sessions:
 external/research/research-vault
 ```
 
-After meaningful research, corpus-planning, debugging, experiment-design, or
-run-analysis work, write a compact session summary to:
+After a logical research workstream produces a substantive, durable result,
+write or update at most one compact session summary under:
 
 ```text
 external/research/research-vault/000 Inbox/Agent Sessions/
 ```
 
-Prefer summaries over full transcripts. Include the repo path, task, decisions,
-commands or artifacts, files changed, corpus or multilingual impact, thesis
-impact, and follow-up items. Promote stable findings into project, method,
-dataset, paper, or experiment notes when they become reusable.
+Treat a workstream as the full chain of closely related questions, calculations,
+and follow-ups, not each agent turn. Consolidate later findings into the existing
+workstream note instead of creating another note.
+
+Do not write a vault note for routine calculations, status updates, small
+follow-ups, simple file edits, or answers that add no durable decision. If a
+canonical repository report already documents the result, avoid duplicating it:
+link to that artifact from an existing workstream note, or skip the vault note
+when it would provide no additional handoff value.
+
+When a vault note is warranted, prefer a short summary over a transcript.
+Include only the repo path, task, durable decisions or findings, key commands or
+artifacts, files changed, corpus or multilingual impact, thesis impact, and
+follow-up items. Promote stable findings into project, method, dataset, paper,
+or experiment notes when they become reusable.

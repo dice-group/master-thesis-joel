@@ -1,0 +1,748 @@
+{
+  "extends_profile": "optimization_base_v1.json",
+  "replace_sections": ["phases"],
+  "schema_version": 2,
+  "campaign_id": "otus_qwen3_moe_l33_gpu1004_flexible_search_v1",
+  "campaign_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_moe_l33_gpu1004_flexible_search_v1",
+  "campaign_state": "authorized_flexible_search_on_job_2414565",
+  "required_total_gpus": 4,
+  "max_active_gpu_hours": 16.0,
+  "search_window": {
+    "deadline": "2026-08-11T18:38:55+02:00",
+    "allocation_end": "2026-08-11T18:58:55+02:00",
+    "safety_margin_seconds": 1200
+  },
+  "production": {
+    "reservation": "merlin_phase2",
+    "reservation_start": "2026-08-12T00:00:00+02:00",
+    "reservation_end": "2026-08-17T23:59:59+02:00",
+    "forecast_start": "2026-08-12T08:00:00+02:00",
+    "target_tokens": 70000000000,
+    "portfolio_training_count": 4,
+    "reservation_total_gpu_hours": 2304.0,
+    "target_gpu_hours_per_training": 576.0,
+    "maximum_gpu_hours_per_training": 600.0,
+    "accounting_checkpoint_gpu_hours": 500.0,
+    "allow_gpu_hours_above_500": true,
+    "allow_gpu_hours_above_600": false,
+    "throughput_derate_fraction": 0.05,
+    "recovery_buffer_hours": 6.0,
+    "node_count": 1,
+    "preferred_node": "gpu1004",
+    "reservation_nodes": ["gpu1001", "gpu1004", "gpu1006", "gpu1202"],
+    "scale_out_efficiency_assumptions": {"1": 1.0, "2": 0.9, "3": 0.82, "4": 0.75},
+    "require_measured_scale_gate_before_long_run": true,
+    "readiness_artifacts": {
+      "native_tokenizer_manifest": "outputs/pipeline_runs/stage2_native_tokenizers_v1/tokenizers/tokenizer_manifest.json",
+      "native_k200_data_manifest": "outputs/pipeline_runs/stage2_native_k200_tokenization_v1/stage2_native_k200_tokenization_manifest.json",
+      "learning_rate_calibration_receipt": "outputs/pipeline_runs/otus_qwen3_moe_l33_gpu1004_flexible_search_v1/production/lr_calibration_selection.json",
+      "winner_nsys_analysis": "outputs/pipeline_runs/otus_qwen3_moe_l33_gpu1004_flexible_search_v1/production/winner_nsys_valid_analysis.json",
+      "four_node_scale_gate_receipt": "outputs/pipeline_runs/otus_qwen3_moe_l33_gpu1004_flexible_search_v1/production/four_node_scale_gate_receipt.json",
+      "production_handoff": "configs/stage2/qwen3_l33/production_merlin_phase2_v1.json"
+    },
+    "manual_long_run_gate": true
+  },
+  "targets": {
+    "logical_6n_mfu_formula_on_16_gpus": "6 * active_parameters * aggregate_tokens_per_second / (16 * 989.5e12) * 100",
+    "minimum_16gpu_tokens_per_second_for_600_raw_gpu_hours": 518518.519,
+    "minimum_16gpu_measured_tokens_per_second_for_600_gpu_hours_with_5pct_derate": 545808.967,
+    "portfolio_average_16gpu_tokens_per_second_for_576_raw_gpu_hours": 540123.457,
+    "portfolio_average_16gpu_measured_tokens_per_second_with_5pct_derate": 568551.007,
+    "production_gate_16gpu_tokens_per_second": 570000.0,
+    "production_target_16gpu_tokens_per_second": 600000.0,
+    "production_gate_logical_6n_mfu_pct": 24.6387,
+    "production_target_logical_6n_mfu_pct": 25.9354,
+    "compute_reference_tokens": 69182466520,
+    "primary_budget": "Finish 70B within 600 H100 GPU-hours; target 576 or less so four trainings fit the 2304-GPU-hour reservation"
+  },
+  "launch_control": {
+    "authorization": "user_authorized_2026_08_11",
+    "auto_submit": false,
+    "auto_chain_phases": true,
+    "first_phase": "bf16_mbs2_gbs64_control48",
+    "later_phase_gate": "Deadline-aware campaign; reject unhealthy phases, preserve receipts, and continue independent candidates."
+  },
+  "flexible_search": {
+    "enabled": true,
+    "architecture_geometry": "frozen",
+    "allowed_semantic_classes": ["strict_comparable", "quality_gated", "throughput_first"],
+    "allowed_variation_keys": [
+      "mixed_precision",
+      "train.micro_batch_size",
+      "train.global_batch_size",
+      "model.moe_deepep_num_sms",
+      "model.moe_token_dispatcher_type",
+      "model.overlap_moe_expert_parallel_comm",
+      "model.moe_expert_capacity_factor",
+      "model.moe_pad_expert_input_to_capacity",
+      "model.moe_router_padding_for_fp8",
+      "model.recompute_granularity",
+      "model.recompute_modules",
+      "model.cuda_graph_impl",
+      "model.cuda_graph_scope",
+      "model.cuda_graph_warmup_steps"
+    ],
+    "report_classes_separately": true
+  },
+  "measurement_protocol": {
+    "baseline_phase": "bf16_mbs2_gbs64_control48",
+    "candidate_phases": [
+      "fp8_mbs2_gbs64_measure48",
+      "fp8_mbs4_gbs64_measure48",
+      "fp8_mbs8_gbs64_measure32",
+      "fp8_mbs4_gbs128_measure32",
+      "fp8_mbs4_gbs256_measure24",
+      "fp8_mbs4_gbs128_pad_measure32",
+      "fp8_mbs4_gbs128_sm16_measure32",
+      "fp8_mbs4_gbs128_sm24_measure32",
+      "fp8_mbs4_gbs128_cap125_measure32",
+      "fp8_mbs4_gbs128_cap100_measure32",
+      "fp8_mbs4_gbs128_cap075_measure32",
+      "bf16_mbs2_gbs256_measure24",
+      "fp8_mbs4_gbs256_confirm96_a",
+      "fp8_mbs4_gbs256_confirm96_b"
+    ],
+    "promotion_rule": "Health first; rank unprofiled throughput within semantic class; production requires two matched confirmations and a separate real-data quality gate.",
+    "nsight_rule": "Profile the leading configuration only; profiled timing is diagnostic.",
+    "confirmation_groups": {
+      "bf16_gbs256_sm24": {
+        "baseline_phase": "bf16_mbs2_gbs256_measure24",
+        "candidate_phases": [
+          "bf16_mbs2_gbs256_sm24_measure24",
+          "bf16_mbs2_gbs256_sm24_confirm64_a",
+          "bf16_mbs2_gbs256_sm24_confirm64_b"
+        ],
+        "minimum_improvement_pct": 2.0,
+        "maximum_repeat_spread_pct": 3.0
+      }
+    }
+  },
+  "acceptance": {
+    "min_improvement_pct": 2.0,
+    "max_repeat_delta_pct": 3.0,
+    "plateau_window_steps": 8,
+    "plateau_window_count": 2,
+    "plateau_max_spread_pct": 3.0,
+    "accepted_window_steps": 16,
+    "min_memory_headroom_gib": 8.0,
+    "expected_fused_guard_count": 0,
+    "max_consecutive_rejections": 4
+  },
+  "base_training_command": [
+    "python", "-m", "torch.distributed.run",
+    "--nnodes=1", "--nproc_per_node=4", "--master_addr=gpu1004", "--master_port=50101", "--node_rank=0",
+    "--module", "multilingual_megatron.pipeline.backends.megatron_bridge.run_study_bridge_recipe",
+    "--recipe", "stage2_qwen3_moe_l33_pretrain_config", "--dataset", "llm-pretrain-mock", "--seq_length", "4096",
+    "train.train_iters=8", "train.global_batch_size=64", "train.micro_batch_size=2",
+    "validation.eval_interval=8", "validation.eval_iters=0",
+    "scheduler.lr_warmup_iters=1", "scheduler.lr_decay_iters=512",
+    "logger.log_interval=1", "logger.log_throughput=true", "logger.log_throughput_to_tensorboard=false", "logger.throughput_window_size=1",
+    "mixed_precision=bf16_mixed",
+    "tokenizer.tokenizer_model=/scratch/hpc-prf-merlin/shared_cache/huggingface/hub/models--Qwen--Qwen3-0.6B/snapshots/c1899de289a04d12100db370d81485cdf75e47ca",
+    "checkpoint.async_save=false", "checkpoint.save=null", "checkpoint.save_interval=0", "dataset.split='1,0,0'"
+  ],
+  "slurm": {
+    "job_id": 2414565,
+    "nodes": 1,
+    "gpus_per_node": 4,
+    "cpus_per_node": 128,
+    "srun_bin": "/opt/software/slurm/25.11.5-1/bin/srun",
+    "scontrol_bin": "/opt/software/slurm/25.11.5-1/bin/scontrol",
+    "squeue_bin": "/opt/software/slurm/25.11.5-1/bin/squeue",
+    "sacct_bin": "/opt/software/slurm/25.11.5-1/bin/sacct",
+    "ssh_bin": "/usr/bin/ssh",
+    "minimum_remaining_steps_before_launch": 16,
+    "slurm_bin_dir": "/opt/software/slurm/25.11.5-1/bin",
+    "partition": "gpu_h100",
+    "account": "hpc-prf-merlin",
+    "reservation": null
+  },
+  "phase_templates": {
+    "deepep_train": {
+      "kind": "train",
+      "launch_mode": "ssh_extern",
+      "local_ranks_per_node": 4,
+      "cuda_visible_devices": "0,1,2,3",
+      "throughput_evidence": false,
+      "requires_stable_plateau": false,
+      "token_drop_policy": "zero",
+      "timeout_seconds": 900,
+      "expected_runtime_seconds": 600,
+      "train_iters": 8,
+      "warmup_iters": 0,
+      "log_interval": 1,
+      "semantic_class": "strict_comparable",
+      "declared_variations": [],
+      "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-h100-hybridep-cu126",
+      "modules": ["toolchain/foss/2024a", "system/CUDA/12.9.1"],
+      "pythonpath_prepend": [
+        "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_stage2_baseline_allocation_2349063_v1/runtime_layers/deepep_v2_723716f_nccl230/source/build/lib.linux-x86_64-cpython-312",
+        "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_stage2_baseline_allocation_2349063_v1/runtime_layers/deepep_v2_723716f_nccl230/nccl_site",
+        "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/external/Megatron-Bridge/3rdparty/Megatron-LM"
+      ],
+      "ld_library_path_prepend": [
+        "/opt/software/pc2/EB-SW/software/CUDA/12.9.1/lib64",
+        "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_stage2_baseline_allocation_2349063_v1/runtime_layers/deepep_v2_723716f_nccl230/nccl_site/nvidia/nccl/lib"
+      ],
+      "env": {
+        "PROOF_REQUIRE_TE_GROUPED_MLP_FUSED": "1",
+        "CUDA_HOME": "/opt/software/pc2/EB-SW/software/CUDA/12.9.1",
+        "LD_PRELOAD": "/opt/software/pc2/EB-SW/software/CUDA/12.9.1/lib64/libcudart.so.12:/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_stage2_baseline_allocation_2349063_v1/runtime_layers/deepep_v2_723716f_nccl230/nccl_site/nvidia/nccl/lib/libnccl.so.2",
+        "DEEPEP_USE_ELASTIC_COMPAT": "1",
+        "DEEPEP_ELASTIC_SL": "0",
+        "EP_REUSE_NCCL_COMM": "0",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_gpu1004_flexible"
+      },
+      "overrides": {
+        "train.micro_batch_size": "2",
+        "model.tensor_model_parallel_size": "1",
+        "model.pipeline_model_parallel_size": "1",
+        "model.context_parallel_size": "1",
+        "model.expert_model_parallel_size": "4",
+        "model.expert_tensor_parallel_size": "1",
+        "model.sequence_parallel": "false",
+        "model.moe_token_dispatcher_type": "flex",
+        "model.moe_flex_dispatcher_backend": "deepep",
+        "model.moe_deepep_num_sms": "20",
+        "model.moe_grouped_gemm": "true",
+        "model.moe_permute_fusion": "true",
+        "model.moe_router_fusion": "true",
+        "model.use_transformer_engine_op_fuser": "true",
+        "model.use_te_activation_func": "true",
+        "model.moe_shared_expert_overlap": "false",
+        "model.overlap_moe_expert_parallel_comm": "false",
+        "model.delay_wgrad_compute": "false",
+        "model.cuda_graph_impl": "none"
+      }
+    },
+    "deepep_profile": {
+      "kind": "profile",
+      "launch_mode": "ssh_extern",
+      "local_ranks_per_node": 4,
+      "cuda_visible_devices": "0,1,2,3",
+      "throughput_evidence": false,
+      "requires_stable_plateau": false,
+      "token_drop_policy": "zero",
+      "timeout_seconds": 1200,
+      "expected_runtime_seconds": 600,
+      "train_iters": 8,
+      "warmup_iters": 0,
+      "log_interval": 1,
+      "semantic_class": "quality_gated",
+      "declared_variations": ["mixed_precision", "train.micro_batch_size", "train.global_batch_size", "model.moe_router_padding_for_fp8"],
+      "nsys_capture_range": "cudaProfilerApi",
+      "nsys_bin": "/opt/software/pc2/EB-SW/software/CUDA/12.9.1/bin/nsys",
+      "nsys_local_output_prefix": "/tmp/otus_qwen3_gpu1004_flexible_nsys/profile_%h",
+      "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-h100-hybridep-cu126",
+      "modules": ["toolchain/foss/2024a", "system/CUDA/12.9.1"],
+      "pythonpath_prepend": [
+        "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_stage2_baseline_allocation_2349063_v1/runtime_layers/deepep_v2_723716f_nccl230/source/build/lib.linux-x86_64-cpython-312",
+        "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_stage2_baseline_allocation_2349063_v1/runtime_layers/deepep_v2_723716f_nccl230/nccl_site",
+        "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/external/Megatron-Bridge/3rdparty/Megatron-LM"
+      ],
+      "ld_library_path_prepend": [
+        "/opt/software/pc2/EB-SW/software/CUDA/12.9.1/lib64",
+        "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_stage2_baseline_allocation_2349063_v1/runtime_layers/deepep_v2_723716f_nccl230/nccl_site/nvidia/nccl/lib"
+      ],
+      "env": {
+        "TMPDIR": "/tmp/otus_qwen3_gpu1004_flexible_nsys",
+        "PROOF_REQUIRE_TE_GROUPED_MLP_FUSED": "1",
+        "CUDA_HOME": "/opt/software/pc2/EB-SW/software/CUDA/12.9.1",
+        "LD_PRELOAD": "/opt/software/pc2/EB-SW/software/CUDA/12.9.1/lib64/libcudart.so.12:/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_stage2_baseline_allocation_2349063_v1/runtime_layers/deepep_v2_723716f_nccl230/nccl_site/nvidia/nccl/lib/libnccl.so.2",
+        "DEEPEP_USE_ELASTIC_COMPAT": "1",
+        "DEEPEP_ELASTIC_SL": "0",
+        "EP_REUSE_NCCL_COMM": "0",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_gpu1004_flexible"
+      },
+      "overrides": {
+        "train.micro_batch_size": "4",
+        "train.global_batch_size": "256",
+        "mixed_precision": "bf16_with_fp8_current_scaling_mixed",
+        "model.moe_router_padding_for_fp8": "false",
+        "model.tensor_model_parallel_size": "1",
+        "model.pipeline_model_parallel_size": "1",
+        "model.context_parallel_size": "1",
+        "model.expert_model_parallel_size": "4",
+        "model.expert_tensor_parallel_size": "1",
+        "model.sequence_parallel": "false",
+        "model.moe_token_dispatcher_type": "flex",
+        "model.moe_flex_dispatcher_backend": "deepep",
+        "model.moe_deepep_num_sms": "20",
+        "model.moe_grouped_gemm": "true",
+        "model.moe_permute_fusion": "true",
+        "model.moe_router_fusion": "true",
+        "model.use_transformer_engine_op_fuser": "true",
+        "model.use_te_activation_func": "true",
+        "model.moe_shared_expert_overlap": "false",
+        "model.overlap_moe_expert_parallel_comm": "false",
+        "model.delay_wgrad_compute": "false",
+        "model.cuda_graph_impl": "none",
+        "logger.timing_log_level": "2",
+        "logger.timing_log_option": "minmax",
+        "profiling.use_nsys_profiler": "true",
+        "profiling.profile_step_start": "4",
+        "profiling.profile_step_end": "8",
+        "profiling.profile_ranks": "[0]"
+      }
+    }
+  },
+  "phases": {
+    "bf16_mbs2_gbs64_control48": {
+      "extends_phase": "deepep_train", "role": "Fresh strict DeepEP BF16 control", "master_port": 50101,
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 48, "warmup_iters": 16, "log_interval": 2,
+      "plateau_max_spread_pct": 4.0
+    },
+    "fp8_mbs2_gbs64_health8": {
+      "extends_phase": "deepep_train", "role": "Current-scaling FP8 MBS2 health", "master_port": 50102,
+      "semantic_class": "quality_gated", "declared_variations": ["mixed_precision", "train.micro_batch_size", "model.moe_router_padding_for_fp8"],
+      "overrides": {"mixed_precision": "bf16_with_fp8_current_scaling_mixed", "model.moe_router_padding_for_fp8": "false"}
+    },
+    "fp8_mbs2_gbs64_measure48": {
+      "extends_phase": "deepep_train", "role": "Current-scaling FP8 MBS2 measurement", "depends_on": "fp8_mbs2_gbs64_health8", "master_port": 50103,
+      "semantic_class": "quality_gated", "declared_variations": ["mixed_precision", "train.micro_batch_size", "model.moe_router_padding_for_fp8"],
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 48, "warmup_iters": 16, "log_interval": 2,
+      "overrides": {"mixed_precision": "bf16_with_fp8_current_scaling_mixed", "model.moe_router_padding_for_fp8": "false"}
+    },
+    "fp8_mbs4_gbs64_health8": {
+      "extends_phase": "deepep_train", "role": "Current-scaling FP8 MBS4 capacity", "master_port": 50104,
+      "semantic_class": "quality_gated", "declared_variations": ["mixed_precision", "train.micro_batch_size", "model.moe_router_padding_for_fp8"],
+      "overrides": {"train.micro_batch_size": "4", "mixed_precision": "bf16_with_fp8_current_scaling_mixed", "model.moe_router_padding_for_fp8": "false"}
+    },
+    "fp8_mbs4_gbs64_measure48": {
+      "extends_phase": "deepep_train", "role": "Current-scaling FP8 MBS4 measurement", "depends_on": "fp8_mbs4_gbs64_health8", "master_port": 50105,
+      "semantic_class": "quality_gated", "declared_variations": ["mixed_precision", "train.micro_batch_size", "model.moe_router_padding_for_fp8"],
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 48, "warmup_iters": 16, "log_interval": 2,
+      "overrides": {"train.micro_batch_size": "4", "mixed_precision": "bf16_with_fp8_current_scaling_mixed", "model.moe_router_padding_for_fp8": "false"}
+    },
+    "fp8_mbs8_gbs64_health8": {
+      "extends_phase": "deepep_train", "role": "Current-scaling FP8 MBS8 capacity", "master_port": 50106,
+      "semantic_class": "quality_gated", "declared_variations": ["mixed_precision", "train.micro_batch_size", "model.moe_router_padding_for_fp8"],
+      "min_memory_headroom_gib": 4.0,
+      "overrides": {"train.micro_batch_size": "8", "mixed_precision": "bf16_with_fp8_current_scaling_mixed", "model.moe_router_padding_for_fp8": "false"}
+    },
+    "fp8_mbs8_gbs64_measure32": {
+      "extends_phase": "deepep_train", "role": "Current-scaling FP8 MBS8 measurement", "depends_on": "fp8_mbs8_gbs64_health8", "master_port": 50107,
+      "semantic_class": "quality_gated", "declared_variations": ["mixed_precision", "train.micro_batch_size", "model.moe_router_padding_for_fp8"],
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 32, "warmup_iters": 12, "log_interval": 2, "min_memory_headroom_gib": 4.0,
+      "overrides": {"train.micro_batch_size": "8", "mixed_precision": "bf16_with_fp8_current_scaling_mixed", "model.moe_router_padding_for_fp8": "false"}
+    },
+    "fp8_mbs4_gbs128_measure32": {
+      "extends_phase": "deepep_train", "role": "FP8 MBS4 with larger optimizer batch", "depends_on": "fp8_mbs4_gbs64_health8", "master_port": 50108,
+      "semantic_class": "quality_gated", "declared_variations": ["mixed_precision", "train.micro_batch_size", "train.global_batch_size", "model.moe_router_padding_for_fp8"],
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 32, "warmup_iters": 12, "log_interval": 2,
+      "overrides": {"train.micro_batch_size": "4", "train.global_batch_size": "128", "mixed_precision": "bf16_with_fp8_current_scaling_mixed", "model.moe_router_padding_for_fp8": "false"}
+    },
+    "fp8_mbs4_gbs256_measure24": {
+      "extends_phase": "deepep_train", "role": "FP8 MBS4 with GBS256 optimizer amortization", "depends_on": "fp8_mbs4_gbs64_health8", "master_port": 50109,
+      "semantic_class": "quality_gated", "declared_variations": ["mixed_precision", "train.micro_batch_size", "train.global_batch_size", "model.moe_router_padding_for_fp8"],
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 24, "warmup_iters": 8, "log_interval": 1,
+      "overrides": {"train.micro_batch_size": "4", "train.global_batch_size": "256", "mixed_precision": "bf16_with_fp8_current_scaling_mixed", "model.moe_router_padding_for_fp8": "false"}
+    },
+    "fp8_mbs4_gbs128_pad_measure32": {
+      "extends_phase": "deepep_train", "role": "FP8 router padding candidate", "depends_on": "fp8_mbs4_gbs64_health8", "master_port": 50110,
+      "semantic_class": "quality_gated", "declared_variations": ["mixed_precision", "train.micro_batch_size", "train.global_batch_size", "model.moe_router_padding_for_fp8"],
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 32, "warmup_iters": 12, "log_interval": 2,
+      "overrides": {"train.micro_batch_size": "4", "train.global_batch_size": "128", "mixed_precision": "bf16_with_fp8_current_scaling_mixed", "model.moe_router_padding_for_fp8": "true"}
+    },
+    "fp8_mbs4_gbs128_sm16_measure32": {
+      "extends_phase": "deepep_train", "role": "FP8 DeepEP SM16", "depends_on": "fp8_mbs4_gbs64_health8", "master_port": 50111,
+      "semantic_class": "quality_gated", "declared_variations": ["mixed_precision", "train.micro_batch_size", "train.global_batch_size", "model.moe_router_padding_for_fp8", "model.moe_deepep_num_sms"],
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 32, "warmup_iters": 12, "log_interval": 2,
+      "overrides": {"train.micro_batch_size": "4", "train.global_batch_size": "128", "mixed_precision": "bf16_with_fp8_current_scaling_mixed", "model.moe_router_padding_for_fp8": "false", "model.moe_deepep_num_sms": "16"}
+    },
+    "fp8_mbs4_gbs128_sm24_measure32": {
+      "extends_phase": "deepep_train", "role": "FP8 DeepEP SM24", "depends_on": "fp8_mbs4_gbs64_health8", "master_port": 50112,
+      "semantic_class": "quality_gated", "declared_variations": ["mixed_precision", "train.micro_batch_size", "train.global_batch_size", "model.moe_router_padding_for_fp8", "model.moe_deepep_num_sms"],
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 32, "warmup_iters": 12, "log_interval": 2,
+      "overrides": {"train.micro_batch_size": "4", "train.global_batch_size": "128", "mixed_precision": "bf16_with_fp8_current_scaling_mixed", "model.moe_router_padding_for_fp8": "false", "model.moe_deepep_num_sms": "24"}
+    },
+    "fp8_mbs4_gbs128_cap125_measure32": {
+      "extends_phase": "deepep_train", "role": "Throughput-first capacity 1.25", "depends_on": "fp8_mbs4_gbs64_health8", "master_port": 50113,
+      "semantic_class": "throughput_first", "declared_variations": ["mixed_precision", "train.micro_batch_size", "train.global_batch_size", "model.moe_router_padding_for_fp8", "model.moe_expert_capacity_factor"],
+      "token_drop_policy": "allow_measured", "max_dropped_assignment_rate": 0.10,
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 32, "warmup_iters": 12, "log_interval": 2,
+      "overrides": {"train.micro_batch_size": "4", "train.global_batch_size": "128", "mixed_precision": "bf16_with_fp8_current_scaling_mixed", "model.moe_router_padding_for_fp8": "false", "model.moe_expert_capacity_factor": "1.25"}
+    },
+    "fp8_mbs4_gbs128_cap100_measure32": {
+      "extends_phase": "deepep_train", "role": "Throughput-first capacity 1.00", "depends_on": "fp8_mbs4_gbs64_health8", "master_port": 50114,
+      "semantic_class": "throughput_first", "declared_variations": ["mixed_precision", "train.micro_batch_size", "train.global_batch_size", "model.moe_router_padding_for_fp8", "model.moe_expert_capacity_factor"],
+      "token_drop_policy": "allow_measured", "max_dropped_assignment_rate": 0.20,
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 32, "warmup_iters": 12, "log_interval": 2,
+      "overrides": {"train.micro_batch_size": "4", "train.global_batch_size": "128", "mixed_precision": "bf16_with_fp8_current_scaling_mixed", "model.moe_router_padding_for_fp8": "false", "model.moe_expert_capacity_factor": "1.0"}
+    },
+    "fp8_mbs4_gbs128_cap075_measure32": {
+      "extends_phase": "deepep_train", "role": "Throughput-first capacity 0.75", "depends_on": "fp8_mbs4_gbs64_health8", "master_port": 50115,
+      "semantic_class": "throughput_first", "declared_variations": ["mixed_precision", "train.micro_batch_size", "train.global_batch_size", "model.moe_router_padding_for_fp8", "model.moe_expert_capacity_factor"],
+      "token_drop_policy": "allow_measured", "max_dropped_assignment_rate": 0.35,
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 32, "warmup_iters": 12, "log_interval": 2,
+      "overrides": {"train.micro_batch_size": "4", "train.global_batch_size": "128", "mixed_precision": "bf16_with_fp8_current_scaling_mixed", "model.moe_router_padding_for_fp8": "false", "model.moe_expert_capacity_factor": "0.75"}
+    },
+    "bf16_mbs2_gbs256_measure24": {
+      "extends_phase": "deepep_train", "role": "BF16 large-GBS control", "master_port": 50116,
+      "semantic_class": "quality_gated", "declared_variations": ["train.global_batch_size"],
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 24, "warmup_iters": 8, "log_interval": 1,
+      "overrides": {"train.global_batch_size": "256"}
+    },
+    "bf16_mbs2_gbs256_sm16_measure24": {
+      "extends_phase": "deepep_train", "role": "BF16 GBS256 DeepEP SM16 measurement", "master_port": 50136,
+      "semantic_class": "quality_gated", "declared_variations": ["train.global_batch_size", "model.moe_deepep_num_sms"],
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 24, "warmup_iters": 8, "log_interval": 1,
+      "overrides": {"train.global_batch_size": "256", "model.moe_deepep_num_sms": "16"}
+    },
+    "bf16_mbs2_gbs256_sm24_measure24": {
+      "extends_phase": "deepep_train", "role": "BF16 GBS256 DeepEP SM24 measurement", "master_port": 50137,
+      "semantic_class": "quality_gated", "declared_variations": ["train.global_batch_size", "model.moe_deepep_num_sms"],
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 24, "warmup_iters": 8, "log_interval": 1,
+      "overrides": {"train.global_batch_size": "256", "model.moe_deepep_num_sms": "24"}
+    },
+    "bf16_mbs2_gbs256_sm24_confirm64_a": {
+      "extends_phase": "deepep_train", "role": "BF16 GBS256 DeepEP SM24 confirmation A", "depends_on": "bf16_mbs2_gbs256_sm24_measure24", "master_port": 50141,
+      "semantic_class": "quality_gated", "declared_variations": ["train.global_batch_size", "model.moe_deepep_num_sms"],
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 64, "warmup_iters": 32, "log_interval": 2, "expected_runtime_seconds": 1500, "timeout_seconds": 1800,
+      "overrides": {"train.global_batch_size": "256", "model.moe_deepep_num_sms": "24"}
+    },
+    "bf16_mbs2_gbs256_sm24_confirm64_b": {
+      "extends_phase": "deepep_train", "role": "BF16 GBS256 DeepEP SM24 confirmation B", "depends_on": "bf16_mbs2_gbs256_sm24_measure24", "master_port": 50142,
+      "semantic_class": "quality_gated", "declared_variations": ["train.global_batch_size", "model.moe_deepep_num_sms"],
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 64, "warmup_iters": 32, "log_interval": 2, "expected_runtime_seconds": 1500, "timeout_seconds": 1800,
+      "overrides": {"train.global_batch_size": "256", "model.moe_deepep_num_sms": "24"}
+    },
+    "fp8_mbs2_gbs256_measure24": {
+      "extends_phase": "deepep_train", "role": "FP8 MBS2 GBS256 optimizer amortization", "depends_on": "fp8_mbs2_gbs64_health8", "master_port": 50125,
+      "semantic_class": "quality_gated", "declared_variations": ["mixed_precision", "train.global_batch_size", "model.moe_router_padding_for_fp8", "model.moe_deepep_num_sms"],
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 24, "warmup_iters": 8, "log_interval": 1,
+      "overrides": {"train.global_batch_size": "256", "mixed_precision": "bf16_with_fp8_current_scaling_mixed", "model.moe_router_padding_for_fp8": "false"}
+    },
+    "fp8_mbs2_gbs256_sm16_measure24": {
+      "extends_phase": "deepep_train", "role": "FP8 MBS2 GBS256 DeepEP SM16", "depends_on": "fp8_mbs2_gbs64_health8", "master_port": 50126,
+      "semantic_class": "quality_gated", "declared_variations": ["mixed_precision", "train.global_batch_size", "model.moe_router_padding_for_fp8", "model.moe_deepep_num_sms"],
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 24, "warmup_iters": 8, "log_interval": 1,
+      "overrides": {"train.global_batch_size": "256", "mixed_precision": "bf16_with_fp8_current_scaling_mixed", "model.moe_router_padding_for_fp8": "false", "model.moe_deepep_num_sms": "16"}
+    },
+    "fp8_mbs2_gbs256_sm24_measure24": {
+      "extends_phase": "deepep_train", "role": "FP8 MBS2 GBS256 DeepEP SM24", "depends_on": "fp8_mbs2_gbs64_health8", "master_port": 50127,
+      "semantic_class": "quality_gated", "declared_variations": ["mixed_precision", "train.global_batch_size", "model.moe_router_padding_for_fp8"],
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 24, "warmup_iters": 8, "log_interval": 1,
+      "overrides": {"train.global_batch_size": "256", "mixed_precision": "bf16_with_fp8_current_scaling_mixed", "model.moe_router_padding_for_fp8": "false", "model.moe_deepep_num_sms": "24"}
+    },
+    "fp8_mbs2_gbs256_cap100_measure24": {
+      "extends_phase": "deepep_train", "role": "FP8 MBS2 GBS256 capacity 1.00", "depends_on": "fp8_mbs2_gbs64_health8", "master_port": 50128,
+      "semantic_class": "throughput_first", "declared_variations": ["mixed_precision", "train.global_batch_size", "model.moe_router_padding_for_fp8", "model.moe_expert_capacity_factor"],
+      "token_drop_policy": "allow_measured", "max_dropped_assignment_rate": 0.20,
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 24, "warmup_iters": 8, "log_interval": 1,
+      "overrides": {"train.global_batch_size": "256", "mixed_precision": "bf16_with_fp8_current_scaling_mixed", "model.moe_router_padding_for_fp8": "false", "model.moe_expert_capacity_factor": "1.0"}
+    },
+    "fp8_mbs2_gbs256_cap050_measure24": {
+      "extends_phase": "deepep_train", "role": "FP8 MBS2 GBS256 capacity 0.50", "depends_on": "fp8_mbs2_gbs64_health8", "master_port": 50129,
+      "semantic_class": "throughput_first", "declared_variations": ["mixed_precision", "train.global_batch_size", "model.moe_router_padding_for_fp8", "model.moe_expert_capacity_factor"],
+      "token_drop_policy": "allow_measured", "max_dropped_assignment_rate": 0.60,
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 24, "warmup_iters": 8, "log_interval": 1,
+      "overrides": {"train.global_batch_size": "256", "mixed_precision": "bf16_with_fp8_current_scaling_mixed", "model.moe_router_padding_for_fp8": "false", "model.moe_expert_capacity_factor": "0.5"}
+    },
+    "fp8_mbs4_moe_recompute_health8": {
+      "extends_phase": "deepep_train", "role": "FP8 MBS4 selective MoE activation recompute capacity", "master_port": 50130,
+      "semantic_class": "quality_gated", "declared_variations": ["mixed_precision", "train.micro_batch_size", "model.moe_router_padding_for_fp8", "model.recompute_granularity", "model.recompute_modules"],
+      "min_memory_headroom_gib": 4.0,
+      "overrides": {"train.micro_batch_size": "4", "mixed_precision": "bf16_with_fp8_current_scaling_mixed", "model.moe_router_padding_for_fp8": "false", "model.recompute_granularity": "selective", "model.recompute_modules": "['moe_act']"}
+    },
+    "fp8_mbs4_gbs128_moe_recompute_measure24": {
+      "extends_phase": "deepep_train", "role": "FP8 MBS4 GBS128 selective MoE activation recompute", "depends_on": "fp8_mbs4_moe_recompute_health8", "master_port": 50131,
+      "semantic_class": "quality_gated", "declared_variations": ["mixed_precision", "train.micro_batch_size", "train.global_batch_size", "model.moe_router_padding_for_fp8", "model.recompute_granularity", "model.recompute_modules"],
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 24, "warmup_iters": 8, "log_interval": 1, "min_memory_headroom_gib": 4.0,
+      "overrides": {"train.micro_batch_size": "4", "train.global_batch_size": "128", "mixed_precision": "bf16_with_fp8_current_scaling_mixed", "model.moe_router_padding_for_fp8": "false", "model.recompute_granularity": "selective", "model.recompute_modules": "['moe_act']"}
+    },
+    "bf16_mbs4_gbs64_health8": {
+      "extends_phase": "deepep_train", "role": "BF16 MBS4 capacity", "master_port": 50120,
+      "declared_variations": ["train.micro_batch_size"],
+      "min_memory_headroom_gib": 4.0,
+      "overrides": {"train.micro_batch_size": "4"}
+    },
+    "bf16_mbs4_gbs128_measure24": {
+      "extends_phase": "deepep_train", "role": "BF16 MBS4 GBS128", "depends_on": "bf16_mbs4_gbs64_health8", "master_port": 50121,
+      "semantic_class": "quality_gated", "declared_variations": ["train.micro_batch_size", "train.global_batch_size"],
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 24, "warmup_iters": 8, "log_interval": 1, "min_memory_headroom_gib": 4.0,
+      "overrides": {"train.micro_batch_size": "4", "train.global_batch_size": "128"}
+    },
+    "bf16_mbs2_gbs256_allgather_health8": {
+      "extends_phase": "deepep_train", "role": "BF16 EP4 Top-8 all-gather dispatcher health gate", "master_port": 50132,
+      "declared_variations": ["train.global_batch_size", "model.moe_token_dispatcher_type"],
+      "overrides": {"train.global_batch_size": "256", "model.moe_token_dispatcher_type": "allgather"}
+    },
+    "bf16_mbs2_gbs256_allgather_measure24": {
+      "extends_phase": "deepep_train", "role": "BF16 EP4 Top-8 all-gather dispatcher measurement", "depends_on": "bf16_mbs2_gbs256_allgather_health8", "master_port": 50133,
+      "semantic_class": "quality_gated", "declared_variations": ["train.global_batch_size", "model.moe_token_dispatcher_type"],
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 24, "warmup_iters": 8, "log_interval": 1,
+      "overrides": {"train.global_batch_size": "256", "model.moe_token_dispatcher_type": "allgather"}
+    },
+    "bf16_mbs2_gbs256_alltoall_overlap_health8": {
+      "extends_phase": "deepep_train", "role": "BF16 native all-to-all expert-overlap health gate", "master_port": 50134,
+      "declared_variations": ["train.global_batch_size", "model.moe_token_dispatcher_type", "model.overlap_moe_expert_parallel_comm"],
+      "overrides": {"train.global_batch_size": "256", "model.moe_token_dispatcher_type": "alltoall", "model.overlap_moe_expert_parallel_comm": "true"}
+    },
+    "bf16_mbs2_gbs256_alltoall_overlap_measure24": {
+      "extends_phase": "deepep_train", "role": "BF16 native all-to-all expert-overlap measurement", "depends_on": "bf16_mbs2_gbs256_alltoall_overlap_health8", "master_port": 50135,
+      "semantic_class": "quality_gated", "declared_variations": ["train.global_batch_size", "model.moe_token_dispatcher_type", "model.overlap_moe_expert_parallel_comm"],
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 24, "warmup_iters": 8, "log_interval": 1,
+      "overrides": {"train.global_batch_size": "256", "model.moe_token_dispatcher_type": "alltoall", "model.overlap_moe_expert_parallel_comm": "true"}
+    },
+    "bf16_mbs2_gbs256_cap100_measure24": {
+      "extends_phase": "deepep_train", "role": "BF16 throughput-first capacity 1.00", "master_port": 50122,
+      "semantic_class": "throughput_first", "declared_variations": ["train.global_batch_size", "model.moe_expert_capacity_factor"],
+      "token_drop_policy": "allow_measured", "max_dropped_assignment_rate": 0.20,
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 24, "warmup_iters": 8, "log_interval": 1,
+      "overrides": {"train.global_batch_size": "256", "model.moe_expert_capacity_factor": "1.0"}
+    },
+    "bf16_mbs2_gbs256_cap075_measure24": {
+      "extends_phase": "deepep_train", "role": "BF16 throughput-first capacity 0.75", "depends_on": "bf16_mbs2_gbs256_cap100_measure24", "master_port": 50123,
+      "semantic_class": "throughput_first", "declared_variations": ["train.global_batch_size", "model.moe_expert_capacity_factor"],
+      "token_drop_policy": "allow_measured", "max_dropped_assignment_rate": 0.35,
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 24, "warmup_iters": 8, "log_interval": 1,
+      "overrides": {"train.global_batch_size": "256", "model.moe_expert_capacity_factor": "0.75"}
+    },
+    "bf16_mbs2_gbs256_cap050_measure24": {
+      "extends_phase": "deepep_train", "role": "BF16 throughput-first capacity 0.50", "depends_on": "bf16_mbs2_gbs256_cap075_measure24", "master_port": 50124,
+      "semantic_class": "throughput_first", "declared_variations": ["train.global_batch_size", "model.moe_expert_capacity_factor"],
+      "token_drop_policy": "allow_measured", "max_dropped_assignment_rate": 0.60,
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 24, "warmup_iters": 8, "log_interval": 1,
+      "overrides": {"train.global_batch_size": "256", "model.moe_expert_capacity_factor": "0.5"}
+    },
+    "fp8_mbs4_gbs256_confirm96_a": {
+      "extends_phase": "deepep_train", "role": "FP8 MBS4 GBS256 confirmation A", "depends_on": "fp8_mbs4_gbs256_measure24", "master_port": 50117,
+      "semantic_class": "quality_gated", "declared_variations": ["mixed_precision", "train.micro_batch_size", "train.global_batch_size", "model.moe_router_padding_for_fp8"],
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 96, "warmup_iters": 64, "log_interval": 4, "expected_runtime_seconds": 1500, "timeout_seconds": 1800,
+      "overrides": {"train.micro_batch_size": "4", "train.global_batch_size": "256", "mixed_precision": "bf16_with_fp8_current_scaling_mixed", "model.moe_router_padding_for_fp8": "false"}
+    },
+    "fp8_mbs4_gbs256_confirm96_b": {
+      "extends_phase": "deepep_train", "role": "FP8 MBS4 GBS256 confirmation B", "depends_on": "fp8_mbs4_gbs256_measure24", "master_port": 50118,
+      "semantic_class": "quality_gated", "declared_variations": ["mixed_precision", "train.micro_batch_size", "train.global_batch_size", "model.moe_router_padding_for_fp8"],
+      "throughput_evidence": true, "requires_stable_plateau": true, "train_iters": 96, "warmup_iters": 64, "log_interval": 4, "expected_runtime_seconds": 1500, "timeout_seconds": 1800,
+      "overrides": {"train.micro_batch_size": "4", "train.global_batch_size": "256", "mixed_precision": "bf16_with_fp8_current_scaling_mixed", "model.moe_router_padding_for_fp8": "false"}
+    },
+    "nsys_bf16_mbs2_gbs256_sm20_8": {
+      "extends_phase": "deepep_profile", "role": "Nsight profile of BF16 MBS2 GBS256 DeepEP SM20 control", "depends_on": "bf16_mbs2_gbs256_measure24", "master_port": 50138,
+      "semantic_class": "quality_gated", "declared_variations": ["train.global_batch_size"],
+      "nsys_local_output_prefix": "/tmp/otus_qwen3_gpu1004_flexible_nsys/bf16_sm20_%h",
+      "overrides": {"train.micro_batch_size": "2", "train.global_batch_size": "256", "mixed_precision": "bf16_mixed", "model.moe_router_padding_for_fp8": "false", "model.moe_deepep_num_sms": "20"}
+    },
+    "final_blockwise_fp8_health4": {
+      "extends_phase": "deepep_train",
+      "role": "final fail-fast Hopper blockwise FP8 compatibility gate",
+      "master_port": 50141,
+      "semantic_class": "quality_gated",
+      "declared_variations": ["mixed_precision", "train.global_batch_size", "model.moe_router_padding_for_fp8"],
+      "throughput_evidence": false,
+      "requires_stable_plateau": false,
+      "train_iters": 4,
+      "warmup_iters": 0,
+      "log_interval": 1,
+      "expected_runtime_seconds": 450,
+      "timeout_seconds": 600,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "env": {
+        "NCCL_DEBUG": "INFO",
+        "NCCL_DEBUG_SUBSYS": "INIT",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_moe_l33_gpu1004_flexible_search_v1/final_blockwise_fp8_health4/nccl_%h_%p.log"
+      },
+      "overrides": {
+        "train.micro_batch_size": "2",
+        "train.global_batch_size": "256",
+        "mixed_precision": "bf16_with_fp8_subchannel_scaling_mixed",
+        "model.moe_router_padding_for_fp8": "true",
+        "model.moe_deepep_num_sms": "20",
+        "model.overlap_moe_expert_parallel_comm": "false",
+        "model.delay_wgrad_compute": "false",
+        "model.cuda_graph_impl": "none"
+      }
+    },
+    "final_blockwise_fp8_measure24": {
+      "extends_phase": "deepep_train",
+      "role": "final Hopper blockwise FP8 16-step accepted-window measurement",
+      "depends_on": "final_blockwise_fp8_health4",
+      "minimum_dependency_aggregate_tokens_per_second": 43839.882,
+      "master_port": 50142,
+      "semantic_class": "quality_gated",
+      "declared_variations": ["mixed_precision", "train.global_batch_size", "model.moe_router_padding_for_fp8"],
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "train_iters": 24,
+      "warmup_iters": 8,
+      "accepted_window_steps": 16,
+      "plateau_window_steps": 8,
+      "plateau_window_count": 2,
+      "plateau_max_spread_pct": 3.0,
+      "expected_runtime_seconds": 720,
+      "timeout_seconds": 900,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "env": {
+        "NCCL_DEBUG": "INFO",
+        "NCCL_DEBUG_SUBSYS": "INIT",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_moe_l33_gpu1004_flexible_search_v1/final_blockwise_fp8_measure24/nccl_%h_%p.log"
+      },
+      "overrides": {
+        "train.micro_batch_size": "2",
+        "train.global_batch_size": "256",
+        "mixed_precision": "bf16_with_fp8_subchannel_scaling_mixed",
+        "model.moe_router_padding_for_fp8": "true",
+        "model.moe_deepep_num_sms": "20",
+        "model.overlap_moe_expert_parallel_comm": "false",
+        "model.delay_wgrad_compute": "false",
+        "model.cuda_graph_impl": "none"
+      }
+    },
+    "final_bf16_no_recompute_measure24": {
+      "extends_phase": "deepep_train",
+      "role": "final BF16 no-attention-recompute fallback and measurement",
+      "master_port": 50143,
+      "semantic_class": "quality_gated",
+      "declared_variations": ["train.global_batch_size", "model.recompute_granularity", "model.recompute_modules"],
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "train_iters": 24,
+      "warmup_iters": 8,
+      "accepted_window_steps": 16,
+      "plateau_window_steps": 8,
+      "plateau_window_count": 2,
+      "plateau_max_spread_pct": 3.0,
+      "expected_runtime_seconds": 720,
+      "timeout_seconds": 900,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "run_condition": {
+        "baseline_phase": "bf16_mbs2_gbs256_measure24",
+        "candidate_phase": "final_blockwise_fp8_measure24",
+        "operator": "candidate_below_or_invalid",
+        "threshold_pct": 5.0
+      },
+      "env": {
+        "NCCL_DEBUG": "INFO",
+        "NCCL_DEBUG_SUBSYS": "INIT",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_moe_l33_gpu1004_flexible_search_v1/final_bf16_no_recompute_measure24/nccl_%h_%p.log"
+      },
+      "overrides": {
+        "train.micro_batch_size": "2",
+        "train.global_batch_size": "256",
+        "mixed_precision": "bf16_mixed",
+        "model.moe_router_padding_for_fp8": "false",
+        "model.moe_deepep_num_sms": "20",
+        "model.recompute_granularity": "selective",
+        "model.recompute_modules": "[]",
+        "model.overlap_moe_expert_parallel_comm": "false",
+        "model.delay_wgrad_compute": "false",
+        "model.cuda_graph_impl": "none"
+      }
+    },
+    "final_blockwise_fp8_attn_graph_measure24": {
+      "extends_phase": "deepep_train",
+      "role": "conditional attention-only CUDA graph composition on promoted blockwise FP8",
+      "depends_on": "final_blockwise_fp8_measure24",
+      "master_port": 50144,
+      "semantic_class": "quality_gated",
+      "declared_variations": ["mixed_precision", "train.global_batch_size", "model.moe_router_padding_for_fp8", "model.cuda_graph_impl", "model.cuda_graph_scope", "model.cuda_graph_warmup_steps"],
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "train_iters": 24,
+      "warmup_iters": 8,
+      "accepted_window_steps": 16,
+      "plateau_window_steps": 8,
+      "plateau_window_count": 2,
+      "plateau_max_spread_pct": 3.0,
+      "expected_runtime_seconds": 780,
+      "timeout_seconds": 900,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "requires_cuda_graph_capture_evidence": true,
+      "expected_cuda_graph_capture_guard_count": 1,
+      "forbidden_log_markers": ["accumulategrad node's stream does not match", "break cuda graph capture"],
+      "run_condition": {
+        "baseline_phase": "bf16_mbs2_gbs256_measure24",
+        "candidate_phase": "final_blockwise_fp8_measure24",
+        "operator": "candidate_at_least",
+        "threshold_pct": 5.0
+      },
+      "env": {
+        "NCCL_GRAPH_REGISTER": "0",
+        "NCCL_DEBUG": "INFO",
+        "NCCL_DEBUG_SUBSYS": "INIT",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_moe_l33_gpu1004_flexible_search_v1/final_blockwise_fp8_attn_graph_measure24/nccl_%h_%p.log"
+      },
+      "overrides": {
+        "train.micro_batch_size": "2",
+        "train.global_batch_size": "256",
+        "mixed_precision": "bf16_with_fp8_subchannel_scaling_mixed",
+        "model.moe_router_padding_for_fp8": "true",
+        "model.moe_deepep_num_sms": "20",
+        "model.overlap_moe_expert_parallel_comm": "false",
+        "model.delay_wgrad_compute": "false",
+        "model.cuda_graph_impl": "transformer_engine",
+        "model.cuda_graph_scope": "attn",
+        "model.cuda_graph_warmup_steps": "3"
+      }
+    },
+    "final_bf16_no_recompute_attn_graph_measure24": {
+      "extends_phase": "deepep_train",
+      "role": "conditional attention-only CUDA graph composition on promoted no-recompute BF16",
+      "depends_on": "final_bf16_no_recompute_measure24",
+      "master_port": 50145,
+      "semantic_class": "quality_gated",
+      "declared_variations": ["train.global_batch_size", "model.recompute_granularity", "model.recompute_modules", "model.cuda_graph_impl", "model.cuda_graph_scope", "model.cuda_graph_warmup_steps"],
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "train_iters": 24,
+      "warmup_iters": 8,
+      "accepted_window_steps": 16,
+      "plateau_window_steps": 8,
+      "plateau_window_count": 2,
+      "plateau_max_spread_pct": 3.0,
+      "expected_runtime_seconds": 780,
+      "timeout_seconds": 900,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "requires_cuda_graph_capture_evidence": true,
+      "expected_cuda_graph_capture_guard_count": 1,
+      "forbidden_log_markers": ["accumulategrad node's stream does not match", "break cuda graph capture"],
+      "run_condition": {
+        "baseline_phase": "bf16_mbs2_gbs256_measure24",
+        "candidate_phase": "final_bf16_no_recompute_measure24",
+        "operator": "candidate_at_least",
+        "threshold_pct": 5.0
+      },
+      "env": {
+        "NCCL_GRAPH_REGISTER": "0",
+        "NCCL_DEBUG": "INFO",
+        "NCCL_DEBUG_SUBSYS": "INIT",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_moe_l33_gpu1004_flexible_search_v1/final_bf16_no_recompute_attn_graph_measure24/nccl_%h_%p.log"
+      },
+      "overrides": {
+        "train.micro_batch_size": "2",
+        "train.global_batch_size": "256",
+        "mixed_precision": "bf16_mixed",
+        "model.moe_router_padding_for_fp8": "false",
+        "model.moe_deepep_num_sms": "20",
+        "model.recompute_granularity": "selective",
+        "model.recompute_modules": "[]",
+        "model.overlap_moe_expert_parallel_comm": "false",
+        "model.delay_wgrad_compute": "false",
+        "model.cuda_graph_impl": "transformer_engine",
+        "model.cuda_graph_scope": "attn",
+        "model.cuda_graph_warmup_steps": "3"
+      }
+    },
+    "nsys_bf16_mbs2_gbs256_sm16_8": {
+      "extends_phase": "deepep_profile", "role": "Nsight profile of BF16 MBS2 GBS256 DeepEP SM16 candidate", "depends_on": "bf16_mbs2_gbs256_sm16_measure24", "master_port": 50139,
+      "semantic_class": "quality_gated", "declared_variations": ["train.global_batch_size", "model.moe_deepep_num_sms"],
+      "nsys_local_output_prefix": "/tmp/otus_qwen3_gpu1004_flexible_nsys/bf16_sm16_%h",
+      "overrides": {"train.micro_batch_size": "2", "train.global_batch_size": "256", "mixed_precision": "bf16_mixed", "model.moe_router_padding_for_fp8": "false", "model.moe_deepep_num_sms": "16"}
+    },
+    "nsys_bf16_mbs2_gbs256_sm24_8": {
+      "extends_phase": "deepep_profile", "role": "Nsight profile of BF16 MBS2 GBS256 DeepEP SM24 candidate", "depends_on": "bf16_mbs2_gbs256_sm24_confirm64_a", "master_port": 50140,
+      "semantic_class": "quality_gated", "declared_variations": ["train.global_batch_size", "model.moe_deepep_num_sms"],
+      "nsys_local_output_prefix": "/tmp/otus_qwen3_gpu1004_flexible_nsys/bf16_sm24_%h",
+      "overrides": {"train.micro_batch_size": "2", "train.global_batch_size": "256", "mixed_precision": "bf16_mixed", "model.moe_router_padding_for_fp8": "false", "model.moe_deepep_num_sms": "24"}
+    },
+    "nsys_fp8_mbs4_gbs256_8": {
+      "extends_phase": "deepep_profile", "role": "Nsight profile of provisional FP8 MBS4 GBS256 winner", "depends_on": "fp8_mbs4_gbs256_confirm96_a", "master_port": 50119
+    }
+  }
+}

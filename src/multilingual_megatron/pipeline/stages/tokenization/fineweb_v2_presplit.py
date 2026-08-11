@@ -282,6 +282,95 @@ def _assign_items(items: Sequence[dict[str, Any]], ranks: int) -> list[list[dict
     return assigned
 
 
+
+def _resolve_output_tokenizer(
+    *,
+    selection_tokenizer_model_path: Path,
+    selection_tokenizer_model_sha256: str,
+    tokenizer_manifest_path: Path | None,
+    tokenizer_id: str | None,
+) -> dict[str, Any]:
+    """Resolve a production tokenizer while retaining corpus-selection lineage."""
+
+    if tokenizer_manifest_path is None and tokenizer_id is None:
+        return {
+            "tokenizer_type": "SentencePieceTokenizer",
+            "tokenizer_model_path": str(selection_tokenizer_model_path),
+            "tokenizer_model_file_path": str(selection_tokenizer_model_path),
+            "tokenizer_model_sha256": selection_tokenizer_model_sha256,
+            "token_count_policy": "match_selection_tokenizer",
+        }
+    if tokenizer_manifest_path is None or not str(tokenizer_id or "").strip():
+        raise PresplitTokenizationError(
+            "output_tokenizer_manifest_path and output_tokenizer_id must be provided together"
+        )
+
+    manifest_path = tokenizer_manifest_path.resolve()
+    manifest = _load_object(manifest_path, label="output tokenizer manifest")
+    tokenizers = manifest.get("tokenizers")
+    entry = tokenizers.get(str(tokenizer_id)) if isinstance(tokenizers, dict) else None
+    if not isinstance(entry, dict):
+        available = sorted(map(str, tokenizers)) if isinstance(tokenizers, dict) else []
+        raise PresplitTokenizationError(
+            f"unknown output tokenizer id {tokenizer_id!r}; available={available}"
+        )
+    if entry.get("tokenizer_type") != "HuggingFaceTokenizer":
+        raise PresplitTokenizationError("output tokenizer must use HuggingFaceTokenizer")
+    if entry.get("max_samples") is not None or entry.get("max_sample_fraction") is not None:
+        raise PresplitTokenizationError(
+            "pilot tokenizer artifacts cannot be used for production tokenization"
+        )
+    native = entry.get("native_bpe")
+    behavior = native.get("behavior_audit") if isinstance(native, dict) else None
+    if not isinstance(behavior, dict) or behavior.get("unknown_token_count") != 0:
+        raise PresplitTokenizationError("output tokenizer lacks a passing native-BPE audit")
+
+    model_dir = Path(str(entry.get("path", ""))).resolve()
+    model_file = model_dir / "tokenizer.json"
+    model_hash = _require_sha256(
+        entry.get("tokenizer_model_sha256"), field="output tokenizer.tokenizer_model_sha256"
+    )
+    if not model_dir.is_dir() or not model_file.is_file() or sha256_file(model_file) != model_hash:
+        raise PresplitTokenizationError("output tokenizer model identity differs from its manifest")
+    result_path = Path(str(entry.get("result_path", ""))).resolve()
+    result = _load_object(result_path, label="output tokenizer result")
+    result_native = result.get("native_bpe")
+    if (
+        result.get("tokenizer_type") != "HuggingFaceTokenizer"
+        or Path(str(result.get("tokenizer_model", ""))).resolve() != model_dir
+        or result.get("tokenizer_model_sha256") != model_hash
+        or result.get("effective_config_sha256") != entry.get("effective_config_sha256")
+        or result.get("max_samples") not in (None, 0)
+        or not isinstance(result_native, dict)
+        or result_native.get("pilot_max_samples") not in (None, 0)
+        or result_native != native
+    ):
+        raise PresplitTokenizationError("output tokenizer result differs from its manifest entry")
+    tokenizer_vocab_size = int(entry.get("actual_vocab_size", 0))
+    model_vocab_size = int(entry.get("vocab_size", 0))
+    if tokenizer_vocab_size <= 0 or model_vocab_size < tokenizer_vocab_size:
+        raise PresplitTokenizationError("output tokenizer vocabulary metadata is invalid")
+
+    return {
+        "tokenizer_type": "HuggingFaceTokenizer",
+        "tokenizer_model_path": str(model_dir),
+        "tokenizer_model_file_path": str(model_file),
+        "tokenizer_model_sha256": model_hash,
+        "token_count_policy": "recompute_for_output_tokenizer",
+        "output_tokenizer_manifest_path": str(manifest_path),
+        "output_tokenizer_manifest_file_sha256": sha256_file(manifest_path),
+        "output_tokenizer_id": str(tokenizer_id),
+        "output_tokenizer_result_path": str(result_path),
+        "output_tokenizer_result_file_sha256": sha256_file(result_path),
+        "output_tokenizer_effective_config_sha256": _require_sha256(
+            entry.get("effective_config_sha256"),
+            field="output tokenizer.effective_config_sha256",
+        ),
+        "output_tokenizer_vocab_size": tokenizer_vocab_size,
+        "output_model_vocab_size": model_vocab_size,
+    }
+
+
 def build_tokenization_plan(
     *,
     corpus_manifest_path: Path,
@@ -290,6 +379,8 @@ def build_tokenization_plan(
     plan_dir: Path,
     array_ranks: int,
     verification_workers: int = 1,
+    output_tokenizer_manifest_path: Path | None = None,
+    output_tokenizer_id: str | None = None,
     force: bool = False,
 ) -> dict[str, Any]:
     """Verify all immutable inputs and write deterministic Slurm-array plans."""
@@ -335,6 +426,12 @@ def build_tokenization_plan(
     plan_tokenizer_hash = sampling_plan.get("provenance", {}).get("tokenizer_model_sha256")
     if plan_tokenizer_hash != tokenizer_hash:
         raise PresplitTokenizationError("sampling plan and corpus use different tokenizer models")
+    output_tokenizer = _resolve_output_tokenizer(
+        selection_tokenizer_model_path=tokenizer_model_path,
+        selection_tokenizer_model_sha256=tokenizer_hash,
+        tokenizer_manifest_path=output_tokenizer_manifest_path,
+        tokenizer_id=output_tokenizer_id,
+    )
 
     items = _source_items(
         corpus_path=corpus_manifest_path,
@@ -357,8 +454,9 @@ def build_tokenization_plan(
         "sampling_plan_path": str(sampling_plan_path),
         "sampling_plan_file_sha256": sha256_file(sampling_plan_path),
         "sampling_plan_payload_sha256": sampling_plan_hash,
-        "tokenizer_model_path": str(tokenizer_model_path),
-        "tokenizer_model_sha256": tokenizer_hash,
+        "selection_tokenizer_model_path": str(tokenizer_model_path),
+        "selection_tokenizer_model_sha256": tokenizer_hash,
+        **output_tokenizer,
         "source_manifest_payload_sha256": source_manifest_hash,
         "sampling_plan_provenance": sampling_provenance,
     }
@@ -410,6 +508,7 @@ def build_tokenization_plan(
             "physical_pool": "maximum_K_pool_tokenized_once",
             "append_eod": True,
             "token_count": "sum_of_megatron_index_sequence_lengths",
+            "token_count_policy": output_tokenizer["token_count_policy"],
             "input_sha256_verification_workers": int(verification_workers),
         },
     }
@@ -595,11 +694,21 @@ def _verify_plan_summary(plan_dir: Path) -> dict[str, Any]:
     for path_field, hash_field in (
         ("corpus_manifest_path", "corpus_manifest_file_sha256"),
         ("sampling_plan_path", "sampling_plan_file_sha256"),
-        ("tokenizer_model_path", "tokenizer_model_sha256"),
+        ("selection_tokenizer_model_path", "selection_tokenizer_model_sha256"),
+        ("tokenizer_model_file_path", "tokenizer_model_sha256"),
     ):
         path = _resolve_file(plan_dir, core.get(path_field), field=f"core_lineage.{path_field}")
         expected = _require_sha256(core.get(hash_field), field=f"core_lineage.{hash_field}")
         if sha256_file(path) != expected:
+            raise PresplitTokenizationError(f"tokenization input changed after planning: {path}")
+    for path_field, hash_field in (
+        ("output_tokenizer_manifest_path", "output_tokenizer_manifest_file_sha256"),
+        ("output_tokenizer_result_path", "output_tokenizer_result_file_sha256"),
+    ):
+        if path_field not in core:
+            continue
+        path = _resolve_file(plan_dir, core.get(path_field), field=f"core_lineage.{path_field}")
+        if sha256_file(path) != core.get(hash_field):
             raise PresplitTokenizationError(f"tokenization input changed after planning: {path}")
     return summary
 
@@ -612,7 +721,7 @@ def run_tokenization_worker(
     bridge_root: Path,
     workers: int,
     partitions_per_language: int,
-    tokenizer_type: str = "SentencePieceTokenizer",
+    tokenizer_type: str | None = None,
     python_executable: str = sys.executable,
     log_interval: int = 1000,
     force: bool = False,
@@ -646,6 +755,12 @@ def run_tokenization_worker(
         raise PresplitTokenizationError(f"rank {rank} lineage differs from plan summary")
 
     core = summary["core_lineage"]
+    planned_tokenizer_type = str(core["tokenizer_type"])
+    if tokenizer_type is not None and tokenizer_type != planned_tokenizer_type:
+        raise PresplitTokenizationError(
+            f"worker tokenizer type {tokenizer_type!r} differs from planned {planned_tokenizer_type!r}"
+        )
+    tokenizer_type = planned_tokenizer_type
     tokenizer_model = Path(core["tokenizer_model_path"])
     rank_root = ranks_dir / f"rank_{rank:05d}"
     if rank_root.exists():
@@ -727,14 +842,22 @@ def run_tokenization_worker(
                 f"{item['language']}/{item['split']} document count mismatch: "
                 f"expected {item['expected_documents']}, observed {documents}"
             )
-        if tokens != int(item["expected_tokens_including_eod"]):
+        if (
+            core["token_count_policy"] == "match_selection_tokenizer"
+            and tokens != int(item["expected_tokens_including_eod"])
+        ):
             raise PresplitTokenizationError(
                 f"{item['language']}/{item['split']} token count mismatch: "
                 f"expected {item['expected_tokens_including_eod']}, observed {tokens}"
             )
+        if tokens < documents:
+            raise PresplitTokenizationError(
+                f"{item['language']}/{item['split']} emitted fewer tokens than documents"
+            )
         result_item = {
             **item,
             "prefix_artifacts": artifacts,
+            "observed_tokens_including_eod": tokens,
             "reused_predecessor_prefix": bool(can_reuse),
         }
         if can_reuse:
@@ -752,6 +875,7 @@ def run_tokenization_worker(
         "preprocessing": {
             "tokenizer_type": tokenizer_type,
             "tokenizer_model_sha256": core["tokenizer_model_sha256"],
+            "token_count_policy": core["token_count_policy"],
             "append_eod": True,
             "random_sampling": False,
             "split_assignment": "preserved_from_finalized_corpus",
@@ -1125,9 +1249,12 @@ def merge_tokenization_results(
             preprocessing = result.get("preprocessing")
             if (
                 not isinstance(preprocessing, dict)
-                or preprocessing.get("tokenizer_type") != "SentencePieceTokenizer"
+                or preprocessing.get("tokenizer_type")
+                != summary["core_lineage"]["tokenizer_type"]
                 or preprocessing.get("tokenizer_model_sha256")
                 != summary["core_lineage"]["tokenizer_model_sha256"]
+                or preprocessing.get("token_count_policy")
+                != summary["core_lineage"]["token_count_policy"]
                 or preprocessing.get("append_eod") is not True
                 or preprocessing.get("random_sampling") is not False
                 or preprocessing.get("split_assignment")
@@ -1297,8 +1424,13 @@ def merge_tokenization_results(
                 observed_tokens = sum(int(row["tokens_including_eod"]) for row in rows)
                 if observed_documents != int(item.get("expected_documents", -1)):
                     raise PresplitTokenizationError(f"document drift for {language}/{split}")
-                if observed_tokens != int(item.get("expected_tokens_including_eod", -1)):
+                if (
+                    summary["core_lineage"]["token_count_policy"] == "match_selection_tokenizer"
+                    and observed_tokens != int(item.get("expected_tokens_including_eod", -1))
+                ):
                     raise PresplitTokenizationError(f"token drift for {language}/{split}")
+                if observed_tokens != int(item.get("observed_tokens_including_eod", -1)):
+                    raise PresplitTokenizationError(f"reported output-token drift for {language}/{split}")
                 by_split[split][language] = rows
                 documents[split][language] = observed_documents
                 tokens[split][language] = observed_tokens
@@ -1349,7 +1481,7 @@ def merge_tokenization_results(
             "schema_version": SCHEMA_VERSION,
             "format": "megatron_gpt",
             "stage": "tokenize",
-            "tokenizer_type": "SentencePieceTokenizer",
+            "tokenizer_type": core["tokenizer_type"],
             "tokenizer_model": core["tokenizer_model_path"],
             "tokenizer_model_sha256": core["tokenizer_model_sha256"],
             "append_eod": True,
@@ -1452,6 +1584,10 @@ def merge_tokenization_results(
                 "physical_K200_pool_tokenized_once": True,
                 "tier_mixtures_from_sampling_plan_probabilities": True,
                 "validation_is_frozen_and_unrehydrated": True,
+                "selection_tokenizer_lineage_preserved": True,
+                "output_token_counts_recomputed": (
+                    core["token_count_policy"] == "recompute_for_output_tokenizer"
+                ),
             },
         }
         report["report_payload_sha256"] = canonical_json_sha256(report)
@@ -1479,6 +1615,8 @@ def _parser() -> argparse.ArgumentParser:
     plan.add_argument("--corpus-manifest", required=True)
     plan.add_argument("--sampling-plan", required=True)
     plan.add_argument("--tokenizer-model", required=True)
+    plan.add_argument("--output-tokenizer-manifest")
+    plan.add_argument("--output-tokenizer-id")
     plan.add_argument("--plan-dir", required=True)
     plan.add_argument("--array-ranks", required=True, type=int)
     plan.add_argument("--verification-workers", type=int, default=1)
@@ -1491,7 +1629,7 @@ def _parser() -> argparse.ArgumentParser:
     worker.add_argument("--bridge-root", required=True)
     worker.add_argument("--workers", type=int, default=16)
     worker.add_argument("--partitions-per-language", type=int, default=1)
-    worker.add_argument("--tokenizer-type", default="SentencePieceTokenizer")
+    worker.add_argument("--tokenizer-type")
     worker.add_argument("--python-executable", default=sys.executable)
     worker.add_argument("--log-interval", type=int, default=1000)
     worker.add_argument("--force", action="store_true")
@@ -1516,6 +1654,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             plan_dir=Path(args.plan_dir),
             array_ranks=int(args.array_ranks),
             verification_workers=int(args.verification_workers),
+            output_tokenizer_manifest_path=(
+                Path(args.output_tokenizer_manifest) if args.output_tokenizer_manifest else None
+            ),
+            output_tokenizer_id=args.output_tokenizer_id,
             force=bool(args.force),
         )
         print(
@@ -1533,7 +1675,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             bridge_root=Path(args.bridge_root),
             workers=int(args.workers),
             partitions_per_language=int(args.partitions_per_language),
-            tokenizer_type=str(args.tokenizer_type),
+            tokenizer_type=(str(args.tokenizer_type) if args.tokenizer_type else None),
             python_executable=str(args.python_executable),
             log_interval=int(args.log_interval),
             force=bool(args.force),

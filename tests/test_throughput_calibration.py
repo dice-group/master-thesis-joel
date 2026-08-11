@@ -27,11 +27,15 @@ class ThroughputCalibrationTest(unittest.TestCase):
             log_path.write_text(
                 "\n".join(
                     [
-                        "iteration 1/ 2 | elapsed time per iteration (ms): 1000.0 | "
-                        "throughput per GPU (TFLOP/s/GPU): 12.0 | global batch size: 4",
+                        "iteration 1/ 2 | consumed samples: 4 | elapsed time per iteration (ms): 1000.0 | "
+                        "throughput per GPU (TFLOP/s/GPU): 12.0 | global batch size: 4 | "
+                        "lm loss: 3.0E+00 | grad norm: 0.5 | number of skipped iterations: 0 | "
+                        "number of nan iterations: 0 |",
                         "mem-max-allocated-gigabytes: 3.5 | mem-max-reserved-gigabytes: 4.5",
-                        "iteration 2/ 2 | elapsed time per iteration (ms): 2000.0 | "
-                        "throughput per GPU (TFLOP/s/GPU): 24.0 | global batch size: 4",
+                        "iteration 2/ 2 | consumed samples: 8 | elapsed time per iteration (ms): 2000.0 | "
+                        "throughput per GPU (TFLOP/s/GPU): 24.0 | global batch size: 4 | "
+                        "lm loss: 2.5E+00 | grad norm: 0.4 | number of skipped iterations: 0 | "
+                        "number of nan iterations: 0 |",
                         "[moe_token_drop] iteration: 2 | dropped_assignment_rate: 0.000000 | "
                         "tokens_with_zero_kept_experts: 0 | routed_tokens: 8192",
                     ]
@@ -61,12 +65,20 @@ class ThroughputCalibrationTest(unittest.TestCase):
         self.assertEqual(metrics["p90_step_ms"], 1900.0)
         self.assertEqual(metrics["p99_step_ms"], 1990.0)
         self.assertEqual(metrics["step_time_cv_pct"], 33.333)
+        self.assertEqual(metrics["p99_over_median_step_time"], 1.326667)
         self.assertEqual(metrics["mean_model_tflops_per_gpu"], 18.0)
         self.assertEqual(metrics["max_reserved_gb"], 4.5)
         self.assertEqual(metrics["max_vram_used_pct"], 50.0)
         self.assertEqual(metrics["drop_metric_lines"], 1)
         self.assertEqual(metrics["max_dropped_assignment_rate"], 0.0)
         self.assertEqual(metrics["max_tokens_with_zero_kept_experts"], 0.0)
+        self.assertEqual(metrics["last_iteration"], 2)
+        self.assertEqual(metrics["reported_total_iterations"], 2)
+        self.assertEqual(metrics["last_consumed_samples"], 8)
+        self.assertEqual(metrics["observed_tokens"], 16_384)
+        self.assertTrue(metrics["finite_loss_and_gradients"])
+        self.assertEqual(metrics["max_skipped_iterations"], 0)
+        self.assertEqual(metrics["max_nan_iterations"], 0)
 
     def test_training_metrics_can_use_final_window(self) -> None:
         from multilingual_megatron.pipeline.stages.training.metrics import parse_training_log_metrics

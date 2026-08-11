@@ -1,0 +1,36 @@
+{
+  "schema": "stage2_native_k200_tokenization/v1",
+  "corpus_manifest": "outputs/pipeline_runs/h100_ab_v2_attempt7/corpus/release_32b/corpus_manifest.json",
+  "sampling_plan": "outputs/pipeline_runs/h100_ab_v2_attempt7/corpus/recovery_v2/sampling_plan_32b_refined.json",
+  "selection_tokenizer_model": "outputs/pipeline_runs/h100_ab_v2_attempt7/corpus/tokenizer/sp_unigram_64k/tokenizer.model",
+  "output_tokenizer_manifest": "outputs/pipeline_runs/stage2_native_tokenizers_v1/tokenizers/tokenizer_manifest.json",
+  "output_root": "outputs/pipeline_runs/stage2_native_k200_tokenization_v1",
+  "bridge_root": "external/Megatron-Bridge",
+  "tokenizers": [
+    "qwen3_30b_a3b_base_k200_v1",
+    "nemotron3_super_base_k200_v1"
+  ],
+  "array_ranks": 200,
+  "array_concurrency_per_tokenizer": 32,
+  "workers_per_rank": 8,
+  "partitions_per_language": 1,
+  "verification_workers": 32,
+  "slurm": {
+    "bin": "/opt/software/slurm/25.11.5-1/bin",
+    "partition": "normal",
+    "account": "hpc-prf-merlin",
+    "export": "NIL",
+    "plan": {"cpus": 32, "memory": "64G", "time": "04:00:00"},
+    "worker": {"cpus": 8, "memory": "64G", "time": "24:00:00"},
+    "merge": {"cpus": 8, "memory": "64G", "time": "04:00:00"},
+    "seal": {"cpus": 2, "memory": "8G", "time": "01:00:00"}
+  },
+  "environment": {
+    "module_init": "/etc/profile.d/z00_lmod.sh",
+    "modules": ["toolchain/foss/2024a"],
+    "conda_init": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3/etc/profile.d/conda.sh",
+    "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train",
+    "python": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",
+    "tmpdir": "/scratch/hpc-prf-merlin/shared_cache/tmp"
+  }
+}

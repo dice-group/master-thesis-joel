@@ -1,0 +1,39 @@
+{
+  "schema": "stage2_l26_e32_merlin_phase2_production_handoff/v1",
+  "state": "materialized_prelaunch_pending_calibration_and_confirmation",
+  "architecture_authority": "configs/stage2/l26_e32/architecture_stage1_l26_e32_v1.json",
+  "runtime_authority": "configs/stage2/l26_e32/runtime_otus_h100_v1.json",
+  "selected_system_authority": "configs/stage2/l26_e32/winner_pp4_ep2_mbs8_v1.json",
+  "production_contract": "configs/stage2/production/stage1_l26_e32_k200_law_production_v1.json",
+  "reservation_plan": "configs/stage2/production/stage1_l26_e32_k200_merlin_phase2_midnight_v1.json",
+  "pipeline_profiles": {
+    "preflight": "stage1_l26_e32_k200_merlin_phase2_preflight_base_v1",
+    "checkpoint_resume": "stage1_l26_e32_k200_checkpoint_resume_merlin_phase2_v1",
+    "trunk": "stage1_l26_e32_k200_law_trunk_merlin_phase2_v1",
+    "cooldown": "stage1_l26_e32_k200_law_cooldown_merlin_phase2_v1"
+  },
+  "selected_system_candidate": {
+    "aggregate_tokens_per_second": 204920.0703537229,
+    "logical_6n_mfu_pct": 17.844492245583435,
+    "global_batch_size": 128,
+    "micro_batch_size": 8,
+    "world_size": 8
+  },
+  "law_endpoint": {
+    "executable_final_tokens": 68682776576,
+    "quarter_readouts_tokens": [17170694144, 34341388288, 51512082432],
+    "final_expected_step": 269634
+  },
+  "required_gates": [
+    "L26-only memory smoke and two independent unprofiled GBS128 confirmations within 3%",
+    "accepted GBS32 and GBS64 ramp measurements plus a full checkpoint/resume cycle",
+    "frozen exact 500-H100-hour checkpoint anchor from allocated-GPU-seconds accounting",
+    "fresh K200 manifest and tokenizer hash validation",
+    "dry-run of trunk and cooldown materialization and explicit launch approval"
+  ],
+  "launch_policy": {
+    "no_pre_submission_of_trunk_or_cooldown": true,
+    "no_nested_sbatch": true,
+    "manual_explicit_authorization_required": true
+  }
+}
