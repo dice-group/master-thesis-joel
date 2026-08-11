@@ -124,16 +124,16 @@ class Stage1BatchPolicyTest(unittest.TestCase):
                 (6_400_000_000, 8_000_000_000),
             ],
         )
-        self.assertEqual(endpoint_plan["fixed_dataset_final_cumulative_step"], 38_150)
-        self.assertEqual(endpoint_plan["fixed_dataset_sample_horizon"], 38_150 * 128)
+        self.assertEqual(endpoint_plan["fixed_dataset_final_cumulative_step"], 38_149)
+        self.assertEqual(endpoint_plan["fixed_dataset_sample_horizon"], 38_149 * 128)
 
         scheduler = joint_moe_full_state_wsd_v2_scheduler_accounting(
             policy=policy,
             endpoint_plan=endpoint_plan,
         )
         self.assertEqual(scheduler["warmup_samples"], 63_488)
-        self.assertEqual(scheduler["decay_start_samples"], 3_125_248)
-        self.assertEqual(scheduler["lr_decay_samples"], 3_906_560)
+        self.assertEqual(scheduler["decay_start_samples"], 3_125_120)
+        self.assertEqual(scheduler["lr_decay_samples"], 3_906_432)
         self.assertEqual(scheduler["wsd_decay_samples"], 781_312)
 
     def test_joint_moe_v2_rejects_any_noncanonical_batch_ramp(self) -> None:
@@ -197,11 +197,129 @@ class Stage1BatchPolicyTest(unittest.TestCase):
 
         self.assertEqual(endpoint_plan["stable_checkpoint_tokens"][-1], 12_800_000_000)
         self.assertEqual(endpoint_plan["branches"][-1]["target_tokens"], 16_000_000_000)
-        self.assertEqual(endpoint_plan["fixed_dataset_final_cumulative_step"], 68_669)
-        self.assertEqual(endpoint_plan["fixed_dataset_sample_horizon"], 8_789_632)
-        self.assertEqual(scheduler["decay_start_samples"], 6_250_368)
-        self.assertEqual(scheduler["lr_decay_samples"], 7_812_992)
+        self.assertEqual(endpoint_plan["fixed_dataset_final_cumulative_step"], 68_667)
+        self.assertEqual(endpoint_plan["fixed_dataset_sample_horizon"], 8_789_376)
+        self.assertEqual(scheduler["decay_start_samples"], 6_250_112)
+        self.assertEqual(scheduler["lr_decay_samples"], 7_812_736)
         self.assertEqual(scheduler["wsd_decay_samples"], 1_562_624)
+
+    def test_joint_moe_v2_materializes_readouts_without_extra_cooldown_branches(self) -> None:
+        from multilingual_megatron.pipeline.stages.training.batch_policy import (
+            JOINT_MOE_FULL_STATE_WSD_V2,
+            build_joint_moe_full_state_wsd_v2_plan,
+            resolve_batch_policy,
+        )
+
+        final_target = 79_999_795_200
+        readouts = [
+            500_000_000,
+            1_000_000_000,
+            2_000_000_000,
+            4_000_000_000,
+            8_000_000_000,
+            16_000_000_000,
+            32_000_000_000,
+            64_000_000_000,
+        ]
+        policy = resolve_batch_policy(
+            {
+                "batch_policy": {
+                    "enabled": True,
+                    "planning_method": JOINT_MOE_FULL_STATE_WSD_V2,
+                    "dataset_horizon_tokens": final_target,
+                    "checkpoint_horizons_tokens": [final_target],
+                    "readout_horizons_tokens": readouts,
+                }
+            },
+            seq_length=2048,
+        )
+        endpoint_plan = build_joint_moe_full_state_wsd_v2_plan(
+            policy=policy,
+            plateau_micro_batch_size=4,
+            data_parallel_size=2,
+        )
+
+        self.assertEqual(len(endpoint_plan["branches"]), 1)
+        self.assertEqual(endpoint_plan["readout_horizons_tokens"], readouts)
+        self.assertEqual(
+            [row["actual_tokens"] for row in endpoint_plan["readout_endpoints"]],
+            [
+                500_039_680,
+                1_000_079_360,
+                2_000_158_720,
+                4_000_317_440,
+                8_000_110_592,
+                16_000_221_184,
+                32_000_180_224,
+                64_000_360_448,
+            ],
+        )
+        self.assertEqual(endpoint_plan["readout_endpoints"][-1]["plan_role"], "branch")
+        self.assertEqual(endpoint_plan["branches"][0]["actual_end_tokens"], 80_000_057_344)
+
+    def test_checkpoint_splits_do_not_change_the_final_endpoint(self) -> None:
+        from multilingual_megatron.pipeline.stages.training.batch_policy import (
+            JOINT_MOE_FULL_STATE_WSD_V2,
+            build_joint_moe_full_state_wsd_v2_plan,
+            resolve_batch_policy,
+        )
+
+        common = {
+            "enabled": True,
+            "planning_method": JOINT_MOE_FULL_STATE_WSD_V2,
+            "dataset_horizon_tokens": 8_000_000_000,
+            "checkpoint_horizons_tokens": [8_000_000_000],
+        }
+        unsplit = resolve_batch_policy({"batch_policy": common}, seq_length=2048)
+        split = resolve_batch_policy(
+            {
+                "batch_policy": {
+                    **common,
+                    "readout_horizons_tokens": [2_000_000_000, 4_000_000_000, 6_000_000_000],
+                }
+            },
+            seq_length=2048,
+        )
+        self.assertIsNotNone(unsplit)
+        self.assertIsNotNone(split)
+        unsplit_plan = build_joint_moe_full_state_wsd_v2_plan(
+            policy=unsplit,
+            plateau_micro_batch_size=8,
+            data_parallel_size=2,
+        )
+        split_plan = build_joint_moe_full_state_wsd_v2_plan(
+            policy=split,
+            plateau_micro_batch_size=8,
+            data_parallel_size=2,
+        )
+        self.assertEqual(
+            split_plan["branches"][-1]["actual_end_tokens"],
+            unsplit_plan["branches"][-1]["actual_end_tokens"],
+        )
+        self.assertEqual(
+            split_plan["branches"][-1]["expected_end_step"],
+            unsplit_plan["branches"][-1]["expected_end_step"],
+        )
+
+    def test_joint_moe_v2_rejects_readout_at_or_beyond_final_horizon(self) -> None:
+        from multilingual_megatron.pipeline.stages.training.batch_policy import (
+            JOINT_MOE_FULL_STATE_WSD_V2,
+            resolve_batch_policy,
+        )
+
+        with self.assertRaisesRegex(SystemExit, "strictly below"):
+            resolve_batch_policy(
+                {
+                    "batch_policy": {
+                        "enabled": True,
+                        "planning_method": JOINT_MOE_FULL_STATE_WSD_V2,
+                        "dataset_horizon_tokens": 8_000_000_000,
+                        "checkpoint_horizons_tokens": [8_000_000_000],
+                        "readout_horizons_tokens": [8_000_000_000],
+                    }
+                },
+                seq_length=2048,
+            )
 
     def test_segment_runner_writes_parent_training_manifest(self) -> None:
         from multilingual_megatron.pipeline.stages.training.segment_runner import _write_parent_artifacts

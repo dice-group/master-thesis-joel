@@ -45,12 +45,10 @@ The committed-style bundle is under `configs/stage2/nemotron3_super_l35/`:
 - `production_merlin_phase2_v1.json`: fail-closed production projection and
   missing readiness gates. It does not authorize or launch training.
 
-The recovered legacy copies remain under
-`configs/scaling/nemotron3_super_l35_mbs4/` and
-`configs/scaling/otus_nemotron3_super_l35_mfu_v1.json`. The bundle copies are
-kept byte-identical where possible and regression-tested against those
-recovered sources. Do not edit one copy without updating the other and its
-test; the Stage 2 bundle is the intended review/commit authority.
+The legacy profile copies used while reconstructing this campaign were removed
+after this bundle was validated. The Stage 2 bundle is the sole reviewed
+configuration authority; raw receipts and profiler evidence remain in the
+preserved output roots listed below.
 
 Executable recipe: `stage2_nemotron3_super_l35_pretrain_config` in
 `src/multilingual_megatron/pipeline/backends/megatron_bridge/study_bridge_recipes.py`.

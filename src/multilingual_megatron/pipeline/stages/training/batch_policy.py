@@ -81,6 +81,14 @@ def _validate_joint_moe_full_state_wsd_v2(
         raw.get("checkpoint_horizons_tokens"),
         field="training.train.batch_policy.checkpoint_horizons_tokens",
     )
+    readout_horizons = (
+        _positive_int_list(
+            raw.get("readout_horizons_tokens"),
+            field="training.train.batch_policy.readout_horizons_tokens",
+        )
+        if raw.get("readout_horizons_tokens") not in (None, [])
+        else []
+    )
     dataset_horizon = _as_positive_int(raw.get("dataset_horizon_tokens"), 0)
     if dataset_horizon <= 0:
         raise SystemExit("joint_moe_full_state_wsd_v2 requires batch_policy.dataset_horizon_tokens")
@@ -92,6 +100,8 @@ def _validate_joint_moe_full_state_wsd_v2(
     for horizon in checkpoint_horizons:
         if (horizon * JOINT_MOE_WSD_V2_STABLE_NUMERATOR) % JOINT_MOE_WSD_V2_HORIZON_DENOMINATOR:
             raise SystemExit(f"checkpoint horizon {horizon} does not have an exact integer 0.8D endpoint")
+    if any(horizon >= dataset_horizon for horizon in readout_horizons):
+        raise SystemExit("readout_horizons_tokens must be strictly below dataset_horizon_tokens")
 
     plan_role = str(raw.get("plan_role", "trunk")).strip().lower() or "trunk"
     if plan_role not in {"trunk", "branch"}:
@@ -118,6 +128,7 @@ def _validate_joint_moe_full_state_wsd_v2(
     return {
         "dataset_horizon_tokens": dataset_horizon,
         "checkpoint_horizons_tokens": checkpoint_horizons,
+        "readout_horizons_tokens": readout_horizons,
         "plan_role": plan_role,
         "branch_target_tokens": branch_target_tokens,
         "branch_parent_checkpoint_root": branch_parent_checkpoint_root,
@@ -201,6 +212,7 @@ def resolve_batch_policy(train: dict[str, Any], *, seq_length: int) -> dict[str,
         "seq_length": int(seq_length),
         "mbs_policy": str(raw.get("mbs_policy", "cap_per_segment")).strip() or "cap_per_segment",
         "data_parallel_size": _as_positive_int(raw.get("data_parallel_size"), 1),
+        "require_full_state_checkpoint": _as_bool(raw.get("require_full_state_checkpoint", False)),
         "warmup_tokens": warmup_tokens,
         "schedule": schedule,
         **v2,
@@ -266,9 +278,16 @@ def materialize_batch_segments(
         boundaries = [value for value in requested_splits if schedule_start < value < target_end]
         boundaries.append(target_end)
         target_start = schedule_start
+        completed_schedule_iters = 0
         for boundary in boundaries:
-            segment_tokens = boundary - target_start
-            segment_iters = _ceil_div(segment_tokens, tokens_per_step)
+            # Splitting one fixed-GBS schedule phase for a checkpoint must not
+            # create extra optimizer updates.  Compute the cumulative number
+            # of updates required from the phase start, then take the delta
+            # from the previous checkpoint boundary.  Computing ``ceil`` on
+            # every split independently would otherwise make checkpoint
+            # placement change the final token count.
+            cumulative_schedule_iters = _ceil_div(boundary - schedule_start, tokens_per_step)
+            segment_iters = cumulative_schedule_iters - completed_schedule_iters
             cumulative_end_step = cumulative_start_step + segment_iters
             actual_end_samples = actual_start_samples + segment_iters * gbs
             actual_end_tokens = actual_start_tokens + segment_iters * tokens_per_step
@@ -278,7 +297,7 @@ def materialize_batch_segments(
                     "schedule_index": index,
                     "target_start_tokens": target_start,
                     "target_end_tokens": boundary,
-                    "segment_target_tokens": segment_tokens,
+                    "segment_target_tokens": boundary - target_start,
                     "actual_start_samples": actual_start_samples,
                     "actual_end_samples": actual_end_samples,
                     "actual_start_tokens": actual_start_tokens,
@@ -296,6 +315,7 @@ def materialize_batch_segments(
                 }
             )
             target_start = boundary
+            completed_schedule_iters = cumulative_schedule_iters
             cumulative_start_step = cumulative_end_step
             actual_start_samples = actual_end_samples
             actual_start_tokens = actual_end_tokens
@@ -326,12 +346,20 @@ def _materialize_continuation_segments(
     initial_consumed_samples: int,
     plateau_micro_batch_size: int,
     data_parallel_size: int,
+    split_tokens: list[int] | tuple[int, ...] | None = None,
 ) -> list[dict[str, Any]]:
     seq_length = int(policy["seq_length"])
     cumulative_start_step = int(initial_step)
     actual_start_samples = int(initial_consumed_samples)
     actual_start_tokens = actual_start_samples * seq_length
     segments: list[dict[str, Any]] = []
+    requested_splits = sorted(
+        {
+            int(value)
+            for value in (split_tokens or [])
+            if int(start_tokens) < int(value) < int(end_tokens)
+        }
+    )
     for schedule_index, item in enumerate(policy["schedule"]):
         schedule_start = int(item["start_tokens"])
         raw_end = int(item["end_tokens"])
@@ -347,36 +375,48 @@ def _materialize_continuation_segments(
             data_parallel_size=data_parallel_size,
         )
         tokens_per_step = gbs * seq_length
-        segment_iters = _ceil_div(target_end - target_start, tokens_per_step)
-        cumulative_end_step = cumulative_start_step + segment_iters
-        actual_end_samples = actual_start_samples + segment_iters * gbs
-        actual_end_tokens = actual_end_samples * seq_length
-        segments.append(
-            {
-                "segment_index": len(segments),
-                "schedule_index": schedule_index,
-                "target_start_tokens": target_start,
-                "target_end_tokens": target_end,
-                "segment_target_tokens": target_end - target_start,
-                "actual_start_samples": actual_start_samples,
-                "actual_end_samples": actual_end_samples,
-                "actual_start_tokens": actual_start_tokens,
-                "actual_end_tokens": actual_end_tokens,
-                "global_batch_size": gbs,
-                "micro_batch_size": mbs,
-                "data_parallel_size": data_parallel_size,
-                "seq_length": seq_length,
-                "tokens_per_step": tokens_per_step,
-                "segment_train_iters": segment_iters,
-                "cumulative_start_step": cumulative_start_step,
-                "cumulative_end_step": cumulative_end_step,
-                "expected_end_step": cumulative_end_step,
-                "expected_consumed_samples": actual_end_samples,
-            }
-        )
-        cumulative_start_step = cumulative_end_step
-        actual_start_samples = actual_end_samples
-        actual_start_tokens = actual_end_tokens
+        boundaries = [value for value in requested_splits if target_start < value < target_end]
+        boundaries.append(target_end)
+        completed_schedule_iters = 0
+        continuation_start = target_start
+        for boundary in boundaries:
+            # As in trunk planning, readout/checkpoint splits are bookkeeping
+            # boundaries, not additional work.  Anchor their cumulative step
+            # count at the continuation start so an inserted checkpoint cannot
+            # change the branch's final endpoint.
+            cumulative_schedule_iters = _ceil_div(boundary - continuation_start, tokens_per_step)
+            segment_iters = cumulative_schedule_iters - completed_schedule_iters
+            cumulative_end_step = cumulative_start_step + segment_iters
+            actual_end_samples = actual_start_samples + segment_iters * gbs
+            actual_end_tokens = actual_end_samples * seq_length
+            segments.append(
+                {
+                    "segment_index": len(segments),
+                    "schedule_index": schedule_index,
+                    "target_start_tokens": target_start,
+                    "target_end_tokens": boundary,
+                    "segment_target_tokens": boundary - target_start,
+                    "actual_start_samples": actual_start_samples,
+                    "actual_end_samples": actual_end_samples,
+                    "actual_start_tokens": actual_start_tokens,
+                    "actual_end_tokens": actual_end_tokens,
+                    "global_batch_size": gbs,
+                    "micro_batch_size": mbs,
+                    "data_parallel_size": data_parallel_size,
+                    "seq_length": seq_length,
+                    "tokens_per_step": tokens_per_step,
+                    "segment_train_iters": segment_iters,
+                    "cumulative_start_step": cumulative_start_step,
+                    "cumulative_end_step": cumulative_end_step,
+                    "expected_end_step": cumulative_end_step,
+                    "expected_consumed_samples": actual_end_samples,
+                }
+            )
+            target_start = boundary
+            completed_schedule_iters = cumulative_schedule_iters
+            cumulative_start_step = cumulative_end_step
+            actual_start_samples = actual_end_samples
+            actual_start_tokens = actual_end_tokens
     if not segments or int(segments[-1]["target_end_tokens"]) != int(end_tokens):
         raise SystemExit(f"Batch policy does not cover continuation range {start_tokens}..{end_tokens}")
     return segments
@@ -393,6 +433,7 @@ def build_joint_moe_full_state_wsd_v2_plan(
 
     dp_size = int(data_parallel_size or policy.get("data_parallel_size", 1) or 1)
     horizons = [int(value) for value in policy["checkpoint_horizons_tokens"]]
+    readout_horizons = [int(value) for value in policy.get("readout_horizons_tokens", [])]
     stable_endpoints = [
         horizon * JOINT_MOE_WSD_V2_STABLE_NUMERATOR // JOINT_MOE_WSD_V2_HORIZON_DENOMINATOR
         for horizon in horizons
@@ -402,7 +443,7 @@ def build_joint_moe_full_state_wsd_v2_plan(
         total_tokens=stable_endpoints[-1],
         plateau_micro_batch_size=plateau_micro_batch_size,
         data_parallel_size=dp_size,
-        split_tokens=stable_endpoints,
+        split_tokens=sorted(set(stable_endpoints + [value for value in readout_horizons if value <= stable_endpoints[-1]])),
     )
 
     branches: list[dict[str, Any]] = []
@@ -416,6 +457,7 @@ def build_joint_moe_full_state_wsd_v2_plan(
             initial_consumed_samples=start_state["consumed_samples"],
             plateau_micro_batch_size=plateau_micro_batch_size,
             data_parallel_size=dp_size,
+            split_tokens=[value for value in readout_horizons if stable_endpoint < value < horizon],
         )
         end_segment = branch_segments[-1]
         branches.append(
@@ -432,6 +474,19 @@ def build_joint_moe_full_state_wsd_v2_plan(
         )
 
     final_branch = branches[-1]
+    readout_endpoints: list[dict[str, Any]] = []
+    for target in readout_horizons:
+        source = trunk_segments if target <= stable_endpoints[-1] else final_branch["segments"]
+        state = _endpoint_state(source, target)
+        readout_endpoints.append(
+            {
+                "target_tokens": target,
+                "plan_role": "trunk" if source is trunk_segments else "branch",
+                "expected_step": state["step"],
+                "expected_consumed_samples": state["consumed_samples"],
+                "actual_tokens": state["actual_tokens"],
+            }
+        )
     fixed_final_step = int(final_branch["expected_end_step"])
     target_gbs = int(policy["target_global_batch_size"])
     fixed_dataset_samples = fixed_final_step * target_gbs
@@ -440,6 +495,8 @@ def build_joint_moe_full_state_wsd_v2_plan(
         "planning_method": JOINT_MOE_FULL_STATE_WSD_V2,
         "dataset_horizon_tokens": int(policy["dataset_horizon_tokens"]),
         "checkpoint_horizons_tokens": horizons,
+        "readout_horizons_tokens": readout_horizons,
+        "readout_endpoints": readout_endpoints,
         "stable_checkpoint_tokens": stable_endpoints,
         "trunk": {
             "target_end_tokens": stable_endpoints[-1],

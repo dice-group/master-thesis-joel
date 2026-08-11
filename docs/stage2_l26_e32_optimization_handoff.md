@@ -26,11 +26,12 @@ The committed-style bundle is `configs/stage2/l26_e32/`:
 - `production_merlin_phase2_v1.json`: fail-closed handoff to the materialized
   K200 production plan; it does not submit a job.
 
-The detailed historical experiment ledger remains in
-`docs/stage2_l26_e32_otus_optimization_expert_handoff_2026-08-09.md`. The
-original architecture and sealed systems records remain the primary sources:
-`configs/stage2/architectures/stage1_l26_e32_v1.json` and
-`configs/stage2/systems/l26_e32_otus_pp4_ep2_mbs8_sealed_v1.json`.
+The complete historical controller campaign remains at
+`configs/scaling/otus_l26_e32_iterative_mfu_v2.json` because the controller
+regression suite exercises its phase and launcher contracts. The compact Stage
+2 bundle is the reviewed result authority. Superseded narrative and sealed-copy
+records are archived under Git history and are intentionally absent from the
+working tree.
 
 ## What produced the accepted result
 
@@ -84,5 +85,8 @@ long trunk or cooldown before those gates freeze the 500-hour readout.
   `e3667027bf3b434c1ecd6547265a216b5cfc959ee182d35e4b079bf78c069964`.
 - Metrics SHA-256:
   `a14cdbf6b1bf78b7640416ffbb6ac4f693d6db42f5ab958e5cffbd82583adc08`.
+- Archived detailed ledger: Git ref `recovery/pre-reset-untracked-20260811`.
+- Archived sealed source record: commit
+  `550f2a0c5ffb0cecdacfd1675cd07b2d74910c1d`.
 - Bridge commit: `f79fe71e2093e65db3917d9e2ebed66456d4a3f2`.
 - Megatron-LM commit: `d0b3b775498a8ae6870075f1a5fc32bc260aa1b3`.

@@ -80,10 +80,94 @@
         "sha256": "2658a30d4d35102f84aa20aa1d788a60455c715e57575de98a37606fd16f9fbe"
       },
       "architecture_sha256": "4b7881bf7e6b727c9ff2672f633a5469ff6b983bd78180d60d5c7ea53fc8b0f5",
-      "campaign_config_sha256": "71feac1669d80db6e6a94d2463c351d0a2a3a13655ef6e167c0cb2cd7836d676",
+      "campaign_config_sha256": "b7bfe80d47ddc7a80a4f1be1d24a896a050b1ae12ec717278f6fb8c094c25188",
       "runtime_authority_sha256": "b9a0066a794dcbe462bd6a5dade488bf4be0a2feee744231e5d56fe555b3403b"
     }
   },
+  "matched_unprofiled_comparison": {
+    "global_batch_size": 64,
+    "micro_batch_size": 2,
+    "comparison_scope": "One-node mock-data BF16 systems comparison with frozen Qwen geometry and token batch.",
+    "phases": [
+      {
+        "phase": "measure_baseline_a2a_fusedperm_grouped96_retry2",
+        "setting": "all-to-all with permutation fusion and grouped GEMM",
+        "aggregate_tokens_per_second": 44797.54,
+        "logical_6n_mfu_pct": 7.746,
+        "median_step_ms": 5852.0,
+        "decision": "stable matched control"
+      },
+      {
+        "phase": "measure_fused_compute96",
+        "setting": "all-to-all plus router, operator, and activation fusion",
+        "aggregate_tokens_per_second": 52182.50,
+        "logical_6n_mfu_pct": 9.023,
+        "median_step_ms": 5024.0,
+        "gain_over_control_pct": 16.49,
+        "decision": "descriptive only because the plateau-stability gate failed"
+      },
+      {
+        "phase": "measure_deepep_fused160_retry1",
+        "setting": "fused compute plus Flex/DeepEP",
+        "aggregate_tokens_per_second": 74552.15072875934,
+        "logical_6n_mfu_pct": 12.89030172099668,
+        "median_step_ms": 3516.25,
+        "gain_over_control_pct": 66.42,
+        "gain_over_fused_alltoall_pct": 42.87,
+        "decision": "provisional one-node systems winner"
+      }
+    ],
+    "interpretation": "Dispatcher replacement produced the dominant measured improvement. Compute fusion helped descriptively but was not independently promotable."
+  },
+  "diagnostic_profile_evidence": {
+    "throughput_evidence": false,
+    "matched_baseline": {
+      "phase": "nsys_baseline8",
+      "compute_pct": 54.68,
+      "exposed_communication_pct": 32.74,
+      "idle_pct": 12.58,
+      "aggregate_nccl_sendrecv_seconds": 22.820
+    },
+    "deepep_winner": {
+      "phase": "nsys_deepep_fused8",
+      "compute_pct": 44.95,
+      "exposed_communication_pct": 31.99,
+      "idle_pct": 23.06,
+      "deepep_combine_seconds": 18.404,
+      "deepep_dispatch_seconds": 5.270,
+      "rank0_idle_pct": 35.09,
+      "other_rank_idle_pct_range": [18.63, 19.32],
+      "rank0_combine_seconds": 2.830,
+      "other_rank_combine_seconds_range": [5.013, 5.153]
+    },
+    "interpretation": "DeepEP removed the NCCL SendRecv signature, but combine and rank imbalance remained the next measured bottlenecks. Nsight timing is diagnostic only."
+  },
+  "rejected_or_nonpromotable_evidence": [
+    {
+      "candidate": "ordinary gradient-reduce overlap",
+      "decision": "rejected before the first update",
+      "reason": "overlap_grad_reduce=true encountered a parameter whose gradient was None"
+    },
+    {
+      "candidate": "two-node EP4/DP2 MBS4/GA8 capacity",
+      "decision": "rejected after first-update OOM",
+      "reason": "approximately 85-87 GiB was in use before another 9.27 GiB allocation request"
+    },
+    {
+      "candidate": "two-node MBS2/GA16 Nsight diagnostic",
+      "decision": "nonpromotable partial diagnostic",
+      "reason": "training completed, but one report failed during Nsight generation so the overall receipt was invalid",
+      "surviving_rank_profile": {
+        "compute_pct": 48.81,
+        "exposed_communication_pct": 39.93,
+        "idle_pct": 11.27,
+        "aggregate_nccl_sendrecv_seconds": 12.30,
+        "aggregate_allreduce_seconds": 2.85,
+        "aggregate_reduce_scatter_seconds": 2.62,
+        "aggregate_allgather_seconds": 1.45
+      }
+    }
+  ],
   "later_final_tuner_control": {
     "campaign_id": "otus_qwen3_moe_l33_gpu1004_flexible_search_v1",
     "phase": "bf16_mbs2_gbs256_measure24",

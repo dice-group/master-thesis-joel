@@ -44,6 +44,24 @@ authority if the broader thesis working tree is not committed.
 
 ## Important negative results
 
+- The matched GBS64 all-to-all control measured 44,797.54 tokens/s. Adding
+  router/operator/activation fusion reached 52,182.50 tokens/s (+16.49%), but
+  failed the plateau-stability gate and is descriptive rather than promotable.
+  Flex/DeepEP reached 74,552.15 tokens/s (+66.42% over the stable control), so
+  dispatcher replacement was the dominant measured improvement.
+- Matched Nsight diagnostics show that DeepEP removed the NCCL SendRecv
+  signature but exposed 18.404 seconds of combine and 5.270 seconds of dispatch.
+  Rank 0 had 35.09% idle versus 18.63--19.32% on the other ranks. DeepEP combine
+  and rank imbalance are the next profiler-led targets; profile timing is not
+  throughput evidence.
+- Ordinary gradient-reduce overlap failed before the first update because a
+  parameter gradient was `None`. Do not retry it without resolving that DDP
+  invariant.
+- The two-node EP4/DP2 capacity ladder selected MBS2; MBS4 OOMed during its
+  first update at roughly 85--87 GiB in use before another 9.27 GiB request.
+  Its MBS2 profiler run completed training, but one Nsight report failed during
+  generation, making the overall receipt nonpromotable. The surviving rank
+  showed 39.93% exposed communication dominated by NCCL SendRecv.
 - The available environment is PyTorch `2.11.0+cu126`. Loading CUDA 12.9 does
   not change the PyTorch build. Transformer Engine block-scaled FP8 therefore
   failed before step 1 because it requires CUDA 12.9 or newer at build/runtime.
@@ -133,6 +151,8 @@ nodes.
 - Final-tuner campaign root:
   `outputs/pipeline_runs/otus_qwen3_moe_l33_gpu1004_flexible_search_v1/`.
 - Final-tuner GBS256 control: `bf16_mbs2_gbs256_measure24`.
+- Compact matched comparison, profiler attribution, and rejected-setting
+  evidence: `configs/stage2/qwen3_l33/results_one_node_otus_v1.json`.
 - FP8 failure: `final_blockwise_fp8_health4/step_receipt.json` and its log.
 - Partial no-recompute attempt: `final_bf16_no_recompute_measure24/step_receipt.json`.
 - The independent final-tuner assessment considered the GBS256 dossier and did

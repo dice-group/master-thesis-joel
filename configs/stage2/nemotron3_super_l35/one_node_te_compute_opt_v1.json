@@ -4,7 +4,7 @@
   "campaign_id": "otus_nemotron3_super_l35_1node_te_main_ep4_mbs2_v4",
   "repo_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study",
   "campaign_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_nemotron3_super_l35_1node_te_main_ep4_mbs2_v4",
-  "authority": "configs/stage2/architectures/nemotron3_super_latentmoe_7p69b_a1p14b_v1.json",
+  "authority": "configs/stage2/nemotron3_super_l35/architecture_nemotron3_super_latentmoe_7p69b_a1p14b_v1.json",
   "campaign_state": "prepared_one_node_EP4_TE_main_single_grouped_weight_fuser_startup_then_Nsight",
   "max_active_gpu_hours": 5.0,
   "peak_tflops_per_gpu": 989.5,

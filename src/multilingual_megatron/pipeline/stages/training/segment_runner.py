@@ -44,7 +44,10 @@ def _replace_extra_override(cmd: list[str], key: str, value: str) -> list[str]:
 
 
 def _v2_checkpoint_state(segment: dict[str, Any]):
-    if not segment.get("fixed_dataset_sample_horizon"):
+    if not (
+        segment.get("fixed_dataset_sample_horizon")
+        or segment.get("require_full_state_checkpoint")
+    ):
         return None
     output_dir = Path(str(segment["output_dir"]))
     return inspect_full_state_checkpoint(
@@ -141,7 +144,10 @@ def _run_segment(segment: dict[str, Any], *, env: dict[str, str], cwd: str | Non
         completed = subprocess.run(cmd, cwd=cwd, env=env, stdout=handle, stderr=subprocess.STDOUT)
         handle.write(f"[SEGMENT] end index={segment['segment_index']} return_code={completed.returncode}\n")
     runtime_seconds = time.time() - started
-    if segment.get("fixed_dataset_sample_horizon"):
+    if (
+        segment.get("fixed_dataset_sample_horizon")
+        or segment.get("require_full_state_checkpoint")
+    ):
         verified = _v2_checkpoint_state(segment)
         if verified is not None:
             write_checkpoint_audit(output_dir / "checkpoint_state_audit.json", verified)

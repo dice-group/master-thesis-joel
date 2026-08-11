@@ -3,7 +3,7 @@
   "campaign_id": "otus_nemotron3_super_l35_mfu_v1",
   "repo_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study",
   "campaign_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_nemotron3_super_l35_mfu_v1",
-  "authority": "configs/stage2/architectures/nemotron3_super_latentmoe_7p69b_a1p14b_v1.json",
+  "authority": "configs/stage2/nemotron3_super_l35/architecture_nemotron3_super_latentmoe_7p69b_a1p14b_v1.json",
   "campaign_state": "fp8_ep4_edp2_allgather_top22_promoted_as_stable_10p02pct_MFU_winner_after_A_B_A;_profiling_its_late_critical_path",
   "max_active_gpu_hours": 40.0,
   "peak_tflops_per_gpu": 989.5,

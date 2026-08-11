@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import math
 import re
 import statistics
 from pathlib import Path
@@ -24,6 +25,11 @@ DROP_LINE_RE = re.compile(
     r"tokens_with_zero_kept_experts:\s*(?P<zero_kept>[0-9.]+)",
     re.IGNORECASE,
 )
+CONSUMED_SAMPLES_RE = re.compile(r"consumed samples:\s*(?P<value>\d+)")
+LM_LOSS_RE = re.compile(r"lm loss:\s*(?P<value>[^|]+)")
+GRAD_NORM_RE = re.compile(r"grad norm:\s*(?P<value>[^|]+)")
+SKIPPED_RE = re.compile(r"number of skipped iterations:\s*(?P<value>\d+)")
+NAN_ITER_RE = re.compile(r"number of nan iterations:\s*(?P<value>\d+)")
 
 
 def gpu_csv_for_log(path: Path) -> Path:
@@ -103,6 +109,16 @@ def parse_training_log_metrics(
     max_drop_rate = 0.0
     max_zero_kept = 0.0
     drop_line_count = 0
+    iteration_lines = 0
+    last_iteration = 0
+    reported_total_iterations = 0
+    last_consumed_samples = 0
+    lm_loss_lines = 0
+    grad_norm_lines = 0
+    nonfinite_lm_loss_count = 0
+    nonfinite_grad_norm_count = 0
+    max_skipped_iterations = 0
+    max_nan_iterations = 0
 
     if not path.exists():
         return {}
@@ -119,6 +135,35 @@ def parse_training_log_metrics(
         match = ITER_RE.search(line)
         if match:
             iteration = int(match.group("iter"))
+            iteration_lines += 1
+            reported_total_iterations = max(reported_total_iterations, int(match.group("total")))
+            consumed_match = CONSUMED_SAMPLES_RE.search(line)
+            if iteration >= last_iteration:
+                last_iteration = iteration
+                if consumed_match:
+                    last_consumed_samples = int(consumed_match.group("value"))
+            loss_match = LM_LOSS_RE.search(line)
+            if loss_match:
+                lm_loss_lines += 1
+                try:
+                    if not math.isfinite(float(loss_match.group("value").strip())):
+                        nonfinite_lm_loss_count += 1
+                except ValueError:
+                    nonfinite_lm_loss_count += 1
+            grad_match = GRAD_NORM_RE.search(line)
+            if grad_match:
+                grad_norm_lines += 1
+                try:
+                    if not math.isfinite(float(grad_match.group("value").strip())):
+                        nonfinite_grad_norm_count += 1
+                except ValueError:
+                    nonfinite_grad_norm_count += 1
+            skipped_match = SKIPPED_RE.search(line)
+            if skipped_match:
+                max_skipped_iterations = max(max_skipped_iterations, int(skipped_match.group("value")))
+            nan_match = NAN_ITER_RE.search(line)
+            if nan_match:
+                max_nan_iterations = max(max_nan_iterations, int(nan_match.group("value")))
             if iteration > warmup_iters:
                 values.append(float(match.group("ms")))
                 batch_sizes.append(int(match.group("gbs")))
@@ -172,10 +217,33 @@ def parse_training_log_metrics(
                 "p99_step_ms": round(p99_ms, 3),
                 "step_std_ms": round(step_std_ms, 3),
                 "step_time_cv_pct": round(step_cv_pct, 3),
+                "p99_over_median_step_time": round(p99_ms / median_ms, 6) if median_ms > 0 else "",
                 "mean_tokens_per_second": round(mean_tokens_per_second, 2),
                 "median_tokens_per_second": round(median_tokens_per_second, 2),
                 "mean_model_tflops_per_gpu": round(mean_mfu, 2) if mean_mfu is not None else "",
                 "mean_mfu_pct_of_peak": round(mean_mfu_pct, 2) if mean_mfu_pct is not None else "",
+            }
+        )
+    if iteration_lines:
+        metrics.update(
+            {
+                "iteration_lines": iteration_lines,
+                "last_iteration": last_iteration,
+                "reported_total_iterations": reported_total_iterations,
+                "last_consumed_samples": last_consumed_samples,
+                "observed_tokens": last_consumed_samples * int(seq_length),
+                "lm_loss_lines": lm_loss_lines,
+                "grad_norm_lines": grad_norm_lines,
+                "nonfinite_lm_loss_count": nonfinite_lm_loss_count,
+                "nonfinite_grad_norm_count": nonfinite_grad_norm_count,
+                "max_skipped_iterations": max_skipped_iterations,
+                "max_nan_iterations": max_nan_iterations,
+                "finite_loss_and_gradients": (
+                    lm_loss_lines > 0
+                    and grad_norm_lines > 0
+                    and nonfinite_lm_loss_count == 0
+                    and nonfinite_grad_norm_count == 0
+                ),
             }
         )
     if max_allocated_gb is not None:

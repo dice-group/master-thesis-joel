@@ -26,7 +26,8 @@
   },
   "optimization_contract": {
     "selected_batch": "MBS2/GA32/GBS64/DP1",
-    "baseline_profile": "otus_qwen3_moe_l33_one_node_gpu1001_v1.json",
+    "baseline_evidence_authority": "results_one_node_otus_v1.json",
+    "historical_capacity_campaign": "otus_qwen3_moe_l33_one_node_gpu1001_v1",
     "baseline_evidence": "MBS2 has 11.52 GiB reserved-memory headroom; captured steps 4-8 reached approximately 59130 aggregate token/s and 10.22% diagnostic logical 6N MFU",
     "priority_order": [
       "overlap_or_replace_ep4_alltoall_sendrecv",

@@ -2,7 +2,7 @@
   "schema": "stage2_l26_e32_sealed_winner/v1",
   "state": "sealed_systems_baseline_not_production_authorized",
   "architecture_authority": "configs/stage2/l26_e32/architecture_stage1_l26_e32_v1.json",
-  "source_systems_record": "configs/stage2/systems/l26_e32_otus_pp4_ep2_mbs8_sealed_v1.json",
+  "archived_source_systems_record": "550f2a0c5ffb0cecdacfd1675cd07b2d74910c1d:configs/stage2/systems/l26_e32_otus_pp4_ep2_mbs8_sealed_v1.json",
   "source_campaign": "configs/scaling/otus_l26_e32_iterative_mfu_v2.json",
   "selected_system": {
     "parallelism": "TP1 PP4 CP1 EP2 ETP1; dense-DP2; expert-DP1",
@@ -16,6 +16,33 @@
     "cuda_graph_impl": "none",
     "parameter_gather_overlap": false,
     "gradient_reduce_overlap": false
+  },
+  "scientific_contract": {
+    "global_batch_size": 128
+  },
+  "systems_configuration": {
+    "micro_batch_size": 8
+  },
+  "overrides": {
+    "train.micro_batch_size": "8",
+    "model.tensor_model_parallel_size": "1",
+    "model.pipeline_model_parallel_size": "4",
+    "model.virtual_pipeline_model_parallel_size": "null",
+    "model.pipeline_model_parallel_layout": "Et*6|t*7|t*7|t*6L",
+    "model.context_parallel_size": "1",
+    "model.expert_model_parallel_size": "2",
+    "model.expert_tensor_parallel_size": "1",
+    "model.moe_token_dispatcher_type": "alltoall",
+    "model.overlap_moe_expert_parallel_comm": "false",
+    "model.delay_wgrad_compute": "false",
+    "model.use_transformer_engine_op_fuser": "true",
+    "model.use_te_activation_func": "true",
+    "model.recompute_granularity": "selective",
+    "model.recompute_modules": "['core_attn']",
+    "optimizer.overlap_param_gather": "false",
+    "ddp.overlap_param_gather": "false",
+    "ddp.overlap_grad_reduce": "false",
+    "model.cuda_graph_impl": "none"
   },
   "accepted_unprofiled_late_window": {
     "phase": "stage3_to_stage2_layout_control768",
