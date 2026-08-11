@@ -8,10 +8,20 @@ This is the Stage 2 Qwen-derived fine-grained MoE: 33 layers, hidden size
 routing, no-drop policy, tokenizer contract, and optimizer semantics fixed
 during systems-only comparisons.
 
-The best valid one-node result is **54,799.85 tokens/s aggregate** and
-**9.475% logical 6N MFU** on four H100s: BF16, MBS2, GBS256, EP4, Flex/DeepEP,
-20 DeepEP SMs, zero drops/skips/NaNs, and 16.998 GiB memory headroom. It is a
-systems result, not production authorization.
+The highest valid one-node mock-data systems measurement is **74,552.15
+tokens/s aggregate** and **12.890% logical 6N MFU** on four H100s: BF16, MBS2,
+GBS64, EP4, Flex/DeepEP with 20 communication SMs, grouped-GEMM plus
+permutation/router/operator/activation fusions, zero drops/skips/NaNs, and
+16.310 GiB memory headroom. The run completed 160/160 updates; its two late
+windows differed by 0.852%. It is a provisional systems result under the local
+DeepEP compatibility runtime, not production authorization.
+
+The later final-tuner GBS256 control measured **54,799.85 tokens/s** and
+**9.475% logical 6N MFU**, with 16.998 GiB headroom and stable short windows.
+It does not supersede the higher GBS64 result. Keep both results separate:
+changing GBS changes optimization semantics and requires a matching learning
+rate/schedule and quality gate before production. The compact evidence authority
+for this distinction is `results_one_node_otus_v1.json` in the config directory.
 
 ## Configuration map
 
@@ -23,6 +33,7 @@ All Qwen authorities are under `configs/stage2/qwen3_l33/`:
 - `one_node_ep_compute_opt_v1.json`: historical EP/fusion/dispatcher campaign.
 - `flexible_search_gpu1004_v1.json`: last search matrix and production gates.
 - `production_merlin_phase2_v1.json`: fail-closed four-node handoff.
+- `results_one_node_otus_v1.json`: compact measured-result and receipt authority.
 
 Executable recipe: `stage2_qwen3_moe_l33_pretrain_config` in
 `src/multilingual_megatron/pipeline/backends/megatron_bridge/study_bridge_recipes.py`.
@@ -55,9 +66,10 @@ authority if the broader thesis working tree is not committed.
      scripts/qwen3_deepep_runtime_preflight.py
    ```
 
-2. Re-run `final_bf16_no_recompute_measure24` for all 24 steps. Accept it only
-   with finite loss/gradients, zero drops/skips/NaNs, at least 8 GiB headroom,
-   and two stable eight-step windows.
+2. Re-confirm the GBS64 `measure_deepep_fused160_retry1` setting in two long,
+   unprofiled real-data runs before treating it as the systems baseline. Keep
+   GBS256 as a separate quality-gated branch; do not combine their throughput
+   evidence as if GBS were a systems-only knob.
 3. Test block-scaled FP8 only in a separate environment whose PyTorch and
    Transformer Engine are genuinely built against CUDA 12.9 or newer. Start
    with `final_blockwise_fp8_health4`; do not continue after a failed health gate.
@@ -83,10 +95,12 @@ path. Never submit a nested Slurm job.
 
 ## Production status
 
-The current one-node winner projects to about 219,199 tokens/s at perfect
-four-node linear scaling, far below the 570,000 tokens/s production gate needed
-for the 70B-token/600-GPU-hour target. Do not launch the long run unless a real
-four-node scale gate clears the configured threshold.
+The highest one-node result projects to about 298,209 tokens/s at perfect
+four-node linear scaling. That corresponds to about 1,043 raw GPU-hours for
+70B tokens, or 1,098 GPU-hours with a 5% operational derate, still far below
+the 570,000 tokens/s production gate needed for the reservation portfolio. Do
+not launch the long run unless a real four-node scale gate clears the configured
+threshold.
 
 Still required:
 
@@ -113,9 +127,16 @@ nodes.
 
 ## Preserved evidence
 
-- Campaign root: `outputs/pipeline_runs/otus_qwen3_moe_l33_gpu1004_flexible_search_v1/`.
-- Best phase: `bf16_mbs2_gbs256_measure24`.
+- Highest-throughput campaign root:
+  `outputs/pipeline_runs/otus_qwen3_moe_l33_one_node_ep_compute_opt_v1/`.
+- Highest-throughput phase: `measure_deepep_fused160_retry1`.
+- Final-tuner campaign root:
+  `outputs/pipeline_runs/otus_qwen3_moe_l33_gpu1004_flexible_search_v1/`.
+- Final-tuner GBS256 control: `bf16_mbs2_gbs256_measure24`.
 - FP8 failure: `final_blockwise_fp8_health4/step_receipt.json` and its log.
 - Partial no-recompute attempt: `final_bf16_no_recompute_measure24/step_receipt.json`.
+- The independent final-tuner assessment considered the GBS256 dossier and did
+  not evaluate the earlier 74,552.15 tokens/s GBS64 receipt; do not cite its
+  54,799.85 "best valid" statement as an exhaustive cross-campaign comparison.
 - Bridge commit: `f79fe71e2093e65db3917d9e2ebed66456d4a3f2`.
 - Megatron-LM commit: `d0b3b775498a8ae6870075f1a5fc32bc260aa1b3`.

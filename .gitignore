@@ -46,3 +46,5 @@ result_analysis/stage1_confirmation_v1/
 # manifests and validation receipts as the durable Git records.
 result_analysis/stage1_checkpoint_registry_20260730/*.parquet
 result_analysis/stage1_ab_v2_per_language_candidate_ladder_v2_smoke.json
+
+build/lib.linux-x86_64-cpython-312
