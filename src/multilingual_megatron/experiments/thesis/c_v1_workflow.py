@@ -92,13 +92,19 @@ def _c_add_job(
 
 
 def _c_training_overrides(
-    *, experts: int, peak_lr: float, model_seed: int, tokenizer_model: Path
+    *,
+    experts: int,
+    peak_lr: float,
+    model_seed: int,
+    tokenizer_model: Path,
+    dataset_random_seed: int | None = None,
 ) -> list[str]:
     overrides = _ORIGINAL_TRAINING_OVERRIDES(
         experts=experts,
         peak_lr=peak_lr,
         model_seed=model_seed,
         tokenizer_model=tokenizer_model,
+        dataset_random_seed=dataset_random_seed,
     )
     # The controlled C preflight establishes this exact graph path for every
     # selected E value.  It is intentionally limited to the attention scope:

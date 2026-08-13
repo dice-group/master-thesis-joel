@@ -16,6 +16,7 @@ import math
 import os
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -32,11 +33,15 @@ from multilingual_megatron.repo import find_repo_root
 
 
 REPO_ROOT = find_repo_root(Path(__file__)).resolve()
-DEFAULT_SPEC = Path("configs/scaling_law/multilingual_moe_ab_v2/study_spec.json")
-DEFAULT_RUNTIME = Path(
-    "configs/scaling_law/multilingual_moe_ab_v2/workflow_runtime.json"
+DEFAULT_SPEC = Path(
+    "configs/scaling_law/multilingual_moe_ab_v2/"
+    "study_spec_jointmoe_paper_lr_v1.json"
 )
-DEFAULT_OUTPUT = Path("outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_optimized_v3")
+DEFAULT_RUNTIME = Path(
+    "configs/scaling_law/multilingual_moe_ab_v2/"
+    "workflow_runtime_jointmoe_paper_lr_v1.json"
+)
+DEFAULT_OUTPUT = Path("outputs/pipeline_runs/h100_ab_v2_jointmoe_paper_lr_v1")
 MANIFEST_NAME = "launch_manifest.json"
 STATE_NAME = "workflow_state.json"
 GPU_ESTIMATE_NAME = "gpu_hour_estimate.json"
@@ -45,7 +50,7 @@ RECOVERY_AUTHORIZATION_ENV = "PROOF_AB_V2_RECOVERY_AUTHORIZATION"
 RECOVERY_AUTHORIZATION_SHA256_ENV = (
     "PROOF_AB_V2_RECOVERY_AUTHORIZATION_SHA256"
 )
-WORKFLOW_SCHEMA_VERSION = 1
+WORKFLOW_SCHEMA_VERSION = 2
 SUBMISSION_PHASES = (
     "pilot",
     "tokenizer",
@@ -53,6 +58,7 @@ SUBMISSION_PHASES = (
     "tokenization",
     "sentinel",
     "lr_verification",
+    "lr_diagnostics",
     "production",
 )
 RETRYABLE_TERMINAL_STATES = {
@@ -71,7 +77,14 @@ LANGUAGE_COUNTS = (1, 12, 50, 200)
 LADDERS = ("A", "B")
 VALIDATION_CANDIDATE_FRACTION = 0.30
 VALIDATION_TARGET_FRACTION = 0.20
+# Compatibility authority for the already-frozen C/D workflows. A/B no longer
+# consumes this value; its rates come from JOINTMOE_PAPER_LR_* below.
 FIXED_PEAK_LEARNING_RATE = 2e-4
+JOINTMOE_PAPER_LR_INTERCEPT = 8.39
+JOINTMOE_PAPER_LR_ACTIVE_COEFFICIENT = -0.81
+JOINTMOE_PAPER_LR_EXPERT_COEFFICIENT = -0.25
+PRIMARY_TRAINING_SEED = 1234
+REPLICATION_TRAINING_SEEDS = (1234, 5678, 91011)
 PRIMARY_METRIC = "equal_language_atlas_tao_adjusted_loss"
 EXPECTED_MICRO_BATCH_SIZE = {
     "A": {"1": 64, "4": 64, "16": 64, "32": 64},
@@ -95,15 +108,20 @@ LEARNING_RATE_RE = re.compile(r"\blearning rate:\s*([^\s|]+)", re.IGNORECASE)
 SKIPPED_RE = re.compile(r"\bnumber of skipped iterations:\s*(\d+)", re.IGNORECASE)
 NAN_ITER_RE = re.compile(r"\bnumber of nan iterations:\s*(\d+)", re.IGNORECASE)
 OPTIONAL_DEPENDENCY_PREFIX = "[bridge_optional_dependencies] "
-FIXED_LR_SCHEDULE_PROBE_TOKENS = 167_772_160
-FIXED_LR_SCHEDULE_WARMUP_TOKENS = 130_023_424
-FIXED_LR_SCHEDULE_WARMUP_STEPS = 1_984
-FIXED_LR_SCHEDULE_PROBE_CELLS = (
+PRESCRIBED_LR_SCHEDULE_PROBE_TOKENS = 167_772_160
+PRESCRIBED_LR_SCHEDULE_WARMUP_TOKENS = 130_023_424
+PRESCRIBED_LR_SCHEDULE_WARMUP_STEPS = 1_984
+PRESCRIBED_LR_SCHEDULE_PROBE_CELLS = (
     ("A", 1, 1),
     ("A", 1, 200),
     ("B", 32, 1),
     ("B", 32, 200),
 )
+# Historical C/D wrappers override this alias with their frozen probe cells.
+FIXED_LR_SCHEDULE_PROBE_TOKENS = PRESCRIBED_LR_SCHEDULE_PROBE_TOKENS
+FIXED_LR_SCHEDULE_WARMUP_TOKENS = PRESCRIBED_LR_SCHEDULE_WARMUP_TOKENS
+FIXED_LR_SCHEDULE_WARMUP_STEPS = PRESCRIBED_LR_SCHEDULE_WARMUP_STEPS
+FIXED_LR_SCHEDULE_PROBE_CELLS = PRESCRIBED_LR_SCHEDULE_PROBE_CELLS
 REQUIRED_TRAINING_ENV_KEYS = {
     "BRIDGE_LOG_THROUGHPUT",
     "BRIDGE_THROUGHPUT_WINDOW_SIZE",
@@ -150,14 +168,22 @@ def _load_object(path: Path) -> dict[str, Any]:
     inherited = payload.pop("inherits", None)
     if inherited is None:
         return payload
+    expected_parent_sha256: str | None = None
     if isinstance(inherited, Mapping):
+        expected_parent_sha256 = inherited.get("spec_sha256")
         inherited = inherited.get("spec_path")
     if not isinstance(inherited, str) or not inherited.strip():
         raise WorkflowError(f"JSON inheritance path must be a non-empty string: {path}")
     parent_path = Path(inherited)
     if not parent_path.is_absolute():
         parent_path = path.parent / parent_path
-    parent = _load_object(parent_path.resolve())
+    parent_path = parent_path.resolve()
+    if expected_parent_sha256 is not None and (
+        not isinstance(expected_parent_sha256, str)
+        or _file_sha256(parent_path) != expected_parent_sha256
+    ):
+        raise WorkflowError(f"JSON inheritance checksum mismatch: {parent_path}")
+    parent = _load_object(parent_path)
     return _merge_inherited_object(parent, payload, source=path)
 
 
@@ -173,6 +199,11 @@ def _merge_inherited_object(
 
     merged = {str(key): value for key, value in base.items()}
     for key, value in overlay.items():
+        if isinstance(value, Mapping) and set(value) == {"__delete__"}:
+            if value["__delete__"] is not True:
+                raise WorkflowError(f"invalid __delete__ directive in {source}")
+            merged.pop(str(key), None)
+            continue
         if isinstance(value, Mapping) and set(value) == {"__replace__"}:
             merged[str(key)] = value["__replace__"]
             continue
@@ -206,21 +237,89 @@ def _workflow_attempt_id(runtime: Mapping[str, Any], *, role: str) -> str:
     return f"{value}_{role}"
 
 
-def _fixed_peak_learning_rate(spec: Mapping[str, Any]) -> float:
-    policy = spec.get("training_policy")
-    if not isinstance(policy, Mapping):
-        raise WorkflowError("study spec training_policy must be an object")
+def _runtime_primary_training_seed(runtime: Mapping[str, Any]) -> int:
+    seeds = runtime.get("seeds", {})
+    if not isinstance(seeds, Mapping):
+        return PRIMARY_TRAINING_SEED
+    return int(seeds.get("primary_training", seeds.get("model", PRIMARY_TRAINING_SEED)))
+
+
+def _learning_rate_prescription(spec: Mapping[str, Any]) -> dict[str, Any]:
+    """Resolve the literal rounded-coefficient JointMoE paper law for A/B."""
+
+    training = spec.get("training_policy")
+    raw = training.get("learning_rate_prescription") if isinstance(training, Mapping) else None
+    if not isinstance(raw, Mapping):
+        raise WorkflowError("study spec lacks training_policy.learning_rate_prescription")
+    expected = {
+        "intercept": JOINTMOE_PAPER_LR_INTERCEPT,
+        "active_parameter_coefficient": JOINTMOE_PAPER_LR_ACTIVE_COEFFICIENT,
+        "expert_coefficient": JOINTMOE_PAPER_LR_EXPERT_COEFFICIENT,
+        "constant_across_K": True,
+        "released_code_full_precision_coefficients_used": False,
+        "per_cell_selection_allowed": False,
+    }
+    drift = {
+        key: {"expected": value, "observed": raw.get(key)}
+        for key, value in expected.items()
+        if raw.get(key) != value
+    }
+    if drift:
+        raise WorkflowError(f"JointMoE paper LR prescription drifted: {drift}")
+    ladders = spec.get("axes", {}).get("ladders")
+    if not isinstance(ladders, list):
+        raise WorkflowError("study spec lacks ladder parameter counts")
+    counts: dict[str, int] = {}
+    for row in ladders:
+        if not isinstance(row, Mapping):
+            raise WorkflowError("study spec ladder is not an object")
+        ladder = str(row.get("id", ""))
+        try:
+            count = int(row["N_act_nonembed"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise WorkflowError(f"{ladder or 'unknown'} lacks N_act_nonembed") from exc
+        if ladder not in LADDERS or count <= 0 or ladder in counts:
+            raise WorkflowError(f"invalid JointMoE parameter-count row: {row}")
+        counts[ladder] = count
+    if set(counts) != set(LADDERS):
+        raise WorkflowError("JointMoE LR prescription lacks an A/B parameter count")
+    rates = {
+        ladder: {
+            str(experts): math.exp(
+                JOINTMOE_PAPER_LR_INTERCEPT
+                + JOINTMOE_PAPER_LR_ACTIVE_COEFFICIENT * math.log(count)
+                + JOINTMOE_PAPER_LR_EXPERT_COEFFICIENT * math.log(experts)
+            )
+            for experts in EXPERTS
+        }
+        for ladder, count in counts.items()
+    }
+    return {
+        **dict(raw),
+        "N_act_nonembed_by_ladder": counts,
+        "base_peak_learning_rate_by_ladder_and_experts": rates,
+    }
+
+
+def _prescribed_peak_learning_rate(
+    prescription: Mapping[str, Any],
+    *,
+    ladder: str,
+    experts: int,
+    multiplier: float = 1.0,
+) -> float:
     try:
-        value = float(policy["peak_learning_rate"])
+        base = float(
+            prescription["base_peak_learning_rate_by_ladder_and_experts"][ladder][
+                str(experts)
+            ]
+        )
+        multiplier = float(multiplier)
     except (KeyError, TypeError, ValueError) as exc:
-        raise WorkflowError(
-            "study spec must declare training_policy.peak_learning_rate"
-        ) from exc
-    if not math.isclose(
-        value, FIXED_PEAK_LEARNING_RATE, rel_tol=0.0, abs_tol=0.0
-    ):
-        raise WorkflowError("A/B-v2 peak learning rate must be fixed at 2e-4")
-    return value
+        raise WorkflowError(f"missing prescribed LR for {ladder}/E{experts}") from exc
+    if not math.isfinite(base) or base <= 0 or not math.isfinite(multiplier) or multiplier <= 0:
+        raise WorkflowError(f"invalid prescribed LR or multiplier for {ladder}/E{experts}")
+    return base * multiplier
 
 
 def _canonical_bytes(payload: Any) -> bytes:
@@ -373,10 +472,38 @@ def _paths_for_manifest(manifest: Mapping[str, Any]) -> Paths:
     return Paths(output_root, data_root=source_root)
 
 
+def _config_inheritance_chain(path: Path) -> tuple[Path, ...]:
+    """Return a config and every parent whose contents affect its resolution."""
+
+    chain: list[Path] = []
+    current = path.resolve()
+    while True:
+        if current in chain:
+            raise WorkflowError(f"JSON inheritance cycle at {current}")
+        chain.append(current)
+        try:
+            payload = json.loads(current.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise WorkflowError(f"cannot read inherited config {current}: {exc}") from exc
+        inherited = payload.get("inherits") if isinstance(payload, Mapping) else None
+        if inherited is None:
+            return tuple(chain)
+        if isinstance(inherited, Mapping):
+            inherited = inherited.get("spec_path")
+        if not isinstance(inherited, str) or not inherited.strip():
+            raise WorkflowError(f"invalid JSON inheritance path in {current}")
+        parent = Path(inherited)
+        current = (
+            parent.resolve()
+            if parent.is_absolute()
+            else (current.parent / parent).resolve()
+        )
+
+
 def _contract_files(spec_path: Path, runtime_path: Path) -> tuple[Path, ...]:
     return (
-        spec_path,
-        runtime_path,
+        *_config_inheritance_chain(spec_path),
+        *_config_inheritance_chain(runtime_path),
         Path(__file__).resolve(),
         _abs("src/multilingual_megatron/experiments/thesis/ab_v2_spec.py"),
         _abs("configs/data_sources/fineweb2_v2_1_1_source_lock.json"),
@@ -982,13 +1109,50 @@ def _add_megatron_data_smoke(
     )
 
 
+def _training_contract_arguments(
+    prescription: Mapping[str, Any] | None,
+    *,
+    ladder: str,
+    experts: int,
+    training_seed: int,
+    lr_multiplier: float = 1.0,
+) -> dict[str, Any]:
+    if int(training_seed) <= 0:
+        raise WorkflowError("training seed must be positive")
+    if prescription is None:
+        if not math.isclose(float(lr_multiplier), 1.0, rel_tol=0.0, abs_tol=0.0):
+            raise WorkflowError("historical fixed-LR jobs do not allow LR multipliers")
+        return {
+            "learning_rate_policy": "fixed_across_all_cells",
+            "peak_lr": FIXED_PEAK_LEARNING_RATE,
+            "model_seed": int(training_seed),
+            "dataset_random_seed": int(training_seed),
+        }
+    base = _prescribed_peak_learning_rate(
+        prescription, ladder=ladder, experts=experts
+    )
+    return {
+        "learning_rate_policy": "jointmoe_paper_rounded_coefficients_k_invariant",
+        "base_peak_lr": base,
+        "lr_multiplier": float(lr_multiplier),
+        "peak_lr": _prescribed_peak_learning_rate(
+            prescription,
+            ladder=ladder,
+            experts=experts,
+            multiplier=lr_multiplier,
+        ),
+        "model_seed": int(training_seed),
+        "dataset_random_seed": int(training_seed),
+    }
+
+
 def _sentinel_jobs(
     jobs: list[dict[str, Any]],
     *,
     data_gate: str,
     runtime: Mapping[str, Any],
     paths: Paths,
-    peak_lr: float,
+    lr_prescription: Mapping[str, Any] | None,
 ) -> str:
     sentinels: list[str] = []
     sentinel_by_probe: dict[tuple[str, int, str], str] = {}
@@ -1034,7 +1198,12 @@ def _sentinel_jobs(
                 "data_parallel_size": data_parallel_size,
                 "gradient_accumulation_steps": global_batch_size
                 // (micro_batch_size * data_parallel_size),
-                "peak_lr": peak_lr,
+                **_training_contract_arguments(
+                    lr_prescription,
+                    ladder=ladder,
+                    experts=experts,
+                    training_seed=PRIMARY_TRAINING_SEED,
+                ),
             },
             outputs=(
                 paths.jobs
@@ -1048,7 +1217,7 @@ def _sentinel_jobs(
 
     # Exercise the exact checkpoint-load, real-prefix forward, sufficient-
     # statistic, adjusted-metric, and routing-diagnostic path before spending
-    # any LR-calibration GPU hours.  English is a full frozen validation prefix
+    # any LR-diagnostic GPU hours. English is a full frozen validation prefix
     # (capped at 20M tokens by the corpus policy), not a synthetic fixture.
     raw_integration_cells = runtime["training"].get(
         "integration_sentinel_cells", (("A", 1), ("A", 32), ("B", 32))
@@ -1089,6 +1258,8 @@ def _sentinel_jobs(
                     "K": 50,
                     "purpose": "sentinel_integration",
                     "integration_languages": [SENTINEL_INTEGRATION_LANGUAGE],
+                    "model_seed": PRIMARY_TRAINING_SEED,
+                    "dataset_random_seed": PRIMARY_TRAINING_SEED,
                 },
                 outputs=(paths.jobs / eval_id / "evaluation_manifest.json",),
             )
@@ -1127,9 +1298,10 @@ def _fixed_lr_verification_jobs(
     *,
     sentinel_gate: str,
     paths: Paths,
-    peak_lr: float,
     runtime: Mapping[str, Any],
 ) -> str:
+    """Build only the verification probes frozen by historical C/D contracts."""
+
     probe_jobs: list[str] = []
     for ladder, experts, k in FIXED_LR_SCHEDULE_PROBE_CELLS:
         probe_id = f"fixed_lr_schedule_probe_{ladder.lower()}_e{experts}_k{k:03d}"
@@ -1151,10 +1323,14 @@ def _fixed_lr_verification_jobs(
                     "ladder": ladder,
                     "experts": experts,
                     "K": k,
-                    "peak_lr": peak_lr,
+                    **_training_contract_arguments(
+                        None,
+                        ladder=ladder,
+                        experts=experts,
+                        training_seed=PRIMARY_TRAINING_SEED,
+                    ),
                     "tokens": FIXED_LR_SCHEDULE_PROBE_TOKENS,
                     "purpose": "fixed_lr_cross_k_early_schedule_verification",
-                    "learning_rate_policy": "fixed_across_all_cells",
                     "fit_observation": False,
                     "constant_after_warmup": True,
                     "warmup_tokens": FIXED_LR_SCHEDULE_WARMUP_TOKENS,
@@ -1179,11 +1355,10 @@ def _fixed_lr_verification_jobs(
         dependencies=tuple(probe_jobs),
         arguments={
             "probe_jobs": probe_jobs,
-            "peak_lr": peak_lr,
+            "peak_lr": FIXED_PEAK_LEARNING_RATE,
             "protocol": (
-                "fixed 2e-4 peak LR; exact 130,023,424-token linear warmup then "
-                "constant stable window; architecture extremes crossed with K "
-                "extremes; verification only"
+                "historical fixed 2e-4 peak LR; exact 130,023,424-token linear "
+                "warmup then constant stable window; verification only"
             ),
             "fit_observation": False,
             "selection_mutation_allowed": False,
@@ -1211,11 +1386,263 @@ def _fixed_lr_verification_jobs(
     return verification_gate
 
 
+def _prescribed_lr_verification_jobs(
+    jobs: list[dict[str, Any]],
+    *,
+    sentinel_gate: str,
+    paths: Paths,
+    lr_prescription: Mapping[str, Any],
+    runtime: Mapping[str, Any],
+) -> str:
+    probe_jobs: list[str] = []
+    for ladder, experts, k in PRESCRIBED_LR_SCHEDULE_PROBE_CELLS:
+        probe_id = f"prescribed_lr_schedule_probe_{ladder.lower()}_e{experts}_k{k:03d}"
+        micro_batch_size, data_parallel_size, gradient_accumulation_steps = _batch_layout(
+            runtime,
+            ladder=ladder,
+            experts=experts,
+            global_batch_size=32,
+        )
+        probe_jobs.append(
+            _add_job(
+                jobs,
+                job_id=probe_id,
+                stage="lr_verification",
+                action="prescribed_lr_schedule_probe",
+                resource="h100",
+                dependencies=(sentinel_gate,),
+                arguments={
+                    "ladder": ladder,
+                    "experts": experts,
+                    "K": k,
+                    **_training_contract_arguments(
+                        lr_prescription,
+                        ladder=ladder,
+                        experts=experts,
+                        training_seed=PRIMARY_TRAINING_SEED,
+                    ),
+                    "tokens": PRESCRIBED_LR_SCHEDULE_PROBE_TOKENS,
+                    "purpose": "prescribed_lr_cross_k_early_schedule_verification",
+                    "fit_observation": False,
+                    "constant_after_warmup": True,
+                    "warmup_tokens": PRESCRIBED_LR_SCHEDULE_WARMUP_TOKENS,
+                    "warmup_steps": PRESCRIBED_LR_SCHEDULE_WARMUP_STEPS,
+                    "total_steps": 2_560,
+                    "global_batch_size": 32,
+                    "micro_batch_size": micro_batch_size,
+                    "data_parallel_size": data_parallel_size,
+                    "gradient_accumulation_steps": gradient_accumulation_steps,
+                    "data_tier": f"K{k}",
+                },
+                outputs=(paths.jobs / probe_id / "result.json",),
+                gpu_tokens=PRESCRIBED_LR_SCHEDULE_PROBE_TOKENS,
+            )
+        )
+    verification_gate = _add_job(
+        jobs,
+        job_id="prescribed_lr_schedule_gate",
+        stage="lr_verification",
+        action="prescribed_lr_schedule_gate",
+        resource="cpu",
+        dependencies=tuple(probe_jobs),
+        arguments={
+            "probe_jobs": probe_jobs,
+            "protocol": (
+                "JointMoE paper-prescribed cell LR; exact 130,023,424-token linear "
+                "warmup then constant stable window; LR and K extremes; verification only"
+            ),
+            "fit_observation": False,
+            "selection_mutation_allowed": False,
+        },
+        outputs=(paths.control / "prescribed_lr_schedule_gate.json",),
+    )
+    return _add_job(
+        jobs,
+        job_id="retention_prune_prescribed_lr_schedule_probes",
+        stage="lr_verification",
+        action="checkpoint_prune",
+        resource="cpu",
+        dependencies=(verification_gate,),
+        arguments={
+            "source_jobs": probe_jobs,
+            "evidence_jobs": [verification_gate],
+            "retention_scope": "prescribed_lr_schedule_probe_checkpoints_after_gate",
+        },
+        outputs=(
+            paths.control
+            / "prune"
+            / "retention_prune_prescribed_lr_schedule_probes.json",
+        ),
+    )
+
+
+def _diagnostic_multiplier_id(multiplier: float) -> str:
+    value = int(round(float(multiplier) * 100))
+    if not math.isclose(float(multiplier), value / 100.0, rel_tol=0.0, abs_tol=0.0):
+        raise WorkflowError(f"diagnostic LR multiplier cannot be named exactly: {multiplier}")
+    return f"m{value:03d}"
+
+
+def _lr_diagnostic_jobs(
+    jobs: list[dict[str, Any]],
+    *,
+    verification_gate: str,
+    paths: Paths,
+    lr_prescription: Mapping[str, Any],
+    runtime: Mapping[str, Any],
+) -> str:
+    config = runtime["training"]["learning_rate_diagnostics"]
+    horizon = int(config["horizon_tokens"])
+    corner_experts = tuple(int(value) for value in config["corner_experts"])
+    corner_ks = tuple(int(value) for value in config["corner_language_counts"])
+    trajectories: list[tuple[str, int, int, int, float, tuple[str, ...]]] = []
+    for ladder in LADDERS:
+        for experts in corner_experts:
+            for k in corner_ks:
+                for seed in REPLICATION_TRAINING_SEEDS:
+                    roles = ["seed_replication"]
+                    if ladder == "B" and seed == PRIMARY_TRAINING_SEED:
+                        roles.append("lr_transfer_baseline")
+                    trajectories.append((ladder, experts, k, seed, 1.0, tuple(roles)))
+    for ladder in config["neighbor_ladders"]:
+        for experts in corner_experts:
+            for k in corner_ks:
+                for multiplier in config["neighbor_multipliers"]:
+                    trajectories.append(
+                        (
+                            str(ladder),
+                            experts,
+                            k,
+                            PRIMARY_TRAINING_SEED,
+                            float(multiplier),
+                            ("lr_transfer_neighbor",),
+                        )
+                    )
+    identity = [row[:5] for row in trajectories]
+    if len(identity) != len(set(identity)):
+        raise WorkflowError("LR diagnostic trajectory identities are not unique")
+
+    evaluation_jobs: list[str] = []
+    prune_sources: list[str] = []
+    for ladder, experts, k, seed, multiplier, diagnostic_roles in trajectories:
+        suffix = (
+            f"{ladder.lower()}_e{experts}_k{k:03d}_s{seed}_"
+            f"{_diagnostic_multiplier_id(multiplier)}"
+        )
+        trajectory_id = f"lrdiag_{suffix}"
+        contract = _training_contract_arguments(
+            lr_prescription,
+            ladder=ladder,
+            experts=experts,
+            training_seed=seed,
+            lr_multiplier=multiplier,
+        )
+        endpoint = _expected_wsd_branch_endpoint(
+            runtime,
+            ladder=ladder,
+            experts=experts,
+            nominal_horizon_tokens=horizon,
+        )
+        common = {
+            "trajectory_id": trajectory_id,
+            "diagnostic_roles": list(diagnostic_roles),
+            "checkpoint_horizons_tokens": [horizon],
+            "ladder": ladder,
+            "experts": experts,
+            "K": k,
+            "D": horizon,
+            "expected_endpoint": endpoint,
+            **contract,
+        }
+        trunk_id = f"lrdiag_trunk_{suffix}"
+        branch_id = f"lrdiag_branch_{suffix}"
+        eval_id = f"lrdiag_eval_{suffix}"
+        _add_job(
+            jobs,
+            job_id=trunk_id,
+            stage="lr_diagnostics",
+            action="production_train",
+            resource="h100",
+            dependencies=(verification_gate,),
+            arguments={"role": "trunk", "purpose": "lr_diagnostic", **common},
+            outputs=(paths.jobs / trunk_id / "result.json",),
+            gpu_tokens=int(0.8 * horizon),
+        )
+        _add_job(
+            jobs,
+            job_id=branch_id,
+            stage="lr_diagnostics",
+            action="production_train",
+            resource="h100",
+            dependencies=(trunk_id,),
+            arguments={
+                "role": "branch",
+                "parent_job_id": trunk_id,
+                "purpose": "lr_diagnostic",
+                **common,
+            },
+            outputs=(paths.jobs / branch_id / "result.json",),
+            gpu_tokens=horizon - int(0.8 * horizon),
+        )
+        _add_job(
+            jobs,
+            job_id=eval_id,
+            stage="lr_diagnostics",
+            action="per_language_eval",
+            resource="h100",
+            dependencies=(branch_id,),
+            arguments={
+                "training_job_id": branch_id,
+                "purpose": "lr_diagnostic",
+                **common,
+            },
+            outputs=(paths.jobs / eval_id / "evaluation_manifest.json",),
+        )
+        evaluation_jobs.append(eval_id)
+        prune_sources.extend((trunk_id, branch_id))
+
+    gate_id = _add_job(
+        jobs,
+        job_id="lr_diagnostic_gate",
+        stage="lr_diagnostics",
+        action="lr_diagnostic_gate",
+        resource="cpu",
+        dependencies=tuple(evaluation_jobs),
+        arguments={
+            "evaluation_jobs": evaluation_jobs,
+            "horizon_tokens": horizon,
+            "endpoint_contract": "nominal horizon plus exact batch-aligned endpoint",
+            "allowed_nominal_token_undershoot": 0,
+            "systematic_block_count": int(config["systematic_block_count"]),
+            "automatic_learning_rate_mutation": False,
+        },
+        outputs=(paths.control / "lr_diagnostic_gate.json",),
+    )
+    return _add_job(
+        jobs,
+        job_id="retention_prune_lr_diagnostics",
+        stage="lr_diagnostics",
+        action="checkpoint_prune",
+        resource="cpu",
+        dependencies=(gate_id,),
+        arguments={
+            "source_jobs": prune_sources,
+            "evidence_jobs": [gate_id, *evaluation_jobs],
+            "retention_scope": "all_lr_diagnostic_checkpoints_after_gate",
+        },
+        outputs=(paths.control / "prune" / "retention_prune_lr_diagnostics.json",),
+    )
+
+
+def _production_wave_id(ladder: str, experts: int) -> str:
+    return f"retention_prune_production_wave_{ladder.lower()}_e{experts}"
+
+
 def _production_jobs(
     jobs: list[dict[str, Any]],
     *,
-    lr_verification_gate: str,
-    peak_lr: float,
+    diagnostic_gate: str,
+    lr_prescription: Mapping[str, Any] | None,
     runtime: Mapping[str, Any],
     paths: Paths,
 ) -> str:
@@ -1223,86 +1650,140 @@ def _production_jobs(
     prune_sources: list[str] = []
     retained_jobs: list[str] = []
     horizons = runtime["training"]["checkpoint_horizons_tokens"]
-    for ladder in LADDERS:
-        for experts in EXPERTS:
-            for k in LANGUAGE_COUNTS:
-                smaller_branches: list[str] = []
-                trunk_id = f"prod_trunk_{ladder.lower()}_e{experts}_k{k:03d}"
-                d_max = int(horizons[ladder][-1])
+    storage_waves = lr_prescription is not None
+    previous_wave_gate = diagnostic_gate
+    for wave_index, (ladder, experts) in enumerate(
+        ((ladder, experts) for ladder in LADDERS for experts in EXPERTS),
+        start=1,
+    ):
+        wave_evaluations: list[str] = []
+        wave_prune_sources: list[str] = []
+        wave_retained_jobs: list[str] = []
+        trunk_gate = previous_wave_gate if storage_waves else diagnostic_gate
+        for k in LANGUAGE_COUNTS:
+            smaller_branches: list[str] = []
+            trunk_id = f"prod_trunk_{ladder.lower()}_e{experts}_k{k:03d}"
+            d_max = int(horizons[ladder][-1])
+            contract = _training_contract_arguments(
+                lr_prescription,
+                ladder=ladder,
+                experts=experts,
+                training_seed=PRIMARY_TRAINING_SEED,
+            )
+            _add_job(
+                jobs,
+                job_id=trunk_id,
+                stage="production",
+                action="production_train",
+                resource="h100",
+                dependencies=(trunk_gate,),
+                arguments={
+                    "role": "trunk",
+                    "ladder": ladder,
+                    "experts": experts,
+                    "K": k,
+                    "D": d_max,
+                    **contract,
+                },
+                outputs=(paths.jobs / trunk_id / "result.json",),
+                gpu_tokens=int(0.8 * d_max),
+            )
+            for d_tokens in horizons[ladder]:
+                branch_id = (
+                    f"prod_branch_{ladder.lower()}_e{experts}_"
+                    f"k{k:03d}_d{int(d_tokens)}"
+                )
                 _add_job(
                     jobs,
-                    job_id=trunk_id,
+                    job_id=branch_id,
                     stage="production",
                     action="production_train",
                     resource="h100",
-                    dependencies=(lr_verification_gate,),
+                    dependencies=(trunk_id,),
                     arguments={
-                        "role": "trunk",
+                        "role": "branch",
+                        "parent_job_id": trunk_id,
                         "ladder": ladder,
                         "experts": experts,
                         "K": k,
-                        "D": d_max,
-                        "peak_lr": peak_lr,
+                        "D": int(d_tokens),
+                        **contract,
                     },
-                    outputs=(paths.jobs / trunk_id / "result.json",),
-                    gpu_tokens=int(0.8 * d_max),
+                    outputs=(paths.jobs / branch_id / "result.json",),
+                    gpu_tokens=int(0.2 * int(d_tokens)),
                 )
-                for d_tokens in horizons[ladder]:
-                    branch_id = f"prod_branch_{ladder.lower()}_e{experts}_k{k:03d}_d{int(d_tokens)}"
-                    _add_job(
-                        jobs,
-                        job_id=branch_id,
-                        stage="production",
-                        action="production_train",
-                        resource="h100",
-                        dependencies=(trunk_id,),
-                        arguments={
-                            "role": "branch",
-                            "parent_job_id": trunk_id,
-                            "ladder": ladder,
-                            "experts": experts,
-                            "K": k,
-                            "D": int(d_tokens),
-                            "peak_lr": peak_lr,
-                        },
-                        outputs=(paths.jobs / branch_id / "result.json",),
-                        gpu_tokens=int(0.2 * int(d_tokens)),
-                    )
-                    eval_id = branch_id.replace("prod_branch_", "prod_eval_", 1)
-                    _add_job(
-                        jobs,
-                        job_id=eval_id,
-                        stage="validation",
-                        action="per_language_eval",
-                        resource="h100",
-                        dependencies=(branch_id,),
-                        arguments={
-                            "training_job_id": branch_id,
-                            "ladder": ladder,
-                            "experts": experts,
-                            "K": k,
-                            "D": int(d_tokens),
-                            "purpose": "production",
-                        },
-                        outputs=(paths.jobs / eval_id / "evaluation_manifest.json",),
-                    )
-                    all_evaluations.append(eval_id)
-                    if int(d_tokens) != d_max:
-                        smaller_branches.append(branch_id)
-                prune_sources.extend([trunk_id, *smaller_branches])
-                retained_jobs.append(
-                    f"prod_branch_{ladder.lower()}_e{experts}_k{k:03d}_d{d_max}"
+                eval_id = branch_id.replace("prod_branch_", "prod_eval_", 1)
+                _add_job(
+                    jobs,
+                    job_id=eval_id,
+                    stage="validation",
+                    action="per_language_eval",
+                    resource="h100",
+                    dependencies=(branch_id,),
+                    arguments={
+                        "training_job_id": branch_id,
+                        "ladder": ladder,
+                        "experts": experts,
+                        "K": k,
+                        "D": int(d_tokens),
+                        "purpose": "production",
+                        "model_seed": PRIMARY_TRAINING_SEED,
+                        "dataset_random_seed": PRIMARY_TRAINING_SEED,
+                    },
+                    outputs=(paths.jobs / eval_id / "evaluation_manifest.json",),
                 )
+                all_evaluations.append(eval_id)
+                wave_evaluations.append(eval_id)
+                if int(d_tokens) != d_max:
+                    smaller_branches.append(branch_id)
+            wave_prune_sources.extend([trunk_id, *smaller_branches])
+            wave_retained_jobs.append(
+                f"prod_branch_{ladder.lower()}_e{experts}_k{k:03d}_d{d_max}"
+            )
+
+        if storage_waves:
+            wave_id = _production_wave_id(ladder, experts)
+            previous_wave_gate = _add_job(
+                jobs,
+                job_id=wave_id,
+                stage="production",
+                action="checkpoint_prune",
+                resource="cpu",
+                dependencies=tuple(wave_evaluations),
+                arguments={
+                    "source_jobs": wave_prune_sources,
+                    "retained_jobs": wave_retained_jobs,
+                    "evidence_jobs": wave_evaluations,
+                    "production_wave": {
+                        "index": wave_index,
+                        "ladder": ladder,
+                        "experts": experts,
+                    },
+                    "retention_scope": (
+                        f"after all {ladder}/E{experts} evaluations, prune its trunks "
+                        "and smaller-D branches; retain four largest-D final branches"
+                    ),
+                },
+                outputs=(paths.control / "prune" / f"{wave_id}.json",),
+            )
+        else:
+            prune_sources.extend(wave_prune_sources)
+            retained_jobs.extend(wave_retained_jobs)
+
     summary_id = _add_job(
         jobs,
         job_id="final_summary",
         stage="summary",
         action="final_summary",
         resource="cpu",
-        dependencies=tuple(all_evaluations),
+        dependencies=(
+            (previous_wave_gate,) if storage_waves else tuple(all_evaluations)
+        ),
         arguments={"evaluation_jobs": all_evaluations},
         outputs=(paths.control / "final_summary.json",),
     )
+    if storage_waves:
+        return summary_id
     return _add_job(
         jobs,
         job_id="retention_prune_production_after_summary",
@@ -1324,7 +1805,6 @@ def _production_jobs(
             paths.control / "prune" / "retention_prune_production_after_summary.json",
         ),
     )
-
 
 def _validate_dag(jobs: Sequence[Mapping[str, Any]]) -> None:
     by_id = {str(row["job_id"]): row for row in jobs}
@@ -1356,9 +1836,7 @@ def _validate_dag(jobs: Sequence[Mapping[str, Any]]) -> None:
         visit(job_id)
 
 
-def _validate_fixed_lr_contract(
-    jobs: Sequence[Mapping[str, Any]], *, peak_lr: float
-) -> None:
+def _validate_fixed_lr_contract(jobs: Sequence[Mapping[str, Any]]) -> None:
     training_actions = {
         "training_sentinel",
         "fixed_lr_schedule_probe",
@@ -1370,7 +1848,176 @@ def _validate_fixed_lr_contract(
         "lr_heldout_gate",
         "lr_stability_probe",
         "lr_stability_gate",
+        "prescribed_lr_schedule_probe",
+        "prescribed_lr_schedule_gate",
     }
+    for row in jobs:
+        action = str(row.get("action", ""))
+        if action in forbidden_actions:
+            raise WorkflowError(f"non-historical LR action remains: {action}")
+        if action not in training_actions:
+            continue
+        arguments = row.get("arguments", {})
+        try:
+            job_lr = float(arguments["peak_lr"])
+            model_seed = int(arguments["model_seed"])
+            dataset_seed = int(arguments["dataset_random_seed"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise WorkflowError(
+                f"historical training job {row.get('job_id')} lacks its LR/seed contract"
+            ) from exc
+        if (
+            arguments.get("learning_rate_policy") != "fixed_across_all_cells"
+            or not math.isclose(job_lr, FIXED_PEAK_LEARNING_RATE, rel_tol=0.0, abs_tol=0.0)
+            or model_seed != PRIMARY_TRAINING_SEED
+            or dataset_seed != PRIMARY_TRAINING_SEED
+        ):
+            raise WorkflowError(f"historical training job {row.get('job_id')} drifted")
+
+
+
+def _validate_production_checkpoint_waves(
+    jobs: Sequence[Mapping[str, Any]],
+) -> None:
+    """Verify the storage-bounding production wave chain."""
+
+    by_id = {str(row["job_id"]): row for row in jobs}
+    expected_wave_ids = [
+        _production_wave_id(ladder, experts)
+        for ladder in LADDERS
+        for experts in EXPERTS
+    ]
+    observed_wave_ids = sorted(
+        job_id
+        for job_id, row in by_id.items()
+        if row.get("arguments", {}).get("production_wave") is not None
+    )
+    if sorted(expected_wave_ids) != observed_wave_ids:
+        raise WorkflowError("prospective production checkpoint waves drifted")
+
+    previous_gate = "retention_prune_lr_diagnostics"
+    all_evaluations: list[str] = []
+    horizons = {
+        "A": (500_000_000, 1_000_000_000, 2_000_000_000, 4_000_000_000, 8_000_000_000),
+        "B": (
+            500_000_000,
+            1_000_000_000,
+            2_000_000_000,
+            4_000_000_000,
+            8_000_000_000,
+            16_000_000_000,
+        ),
+    }
+    for wave_index, (ladder, experts) in enumerate(
+        ((ladder, experts) for ladder in LADDERS for experts in EXPERTS),
+        start=1,
+    ):
+        wave_id = _production_wave_id(ladder, experts)
+        wave = by_id[wave_id]
+        d_max = horizons[ladder][-1]
+        expected_evaluations = [
+            f"prod_eval_{ladder.lower()}_e{experts}_k{k:03d}_d{d_tokens}"
+            for k in LANGUAGE_COUNTS
+            for d_tokens in horizons[ladder]
+        ]
+        expected_sources = [
+            job_id
+            for k in LANGUAGE_COUNTS
+            for job_id in [
+                f"prod_trunk_{ladder.lower()}_e{experts}_k{k:03d}",
+                *[
+                    f"prod_branch_{ladder.lower()}_e{experts}_k{k:03d}_d{d_tokens}"
+                    for d_tokens in horizons[ladder]
+                    if d_tokens != d_max
+                ],
+            ]
+        ]
+        expected_retained = [
+            f"prod_branch_{ladder.lower()}_e{experts}_k{k:03d}_d{d_max}"
+            for k in LANGUAGE_COUNTS
+        ]
+        arguments = wave.get("arguments", {})
+        if (
+            wave.get("action") != "checkpoint_prune"
+            or wave.get("stage") != "production"
+            or wave.get("dependencies") != expected_evaluations
+            or arguments.get("source_jobs") != expected_sources
+            or arguments.get("retained_jobs") != expected_retained
+            or arguments.get("evidence_jobs") != expected_evaluations
+            or arguments.get("production_wave")
+            != {"index": wave_index, "ladder": ladder, "experts": experts}
+        ):
+            raise WorkflowError(f"production checkpoint wave {wave_id} drifted")
+        for k in LANGUAGE_COUNTS:
+            trunk_id = f"prod_trunk_{ladder.lower()}_e{experts}_k{k:03d}"
+            if by_id[trunk_id].get("dependencies") != [previous_gate]:
+                raise WorkflowError(f"production wave dependency drifted for {trunk_id}")
+        previous_gate = wave_id
+        all_evaluations.extend(expected_evaluations)
+
+    summary = by_id.get("final_summary", {})
+    if (
+        summary.get("dependencies") != [previous_gate]
+        or summary.get("arguments", {}).get("evaluation_jobs") != all_evaluations
+        or "retention_prune_production_after_summary" in by_id
+    ):
+        raise WorkflowError("storage-safe production summary dependency drifted")
+
+
+def _validate_lr_contract(
+    jobs: Sequence[Mapping[str, Any]], *, prescription: Mapping[str, Any] | None
+) -> None:
+    if prescription is None:
+        _validate_fixed_lr_contract(jobs)
+        return
+    expected_coefficients = (
+        JOINTMOE_PAPER_LR_INTERCEPT,
+        JOINTMOE_PAPER_LR_ACTIVE_COEFFICIENT,
+        JOINTMOE_PAPER_LR_EXPERT_COEFFICIENT,
+    )
+    observed_coefficients = (
+        prescription.get("intercept"),
+        prescription.get("active_parameter_coefficient"),
+        prescription.get("expert_coefficient"),
+    )
+    if observed_coefficients != expected_coefficients:
+        raise WorkflowError("manifest does not use the printed JointMoE coefficients")
+    for ladder in LADDERS:
+        try:
+            count = int(prescription["N_act_nonembed_by_ladder"][ladder])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise WorkflowError(f"manifest lacks {ladder} N_act_nonembed") from exc
+        for experts in EXPERTS:
+            expected = math.exp(
+                JOINTMOE_PAPER_LR_INTERCEPT
+                + JOINTMOE_PAPER_LR_ACTIVE_COEFFICIENT * math.log(count)
+                + JOINTMOE_PAPER_LR_EXPERT_COEFFICIENT * math.log(experts)
+            )
+            observed = _prescribed_peak_learning_rate(
+                prescription, ladder=ladder, experts=experts
+            )
+            if not math.isclose(observed, expected, rel_tol=0.0, abs_tol=0.0):
+                raise WorkflowError(f"manifest prescribed LR drifted for {ladder}/E{experts}")
+    training_actions = {
+        "training_sentinel",
+        "prescribed_lr_schedule_probe",
+        "production_train",
+    }
+    forbidden_actions = {
+        "lr_candidate_train",
+        "lr_select",
+        "lr_heldout_gate",
+        "lr_stability_probe",
+        "lr_stability_gate",
+        "fixed_lr_schedule_probe",
+        "fixed_lr_schedule_gate",
+    }
+    if any(
+        row.get("action") == "production_train"
+        and row.get("arguments", {}).get("purpose") != "lr_diagnostic"
+        for row in jobs
+    ):
+        _validate_production_checkpoint_waves(jobs)
     for row in jobs:
         action = str(row.get("action", ""))
         if action in forbidden_actions:
@@ -1378,14 +2025,43 @@ def _validate_fixed_lr_contract(
         if action not in training_actions:
             continue
         try:
+            arguments = row["arguments"]
+            ladder = str(arguments["ladder"])
+            experts = int(arguments["experts"])
+            base_lr = float(arguments["base_peak_lr"])
+            multiplier = float(arguments["lr_multiplier"])
             job_lr = float(row["arguments"]["peak_lr"])
+            model_seed = int(arguments["model_seed"])
+            dataset_seed = int(arguments["dataset_random_seed"])
         except (KeyError, TypeError, ValueError) as exc:
             raise WorkflowError(
-                f"training job {row.get('job_id')} lacks an explicit peak_lr"
+                f"training job {row.get('job_id')} lacks its LR/seed contract"
             ) from exc
-        if not math.isclose(job_lr, peak_lr, rel_tol=0.0, abs_tol=0.0):
+        expected_base = _prescribed_peak_learning_rate(
+            prescription, ladder=ladder, experts=experts
+        )
+        expected_lr = expected_base * multiplier
+        if (
+            arguments.get("learning_rate_policy")
+            != "jointmoe_paper_rounded_coefficients_k_invariant"
+            or not math.isclose(base_lr, expected_base, rel_tol=0.0, abs_tol=0.0)
+            or not math.isclose(job_lr, expected_lr, rel_tol=0.0, abs_tol=0.0)
+        ):
             raise WorkflowError(
-                f"training job {row.get('job_id')} does not use fixed peak_lr={peak_lr}"
+                f"training job {row.get('job_id')} violates the prescribed LR law"
+            )
+        diagnostic = arguments.get("purpose") == "lr_diagnostic"
+        allowed_multipliers = {0.5, 1.0, 2.0} if diagnostic else {1.0}
+        allowed_seeds = set(REPLICATION_TRAINING_SEEDS) if diagnostic else {
+            PRIMARY_TRAINING_SEED
+        }
+        if multiplier not in allowed_multipliers:
+            raise WorkflowError(
+                f"training job {row.get('job_id')} has an unauthorized LR multiplier"
+            )
+        if model_seed != dataset_seed or model_seed not in allowed_seeds:
+            raise WorkflowError(
+                f"training job {row.get('job_id')} has an unauthorized training seed"
             )
 
 
@@ -1581,6 +2257,27 @@ def _canonical_batch_ramp_policy(
     }
 
 
+def _job_horizons(
+    arguments: Mapping[str, Any], runtime: Mapping[str, Any]
+) -> list[int]:
+    try:
+        ladder = str(arguments["ladder"])
+        raw = arguments.get(
+            "checkpoint_horizons_tokens",
+            runtime["training"]["checkpoint_horizons_tokens"][ladder],
+        )
+        horizons = [int(value) for value in raw]
+    except (KeyError, TypeError, ValueError) as exc:
+        raise WorkflowError("training job lacks checkpoint horizons") from exc
+    if (
+        not horizons
+        or horizons != sorted(set(horizons))
+        or any(value <= 0 for value in horizons)
+    ):
+        raise WorkflowError(f"invalid checkpoint horizons for {ladder}: {horizons}")
+    return horizons
+
+
 def _training_work_segments_for_job(
     row: Mapping[str, Any], runtime: Mapping[str, Any]
 ) -> list[dict[str, int]]:
@@ -1604,10 +2301,7 @@ def _training_work_segments_for_job(
         experts = int(arguments["experts"])
         role = str(arguments["role"])
         d_tokens = int(arguments["D"])
-        horizons = [
-            int(value)
-            for value in runtime["training"]["checkpoint_horizons_tokens"][ladder]
-        ]
+        horizons = _job_horizons(arguments, runtime)
         plateau_mbs = int(runtime["training"]["micro_batch_size"][ladder][str(experts)])
     except (KeyError, TypeError, ValueError) as exc:
         raise WorkflowError(
@@ -1927,6 +2621,7 @@ def _gpu_estimate(
         )
 
     production_eval_tokens = 0
+    diagnostic_eval_tokens = 0
     sentinel_eval_tokens = 0
     evaluation_jobs = 0
     for row in jobs:
@@ -1975,20 +2670,26 @@ def _gpu_estimate(
         )
         if integration:
             sentinel_eval_tokens += tokens
+        elif arguments.get("purpose") == "lr_diagnostic":
+            diagnostic_eval_tokens += tokens
         else:
             production_eval_tokens += tokens
         evaluation_jobs += 1
 
     base_hours = sum(by_component.values())
-    limit = float(runtime["gpu_hour_limit"])
+    raw_limit = runtime.get("gpu_hour_limit")
+    limit = float(raw_limit) if raw_limit is not None else None
     return {
         "schema_version": 3,
         "method": "sealed_exact_validation_tokens_plus_batch-schedule-aware_verified_h100_end_to_end_overheads",
-        "role": "production-submit gate; measured sentinel gate recomputes this forecast before production",
+        "role": "informational ordinary-queue forecast; measured sentinel gate recomputes it",
         "base_estimated_gpu_hours": base_hours,
         "worst_case_estimated_gpu_hours": base_hours,
         "gpu_hour_limit": limit,
-        "go_no_go": "go" if base_hours <= limit else "hold",
+        "budget_policy": (
+            "hard_cap" if limit is not None else "informational_no_hard_cap"
+        ),
+        "go_no_go": "go" if limit is None or base_hours <= limit else "hold",
         "by_component_gpu_hours": dict(sorted(by_component.items())),
         "training_jobs_counted": training_jobs,
         "evaluation_jobs_counted": evaluation_jobs,
@@ -2001,6 +2702,7 @@ def _gpu_estimate(
         },
         "validation_tokens": {
             "production": production_eval_tokens,
+            "lr_diagnostics": diagnostic_eval_tokens,
             "sentinel_integration": sentinel_eval_tokens,
         },
         "job_estimates": rows,
@@ -2064,20 +2766,73 @@ def _full_state_checkpoint_count(
     }
 
 
+def _expected_wsd_branch_endpoint(
+    runtime: Mapping[str, Any],
+    *,
+    ladder: str,
+    experts: int,
+    nominal_horizon_tokens: int,
+) -> dict[str, int]:
+    """Resolve the one exact batch-aligned endpoint for a nominal WSD horizon."""
+
+    from multilingual_megatron.pipeline.stages.training.batch_policy import (
+        build_joint_moe_full_state_wsd_v2_plan,
+    )
+
+    nominal_horizon_tokens = int(nominal_horizon_tokens)
+    data_parallel_size = _training_data_parallel_size(
+        runtime, ladder=ladder, experts=experts
+    )
+    plan = build_joint_moe_full_state_wsd_v2_plan(
+        policy=_canonical_batch_ramp_policy(
+            horizons=[nominal_horizon_tokens],
+            data_parallel_size=data_parallel_size,
+        ),
+        plateau_micro_batch_size=int(
+            runtime["training"]["micro_batch_size"][ladder][str(experts)]
+        ),
+        data_parallel_size=data_parallel_size,
+    )
+    branches = [
+        row
+        for row in plan.get("branches", [])
+        if int(row.get("target_tokens", 0)) == nominal_horizon_tokens
+    ]
+    if len(branches) != 1:
+        raise WorkflowError(
+            f"could not resolve one WSD endpoint for {ladder}/E{experts}/D{nominal_horizon_tokens}"
+        )
+    branch = branches[0]
+    endpoint = {
+        "nominal_horizon_tokens": nominal_horizon_tokens,
+        "actual_end_tokens": int(branch["actual_end_tokens"]),
+        "expected_consumed_samples": int(branch["expected_consumed_samples"]),
+        "expected_end_step": int(branch["expected_end_step"]),
+    }
+    if endpoint["actual_end_tokens"] < nominal_horizon_tokens:
+        raise WorkflowError("batch-aligned WSD endpoint undershoots its nominal horizon")
+    return endpoint
+
+
 def _planned_checkpoint_count_for_job(
     row: Mapping[str, Any], runtime: Mapping[str, Any]
 ) -> int:
     action = str(row.get("action", ""))
     arguments = row.get("arguments", {})
-    if action in {"training_sentinel", "fixed_lr_schedule_probe"}:
+    if action in {
+        "training_sentinel",
+        "fixed_lr_schedule_probe",
+        "prescribed_lr_schedule_probe",
+    }:
         return 1
     if action == "production_train":
         ladder = str(arguments["ladder"])
+        horizons = _job_horizons(arguments, runtime)
         plan = _full_state_checkpoint_count(
             runtime,
             ladder=ladder,
             experts=int(arguments["experts"]),
-            horizons=runtime["training"]["checkpoint_horizons_tokens"][ladder],
+            horizons=horizons,
         )
         if arguments.get("role") == "trunk":
             return int(plan["trunk"])
@@ -2119,44 +2874,81 @@ def _storage_estimate(
     }
     sentinel_peak = 0
     lr_verification_peak = 0
+    lr_diagnostics_peak = 0
     for row in jobs:
         arguments = row.get("arguments", {})
         if row.get("action") == "training_sentinel":
             sentinel_peak += checkpoint_bytes[
                 (str(arguments["ladder"]), int(arguments["experts"]))
             ]
-        if row.get("action") == "fixed_lr_schedule_probe":
+        if row.get("action") in {
+            "fixed_lr_schedule_probe",
+            "prescribed_lr_schedule_probe",
+        }:
             # All four K-extreme probes remain resident until their joint
             # fail-closed schedule-verification gate has completed.
             lr_verification_peak += checkpoint_bytes[
                 (str(arguments["ladder"]), int(arguments["experts"]))
             ]
+        if row.get("action") == "production_train" and arguments.get(
+            "purpose"
+        ) == "lr_diagnostic":
+            lr_diagnostics_peak += _planned_checkpoint_count_for_job(
+                row, runtime
+            ) * checkpoint_bytes[
+                (str(arguments["ladder"]), int(arguments["experts"]))
+            ]
 
-    # Conservative scheduler-independent peak: every trunk endpoint and every
-    # WSD branch endpoint exists before its per-cell retention barrier runs.
-    # A D discovery manifest is deliberately probe-only and contains no
-    # production jobs, so it must not reserve storage for a blocked matrix.
+    # Prospective A/B production is chained in (ladder, E) waves. Each wave
+    # retains only its four largest-D branches before the next wave starts.
+    # Historical C/D manifests preserve their original all-cell estimate.
     production_peak = 0
     production_checkpoint_counts: dict[str, Any] = {}
+    production_wave_peaks: dict[str, Any] = {}
+    production_wave_ids = {
+        str(row["job_id"])
+        for row in jobs
+        if row.get("arguments", {}).get("production_wave") is not None
+    }
+    retained_final_bytes = 0
     if not runtime.get("probe_only_unmeasured"):
-        for ladder in LADDERS:
-            for experts in EXPERTS:
-                plan_count = _full_state_checkpoint_count(
-                    runtime,
-                    ladder=ladder,
-                    experts=experts,
-                    horizons=runtime["training"]["checkpoint_horizons_tokens"][ladder],
+        for wave_index, (ladder, experts) in enumerate(
+            ((ladder, experts) for ladder in LADDERS for experts in EXPERTS),
+            start=1,
+        ):
+            plan_count = _full_state_checkpoint_count(
+                runtime,
+                ladder=ladder,
+                experts=experts,
+                horizons=runtime["training"]["checkpoint_horizons_tokens"][ladder],
+            )
+            key = f"{ladder}/E{experts}"
+            production_checkpoint_counts[key] = plan_count
+            transient = (
+                len(LANGUAGE_COUNTS)
+                * plan_count["total"]
+                * checkpoint_bytes[(ladder, experts)]
+            )
+            if production_wave_ids:
+                wave_peak = retained_final_bytes + transient
+                production_wave_peaks[key] = {
+                    "index": wave_index,
+                    "retained_before_bytes": retained_final_bytes,
+                    "transient_wave_bytes": transient,
+                    "peak_bytes": wave_peak,
+                }
+                production_peak = max(production_peak, wave_peak)
+                retained_final_bytes += (
+                    len(LANGUAGE_COUNTS) * checkpoint_bytes[(ladder, experts)]
                 )
-                production_checkpoint_counts[f"{ladder}/E{experts}"] = plan_count
-                production_peak += (
-                    len(LANGUAGE_COUNTS)
-                    * plan_count["total"]
-                    * checkpoint_bytes[(ladder, experts)]
-                )
-    checkpoint_peak = max(sentinel_peak, lr_verification_peak, production_peak)
+            else:
+                production_peak += transient
+    checkpoint_peak = max(
+        sentinel_peak, lr_verification_peak, lr_diagnostics_peak, production_peak
+    )
     required_free = checkpoint_peak + non_checkpoint + free_headroom
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "method": "conservative_full_state_parameter_bytes_with_phase_barriers",
         "checkpoint_bytes_per_parameter": bytes_per_parameter,
         "checkpoint_serialization_overhead_factor": overhead,
@@ -2168,13 +2960,29 @@ def _storage_estimate(
         "phase_checkpoint_peak_bytes": {
             "sentinel": sentinel_peak,
             "lr_verification": lr_verification_peak,
+            "lr_diagnostics": lr_diagnostics_peak,
             "production": production_peak,
         },
-        "fixed_lr_schedule_probe_checkpoint_count": len(
+        "production_storage_schedule": (
+            "sequential_ladder_expert_waves"
+            if production_wave_ids
+            else "historical_all_cells_before_summary"
+        ),
+        "production_wave_peak_bytes": production_wave_peaks,
+        "retained_largest_d_checkpoint_bytes": retained_final_bytes,
+        "prescribed_lr_schedule_probe_checkpoint_count": len(
             [
                 row
                 for row in jobs
-                if row.get("action") == "fixed_lr_schedule_probe"
+                if row.get("action") == "prescribed_lr_schedule_probe"
+            ]
+        ),
+        "lr_diagnostic_training_job_count": len(
+            [
+                row
+                for row in jobs
+                if row.get("action") == "production_train"
+                and row.get("arguments", {}).get("purpose") == "lr_diagnostic"
             ]
         ),
         "production_checkpoint_counts_per_cell": production_checkpoint_counts,
@@ -2184,7 +2992,10 @@ def _storage_estimate(
         "required_available_bytes_at_preflight": required_free,
         "data_retention_policy": "retain all raw/final/tokenized data through result validation",
         "checkpoint_retention_policy": (
-            "retain only the largest-D final branch for each ladder/expert/language-count cell"
+            "after each prospective (ladder, E) wave, prune trunks and smaller-D "
+            "branches; retain only the largest-D final branch for each cell"
+            if production_wave_ids
+            else "retain only the largest-D final branch for each cell after summary"
         ),
         "go_no_go": "requires_live_statvfs_preflight",
     }
@@ -2202,9 +3013,18 @@ def build_manifest(
     validate_ab_v2_spec(repo_root=REPO_ROOT, spec_path=spec_path)
     spec = _load_object(spec_path)
     runtime = _load_object(runtime_path)
-    peak_lr = _fixed_peak_learning_rate(spec)
-    if runtime.get("schema_version") != 1 or runtime.get("study_id") != spec.get(
-        "study_id"
+    training_policy = spec.get("training_policy", {})
+    legacy_fixed_lr = not isinstance(
+        training_policy.get("learning_rate_prescription")
+        if isinstance(training_policy, Mapping)
+        else None,
+        Mapping,
+    )
+    lr_prescription = None if legacy_fixed_lr else _learning_rate_prescription(spec)
+    expected_runtime_schema = 1 if legacy_fixed_lr else 2
+    if (
+        runtime.get("schema_version") != expected_runtime_schema
+        or runtime.get("study_id") != spec.get("study_id")
     ):
         raise WorkflowError("runtime template does not match the frozen A/B-v2 study")
     runtime_data = runtime.get("data")
@@ -2221,15 +3041,18 @@ def build_manifest(
     _performance_budget(runtime)
     _validate_training_throughput_schedule(runtime)
     _verify_training_throughput_evidence(runtime)
-    try:
-        runtime_peak_lr = float(runtime_optimizer["peak_learning_rate"])
-    except (KeyError, TypeError, ValueError) as exc:
+    if legacy_fixed_lr:
+        try:
+            runtime_peak_lr = float(runtime_optimizer["peak_learning_rate"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise WorkflowError("historical runtime lacks fixed peak LR") from exc
+        if not math.isclose(
+            runtime_peak_lr, FIXED_PEAK_LEARNING_RATE, rel_tol=0.0, abs_tol=0.0
+        ):
+            raise WorkflowError("historical runtime fixed peak LR drifted")
+    elif "peak_learning_rate" in runtime_optimizer:
         raise WorkflowError(
-            "runtime optimizer must mirror the fixed peak learning rate"
-        ) from exc
-    if not math.isclose(runtime_peak_lr, peak_lr, rel_tol=0.0, abs_tol=0.0):
-        raise WorkflowError(
-            "runtime optimizer peak_learning_rate differs from the study-spec fixed LR"
+            "runtime optimizer must not override the JointMoE paper LR prescription"
         )
     data_mode = str(runtime_data.get("mode", "fresh"))
     if data_mode not in {"fresh", "adopt_k12_migration", "reuse_sealed_k12"}:
@@ -2300,12 +3123,33 @@ def build_manifest(
         raise WorkflowError(
             "runtime validation fractions differ from the frozen spec validation policy"
         )
-    if runtime["seeds"] != {"data": 42, "model": 1234}:
-        raise WorkflowError("A/B-v2 requires data seed 42 and model seed 1234")
+    expected_seeds = (
+        {"data": 42, "model": PRIMARY_TRAINING_SEED}
+        if legacy_fixed_lr
+        else {
+            "data": 42,
+            "primary_training": PRIMARY_TRAINING_SEED,
+            "replication_training": list(REPLICATION_TRAINING_SEEDS),
+        }
+    )
+    if runtime["seeds"] != expected_seeds:
+        raise WorkflowError("A/B-v2 training/corpus seed policy drifted")
     if tuple(runtime["training"]["experts"]) != EXPERTS:
         raise WorkflowError("runtime expert axis differs from the frozen study")
     if tuple(runtime["training"]["language_counts"]) != LANGUAGE_COUNTS:
         raise WorkflowError("runtime language axis differs from the frozen study")
+    diagnostics = runtime["training"].get("learning_rate_diagnostics")
+    if legacy_fixed_lr and diagnostics is not None:
+        raise WorkflowError("historical fixed-LR runtime must not add LR diagnostics")
+    if not legacy_fixed_lr and diagnostics != {
+        "horizon_tokens": 2_000_000_000,
+        "corner_experts": [1, 32],
+        "corner_language_counts": [1, 200],
+        "neighbor_ladders": ["B"],
+        "neighbor_multipliers": [0.5, 2.0],
+        "systematic_block_count": 3,
+    }:
+        raise WorkflowError("runtime LR-diagnostic contract drifted")
     if runtime["training"].get("micro_batch_size") != EXPECTED_MICRO_BATCH_SIZE:
         raise WorkflowError(
             "runtime MBS map must be A/E*=64, B/E1,E4,E16=64, and B/E32=32"
@@ -2422,23 +3266,38 @@ def build_manifest(
         data_gate=data_gate,
         runtime=runtime,
         paths=paths,
-        peak_lr=peak_lr,
+        lr_prescription=lr_prescription,
     )
-    lr_verification_gate = _fixed_lr_verification_jobs(
-        jobs,
-        sentinel_gate=sentinel_gate,
-        paths=paths,
-        peak_lr=peak_lr,
-        runtime=runtime,
-    )
+    if legacy_fixed_lr:
+        production_gate = _fixed_lr_verification_jobs(
+            jobs,
+            sentinel_gate=sentinel_gate,
+            paths=paths,
+            runtime=runtime,
+        )
+    else:
+        lr_verification_gate = _prescribed_lr_verification_jobs(
+            jobs,
+            sentinel_gate=sentinel_gate,
+            paths=paths,
+            lr_prescription=lr_prescription,
+            runtime=runtime,
+        )
+        production_gate = _lr_diagnostic_jobs(
+            jobs,
+            verification_gate=lr_verification_gate,
+            paths=paths,
+            lr_prescription=lr_prescription,
+            runtime=runtime,
+        )
     _production_jobs(
         jobs,
-        lr_verification_gate=lr_verification_gate,
-        peak_lr=peak_lr,
+        diagnostic_gate=production_gate,
+        lr_prescription=lr_prescription,
         runtime=runtime,
         paths=paths,
     )
-    _validate_fixed_lr_contract(jobs, peak_lr=peak_lr)
+    _validate_lr_contract(jobs, prescription=lr_prescription)
     _validate_dag(jobs)
     undefined_resources = sorted(
         {str(row["resource"]) for row in jobs} - set(runtime["resources"])
@@ -2449,20 +3308,6 @@ def build_manifest(
             + ", ".join(undefined_resources)
         )
     counts = Counter(str(row["stage"]) for row in jobs)
-    role_counts = {
-        "fixed_lr_schedule_probes": sum(
-            row["action"] == "fixed_lr_schedule_probe" for row in jobs
-        ),
-        "production_trunks": sum(
-            row["job_id"].startswith("prod_trunk_") for row in jobs
-        ),
-        "production_branches": sum(
-            row["job_id"].startswith("prod_branch_") for row in jobs
-        ),
-        "production_evaluations": sum(
-            row["job_id"].startswith("prod_eval_") for row in jobs
-        ),
-    }
     expected_trunks = len(LADDERS) * len(EXPERTS) * len(LANGUAGE_COUNTS)
     expected_branches = sum(
         len(runtime["training"]["checkpoint_horizons_tokens"][ladder])
@@ -2470,12 +3315,51 @@ def build_manifest(
         * len(LANGUAGE_COUNTS)
         for ladder in LADDERS
     )
-    expected_role_counts = {
-        "fixed_lr_schedule_probes": len(FIXED_LR_SCHEDULE_PROBE_CELLS),
+    production_role_counts = {
         "production_trunks": expected_trunks,
         "production_branches": expected_branches,
         "production_evaluations": expected_branches,
     }
+    if legacy_fixed_lr:
+        role_counts = {
+            "fixed_lr_schedule_probes": sum(
+                row["action"] == "fixed_lr_schedule_probe" for row in jobs
+            ),
+            **production_role_counts,
+        }
+        expected_role_counts = {
+            "fixed_lr_schedule_probes": len(FIXED_LR_SCHEDULE_PROBE_CELLS),
+            **production_role_counts,
+        }
+    else:
+        role_counts = {
+            "prescribed_lr_schedule_probes": sum(
+                row["action"] == "prescribed_lr_schedule_probe" for row in jobs
+            ),
+            "lr_diagnostic_trajectories": sum(
+                row["job_id"].startswith("lrdiag_eval_") for row in jobs
+            ),
+            "lr_diagnostic_seed_trajectories": sum(
+                row["job_id"].startswith("lrdiag_eval_")
+                and "seed_replication"
+                in row.get("arguments", {}).get("diagnostic_roles", [])
+                for row in jobs
+            ),
+            "lr_diagnostic_neighbor_trajectories": sum(
+                row["job_id"].startswith("lrdiag_eval_")
+                and "lr_transfer_neighbor"
+                in row.get("arguments", {}).get("diagnostic_roles", [])
+                for row in jobs
+            ),
+            **production_role_counts,
+        }
+        expected_role_counts = {
+            "prescribed_lr_schedule_probes": len(PRESCRIBED_LR_SCHEDULE_PROBE_CELLS),
+            "lr_diagnostic_trajectories": 32,
+            "lr_diagnostic_seed_trajectories": 24,
+            "lr_diagnostic_neighbor_trajectories": 8,
+            **production_role_counts,
+        }
     if role_counts != expected_role_counts:
         raise WorkflowError(
             f"unexpected frozen workflow cardinality: {role_counts}; expected {expected_role_counts}"
@@ -2497,7 +3381,7 @@ def build_manifest(
         )
 
     manifest: dict[str, Any] = {
-        "schema_version": WORKFLOW_SCHEMA_VERSION,
+        "schema_version": 1 if legacy_fixed_lr else WORKFLOW_SCHEMA_VERSION,
         "study_id": str(spec["study_id"]),
         "output_root": str(output_root),
         "repo_root": str(REPO_ROOT),
@@ -2525,7 +3409,11 @@ def build_manifest(
             "sealed_corpus": sealed_corpus,
         },
         "nested_slurm_forbidden": True,
-        "fixed_peak_learning_rate": peak_lr,
+        **(
+            {"fixed_peak_learning_rate": FIXED_PEAK_LEARNING_RATE}
+            if legacy_fixed_lr
+            else {"learning_rate_prescription": lr_prescription}
+        ),
         "fixed_input_sha256": _fixed_hashes(spec_path, runtime_path),
         "git_provenance": _git_provenance(),
         "stage_counts": dict(sorted(counts.items())),
@@ -2639,7 +3527,8 @@ def _manifest_without_hash(payload: Mapping[str, Any]) -> dict[str, Any]:
 def validate_manifest(
     payload: Mapping[str, Any], *, verify_inputs: bool = True
 ) -> dict[str, Any]:
-    if payload.get("schema_version") != WORKFLOW_SCHEMA_VERSION:
+    schema_version = payload.get("schema_version")
+    if schema_version not in {1, WORKFLOW_SCHEMA_VERSION}:
         raise WorkflowError("unexpected workflow manifest schema")
     expected = str(payload.get("manifest_sha256", ""))
     actual = _payload_sha256(_manifest_without_hash(payload))
@@ -2651,15 +3540,21 @@ def validate_manifest(
     if not isinstance(jobs, list):
         raise WorkflowError("workflow manifest has no jobs list")
     authorization = _recovery_authorization(payload)
-    try:
-        peak_lr = float(payload["fixed_peak_learning_rate"])
-    except (KeyError, TypeError, ValueError) as exc:
-        raise WorkflowError("workflow manifest lacks fixed_peak_learning_rate") from exc
-    if not math.isclose(
-        peak_lr, FIXED_PEAK_LEARNING_RATE, rel_tol=0.0, abs_tol=0.0
-    ):
-        raise WorkflowError("workflow manifest peak learning rate must be 2e-4")
-    _validate_fixed_lr_contract(jobs, peak_lr=peak_lr)
+    if schema_version == 1:
+        try:
+            fixed_lr = float(payload["fixed_peak_learning_rate"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise WorkflowError("historical manifest lacks its fixed LR") from exc
+        if not math.isclose(
+            fixed_lr, FIXED_PEAK_LEARNING_RATE, rel_tol=0.0, abs_tol=0.0
+        ):
+            raise WorkflowError("historical manifest fixed LR drifted")
+        prescription = None
+    else:
+        prescription = payload.get("learning_rate_prescription")
+        if not isinstance(prescription, Mapping):
+            raise WorkflowError("workflow manifest lacks its LR prescription")
+    _validate_lr_contract(jobs, prescription=prescription)
     _validate_dag(jobs)
     walltime_contract = payload.get("walltime_contract")
     if walltime_contract is not None:
@@ -3507,6 +4402,8 @@ def _submission_phase(job: Mapping[str, Any]) -> str:
         return "sentinel"
     if job.get("stage") == "lr_verification":
         return "lr_verification"
+    if job.get("stage") == "lr_diagnostics":
+        return "lr_diagnostics"
     if job.get("stage") in {"production", "validation", "summary"} or job_id.startswith(
         "retention_prune_"
     ):
@@ -4246,7 +5143,7 @@ def _logical_h100_runtime(
     job_id = str(job["job_id"])
     if action in {
         "training_sentinel",
-        "fixed_lr_schedule_probe",
+        "prescribed_lr_schedule_probe",
         "production_train",
     }:
         result = _load_object(paths.jobs / job_id / "result.json")
@@ -4860,6 +5757,7 @@ def execute_job(manifest_path: Path, job_id: str) -> None:
     elif job["action"] in {
         "training_sentinel",
         "fixed_lr_schedule_probe",
+        "prescribed_lr_schedule_probe",
         "production_train",
     }:
         _run_training_job(manifest, job, paths, runtime)
@@ -4879,6 +5777,10 @@ def execute_job(manifest_path: Path, job_id: str) -> None:
         _run_sentinel_gate(manifest, job, paths, runtime)
     elif job["action"] == "fixed_lr_schedule_gate":
         _run_fixed_lr_schedule_gate(manifest, job, paths)
+    elif job["action"] == "prescribed_lr_schedule_gate":
+        _run_prescribed_lr_schedule_gate(manifest, job, paths)
+    elif job["action"] == "lr_diagnostic_gate":
+        _run_lr_diagnostic_gate(manifest, job, paths, runtime)
     elif job["action"] == "final_summary":
         _run_final_summary(manifest, job, paths)
     else:
@@ -4979,8 +5881,13 @@ def _run_training_job(
     base: dict[str, Any] = {}
     peak_lr = _peak_lr_for_job(manifest, args)
 
-    if job["action"] in {"training_sentinel", "fixed_lr_schedule_probe"}:
-        is_schedule_probe = job["action"] == "fixed_lr_schedule_probe"
+    if job["action"] in {
+        "training_sentinel",
+        "fixed_lr_schedule_probe",
+        "prescribed_lr_schedule_probe",
+    }:
+        is_schedule_probe = job["action"] != "training_sentinel"
+        is_fixed_probe = job["action"] == "fixed_lr_schedule_probe"
         result = _execute_sentinel_profile(
             base=base,
             runtime=runtime,
@@ -4992,21 +5899,22 @@ def _run_training_job(
             tokens=int(args["tokens"]),
             global_batch_size=int(args["global_batch_size"]),
             peak_lr=peak_lr,
+            model_seed=int(args["model_seed"]),
+            dataset_random_seed=int(args["dataset_random_seed"]),
             probe_role=(
                 "fixed_lr_schedule_verification"
+                if is_fixed_probe
+                else "prescribed_lr_schedule_verification"
                 if is_schedule_probe
                 else str(args.get("sentinel_kind", "sentinel"))
             ),
             selected_lr_warmup_steps=(
-                FIXED_LR_SCHEDULE_WARMUP_STEPS if is_schedule_probe else None
+                PRESCRIBED_LR_SCHEDULE_WARMUP_STEPS if is_schedule_probe else None
             ),
         )
     else:
         ladder = str(args["ladder"])
-        horizons = [
-            int(value)
-            for value in runtime["training"]["checkpoint_horizons_tokens"][ladder]
-        ]
+        horizons = _job_horizons(args, runtime)
         role = str(args["role"])
         parent = None
         if role == "branch":
@@ -5027,31 +5935,68 @@ def _run_training_job(
             d_tokens=int(args["D"]),
             peak_lr=peak_lr,
             parent_checkpoint_root=parent,
+            model_seed=int(args["model_seed"]),
+            dataset_random_seed=int(args["dataset_random_seed"]),
         )
     result.update({"job_id": job["job_id"], "peak_lr": peak_lr, "arguments": args})
     _atomic_json(job_root / "result.json", result)
 
 
 def _peak_lr_for_job(manifest: Mapping[str, Any], args: Mapping[str, Any]) -> float:
+    if "fixed_peak_learning_rate" in manifest:
+        try:
+            manifest_lr = float(manifest["fixed_peak_learning_rate"])
+            job_lr = float(args["peak_lr"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise WorkflowError("historical training job lacks fixed peak LR") from exc
+        if (
+            not math.isclose(
+                manifest_lr, FIXED_PEAK_LEARNING_RATE, rel_tol=0.0, abs_tol=0.0
+            )
+            or not math.isclose(job_lr, manifest_lr, rel_tol=0.0, abs_tol=0.0)
+        ):
+            raise WorkflowError("historical training job fixed peak LR drifted")
+        return job_lr
     try:
-        manifest_lr = float(manifest["fixed_peak_learning_rate"])
+        prescription = manifest["learning_rate_prescription"]
+        ladder = str(args["ladder"])
+        experts = int(args["experts"])
+        base_lr = float(args["base_peak_lr"])
+        multiplier = float(args["lr_multiplier"])
         job_lr = float(args["peak_lr"])
     except (KeyError, TypeError, ValueError) as exc:
         raise WorkflowError(
-            "every H100 training job must declare the fixed peak learning rate"
+            "every H100 training job must declare its prescribed LR lineage"
         ) from exc
-    if not math.isclose(
-        manifest_lr, FIXED_PEAK_LEARNING_RATE, rel_tol=0.0, abs_tol=0.0
-    ) or not math.isclose(job_lr, manifest_lr, rel_tol=0.0, abs_tol=0.0):
+    if not isinstance(prescription, Mapping):
+        raise WorkflowError("workflow manifest LR prescription is invalid")
+    expected_base = _prescribed_peak_learning_rate(
+        prescription, ladder=ladder, experts=experts
+    )
+    expected_lr = expected_base * multiplier
+    if (
+        args.get("learning_rate_policy")
+        != "jointmoe_paper_rounded_coefficients_k_invariant"
+        or not math.isclose(base_lr, expected_base, rel_tol=0.0, abs_tol=0.0)
+        or not math.isclose(job_lr, expected_lr, rel_tol=0.0, abs_tol=0.0)
+    ):
         raise WorkflowError(
-            "training job peak learning rate differs from the manifest-fixed 2e-4"
+            "training job peak learning rate differs from the manifest prescription"
         )
     return job_lr
 
 
 def _training_overrides(
-    *, experts: int, peak_lr: float, model_seed: int, tokenizer_model: Path
+    *,
+    experts: int,
+    peak_lr: float,
+    model_seed: int,
+    tokenizer_model: Path,
+    dataset_random_seed: int | None = None,
 ) -> list[str]:
+    dataset_random_seed = (
+        model_seed if dataset_random_seed is None else int(dataset_random_seed)
+    )
     overrides = [
         "mixed_precision=bf16_mixed",
         "model.transformer_impl=transformer_engine",
@@ -5092,6 +6037,7 @@ def _training_overrides(
         "profiling.use_nsys_profiler=false",
         "checkpoint.async_save=false",
         f"rng.seed={model_seed}",
+        f"dataset.random_seed={dataset_random_seed}",
         "tokenizer.tokenizer_type=SentencePieceTokenizer",
         f"tokenizer.tokenizer_model={tokenizer_model}",
         "tokenizer.vocab_size=64000",
@@ -5153,8 +6099,9 @@ def _evaluation_model_overrides(
         override
         for override in _training_overrides(
             experts=experts,
-            peak_lr=FIXED_PEAK_LEARNING_RATE,
+            peak_lr=1.0,
             model_seed=model_seed,
+            dataset_random_seed=model_seed,
             tokenizer_model=tokenizer_model,
         )
         if override.startswith("model.") or override.startswith("mixed_precision=")
@@ -5175,6 +6122,8 @@ def _profile_payload(
     d_tokens: int,
     peak_lr: float,
     parent_checkpoint_root: str | None,
+    model_seed: int | None = None,
+    dataset_random_seed: int | None = None,
     sentinel: bool = False,
     sentinel_global_batch_size: int | None = None,
     sentinel_lr_warmup_steps: int | None = None,
@@ -5225,7 +6174,16 @@ def _profile_payload(
         "overrides": _training_overrides(
             experts=experts,
             peak_lr=peak_lr,
-            model_seed=int(runtime["seeds"]["model"]),
+            model_seed=int(
+                model_seed
+                if model_seed is not None
+                else _runtime_primary_training_seed(runtime)
+            ),
+            dataset_random_seed=int(
+                dataset_random_seed
+                if dataset_random_seed is not None
+                else _runtime_primary_training_seed(runtime)
+            ),
             tokenizer_model=paths.tokenizer / "tokenizer.model",
         ),
     }
@@ -5431,6 +6389,8 @@ def _execute_training_role(
     d_tokens: int,
     peak_lr: float,
     parent_checkpoint_root: str | None,
+    model_seed: int | None = None,
+    dataset_random_seed: int | None = None,
 ) -> dict[str, Any]:
     config, run_id = _profile_payload(
         base=base,
@@ -5445,6 +6405,8 @@ def _execute_training_role(
         d_tokens=d_tokens,
         peak_lr=peak_lr,
         parent_checkpoint_root=parent_checkpoint_root,
+        model_seed=model_seed,
+        dataset_random_seed=dataset_random_seed,
     )
     config_path = job_root / "resolved_pipeline_config.json"
     _atomic_json(config_path, config)
@@ -5868,6 +6830,14 @@ def _execute_sentinel_profile(**kwargs: Any) -> dict[str, Any]:
         d_tokens=kwargs["tokens"],
         peak_lr=kwargs["peak_lr"],
         parent_checkpoint_root=None,
+        model_seed=int(
+            kwargs.get("model_seed", _runtime_primary_training_seed(runtime))
+        ),
+        dataset_random_seed=int(
+            kwargs.get(
+                "dataset_random_seed", _runtime_primary_training_seed(runtime)
+            )
+        ),
         sentinel=True,
         sentinel_global_batch_size=int(kwargs["global_batch_size"]),
         sentinel_lr_warmup_steps=(
@@ -5944,7 +6914,11 @@ def _execute_sentinel_profile(**kwargs: Any) -> dict[str, Any]:
             "--attempt-id",
             _workflow_attempt_id(
                 runtime,
-                role=("fixed_lr_schedule_probe" if selected_lr_warmup_steps else "sentinel"),
+                role=(
+                    "prescribed_lr_schedule_probe"
+                    if selected_lr_warmup_steps
+                    else "sentinel"
+                ),
             ),
         ]
     )
@@ -6000,7 +6974,7 @@ def _execute_sentinel_profile(**kwargs: Any) -> dict[str, Any]:
         "constant_after_warmup": selected_lr_warmup_steps is not None,
         "warmup_steps": selected_lr_warmup_steps,
         "warmup_tokens": (
-            FIXED_LR_SCHEDULE_WARMUP_TOKENS
+            PRESCRIBED_LR_SCHEDULE_WARMUP_TOKENS
             if selected_lr_warmup_steps is not None
             else None
         ),
@@ -6161,9 +7135,20 @@ def build_workflow_evaluation_spec(
         "cross_entropy_loss_fusion": True,
         "cross_entropy_fusion_impl": "te",
     }
+    training_arguments = training_result.get("arguments", {})
+    if not isinstance(training_arguments, Mapping):
+        training_arguments = {}
+    model_seed = int(
+        args.get(
+            "model_seed",
+            training_arguments.get(
+                "model_seed", _runtime_primary_training_seed(runtime)
+            ),
+        )
+    )
     model_overrides = _evaluation_model_overrides(
         experts=experts,
-        model_seed=int(runtime["seeds"]["model"]),
+        model_seed=model_seed,
         tokenizer_model=paths.tokenizer / "tokenizer.model",
     )
     if experts > 1:
@@ -6188,6 +7173,7 @@ def build_workflow_evaluation_spec(
             "expected_model": expected_model,
         },
         "sequence_length": 2048,
+        "training_seed": model_seed,
         # Evaluation has no backward/optimizer state. Keep its independently
         # benchmarked execution microbatch separate from the frozen training
         # batch-ramp microbatch; it does not change any token denominator or
@@ -7246,7 +8232,8 @@ def _measured_sentinel_projection(
         base_validation_hours += hours
     validation_upper = base_validation_hours
     total = base_training_hours + base_validation_hours
-    limit = float(runtime["gpu_hour_limit"])
+    raw_limit = runtime.get("gpu_hour_limit")
+    limit = float(raw_limit) if raw_limit is not None else None
     return {
         "schema_version": 3,
         "method": "long_preflight_batch_schedule_tps_with_exact_sealed_validation_tokens",
@@ -7316,7 +8303,10 @@ def _measured_sentinel_projection(
         "validation_upper_bound_gpu_hours": validation_upper,
         "projected_worst_case_gpu_hours": total,
         "gpu_hour_limit": limit,
-        "status": "go" if total <= limit else "hold",
+        "budget_policy": (
+            "hard_cap" if limit is not None else "informational_no_hard_cap"
+        ),
+        "status": "go" if limit is None or total <= limit else "hold",
     }
 
 
@@ -7511,7 +8501,7 @@ def _run_sentinel_gate(
     )
 
     runtime = runtime or _load_object(_abs(DEFAULT_RUNTIME))
-    spec = _load_object(Path(str(manifest["spec_path"])))
+    spec = _load_object(Path(str(manifest.get("spec_path", _abs(DEFAULT_SPEC)))))
     execution_policy = spec.get("execution_policy", {})
     default_long_cv_limit = float(
         execution_policy.get("long_probe_step_time_cv_limit_pct", 5.0)
@@ -7874,14 +8864,19 @@ def _validate_full_evaluation_artifacts(path: Path) -> dict[str, Any]:
     }
 
 
-def _run_fixed_lr_schedule_gate(
-    manifest: Mapping[str, Any], job: Mapping[str, Any], paths: Paths
+def _run_lr_schedule_gate(
+    manifest: Mapping[str, Any],
+    job: Mapping[str, Any],
+    paths: Paths,
+    *,
+    prescribed: bool,
 ) -> None:
-    """Gate four fixed-LR architecture/K extreme schedule probes.
+    """Gate four architecture/K extreme schedule probes.
 
     These runs are deliberately not fit observations or LR selection inputs.
-    They verify the frozen 2e-4 LR and exact early production warmup schedule
-    on both K extremes before production is allowed to start.
+    They verify the selected LR policy and exact early production warmup schedule
+    on both K extremes before production is allowed to start. The false mode
+    preserves execution of the immutable historical fixed-LR manifests.
     """
 
     from multilingual_megatron.pipeline.stages.training.checkpoint_state import (
@@ -7889,7 +8884,31 @@ def _run_fixed_lr_schedule_gate(
     )
 
     runtime = _load_object(Path(str(manifest["runtime_path"])))
-    expected_cells = set(FIXED_LR_SCHEDULE_PROBE_CELLS)
+    expected_cells = set(
+        PRESCRIBED_LR_SCHEDULE_PROBE_CELLS
+        if prescribed
+        else FIXED_LR_SCHEDULE_PROBE_CELLS
+    )
+    probe_tokens = (
+        PRESCRIBED_LR_SCHEDULE_PROBE_TOKENS
+        if prescribed
+        else FIXED_LR_SCHEDULE_PROBE_TOKENS
+    )
+    warmup_tokens = (
+        PRESCRIBED_LR_SCHEDULE_WARMUP_TOKENS
+        if prescribed
+        else FIXED_LR_SCHEDULE_WARMUP_TOKENS
+    )
+    warmup_steps = (
+        PRESCRIBED_LR_SCHEDULE_WARMUP_STEPS
+        if prescribed
+        else FIXED_LR_SCHEDULE_WARMUP_STEPS
+    )
+    result_role = (
+        "prescribed_lr_schedule_verification"
+        if prescribed
+        else "fixed_lr_schedule_verification"
+    )
     observed_cells: set[tuple[str, int, int]] = set()
     errors: list[str] = []
     results: dict[str, Any] = {}
@@ -7927,14 +8946,26 @@ def _run_fixed_lr_schedule_gate(
         except WorkflowError as exc:
             errors.append(f"{source_job_id} batch layout: {exc}")
             expected_mbs, expected_dp, expected_ga = -1, -1, -1
+        lr_args = (
+            _training_contract_arguments(
+                manifest["learning_rate_prescription"],
+                ladder=cell[0],
+                experts=cell[1],
+                training_seed=PRIMARY_TRAINING_SEED,
+            )
+            if prescribed
+            else {
+                "peak_lr": FIXED_PEAK_LEARNING_RATE,
+                "learning_rate_policy": "fixed_across_all_cells",
+            }
+        )
         expected_args = {
-            "peak_lr": FIXED_PEAK_LEARNING_RATE,
-            "tokens": FIXED_LR_SCHEDULE_PROBE_TOKENS,
-            "learning_rate_policy": "fixed_across_all_cells",
+            **lr_args,
+            "tokens": probe_tokens,
             "fit_observation": False,
             "constant_after_warmup": True,
-            "warmup_tokens": FIXED_LR_SCHEDULE_WARMUP_TOKENS,
-            "warmup_steps": FIXED_LR_SCHEDULE_WARMUP_STEPS,
+            "warmup_tokens": warmup_tokens,
+            "warmup_steps": warmup_steps,
             "total_steps": 2_560,
             "global_batch_size": 32,
             "micro_batch_size": expected_mbs,
@@ -7950,10 +8981,10 @@ def _run_fixed_lr_schedule_gate(
                 )
         if (
             payload.get("fit_observation") is not False
-            or payload.get("role") != "fixed_lr_schedule_verification"
+            or payload.get("role") != result_role
             or payload.get("constant_after_warmup") is not True
-            or payload.get("warmup_steps") != FIXED_LR_SCHEDULE_WARMUP_STEPS
-            or payload.get("warmup_tokens") != FIXED_LR_SCHEDULE_WARMUP_TOKENS
+            or payload.get("warmup_steps") != warmup_steps
+            or payload.get("warmup_tokens") != warmup_tokens
         ):
             errors.append(
                 f"{source_job_id} result could be mistaken for a fit observation"
@@ -7963,14 +8994,14 @@ def _run_fixed_lr_schedule_gate(
             expected_peak_lr = _peak_lr_for_job(manifest, args)
             observed_peak_lr = float(payload.get("peak_lr", math.nan))
         except (TypeError, ValueError, WorkflowError) as exc:
-            errors.append(f"{source_job_id} fixed LR lineage failed: {exc}")
+            errors.append(f"{source_job_id} LR lineage failed: {exc}")
             expected_peak_lr = math.nan
         else:
             if not math.isclose(
                 observed_peak_lr, expected_peak_lr, rel_tol=0.0, abs_tol=0.0
             ):
                 errors.append(
-                    f"{source_job_id} did not use the manifest-fixed peak LR"
+                    f"{source_job_id} did not use its manifest peak LR"
                 )
 
         tier_manifest = (
@@ -8005,7 +9036,7 @@ def _run_fixed_lr_schedule_gate(
                 "scheduler.lr_decay_style=constant",
                 "scheduler.lr_warmup_fraction=null",
                 "scheduler.lr_warmup_samples=0",
-                f"scheduler.lr_warmup_iters={FIXED_LR_SCHEDULE_WARMUP_STEPS}",
+                f"scheduler.lr_warmup_iters={warmup_steps}",
             }
             if (
                 train.get("global_batch_size") != 32
@@ -8063,7 +9094,7 @@ def _run_fixed_lr_schedule_gate(
         if (
             step != 2_560
             or samples != 81_920
-            or payload.get("actual_end_tokens") != FIXED_LR_SCHEDULE_PROBE_TOKENS
+            or payload.get("actual_end_tokens") != probe_tokens
             or not state.valid_full_state
         ):
             errors.append(f"{source_job_id} exact full-state endpoint is invalid")
@@ -8082,10 +9113,424 @@ def _run_fixed_lr_schedule_gate(
         "results": results,
     }
     gate["gate_sha256"] = _payload_sha256(gate)
-    _atomic_json(paths.control / "fixed_lr_schedule_gate.json", gate)
+    gate_name = (
+        "prescribed_lr_schedule_gate.json"
+        if prescribed
+        else "fixed_lr_schedule_gate.json"
+    )
+    _atomic_json(paths.control / gate_name, gate)
     if errors:
+        policy = "prescribed-LR" if prescribed else "fixed-LR"
         raise WorkflowError(
-            "fixed-LR K-extreme schedule gate failed: " + "; ".join(errors)
+            f"{policy} K-extreme schedule gate failed: " + "; ".join(errors)
+        )
+
+
+def _run_prescribed_lr_schedule_gate(
+    manifest: Mapping[str, Any], job: Mapping[str, Any], paths: Paths
+) -> None:
+    _run_lr_schedule_gate(manifest, job, paths, prescribed=True)
+
+
+def _run_fixed_lr_schedule_gate(
+    manifest: Mapping[str, Any], job: Mapping[str, Any], paths: Paths
+) -> None:
+    _run_lr_schedule_gate(manifest, job, paths, prescribed=False)
+
+
+def _cohort_metric_from_eval(path: Path, cohort: str) -> float:
+    _payload, report, report_path = _validation_report_from_eval(path)
+    try:
+        descriptor = report["aggregates"]["fixed_common_cohorts"][cohort]
+        value = float(descriptor["equal_language_atlas_tao_adjusted_loss"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise WorkflowError(
+            f"validation report lacks finite {cohort} cohort metric: {report_path}"
+        ) from exc
+    if descriptor.get("status") != "complete" or not math.isfinite(value):
+        raise WorkflowError(
+            f"validation report has invalid {cohort} cohort metric: {report_path}"
+        )
+    return value
+
+
+def _describe(values: Sequence[float]) -> dict[str, float | int]:
+    if not values or any(not math.isfinite(float(value)) for value in values):
+        raise WorkflowError("cannot summarize empty or non-finite diagnostic values")
+    observed = [float(value) for value in values]
+    return {
+        "count": len(observed),
+        "mean": statistics.fmean(observed),
+        "sample_standard_deviation": statistics.stdev(observed)
+        if len(observed) > 1
+        else 0.0,
+        "minimum": min(observed),
+        "maximum": max(observed),
+        "range": max(observed) - min(observed),
+    }
+
+
+def _analyze_lr_diagnostic_rows(
+    rows: Sequence[Mapping[str, Any]], *, systematic_block_count: int
+) -> dict[str, Any]:
+    """Apply the frozen descriptive seed panel and 3-of-4 transfer rule."""
+
+    by_identity: dict[tuple[str, int, int, int, float], Mapping[str, Any]] = {}
+    for row in rows:
+        identity = (
+            str(row["ladder"]),
+            int(row["experts"]),
+            int(row["K"]),
+            int(row["model_seed"]),
+            float(row["lr_multiplier"]),
+        )
+        if identity in by_identity:
+            raise WorkflowError(f"duplicate LR diagnostic identity: {identity}")
+        by_identity[identity] = row
+
+    expected_seed = {
+        (ladder, experts, k, seed, 1.0)
+        for ladder in LADDERS
+        for experts in (1, 32)
+        for k in (1, 200)
+        for seed in REPLICATION_TRAINING_SEEDS
+    }
+    expected_neighbors = {
+        ("B", experts, k, PRIMARY_TRAINING_SEED, multiplier)
+        for experts in (1, 32)
+        for k in (1, 200)
+        for multiplier in (0.5, 2.0)
+    }
+    expected = expected_seed | expected_neighbors
+    if set(by_identity) != expected:
+        raise WorkflowError(
+            "LR diagnostic identities differ from the frozen 24-seed-plus-8-neighbor panel"
+        )
+
+    seed_cells: dict[str, Any] = {}
+    for ladder in LADDERS:
+        for experts in (1, 32):
+            for k in (1, 200):
+                cell = f"{ladder}/E{experts}/K{k}"
+                selected = [
+                    by_identity[(ladder, experts, k, seed, 1.0)]
+                    for seed in REPLICATION_TRAINING_SEEDS
+                ]
+                seed_cells[cell] = {
+                    "primary_validation": _describe(
+                        [float(row[PRIMARY_METRIC]) for row in selected]
+                    ),
+                    "english_common_cohort": _describe(
+                        [float(row["english_common_cohort_loss"]) for row in selected]
+                    ),
+                    "by_seed": {
+                        str(int(row["model_seed"])): {
+                            PRIMARY_METRIC: float(row[PRIMARY_METRIC]),
+                            "english_common_cohort_loss": float(
+                                row["english_common_cohort_loss"]
+                            ),
+                        }
+                        for row in selected
+                    },
+                }
+
+    expert_effects: list[dict[str, Any]] = []
+    language_effects: list[dict[str, Any]] = []
+    interactions: list[dict[str, Any]] = []
+    for ladder in LADDERS:
+        for seed in REPLICATION_TRAINING_SEEDS:
+            for k in (1, 200):
+                dense = by_identity[(ladder, 1, k, seed, 1.0)]
+                moe = by_identity[(ladder, 32, k, seed, 1.0)]
+                expert_effects.append(
+                    {
+                        "ladder": ladder,
+                        "K": k,
+                        "seed": seed,
+                        "E32_minus_E1_primary_loss": float(moe[PRIMARY_METRIC])
+                        - float(dense[PRIMARY_METRIC]),
+                    }
+                )
+            for experts in (1, 32):
+                k1 = by_identity[(ladder, experts, 1, seed, 1.0)]
+                k200 = by_identity[(ladder, experts, 200, seed, 1.0)]
+                language_effects.append(
+                    {
+                        "ladder": ladder,
+                        "experts": experts,
+                        "seed": seed,
+                        "K200_minus_K1_english_loss": float(
+                            k200["english_common_cohort_loss"]
+                        )
+                        - float(k1["english_common_cohort_loss"]),
+                    }
+                )
+            k1_effect = (
+                float(by_identity[(ladder, 32, 1, seed, 1.0)]["english_common_cohort_loss"])
+                - float(by_identity[(ladder, 1, 1, seed, 1.0)]["english_common_cohort_loss"])
+            )
+            k200_effect = (
+                float(by_identity[(ladder, 32, 200, seed, 1.0)]["english_common_cohort_loss"])
+                - float(by_identity[(ladder, 1, 200, seed, 1.0)]["english_common_cohort_loss"])
+            )
+            interactions.append(
+                {
+                    "ladder": ladder,
+                    "seed": seed,
+                    "expert_by_K_english_difference_in_differences": k200_effect
+                    - k1_effect,
+                }
+            )
+
+    lr_cells: dict[str, Any] = {}
+    direction_counts = {"0.5": 0, "2.0": 0}
+    for experts in (1, 32):
+        for k in (1, 200):
+            cell = f"B/E{experts}/K{k}"
+            baseline = by_identity[("B", experts, k, PRIMARY_TRAINING_SEED, 1.0)]
+            seed_range = float(seed_cells[cell]["primary_validation"]["range"])
+            candidates: dict[str, Any] = {}
+            for multiplier in (0.5, 2.0):
+                neighbor = by_identity[
+                    ("B", experts, k, PRIMARY_TRAINING_SEED, multiplier)
+                ]
+                improvement = float(baseline[PRIMARY_METRIC]) - float(
+                    neighbor[PRIMARY_METRIC]
+                )
+                clear = improvement > seed_range
+                direction_counts[str(multiplier)] += int(clear)
+                candidates[str(multiplier)] = {
+                    "primary_validation_loss": float(neighbor[PRIMARY_METRIC]),
+                    "improvement_over_1x": improvement,
+                    "clear_beyond_seed_range": clear,
+                }
+            lr_cells[cell] = {
+                "baseline_1x_primary_validation_loss": float(
+                    baseline[PRIMARY_METRIC]
+                ),
+                "three_seed_1x_range": seed_range,
+                "neighbors": candidates,
+            }
+    blocked_directions = [
+        multiplier
+        for multiplier, count in direction_counts.items()
+        if count >= systematic_block_count
+    ]
+    return {
+        "seed_uncertainty": {
+            "interpretation": (
+                "descriptive A/B reference only; not a formal confidence interval or "
+                "a C/D seed-variance estimate"
+            ),
+            "cells": seed_cells,
+            "paired_expert_effects": expert_effects,
+            "paired_language_effects_on_english": language_effects,
+            "expert_by_K_interactions_on_english": interactions,
+        },
+        "learning_rate_transfer": {
+            "comparison": "seed-1234 neighbors against seed-1234 1x",
+            "clear_improvement_threshold": "strictly larger than the cell's three-seed 1x range",
+            "systematic_block_count": systematic_block_count,
+            "clear_cell_counts_by_multiplier": direction_counts,
+            "blocked_directions": blocked_directions,
+            "cells": lr_cells,
+            "automatic_learning_rate_mutation": False,
+        },
+        "production_decision": "block" if blocked_directions else "ready",
+    }
+
+
+def _run_lr_diagnostic_gate(
+    manifest: Mapping[str, Any],
+    job: Mapping[str, Any],
+    paths: Paths,
+    runtime: Mapping[str, Any],
+) -> None:
+    from multilingual_megatron.pipeline.stages.training.checkpoint_state import (
+        inspect_full_state_checkpoint,
+    )
+
+    errors: list[str] = []
+    rows: list[dict[str, Any]] = []
+    evidence: dict[str, Any] = {}
+    for eval_job_id in job["arguments"]["evaluation_jobs"]:
+        source = _job(manifest, str(eval_job_id))
+        args = source.get("arguments", {})
+        training_job_id = str(args.get("training_job_id", ""))
+        training_job = _job(manifest, training_job_id)
+        training_args = training_job.get("arguments", {})
+        eval_path = paths.jobs / str(eval_job_id) / "evaluation_manifest.json"
+        result_path = paths.jobs / training_job_id / "result.json"
+        try:
+            evidence[str(eval_job_id)] = _verified_receipt_evidence(
+                manifest, str(eval_job_id)
+            )
+            evidence[training_job_id] = _verified_receipt_evidence(
+                manifest, training_job_id
+            )
+            artifacts = _validate_full_evaluation_artifacts(eval_path)
+            primary = _metric_from_eval(eval_path)
+            english = _cohort_metric_from_eval(eval_path, "english")
+            result = _load_object(result_path)
+            if (
+                result.get("status") != "complete"
+                or result.get("arguments") != training_args
+                or training_args.get("purpose") != "lr_diagnostic"
+                or int(training_args.get("D", 0))
+                != int(job["arguments"]["horizon_tokens"])
+                or result.get("training_health", {}).get("status") != "ok"
+            ):
+                raise WorkflowError("training result does not match the diagnostic contract")
+            if not math.isclose(
+                float(result.get("peak_lr", math.nan)),
+                _peak_lr_for_job(manifest, training_args),
+                rel_tol=0.0,
+                abs_tol=0.0,
+            ):
+                raise WorkflowError("training result peak LR lineage is invalid")
+            segment_plan = Path(str(result.get("segment_plan", "")))
+            if (
+                not segment_plan.is_file()
+                or result.get("segment_plan_sha256") != _file_sha256(segment_plan)
+            ):
+                raise WorkflowError("training segment-plan identity is invalid")
+            nominal_horizon = int(job["arguments"]["horizon_tokens"])
+            expected_endpoint = _expected_wsd_branch_endpoint(
+                runtime,
+                ladder=str(training_args["ladder"]),
+                experts=int(training_args["experts"]),
+                nominal_horizon_tokens=nominal_horizon,
+            )
+            if training_args.get("expected_endpoint") != expected_endpoint:
+                raise WorkflowError("training expected-endpoint contract drifted")
+            if (
+                int(result.get("actual_end_tokens", 0))
+                != expected_endpoint["actual_end_tokens"]
+                or int(result.get("expected_consumed_samples", 0))
+                != expected_endpoint["expected_consumed_samples"]
+                or int(result.get("final_checkpoint_step", 0))
+                != expected_endpoint["expected_end_step"]
+            ):
+                raise WorkflowError(
+                    "training result differs from its exact batch-aligned endpoint"
+                )
+            plan_payload = _load_object(segment_plan)
+            branches = [
+                row
+                for row in plan_payload.get("branches", [])
+                if int(row.get("target_tokens", 0)) == nominal_horizon
+            ]
+            if (
+                int(plan_payload.get("dataset_horizon_tokens", 0))
+                != nominal_horizon
+                or len(branches) != 1
+                or int(branches[0].get("actual_end_tokens", 0))
+                != expected_endpoint["actual_end_tokens"]
+                or int(branches[0].get("expected_consumed_samples", 0))
+                != expected_endpoint["expected_consumed_samples"]
+                or int(branches[0].get("expected_end_step", 0))
+                != expected_endpoint["expected_end_step"]
+            ):
+                raise WorkflowError("segment plan differs from the nominal-2B contract")
+            reparsed_health = _training_health_for_segment_plan(
+                segment_plan, require_moe=int(training_args["experts"]) > 1
+            )
+            checkpoint = inspect_full_state_checkpoint(
+                checkpoint_root=Path(str(result["final_checkpoint_root"])),
+                expected_step=int(result["final_checkpoint_step"]),
+                expected_consumed_samples=int(result["expected_consumed_samples"]),
+            )
+            if not checkpoint.valid_full_state:
+                raise WorkflowError(
+                    f"diagnostic final checkpoint is invalid: {checkpoint.errors}"
+                )
+            for key in (
+                "trajectory_id",
+                "diagnostic_roles",
+                "ladder",
+                "experts",
+                "K",
+                "D",
+                "model_seed",
+                "dataset_random_seed",
+                "expected_endpoint",
+                "base_peak_lr",
+                "lr_multiplier",
+                "peak_lr",
+            ):
+                if args.get(key) != training_args.get(key):
+                    raise WorkflowError(f"evaluation/training {key} lineage differs")
+            row = {
+                "evaluation_job_id": str(eval_job_id),
+                "training_job_id": training_job_id,
+                "trajectory_id": str(args["trajectory_id"]),
+                "diagnostic_roles": list(args["diagnostic_roles"]),
+                "ladder": str(args["ladder"]),
+                "experts": int(args["experts"]),
+                "K": int(args["K"]),
+                "D": int(args["D"]),
+                "model_seed": int(args["model_seed"]),
+                "dataset_random_seed": int(args["dataset_random_seed"]),
+                "base_peak_lr": float(args["base_peak_lr"]),
+                "lr_multiplier": float(args["lr_multiplier"]),
+                "peak_lr": float(args["peak_lr"]),
+                "nominal_horizon_tokens": nominal_horizon,
+                "actual_end_tokens": expected_endpoint["actual_end_tokens"],
+                "token_overshoot": expected_endpoint["actual_end_tokens"] - nominal_horizon,
+                PRIMARY_METRIC: primary,
+                "english_common_cohort_loss": english,
+                "evaluation_artifacts": artifacts,
+                "training_health_sha256": _payload_sha256(reparsed_health),
+                "checkpoint_state": checkpoint.to_dict(),
+            }
+            rows.append(row)
+        except (KeyError, TypeError, ValueError, WorkflowError) as exc:
+            errors.append(f"{eval_job_id}: {exc}")
+
+    analysis: dict[str, Any] = {}
+    if not errors:
+        try:
+            analysis = _analyze_lr_diagnostic_rows(
+                rows,
+                systematic_block_count=int(
+                    job["arguments"]["systematic_block_count"]
+                ),
+            )
+        except (KeyError, TypeError, ValueError, WorkflowError) as exc:
+            errors.append(f"diagnostic analysis: {exc}")
+    blocked = analysis.get("production_decision") == "block"
+    report = {
+        "schema_version": 1,
+        "status": "failed" if errors else ("blocked" if blocked else "ready"),
+        "errors": errors,
+        "expected_trajectories": 32,
+        "observed_trajectories": len(rows),
+        "token_endpoint_contract": {
+            "interpretation": (
+                "nominal 2B-token horizon with exact deterministic whole-batch "
+                "endpoint; no nominal undershoot"
+            ),
+            "nominal_horizon_tokens": int(job["arguments"]["horizon_tokens"]),
+            "observed_actual_end_tokens": sorted(
+                {int(row["actual_end_tokens"]) for row in rows}
+            ),
+            "observed_token_overshoots": sorted(
+                {int(row["token_overshoot"]) for row in rows}
+            ),
+        },
+        "rows": rows,
+        "analysis": analysis,
+        "verified_dependency_evidence": evidence,
+        "automatic_learning_rate_mutation": False,
+    }
+    report["gate_sha256"] = _payload_sha256(report)
+    _atomic_json(paths.control / "lr_diagnostic_gate.json", report)
+    if errors:
+        raise WorkflowError("LR diagnostic gate failed: " + "; ".join(errors))
+    if blocked:
+        directions = analysis["learning_rate_transfer"]["blocked_directions"]
+        raise WorkflowError(
+            f"LR transfer gate blocked production for supervisor review: {directions}"
         )
 
 

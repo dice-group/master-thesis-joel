@@ -18,7 +18,10 @@ from multilingual_megatron.pipeline.stages.sampling.tools.multilingual_moe_scali
 from multilingual_megatron.repo import find_repo_root
 
 
-DEFAULT_SPEC = Path("configs/scaling_law/multilingual_moe_ab_v2/study_spec.json")
+DEFAULT_SPEC = Path(
+    "configs/scaling_law/multilingual_moe_ab_v2/"
+    "study_spec_jointmoe_paper_lr_v1.json"
+)
 EXPECTED_K = (1, 12, 50, 200)
 LANGUAGE_ID_RE = re.compile(r"^[a-z]{3}_[A-Za-z]{4}$")
 
@@ -133,26 +136,88 @@ def _validate_frozen_scientific_contract(spec: dict[str, Any]) -> None:
         "optimizer_policy.minimum_learning_rate": 0.0,
         "training_policy.model_seed": 1234,
         "training_policy.dataset_shuffle_seed": 1234,
-        "training_policy.peak_learning_rate": 0.0002,
-        "training_policy.learning_rate_rule": "fixed peak learning rate 2e-4 across every N, E, and K cell; no learning-rate calibration or selection",
-        "training_policy.learning_rate_limitation": "the common literature-backed rate is controlled across cells but is not claimed to be optimal for every model size or expert count",
         "training_policy.warmup_tokens": 130_000_000,
         "training_policy.schedule": "warmup, stable, then linear decay to zero over the final 20% of D_max",
         "training_policy.deprecated_checkpoint_cooldown_rule": "forbidden: min(5% of D, 256M tokens)",
         "training_policy.checkpoint_horizons_tokens.A": [500_000_000, 1_000_000_000, 2_000_000_000, 4_000_000_000, 8_000_000_000],
         "training_policy.checkpoint_horizons_tokens.B": [500_000_000, 1_000_000_000, 2_000_000_000, 4_000_000_000, 8_000_000_000, 16_000_000_000],
-        "training_policy.fixed_learning_rate_verification": {
-            "cells": ["A/E1/K1", "A/E1/K200", "B/E32/K1", "B/E32/K200"],
-            "total_tokens": 167_772_160,
-            "global_batch_sequences": 32,
-            "total_steps": 2_560,
-            "warmup_actual_tokens": 130_023_424,
-            "warmup_steps": 1_984,
-            "schedule": "linear warmup to the fixed 2e-4 peak learning rate, then constant peak learning rate",
-            "selection_or_mutation_allowed": False,
-            "fit_observation": False,
-        },
     }
+    schema_version = spec.get("schema_version")
+    if schema_version == 3:
+        exact.update(
+            {
+                "training_policy.replication_training_seeds": [1234, 5678, 91011],
+                "training_policy.replication_seed_scope": "each replication seed controls both model RNG and dataset ordering; corpus construction remains fixed at seed 42",
+                "training_policy.learning_rate_prescription": {
+                    "source": "JointMoE paper arXiv:2502.05172, printed rounded-coefficient law",
+                    "formula": "exp(8.39 - 0.81 * ln(N_act_nonembed) - 0.25 * ln(E))",
+                    "intercept": 8.39,
+                    "active_parameter_coefficient": -0.81,
+                    "expert_coefficient": -0.25,
+                    "parameter_count_basis": "paper-style active non-embedding parameter count N_act_nonembed",
+                    "constant_across_K": True,
+                    "released_code_full_precision_coefficients_used": False,
+                    "per_cell_selection_allowed": False,
+                },
+                "training_policy.prescribed_learning_rate_verification": {
+                    "cells": ["A/E1/K1", "A/E1/K200", "B/E32/K1", "B/E32/K200"],
+                    "total_tokens": 167_772_160,
+                    "global_batch_sequences": 32,
+                    "total_steps": 2_560,
+                    "warmup_actual_tokens": 130_023_424,
+                    "warmup_steps": 1_984,
+                    "schedule": "linear warmup to each cell's prescribed peak learning rate, then constant peak learning rate",
+                    "selection_or_mutation_allowed": False,
+                    "fit_observation": False,
+                },
+                "training_policy.learning_rate_transfer_diagnostic": {
+                    "horizon_tokens": 2_000_000_000,
+                    "cells": ["B/E1/K1", "B/E1/K200", "B/E32/K1", "B/E32/K200"],
+                    "multipliers": [0.5, 1.0, 2.0],
+                    "comparison_seed": 1234,
+                    "clear_improvement_threshold": "larger than the same cell's three-seed 1x primary-validation loss range",
+                    "block_rule": "block if the same neighboring multiplier clearly improves at least three of four cells",
+                    "automatic_learning_rate_mutation": False,
+                },
+                "training_policy.seed_replication_panel": {
+                    "horizon_tokens": 2_000_000_000,
+                    "cells": [
+                        "A/E1/K1",
+                        "A/E1/K200",
+                        "A/E32/K1",
+                        "A/E32/K200",
+                        "B/E1/K1",
+                        "B/E1/K200",
+                        "B/E32/K1",
+                        "B/E32/K200",
+                    ],
+                    "training_seeds": [1234, 5678, 91011],
+                    "learning_rate_multiplier": 1.0,
+                    "inference_scope": "descriptive A/B uncertainty reference; not a formal confidence interval or a C/D seed-variance estimate",
+                },
+            }
+        )
+    elif schema_version == 2:
+        exact.update(
+            {
+                "training_policy.peak_learning_rate": 0.0002,
+                "training_policy.learning_rate_rule": "fixed peak learning rate 2e-4 across every N, E, and K cell; no learning-rate calibration or selection",
+                "training_policy.learning_rate_limitation": "the common literature-backed rate is controlled across cells but is not claimed to be optimal for every model size or expert count",
+                "training_policy.fixed_learning_rate_verification": {
+                    "cells": ["A/E1/K1", "A/E1/K200", "B/E32/K1", "B/E32/K200"],
+                    "total_tokens": 167_772_160,
+                    "global_batch_sequences": 32,
+                    "total_steps": 2_560,
+                    "warmup_actual_tokens": 130_023_424,
+                    "warmup_steps": 1_984,
+                    "schedule": "linear warmup to the fixed 2e-4 peak learning rate, then constant peak learning rate",
+                    "selection_or_mutation_allowed": False,
+                    "fit_observation": False,
+                },
+            }
+        )
+    else:
+        raise SpecValidationError("Unexpected A/B-v2 schema version")
     drift = [
         f"{path}: expected {expected!r}, observed {_nested_value(spec, path)!r}"
         for path, expected in exact.items()
@@ -161,8 +226,21 @@ def _validate_frozen_scientific_contract(spec: dict[str, Any]) -> None:
     if drift:
         raise SpecValidationError("Frozen A/B-v2 scientific contract drift:\n" + "\n".join(drift))
 
-    if "learning_rate_calibration" in _nested_value(spec, "training_policy"):
-        raise SpecValidationError("Learning-rate calibration is forbidden by the fixed-LR contract")
+    training_policy = _nested_value(spec, "training_policy")
+    if "learning_rate_calibration" in training_policy:
+        raise SpecValidationError("Learning-rate calibration is forbidden")
+    if schema_version == 3:
+        legacy_lr_fields = {
+            "peak_learning_rate",
+            "learning_rate_rule",
+            "learning_rate_limitation",
+            "fixed_learning_rate_verification",
+        }
+        observed_legacy = sorted(legacy_lr_fields.intersection(training_policy))
+        if observed_legacy:
+            raise SpecValidationError(
+                f"Obsolete fixed learning-rate fields remain: {observed_legacy}"
+            )
 
     expected_ladders = [
         {
@@ -224,6 +302,53 @@ def _sha256_file(path: Path) -> str:
         for block in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def _merge_resolved_json(
+    base: dict[str, Any], overlay: dict[str, Any], *, source: Path
+) -> dict[str, Any]:
+    merged = dict(base)
+    for key, value in overlay.items():
+        if isinstance(value, dict) and set(value) == {"__delete__"}:
+            if value["__delete__"] is not True:
+                raise SpecValidationError(f"Invalid __delete__ directive in {source}")
+            merged.pop(key, None)
+        elif isinstance(value, dict) and set(value) == {"__replace__"}:
+            merged[key] = value["__replace__"]
+        elif isinstance(merged.get(key), dict) and isinstance(value, dict):
+            merged[key] = _merge_resolved_json(merged[key], value, source=source)
+        else:
+            merged[key] = value
+    return merged
+
+
+def _load_resolved_json(path: Path, *, seen: tuple[Path, ...] = ()) -> dict[str, Any]:
+    path = path.resolve()
+    if path in seen:
+        raise SpecValidationError(f"JSON inheritance cycle at {path}")
+    payload = _load_json(path)
+    inherited = payload.pop("inherits", None)
+    if inherited is None:
+        return payload
+    expected_parent_sha256: str | None = None
+    if isinstance(inherited, dict):
+        expected_parent_sha256 = inherited.get("spec_sha256")
+        inherited = inherited.get("spec_path")
+    if not isinstance(inherited, str) or not inherited.strip():
+        raise SpecValidationError(f"Invalid JSON inheritance path in {path}")
+    parent_path = Path(inherited)
+    if not parent_path.is_absolute():
+        parent_path = path.parent / parent_path
+    parent_path = parent_path.resolve()
+    if expected_parent_sha256 is not None and (
+        not isinstance(expected_parent_sha256, str)
+        or _sha256_file(parent_path) != expected_parent_sha256
+    ):
+        raise SpecValidationError(
+            f"JSON inheritance checksum mismatch: {parent_path}"
+        )
+    parent = _load_resolved_json(parent_path, seen=(*seen, path))
+    return _merge_resolved_json(parent, payload, source=path)
 
 
 def language_set_sha256(languages: Iterable[str]) -> str:
@@ -344,8 +469,11 @@ def validate_ab_v2_spec(
     resolved_spec_path = spec_path or root / DEFAULT_SPEC
     if not resolved_spec_path.is_absolute():
         resolved_spec_path = root / resolved_spec_path
-    spec = _load_json(resolved_spec_path)
-    if spec.get("schema_version") != 2 or spec.get("study_id") != "multilingual_moe_ab_v2":
+    spec = _load_resolved_json(resolved_spec_path)
+    if (
+        spec.get("schema_version") not in {2, 3}
+        or spec.get("study_id") != "multilingual_moe_ab_v2"
+    ):
         raise SpecValidationError("Unexpected A/B-v2 schema_version or study_id")
     _validate_frozen_scientific_contract(spec)
 

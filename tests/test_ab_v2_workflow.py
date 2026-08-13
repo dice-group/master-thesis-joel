@@ -18,27 +18,32 @@ from multilingual_megatron.experiments.thesis.ab_v2_workflow import (
     _branch_parent_for_horizon,
     _direct_command,
     _execute_sentinel_profile,
-    _fixed_peak_learning_rate,
+    _analyze_lr_diagnostic_rows,
+    _expected_wsd_branch_endpoint,
     _job_env,
     _guard_sealed_corpus_retry,
+    _load_object,
     _measured_sentinel_projection,
     _metric_from_eval,
+    _learning_rate_prescription,
     _peak_lr_for_job,
     _parse_sacct_output,
     _parse_sentinel_health,
     _payload_sha256,
+    _prescribed_peak_learning_rate,
     _query_states,
     _profile_payload,
     _quarantine_retry_owned_outputs,
     _recovery_authorization,
     _resolve_segment_plan_path,
     _run_checkpoint_prune,
-    _run_fixed_lr_schedule_gate,
+    _run_prescribed_lr_schedule_gate,
     _run_megatron_data_smoke,
     _run_presplit_tokenization,
     _run_sentinel_gate,
     _run_storage_preflight,
     _training_work_segments_for_job,
+    _training_contract_arguments,
     _verify_data_artifact_seal,
     _verified_receipt_evidence,
     _validate_recovery_job_authorization,
@@ -61,12 +66,13 @@ from multilingual_megatron.pipeline.stages.final_loss.per_language_checkpoint_ev
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-FROZEN_DATA_ENV = json.loads((REPO_ROOT / DEFAULT_RUNTIME).read_text(encoding="utf-8"))[
-    "data"
-]["runtime_env"]
-FROZEN_BRIDGE_PYTHON = json.loads(
-    (REPO_ROOT / DEFAULT_RUNTIME).read_text(encoding="utf-8")
-)["bridge_python_executable"]
+FROZEN_RUNTIME = _load_object(REPO_ROOT / DEFAULT_RUNTIME)
+FROZEN_SPEC = _load_object(REPO_ROOT / DEFAULT_SPEC)
+FROZEN_DATA_ENV = FROZEN_RUNTIME["data"]["runtime_env"]
+FROZEN_BRIDGE_PYTHON = FROZEN_RUNTIME["bridge_python_executable"]
+FROZEN_LR_PRESCRIPTION = _learning_rate_prescription(
+    FROZEN_SPEC
+)
 
 
 def _sha(path: Path) -> str:
@@ -74,7 +80,7 @@ def _sha(path: Path) -> str:
 
 
 def _write_fresh_runtime(root: Path) -> Path:
-    runtime = json.loads((REPO_ROOT / DEFAULT_RUNTIME).read_text(encoding="utf-8"))
+    runtime = _load_object(REPO_ROOT / DEFAULT_RUNTIME)
     runtime["data"]["mode"] = "fresh"
     runtime["data"].pop("adoption_predecessor_root", None)
     path = root / "fresh_runtime.json"
@@ -547,23 +553,127 @@ class AbV2WorkflowTest(unittest.TestCase):
                 "terminal_reader_smoke_failure_after_reused_sealed_corpus_gate",
             )
 
-    def test_fixed_peak_lr_is_spec_bound_and_job_explicit(self) -> None:
-        spec = json.loads((REPO_ROOT / DEFAULT_SPEC).read_text(encoding="utf-8"))
-        self.assertEqual(_fixed_peak_learning_rate(spec), 2e-4)
+    def test_jointmoe_paper_lr_is_spec_bound_and_job_explicit(self) -> None:
+        spec = _load_object(REPO_ROOT / DEFAULT_SPEC)
+        prescription = _learning_rate_prescription(spec)
+        self.assertEqual(
+            _prescribed_peak_learning_rate(
+                prescription, ladder="A", experts=1
+            ),
+            0.004177499066856098,
+        )
+        self.assertEqual(
+            _prescribed_peak_learning_rate(
+                prescription, ladder="B", experts=32
+            ),
+            0.0006557331015048314,
+        )
         drifted = json.loads(json.dumps(spec))
-        drifted["training_policy"]["peak_learning_rate"] = 3e-4
-        with self.assertRaisesRegex(Exception, "fixed at 2e-4"):
-            _fixed_peak_learning_rate(drifted)
+        drifted["training_policy"]["learning_rate_prescription"]["intercept"] = 8.4
+        with self.assertRaisesRegex(Exception, "prescription drifted"):
+            _learning_rate_prescription(drifted)
 
-        manifest = {"fixed_peak_learning_rate": 2e-4}
-        self.assertEqual(_peak_lr_for_job(manifest, {"peak_lr": 2e-4}), 2e-4)
-        with self.assertRaisesRegex(Exception, "differs from the manifest-fixed"):
-            _peak_lr_for_job(manifest, {"peak_lr": 3e-4})
+        arguments = _training_contract_arguments(
+            prescription, ladder="A", experts=4, training_seed=1234
+        )
+        arguments.update({"ladder": "A", "experts": 4})
+        manifest = {"learning_rate_prescription": prescription}
+        self.assertEqual(_peak_lr_for_job(manifest, arguments), arguments["peak_lr"])
+        invalid = dict(arguments, peak_lr=3e-4)
+        with self.assertRaisesRegex(Exception, "manifest prescription"):
+            _peak_lr_for_job(manifest, invalid)
         with self.assertRaisesRegex(Exception, "must declare"):
             _peak_lr_for_job(manifest, {})
 
+    def test_lr_diagnostic_analysis_uses_three_seed_range_and_systematic_rule(
+        self,
+    ) -> None:
+        rows = []
+        seed_offsets = {1234: 0.0, 5678: 0.01, 91011: -0.01}
+        for ladder in ("A", "B"):
+            for experts in (1, 32):
+                for k in (1, 200):
+                    base = 1.0 + (ladder == "B") * 0.1 + experts / 1000 + k / 10000
+                    for seed, offset in seed_offsets.items():
+                        rows.append(
+                            {
+                                "ladder": ladder,
+                                "experts": experts,
+                                "K": k,
+                                "model_seed": seed,
+                                "lr_multiplier": 1.0,
+                                "equal_language_atlas_tao_adjusted_loss": base
+                                + offset,
+                                "english_common_cohort_loss": base + offset / 2,
+                            }
+                        )
+        for experts in (1, 32):
+            for k in (1, 200):
+                baseline = next(
+                    row
+                    for row in rows
+                    if (
+                        row["ladder"],
+                        row["experts"],
+                        row["K"],
+                        row["model_seed"],
+                        row["lr_multiplier"],
+                    )
+                    == ("B", experts, k, 1234, 1.0)
+                )
+                for multiplier in (0.5, 2.0):
+                    rows.append(
+                        {
+                            **baseline,
+                            "lr_multiplier": multiplier,
+                            "equal_language_atlas_tao_adjusted_loss": baseline[
+                                "equal_language_atlas_tao_adjusted_loss"
+                            ]
+                            - 0.01,
+                        }
+                    )
+
+        passing = _analyze_lr_diagnostic_rows(rows, systematic_block_count=3)
+        self.assertEqual(passing["production_decision"], "ready")
+        self.assertAlmostEqual(
+            passing["seed_uncertainty"]["cells"]["A/E1/K1"][
+                "primary_validation"
+            ]["range"],
+            0.02,
+        )
+
+        blocked_rows = [dict(row) for row in rows]
+        neighbor_rows = [
+            row
+            for row in blocked_rows
+            if row["ladder"] == "B" and row["lr_multiplier"] == 0.5
+        ]
+        for row in neighbor_rows[:3]:
+            baseline = next(
+                candidate
+                for candidate in blocked_rows
+                if (
+                    candidate["ladder"],
+                    candidate["experts"],
+                    candidate["K"],
+                    candidate["model_seed"],
+                    candidate["lr_multiplier"],
+                )
+                == ("B", row["experts"], row["K"], 1234, 1.0)
+            )
+            row["equal_language_atlas_tao_adjusted_loss"] = (
+                baseline["equal_language_atlas_tao_adjusted_loss"] - 0.03
+            )
+        blocked = _analyze_lr_diagnostic_rows(
+            blocked_rows, systematic_block_count=3
+        )
+        self.assertEqual(blocked["production_decision"], "block")
+        self.assertEqual(
+            blocked["learning_rate_transfer"]["blocked_directions"], ["0.5"]
+        )
+
     def test_data_job_env_exposes_vendored_megatron_lm(self) -> None:
-        runtime = json.loads((REPO_ROOT / DEFAULT_RUNTIME).read_text(encoding="utf-8"))
+        runtime = _load_object(REPO_ROOT / DEFAULT_RUNTIME)
         env = _job_env(
             {"manifest_sha256": "test"}, {"resource": "cpu"}, runtime
         )
@@ -573,13 +683,11 @@ class AbV2WorkflowTest(unittest.TestCase):
         )
 
         with tempfile.TemporaryDirectory() as tmp:
-            runtime = json.loads(
-                (REPO_ROOT / DEFAULT_RUNTIME).read_text(encoding="utf-8")
-            )
+            runtime = _load_object(REPO_ROOT / DEFAULT_RUNTIME)
             runtime["training"]["optimizer"]["peak_learning_rate"] = 3e-4
             runtime_path = Path(tmp) / "runtime.json"
             runtime_path.write_text(json.dumps(runtime) + "\n", encoding="utf-8")
-            with self.assertRaisesRegex(Exception, "differs from the study-spec"):
+            with self.assertRaisesRegex(Exception, "must not override"):
                 build_manifest(
                     spec_path=REPO_ROOT / DEFAULT_SPEC,
                     runtime_path=runtime_path,
@@ -939,7 +1047,10 @@ class AbV2WorkflowTest(unittest.TestCase):
         self.assertEqual(
             manifest["role_counts"],
             {
-                "fixed_lr_schedule_probes": 4,
+                "prescribed_lr_schedule_probes": 4,
+                "lr_diagnostic_trajectories": 32,
+                "lr_diagnostic_seed_trajectories": 24,
+                "lr_diagnostic_neighbor_trajectories": 8,
                 "production_trunks": 32,
                 "production_branches": 176,
                 "production_evaluations": 176,
@@ -954,9 +1065,10 @@ class AbV2WorkflowTest(unittest.TestCase):
         )
         self.assertTrue(manifest["nested_slurm_forbidden"])
         self.assertEqual(manifest["gpu_hour_estimate"]["go_no_go"], "go")
-        self.assertLessEqual(
-            manifest["gpu_hour_estimate"]["worst_case_estimated_gpu_hours"],
-            manifest["gpu_hour_estimate"]["gpu_hour_limit"],
+        self.assertIsNone(manifest["gpu_hour_estimate"]["gpu_hour_limit"])
+        self.assertEqual(
+            manifest["gpu_hour_estimate"]["budget_policy"],
+            "informational_no_hard_cap",
         )
         by_id = {row["job_id"]: row for row in manifest["jobs"]}
         self.assertEqual(by_id["data_reuse_gate"]["dependencies"], ["storage_preflight"])
@@ -1005,9 +1117,8 @@ class AbV2WorkflowTest(unittest.TestCase):
                 },
             ],
         )
-        self.assertLessEqual(
-            estimate["worst_case_estimated_gpu_hours"], estimate["gpu_hour_limit"]
-        )
+        self.assertGreater(estimate["worst_case_estimated_gpu_hours"], 580)
+        self.assertLess(estimate["worst_case_estimated_gpu_hours"], 585)
         self.assertEqual(estimate["validation_exact_tokens_by_K"]["1"], 3_050_230_549)
         self.assertEqual(estimate["validation_tokens"]["production"], 320_186_939_820)
         self.assertNotIn("data_tokenize_plan", by_id)
@@ -1026,7 +1137,7 @@ class AbV2WorkflowTest(unittest.TestCase):
             manifest["fixed_input_sha256"],
         )
         self.assertNotIn("--exclusive", json.dumps(manifest))
-        self.assertEqual(len(manifest["jobs"]), 408)
+        self.assertEqual(len(manifest["jobs"]), 513)
         self.assertEqual(
             sum(row["action"] == "training_sentinel" for row in manifest["jobs"]), 8
         )
@@ -1040,7 +1151,7 @@ class AbV2WorkflowTest(unittest.TestCase):
         probes = [
             row
             for row in manifest["jobs"]
-            if row["action"] == "fixed_lr_schedule_probe"
+            if row["action"] == "prescribed_lr_schedule_probe"
         ]
         self.assertEqual(
             {
@@ -1054,7 +1165,14 @@ class AbV2WorkflowTest(unittest.TestCase):
             {("A", 1, 1), ("A", 1, 200), ("B", 32, 1), ("B", 32, 200)},
         )
         for row in probes:
-            self.assertEqual(row["arguments"]["peak_lr"], 2e-4)
+            expected_lr = _prescribed_peak_learning_rate(
+                manifest["learning_rate_prescription"],
+                ladder=row["arguments"]["ladder"],
+                experts=row["arguments"]["experts"],
+            )
+            self.assertEqual(row["arguments"]["base_peak_lr"], expected_lr)
+            self.assertEqual(row["arguments"]["peak_lr"], expected_lr)
+            self.assertEqual(row["arguments"]["lr_multiplier"], 1.0)
             self.assertEqual(row["arguments"]["tokens"], 167_772_160)
             self.assertEqual(row["arguments"]["warmup_tokens"], 130_023_424)
             self.assertEqual(row["arguments"]["warmup_steps"], 1_984)
@@ -1062,32 +1180,101 @@ class AbV2WorkflowTest(unittest.TestCase):
             self.assertFalse(row["arguments"]["fit_observation"])
             self.assertEqual(row["dependencies"], ["retention_prune_sentinels"])
         self.assertEqual(
-            by_id["fixed_lr_schedule_gate"]["dependencies"],
+            by_id["prescribed_lr_schedule_gate"]["dependencies"],
             sorted(row["job_id"] for row in probes),
         )
         self.assertEqual(
-            by_id["retention_prune_fixed_lr_schedule_probes"]["dependencies"],
-            ["fixed_lr_schedule_gate"],
+            by_id["retention_prune_prescribed_lr_schedule_probes"]["dependencies"],
+            ["prescribed_lr_schedule_gate"],
         )
         self.assertTrue(
             all(
-                row["dependencies"] == ["fixed_lr_schedule_gate"]
+                row["dependencies"]
+                == ["retention_prune_prescribed_lr_schedule_probes"]
                 for row in manifest["jobs"]
-                if row["job_id"].startswith("prod_trunk_")
+                if row["job_id"].startswith("lrdiag_trunk_")
             )
         )
+        diagnostic_jobs = [
+            row
+            for row in manifest["jobs"]
+            if row["job_id"].startswith(("lrdiag_trunk_", "lrdiag_branch_"))
+        ]
+        self.assertEqual(len(diagnostic_jobs), 64)
+        self.assertEqual(
+            {
+                tuple(sorted(row["arguments"]["expected_endpoint"].items()))
+                for row in diagnostic_jobs
+            },
+            {
+                tuple(
+                    sorted(
+                        {
+                            "nominal_horizon_tokens": 2_000_000_000,
+                            "actual_end_tokens": 2_000_158_720,
+                            "expected_consumed_samples": 976_640,
+                            "expected_end_step": 15_260,
+                        }.items()
+                    )
+                )
+            },
+        )
+        self.assertEqual(
+            _expected_wsd_branch_endpoint(
+                _load_object(REPO_ROOT / DEFAULT_RUNTIME),
+                ladder="B",
+                experts=32,
+                nominal_horizon_tokens=2_000_000_000,
+            )["actual_end_tokens"],
+            2_000_158_720,
+        )
+        previous_wave_gate = "retention_prune_lr_diagnostics"
+        wave_ids = []
+        for wave_index, (ladder, experts) in enumerate(
+            ((ladder, experts) for ladder in ("A", "B") for experts in (1, 4, 16, 32)),
+            start=1,
+        ):
+            wave_id = f"retention_prune_production_wave_{ladder.lower()}_e{experts}"
+            wave_ids.append(wave_id)
+            wave = by_id[wave_id]
+            self.assertEqual(
+                wave["arguments"]["production_wave"],
+                {"index": wave_index, "ladder": ladder, "experts": experts},
+            )
+            self.assertEqual(len(wave["arguments"]["retained_jobs"]), 4)
+            self.assertTrue(
+                all(
+                    by_id[f"prod_trunk_{ladder.lower()}_e{experts}_k{k:03d}"][
+                        "dependencies"
+                    ]
+                    == [previous_wave_gate]
+                    for k in (1, 12, 50, 200)
+                )
+            )
+            previous_wave_gate = wave_id
+        self.assertEqual(by_id["final_summary"]["dependencies"], [wave_ids[-1]])
+        self.assertNotIn("retention_prune_production_after_summary", by_id)
         training_actions = {
             "training_sentinel",
-            "fixed_lr_schedule_probe",
+            "prescribed_lr_schedule_probe",
             "production_train",
         }
         training_jobs = [
             row for row in manifest["jobs"] if row["action"] in training_actions
         ]
         self.assertTrue(training_jobs)
-        self.assertEqual(
-            {row["arguments"]["peak_lr"] for row in training_jobs}, {2e-4}
-        )
+        for row in training_jobs:
+            arguments = row["arguments"]
+            expected_base = _prescribed_peak_learning_rate(
+                manifest["learning_rate_prescription"],
+                ladder=arguments["ladder"],
+                experts=arguments["experts"],
+            )
+            self.assertEqual(arguments["base_peak_lr"], expected_base)
+            self.assertEqual(
+                arguments["peak_lr"], expected_base * arguments["lr_multiplier"]
+            )
+            self.assertEqual(arguments["model_seed"], arguments["dataset_random_seed"])
         self.assertFalse(
             any(
                 row["action"]
@@ -1097,11 +1284,16 @@ class AbV2WorkflowTest(unittest.TestCase):
                     "lr_heldout_gate",
                     "lr_stability_probe",
                     "lr_stability_gate",
+                    "fixed_lr_schedule_probe",
+                    "fixed_lr_schedule_gate",
                 }
                 for row in manifest["jobs"]
             )
         )
-        self.assertEqual(manifest["fixed_peak_learning_rate"], 2e-4)
+        self.assertNotIn("fixed_peak_learning_rate", manifest)
+        self.assertEqual(
+            manifest["learning_rate_prescription"]["intercept"], 8.39
+        )
         storage = manifest["storage_estimate"]
         for experts in (1, 4, 16, 32):
             self.assertEqual(
@@ -1116,14 +1308,32 @@ class AbV2WorkflowTest(unittest.TestCase):
                 ],
                 14,
             )
-        self.assertEqual(storage["fixed_lr_schedule_probe_checkpoint_count"], 4)
+        self.assertEqual(storage["prescribed_lr_schedule_probe_checkpoint_count"], 4)
+        self.assertEqual(storage["lr_diagnostic_training_job_count"], 64)
         self.assertGreater(storage["phase_checkpoint_peak_bytes"]["lr_verification"], 0)
-        self.assertLessEqual(
-            max(manifest["staged_submission"]["phase_submit_slots"].values()), 500
+        self.assertGreater(storage["phase_checkpoint_peak_bytes"]["lr_diagnostics"], 0)
+        self.assertEqual(
+            storage["production_storage_schedule"],
+            "sequential_ladder_expert_waves",
         )
         self.assertEqual(
-            by_id["retention_prune_production_after_summary"]["dependencies"],
-            ["final_summary"],
+            storage["phase_checkpoint_peak_bytes"]["production"],
+            max(
+                row["peak_bytes"]
+                for row in storage["production_wave_peak_bytes"].values()
+            ),
+        )
+        self.assertEqual(
+            storage["retained_largest_d_checkpoint_bytes"],
+            sum(
+                4 * storage["per_checkpoint_bytes"][f"{ladder}/E{experts}"]
+                for ladder in ("A", "B")
+                for experts in (1, 4, 16, 32)
+            ),
+        )
+        self.assertLess(storage["required_available_bytes_at_preflight"], 11 * 10**12)
+        self.assertLessEqual(
+            max(manifest["staged_submission"]["phase_submit_slots"].values()), 500
         )
         a32 = manifest["batch_ramp_micro_batch_and_gradient_accumulation"]["cells"][
             "A/E32"
@@ -1146,7 +1356,7 @@ class AbV2WorkflowTest(unittest.TestCase):
                 runtime_path=fresh_runtime,
                 output_root=Path(tmp) / "fresh_ab_v2",
             )
-            self.assertEqual(validate_manifest(manifest)["jobs"], 427)
+            self.assertEqual(validate_manifest(manifest)["jobs"], 532)
 
         self.assertTrue(manifest["fresh_data_only"])
         self.assertEqual(manifest["data_materialization"]["mode"], "fresh")
@@ -1290,9 +1500,7 @@ class AbV2WorkflowTest(unittest.TestCase):
     def test_manifest_rejects_runtime_validation_fraction_drift_before_planning(
         self,
     ) -> None:
-        frozen_runtime = json.loads(
-            (REPO_ROOT / DEFAULT_RUNTIME).read_text(encoding="utf-8")
-        )
+        frozen_runtime = _load_object(REPO_ROOT / DEFAULT_RUNTIME)
         for field, observed, expected_message in (
             (
                 "validation_candidate_fraction",
@@ -1323,9 +1531,7 @@ class AbV2WorkflowTest(unittest.TestCase):
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            spec = json.loads(
-                (REPO_ROOT / DEFAULT_SPEC).read_text(encoding="utf-8")
-            )
+            spec = _load_object(REPO_ROOT / DEFAULT_SPEC)
             spec["validation_policy"][
                 "pre_tokenizer_candidate_reserve_fraction"
             ] = 0.19
@@ -1343,7 +1549,7 @@ class AbV2WorkflowTest(unittest.TestCase):
                 )
 
     def test_tokenizer_training_has_dedicated_largemem_resource(self) -> None:
-        runtime = json.loads((REPO_ROOT / DEFAULT_RUNTIME).read_text(encoding="utf-8"))
+        runtime = _load_object(REPO_ROOT / DEFAULT_RUNTIME)
         tokenizer_resource = runtime["resources"]["cpu_tokenizer"]
         self.assertEqual(
             tokenizer_resource,
@@ -1390,7 +1596,7 @@ class AbV2WorkflowTest(unittest.TestCase):
                 / "data_tokenizer_train.sbatch.sh"
             ).read_text(encoding="utf-8")
 
-            self.assertEqual(validate_manifest(manifest)["jobs"], 427)
+            self.assertEqual(validate_manifest(manifest)["jobs"], 532)
         self.assertEqual(
             [
                 row["job_id"]
@@ -1432,7 +1638,7 @@ class AbV2WorkflowTest(unittest.TestCase):
             ).read_text(encoding="utf-8")
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 
-        self.assertEqual(validate_manifest(manifest)["jobs"], 408)
+        self.assertEqual(validate_manifest(manifest)["jobs"], 513)
         self.assertIn("#SBATCH --partition=gpu_h100", script)
         self.assertIn("#SBATCH --gres=gpu:h100:1", script)
         self.assertIn("#SBATCH --cpus-per-task=32", script)
@@ -1478,9 +1684,7 @@ class AbV2WorkflowTest(unittest.TestCase):
     ) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             paths = Paths(Path(tmp))
-            runtime = json.loads(
-                (REPO_ROOT / DEFAULT_RUNTIME).read_text(encoding="utf-8")
-            )
+            runtime = _load_object(REPO_ROOT / DEFAULT_RUNTIME)
             commands: list[list[str]] = []
             with patch(
                 "multilingual_megatron.experiments.thesis.ab_v2_workflow._run",
@@ -1505,7 +1709,7 @@ class AbV2WorkflowTest(unittest.TestCase):
         self.assertIn(str(paths.tokenized), commands[2])
         self.assertNotIn(str(paths.tokenized / "plan"), commands[0])
 
-    def test_fixed_lr_schedule_profile_uses_exact_warmup_and_frozen_tier(self) -> None:
+    def test_prescribed_lr_schedule_profile_uses_exact_warmup_and_frozen_tier(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             paths = Paths(Path(tmp))
             tier = paths.tokenized / "tiers" / "K1" / "megatron_data_manifest.json"
@@ -1514,9 +1718,7 @@ class AbV2WorkflowTest(unittest.TestCase):
             tokenizer = paths.tokenizer / "tokenizer.model"
             tokenizer.parent.mkdir(parents=True)
             tokenizer.write_bytes(b"tokenizer")
-            runtime = json.loads(
-                (REPO_ROOT / DEFAULT_RUNTIME).read_text(encoding="utf-8")
-            )
+            runtime = _load_object(REPO_ROOT / DEFAULT_RUNTIME)
             config, _run_id = _profile_payload(
                 base={},
                 runtime=runtime,
@@ -1526,9 +1728,11 @@ class AbV2WorkflowTest(unittest.TestCase):
                 experts=1,
                 k=1,
                 horizons=[167_772_160],
-                role="fixed_lr_schedule_verification",
+                role="prescribed_lr_schedule_verification",
                 d_tokens=167_772_160,
-                peak_lr=2e-4,
+                peak_lr=_prescribed_peak_learning_rate(
+                    FROZEN_LR_PRESCRIPTION, ladder="A", experts=1
+                ),
                 parent_checkpoint_root=None,
                 sentinel=True,
                 sentinel_global_batch_size=32,
@@ -1547,7 +1751,7 @@ class AbV2WorkflowTest(unittest.TestCase):
         self.assertEqual(training["runs"][0]["data_manifest"], str(tier))
         self.assertEqual(training["runs"][0]["data_manifest_sha256"], tier_hash)
 
-    def test_fixed_lr_schedule_gate_fails_closed_on_missing_lineage(self) -> None:
+    def test_prescribed_lr_schedule_gate_fails_closed_on_missing_lineage(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             manifest = build_manifest(
@@ -1558,7 +1762,7 @@ class AbV2WorkflowTest(unittest.TestCase):
             gate_job = next(
                 row
                 for row in manifest["jobs"]
-                if row["job_id"] == "fixed_lr_schedule_gate"
+                if row["job_id"] == "prescribed_lr_schedule_gate"
             )
             for job_id in gate_job["arguments"]["probe_jobs"]:
                 result = root / "jobs" / job_id / "result.json"
@@ -1568,9 +1772,9 @@ class AbV2WorkflowTest(unittest.TestCase):
                     encoding="utf-8",
                 )
             with self.assertRaisesRegex(Exception, "schedule gate failed"):
-                _run_fixed_lr_schedule_gate(manifest, gate_job, Paths(root))
+                _run_prescribed_lr_schedule_gate(manifest, gate_job, Paths(root))
             report = json.loads(
-                (root / "control" / "fixed_lr_schedule_gate.json").read_text(
+                (root / "control" / "prescribed_lr_schedule_gate.json").read_text(
                     encoding="utf-8"
                 )
             )
@@ -1783,9 +1987,7 @@ class AbV2WorkflowTest(unittest.TestCase):
     ) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             paths = Paths(Path(tmp))
-            runtime = json.loads(
-                (REPO_ROOT / DEFAULT_RUNTIME).read_text(encoding="utf-8")
-            )
+            runtime = _load_object(REPO_ROOT / DEFAULT_RUNTIME)
             preflight = _direct_command(
                 {"action": "tokenizer_bootstrap_metadata_preflight"}, paths, runtime
             )
@@ -1803,9 +2005,7 @@ class AbV2WorkflowTest(unittest.TestCase):
     def test_validation_candidate_and_final_target_fractions_are_separate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             paths = Paths(Path(tmp))
-            runtime = json.loads(
-                (REPO_ROOT / DEFAULT_RUNTIME).read_text(encoding="utf-8")
-            )
+            runtime = _load_object(REPO_ROOT / DEFAULT_RUNTIME)
             bootstrap = _direct_command(
                 {"action": "bootstrap_metadata_preflight"}, paths, runtime
             )
@@ -1836,9 +2036,7 @@ class AbV2WorkflowTest(unittest.TestCase):
             tier = paths.tokenized / "tiers" / "K200"
             tier.mkdir(parents=True)
             (tier / "megatron_data_manifest.json").write_text("{}\n", encoding="utf-8")
-            runtime = json.loads(
-                (REPO_ROOT / DEFAULT_RUNTIME).read_text(encoding="utf-8")
-            )
+            runtime = _load_object(REPO_ROOT / DEFAULT_RUNTIME)
             payload, _ = _profile_payload(
                 base={"training": {}, "tokenization": {}},
                 runtime=runtime,
@@ -1850,8 +2048,12 @@ class AbV2WorkflowTest(unittest.TestCase):
                 horizons=[500_000_000, 16_000_000_000],
                 role="trunk",
                 d_tokens=16_000_000_000,
-                peak_lr=2e-4,
+                peak_lr=_prescribed_peak_learning_rate(
+                    FROZEN_LR_PRESCRIPTION, ladder="B", experts=32
+                ),
                 parent_checkpoint_root=None,
+                model_seed=5678,
+                dataset_random_seed=5678,
             )
             dense_payload, _ = _profile_payload(
                 base={"training": {}, "tokenization": {}},
@@ -1864,7 +2066,9 @@ class AbV2WorkflowTest(unittest.TestCase):
                 horizons=[500_000_000, 8_000_000_000],
                 role="trunk",
                 d_tokens=8_000_000_000,
-                peak_lr=2e-4,
+                peak_lr=_prescribed_peak_learning_rate(
+                    FROZEN_LR_PRESCRIPTION, ladder="A", experts=1
+                ),
                 parent_checkpoint_root=None,
             )
 
@@ -1878,12 +2082,13 @@ class AbV2WorkflowTest(unittest.TestCase):
         self.assertIn("dataset.split=100,0,0", overrides)
         self.assertNotIn("dataset.split='100,0,0'", overrides)
         self.assertIn("validation.eval_iters=0", overrides)
-        self.assertIn("optimizer.lr=0.00020000000000000001", overrides)
+        self.assertIn("optimizer.lr=0.00065573310150483137", overrides)
         self.assertIn("optimizer.weight_decay=0.1", overrides)
         self.assertIn("scheduler.start_weight_decay=0.1", overrides)
         self.assertIn("scheduler.end_weight_decay=0.1", overrides)
         self.assertIn("scheduler.weight_decay_incr_style=constant", overrides)
-        self.assertIn("rng.seed=1234", overrides)
+        self.assertIn("rng.seed=5678", overrides)
+        self.assertIn("dataset.random_seed=5678", overrides)
         self.assertEqual(profile["training"]["train"]["micro_batch_size"], 32)
         self.assertEqual(profile["training"]["eval"]["eval_iters"], 0)
         self.assertIn("/tiers/K200/megatron_data_manifest.json", json.dumps(profile))
@@ -1945,9 +2150,7 @@ class AbV2WorkflowTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             paths = Paths(root)
-            runtime = json.loads(
-                (REPO_ROOT / DEFAULT_RUNTIME).read_text(encoding="utf-8")
-            )
+            runtime = _load_object(REPO_ROOT / DEFAULT_RUNTIME)
             languages = json.loads(
                 (
                     REPO_ROOT / "configs/language_groupings/thesis_fw2_v2_k012.json"
@@ -2305,7 +2508,7 @@ class AbV2WorkflowTest(unittest.TestCase):
         self.assertEqual(projection["validation_jobs_counted"], 1)
 
     def test_production_cost_segments_match_the_canonical_batch_ramp(self) -> None:
-        runtime = json.loads((REPO_ROOT / DEFAULT_RUNTIME).read_text(encoding="utf-8"))
+        runtime = _load_object(REPO_ROOT / DEFAULT_RUNTIME)
         trunk = {
             "job_id": "prod_trunk_a_e1_k012",
             "action": "production_train",
@@ -2507,7 +2710,7 @@ class AbV2WorkflowTest(unittest.TestCase):
                 "jobs": [
                     {
                         "job_id": "source",
-                        "action": "fixed_lr_schedule_probe",
+                        "action": "prescribed_lr_schedule_probe",
                         "outputs": [str(source_result)],
                     },
                     {
@@ -2636,13 +2839,13 @@ class AbV2WorkflowTest(unittest.TestCase):
                 },
             ]
             manifest = {
-                "schema_version": 1,
+                "schema_version": 2,
                 "study_id": "multilingual_moe_ab_v2",
                 "output_root": str(root),
                 "repo_root": str(REPO_ROOT),
                 "runtime_path": str(runtime_path),
                 "fixed_input_sha256": {},
-                "fixed_peak_learning_rate": 2e-4,
+                "learning_rate_prescription": FROZEN_LR_PRESCRIPTION,
                 "jobs": jobs,
                 "gpu_hour_estimate": {"go_no_go": "go"},
             }
@@ -2730,13 +2933,13 @@ class AbV2WorkflowTest(unittest.TestCase):
                 },
             ]
             manifest = {
-                "schema_version": 1,
+                "schema_version": 2,
                 "study_id": "multilingual_moe_ab_v2",
                 "output_root": str(root),
                 "repo_root": str(REPO_ROOT),
                 "runtime_path": str(runtime_path),
                 "fixed_input_sha256": {},
-                "fixed_peak_learning_rate": 2e-4,
+                "learning_rate_prescription": FROZEN_LR_PRESCRIPTION,
                 "jobs": jobs,
                 "gpu_hour_estimate": {"go_no_go": "go"},
             }
@@ -2857,13 +3060,13 @@ class AbV2WorkflowTest(unittest.TestCase):
                 },
             ]
             manifest = {
-                "schema_version": 1,
+                "schema_version": 2,
                 "study_id": "multilingual_moe_ab_v2",
                 "output_root": str(root),
                 "repo_root": str(REPO_ROOT),
                 "runtime_path": str(runtime),
                 "fixed_input_sha256": {},
-                "fixed_peak_learning_rate": 2e-4,
+                "learning_rate_prescription": FROZEN_LR_PRESCRIPTION,
                 "jobs": jobs,
                 "gpu_hour_estimate": {"go_no_go": "go"},
             }

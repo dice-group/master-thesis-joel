@@ -97,13 +97,19 @@ def _d_add_job(
 
 
 def _d_training_overrides(
-    *, experts: int, peak_lr: float, model_seed: int, tokenizer_model: Path
+    *,
+    experts: int,
+    peak_lr: float,
+    model_seed: int,
+    tokenizer_model: Path,
+    dataset_random_seed: int | None = None,
 ) -> list[str]:
     overrides = _ORIGINAL_TRAINING_OVERRIDES(
         experts=experts,
         peak_lr=peak_lr,
         model_seed=model_seed,
         tokenizer_model=tokenizer_model,
+        dataset_random_seed=dataset_random_seed,
     )
     overrides = _replace_override(overrides, "model.cuda_graph_impl=none")
     if experts in {16, 32}:
