@@ -1,0 +1,66 @@
+{
+  "inherits": "../multilingual_moe_ab_v2/workflow_runtime.json",
+  "schema_version": 1,
+  "study_id": "stage1_lr_seed_v1",
+  "bridge_python_executable": "/REPLACE/conda/envs/bridge-train/bin/python",
+  "output_root": "outputs/pipeline_runs/stage1_lr_seed_v1",
+  "workflow_profile_name": "stage1_lr_seed_v1_job",
+  "workflow_attempt_id": "stage1_lr_seed_v1",
+  "workflow_tag": "stage1-lr-seed-v1",
+  "workflow_job_prefix": "lrseedv1",
+  "lr_seed_campaign": {
+    "hardware_class": "A100",
+    "gpu_memory_gb": 0,
+    "resource": "a100",
+    "preflight_status": "pending",
+    "throughput_evidence": "REPLACE with target-cluster preflight receipt",
+    "measured_throughput_cells": [],
+    "validated_evaluation_experts": [],
+    "array_concurrency": 1,
+    "submission_policy": "template only; replace all placeholders, measure all nine B/E/GBS cells, then set preflight_status=complete"
+  },
+  "resources": {
+    "a100": {
+      "partition": "REPLACE",
+      "gres": "gpu:a100:1",
+      "cpus_per_task": 32,
+      "mem": "REPLACE",
+      "time": "REPLACE",
+      "module_init": "/REPLACE/module_init.sh",
+      "modules": [],
+      "conda_base": "/REPLACE/conda_base",
+      "conda_env": "/REPLACE/conda/envs/bridge-train",
+      "extra_sbatch_flags": [
+        "--export=NIL",
+        "--nodes=1",
+        "--ntasks-per-node=1",
+        "--account=REPLACE"
+      ]
+    }
+  },
+  "training_throughput_tokens_per_second_by_global_batch_size": {
+    "__replace__": {
+      "32": {
+        "B": {
+          "1": 0.0,
+          "16": 0.0,
+          "32": 0.0
+        }
+      },
+      "64": {
+        "B": {
+          "1": 0.0,
+          "16": 0.0,
+          "32": 0.0
+        }
+      },
+      "128": {
+        "B": {
+          "1": 0.0,
+          "16": 0.0,
+          "32": 0.0
+        }
+      }
+    }
+  }
+}

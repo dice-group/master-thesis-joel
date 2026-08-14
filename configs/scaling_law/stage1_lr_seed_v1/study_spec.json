@@ -1,0 +1,80 @@
+{
+  "schema": "stage1_lr_seed_campaign/v1",
+  "schema_version": 1,
+  "study_id": "stage1_lr_seed_v1",
+  "status": "pre_registered_development_campaign_not_submitted",
+  "architecture": {
+    "ladder": "B",
+    "n_act": 190316544,
+    "n_act_nonembed": 92012544,
+    "joint_moe_formula_parameter_count": "n_act_nonembed"
+  },
+  "axes": {
+    "experts": [1, 16, 32],
+    "language_counts": [1, 12, 200]
+  },
+  "horizons_tokens": {
+    "screen": 2000000000,
+    "full_horizon": 16000000000
+  },
+  "seeds": {
+    "development": 1729,
+    "confirmation": [314159, 271828, 161803],
+    "confirmation_isolated_from_development": true
+  },
+  "learning_rate_search": {
+    "joint_moe_formula": {
+      "equation": "exp(intercept + n_act_nonembed_exponent * ln(N_act_nonembed) + expert_exponent * ln(E))",
+      "intercept": 8.39,
+      "n_act_nonembed_exponent": -0.81,
+      "expert_exponent": -0.25
+    },
+    "joint_moe_factors": [0.25, 0.5, 1.0, 2.0, 4.0],
+    "historical_fixed_control": 0.0002,
+    "fixed_across_k_within_n_e_policy": true,
+    "automatic_selection": false
+  },
+  "phase_contract": {
+    "screen": "all 3 E x 3 K x 6 policies at 2B on one matched development seed (54 trajectories)",
+    "full_horizon": "exactly three frozen policies, including exact Joint-MoE, across all 9 E/K cells at 16B on the development seed (27 trajectories)",
+    "seed_confirmation": "one frozen full-horizon winner across all 9 E/K cells on three fresh matched seeds (27 trajectories)",
+    "full_horizon_restart": "start from initialization; never continue from a 2B cooldown optimizer state"
+  },
+  "selection_contract": {
+    "screen_metric": "held-out validation cross-entropy from the existing per-language evaluator",
+    "comparison": "matched seed and matched E/K cell",
+    "promotion_set": "exact Joint-MoE, empirical screen leader, and a lower-LR neighbor chosen before full-horizon launch",
+    "boundary_rule": "if the lowest or highest actual tested LR is best in any material cell, widen/refine before claiming an interior optimum",
+    "interaction_rule": "if E or K changes the preferred policy materially, do not claim a globally transferable multiplier",
+    "manual_review_required": true
+  },
+  "references": [
+    {
+      "key": "joint_moe",
+      "title": "Joint MoE Scaling Laws: Mixture of Experts Can Be Memory Efficient",
+      "arxiv": "2502.05172",
+      "url": "https://arxiv.org/abs/2502.05172"
+    },
+    {
+      "key": "bjorck_learning_rate",
+      "title": "Scaling Optimal LR Across Token Horizons",
+      "arxiv": "2409.19913",
+      "url": "https://arxiv.org/abs/2409.19913",
+      "borrowed_method": "five-point multiplicative LR grid {0.25,0.5,1,2,4}; not its absolute LR law"
+    },
+    {
+      "key": "atlas",
+      "title": "ATLAS",
+      "arxiv": "2510.22037",
+      "url": "https://arxiv.org/abs/2510.22037",
+      "relevance": "fixed-across-K recipe precedent, not proof of K-invariant optimal LR"
+    },
+    {
+      "key": "wsd",
+      "title": "Scaling Laws and Compute-Optimal Training Beyond Fixed Training Durations",
+      "arxiv": "2405.18392",
+      "url": "https://arxiv.org/abs/2405.18392",
+      "relevance": "stable training plus cooldown and horizon-specific readout"
+    }
+  ]
+}
