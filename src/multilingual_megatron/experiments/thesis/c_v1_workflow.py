@@ -1,19 +1,32 @@
 #!/usr/bin/env python3
-"""Operate the C ladder using the sealed A/B-v2 workflow machinery.
+"""C-ladder adapter for the shared immutable thesis workflow.
 
-The implementation deliberately reuses the audited corpus, WSD/checkpoint,
-validation, and receipt code.  C adds only its 16x1024 architecture and an
-explicit E32 EP2/all-to-all execution route.  It is a separate module so
-workers cannot accidentally execute the A/B matrix after submission.
+This module owns only the C-specific execution contract.  It supplies that
+contract as :class:`WorkflowVariant` data to the shared workflow API; it never
+patches A/B globals or private functions.
 """
 
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from multilingual_megatron.experiments.thesis import ab_v2_workflow as _base
+from multilingual_megatron.experiments.thesis.ab_v2 import api as _workflow
+from multilingual_megatron.experiments.thesis.ab_v2.common import (
+    REPO_ROOT,
+    WorkflowError,
+    _file_sha256,
+    _load_object,
+    _payload_sha256,
+    _rel_or_abs,
+)
+from multilingual_megatron.experiments.thesis.ab_v2.contract import (
+    _manifest_without_hash,
+)
+from multilingual_megatron.experiments.thesis.ab_v2.policy import AB_POLICY
+from multilingual_megatron.experiments.thesis.ab_v2.variant import WorkflowVariant
 from multilingual_megatron.experiments.thesis.c_v1_spec import validate_c_v1_spec
 
 
@@ -36,20 +49,10 @@ C_SENTINELS = {
 C_LR_PROBES = (("C", 1, 1), ("C", 32, 200))
 C_E32_RUNTIME_ENV = {
     # These settings are part of the measured two-H100 EP2/all-to-all path.
-    # They are intentionally E32-only: applying socket binding to the
-    # single-rank rows would needlessly change the already measured E1/E4/E16
-    # execution contract.
+    # They remain E32-only so the measured EP1 E1/E4/E16 contract is unchanged.
     "PROOF_BIND_LOCAL_RANK_CPUS": "socket",
     "PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS": "1",
 }
-
-_ORIGINAL_BUILD = _base.build_manifest
-_ORIGINAL_VALIDATE = _base.validate_manifest
-_ORIGINAL_ADD_JOB = _base._add_job
-_ORIGINAL_JOB_ENV = _base._job_env
-_ORIGINAL_TRAINING_OVERRIDES = _base._training_overrides
-_ORIGINAL_PROFILE_PAYLOAD = _base._profile_payload
-_ORIGINAL_EVALUATION_SPEC = _base.build_workflow_evaluation_spec
 
 
 def _replace_override(overrides: Sequence[str], value: str) -> list[str]:
@@ -57,59 +60,32 @@ def _replace_override(overrides: Sequence[str], value: str) -> list[str]:
     return [item for item in overrides if item.split("=", 1)[0] != key] + [value]
 
 
-def _c_add_job(
-    jobs: list[dict[str, Any]],
-    *,
-    job_id: str,
-    stage: str,
-    action: str,
-    resource: str,
-    dependencies: Sequence[str] = (),
-    array: str | None = None,
-    arguments: Mapping[str, Any] | None = None,
-    outputs: Sequence[Path | str] = (),
-    gpu_tokens: int = 0,
-) -> str:
-    args = dict(arguments or {})
+def _c_resource_selector(resource: str, arguments: Mapping[str, Any]) -> str:
     if (
         resource == "h100"
-        and str(args.get("ladder", "")) == "C"
-        and int(args.get("experts", 0) or 0) == 32
+        and str(arguments.get("ladder", "")) == "C"
+        and int(arguments.get("experts", 0) or 0) == 32
     ):
-        resource = "h100_2"
-    return _ORIGINAL_ADD_JOB(
-        jobs,
-        job_id=job_id,
-        stage=stage,
-        action=action,
-        resource=resource,
-        dependencies=dependencies,
-        array=array,
-        arguments=args,
-        outputs=outputs,
-        gpu_tokens=gpu_tokens,
-    )
+        return "h100_2"
+    return resource
 
 
-def _c_training_overrides(
-    *,
-    experts: int,
-    peak_lr: float,
-    model_seed: int,
-    tokenizer_model: Path,
-    dataset_random_seed: int | None = None,
-) -> list[str]:
-    overrides = _ORIGINAL_TRAINING_OVERRIDES(
-        experts=experts,
-        peak_lr=peak_lr,
-        model_seed=model_seed,
-        tokenizer_model=tokenizer_model,
-        dataset_random_seed=dataset_random_seed,
-    )
-    # The controlled C preflight establishes this exact graph path for every
-    # selected E value.  It is intentionally limited to the attention scope:
-    # it changes execution capture only, not the model, routing, optimizer,
-    # data, or learning-rate policy.
+def _c_job_environment(
+    _manifest: Mapping[str, Any], job: Mapping[str, Any], _runtime: Mapping[str, Any]
+) -> Mapping[str, str]:
+    arguments = job.get("arguments", {})
+    if (
+        isinstance(arguments, Mapping)
+        and str(arguments.get("ladder", "")) == "C"
+        and int(arguments.get("experts", 0) or 0) == 32
+    ):
+        return C_E32_RUNTIME_ENV
+    return {}
+
+
+def _c_training_overrides(overrides: list[str], *, experts: int, **_kwargs: Any) -> list[str]:
+    """Apply the measured C execution route without changing study semantics."""
+
     for value in (
         "model.cuda_graph_impl=transformer_engine",
         "model.cuda_graph_scope=attn",
@@ -119,63 +95,43 @@ def _c_training_overrides(
         "rng.te_rng_tracker=true",
     ):
         overrides = _replace_override(overrides, value)
-    if experts != 32:
-        return overrides
-    for value in (
-        "model.expert_model_parallel_size=2",
-        "model.moe_token_dispatcher_type=alltoall",
-        "model.overlap_moe_expert_parallel_comm=true",
-        "model.delay_wgrad_compute=true",
-        "optimizer.use_distributed_optimizer=true",
-        "ddp.use_distributed_optimizer=true",
-    ):
-        overrides = _replace_override(overrides, value)
-    # Do not enable precision-aware/BF16 optimizer moments: C must retain the
-    # same ordinary FP32 AdamW state semantics as A/B.
+    if experts == 32:
+        for value in (
+            "model.expert_model_parallel_size=2",
+            "model.moe_token_dispatcher_type=alltoall",
+            "model.overlap_moe_expert_parallel_comm=true",
+            "model.delay_wgrad_compute=true",
+            "optimizer.use_distributed_optimizer=true",
+            "ddp.use_distributed_optimizer=true",
+        ):
+            overrides = _replace_override(overrides, value)
     if any("precision_aware" in item or "exp_avg_dtype" in item for item in overrides):
-        raise _base.WorkflowError("C execution must not use precision-aware optimizer state")
+        raise WorkflowError("C execution must retain ordinary FP32 AdamW moments")
     return overrides
 
 
-def _c_job_env(
-    manifest: Mapping[str, Any],
-    job: Mapping[str, Any],
-    runtime: Mapping[str, Any],
-) -> dict[str, str]:
-    """Add the measured EP2 runtime settings only to C/E32 Slurm jobs."""
-
-    env = _ORIGINAL_JOB_ENV(manifest, job, runtime)
-    arguments = job.get("arguments", {})
-    if (
-        isinstance(arguments, Mapping)
-        and str(arguments.get("ladder", "")) == "C"
-        and int(arguments.get("experts", 0) or 0) == 32
-    ):
-        env.update(C_E32_RUNTIME_ENV)
-    return env
+def _c_processes(experts: int) -> int:
+    return 2 if experts == 32 else 1
 
 
-def _c_profile_payload(**kwargs: Any) -> tuple[dict[str, Any], str]:
-    config, run_id = _ORIGINAL_PROFILE_PAYLOAD(**kwargs)
-    runtime = kwargs["runtime"]
-    profile_name = _base._workflow_profile_name(runtime)
-    profile = config["profiles"][profile_name]
+def _c_profile_transform(
+    profile: dict[str, Any], *, experts: int, **_kwargs: Any
+) -> dict[str, Any]:
     training = profile["training"]
-    experts = int(kwargs["experts"])
     if experts == 32:
-        training["nproc_per_node"] = 2
+        if int(training["nproc_per_node"]) != 2:
+            raise WorkflowError("C E32 must use two local processes for EP2")
         profile["runtime"]["env"].update(C_E32_RUNTIME_ENV)
     elif int(training["nproc_per_node"]) != 1:
-        raise _base.WorkflowError("C E1/E4/E16 must remain single-GPU EP1")
-    return config, run_id
+        raise WorkflowError("C E1/E4/E16 must remain single-GPU EP1")
+    return profile
 
 
-def _c_evaluation_spec(**kwargs: Any) -> dict[str, Any]:
-    spec = _ORIGINAL_EVALUATION_SPEC(**kwargs)
-    experts = int(kwargs["arguments"]["experts"])
-    if experts == 32:
-        expected = spec["model_recipe"]["expected_model"]
-        expected.update(
+def _c_evaluation_spec(
+    spec: dict[str, Any], *, arguments: Mapping[str, Any], **_kwargs: Any
+) -> dict[str, Any]:
+    if int(arguments["experts"]) == 32:
+        spec["model_recipe"]["expected_model"].update(
             {
                 "expert_model_parallel_size": 2,
                 "moe_token_dispatcher_type": "alltoall",
@@ -184,49 +140,36 @@ def _c_evaluation_spec(**kwargs: Any) -> dict[str, Any]:
     return spec
 
 
-def _c_run_validation_job(
-    manifest: Mapping[str, Any],
-    job: Mapping[str, Any],
-    paths: _base.Paths,
-    runtime: Mapping[str, Any],
-) -> None:
-    args = dict(job["arguments"])
-    training_result = _base._load_object(
-        paths.jobs / str(args["training_job_id"]) / "result.json"
-    )
-    job_root = paths.jobs / str(job["job_id"])
-    job_root.mkdir(parents=True, exist_ok=True)
-    spec = _c_evaluation_spec(
-        run_id=str(job["job_id"]),
-        arguments=args,
-        training_result=training_result,
-        paths=paths,
-        runtime=runtime,
-        output_dir=job_root,
-    )
-    spec_path = job_root / "evaluation_spec.json"
-    _base._atomic_json(spec_path, spec)
-    nproc = 2 if int(args["experts"]) == 32 else 1
-    _base._run(
-        [
-            "python",
-            "-m",
-            "multilingual_megatron.pipeline.backends.megatron_bridge.run_megatron_bridge_per_language_validation",
-            "--bridge-root",
-            str(_base._abs("external/Megatron-Bridge")),
-            "--spec",
-            str(spec_path),
-            "--python-executable",
-            str(runtime["bridge_python_executable"]),
-            "--nproc-per-node",
-            str(nproc),
-            "--preflight-cuda",
-        ]
-    )
+C_POLICY = replace(
+    AB_POLICY,
+    default_spec=DEFAULT_SPEC,
+    default_runtime=DEFAULT_RUNTIME,
+    default_output=DEFAULT_OUTPUT,
+    ladders=C_LADDERS,
+    expected_micro_batch_size=C_MBS,
+    required_sentinel_probes=frozenset(C_SENTINELS),
+    fixed_lr_schedule_probe_cells=C_LR_PROBES,
+    required_training_env_keys=frozenset(
+        set(AB_POLICY.required_training_env_keys) | {"NCCL_GRAPH_REGISTER"}
+    ),
+    spec_validator=validate_c_v1_spec,
+)
+C_VARIANT = WorkflowVariant(
+    identifier="c_v1",
+    worker_module=WORKFLOW_MODULE,
+    policy=C_POLICY,
+    resource_selector=_c_resource_selector,
+    job_environment_transform=_c_job_environment,
+    training_overrides_transform=_c_training_overrides,
+    profile_transform=_c_profile_transform,
+    evaluation_spec_transform=_c_evaluation_spec,
+    processes_for_experts=_c_processes,
+    provenance_files=(Path(__file__), Path(__file__).with_name("c_v1_spec.py")),
+)
 
 
 def _parent_inputs(path: Path) -> list[Path]:
-    """Return config files reached through the explicit runtime inheritance chain."""
+    """Return every runtime parent explicitly reached by JSON inheritance."""
 
     inputs: list[Path] = []
     current = path.resolve()
@@ -236,25 +179,29 @@ def _parent_inputs(path: Path) -> list[Path]:
         if inherited is None:
             return inputs
         if not isinstance(inherited, str) or not inherited.strip():
-            raise _base.WorkflowError(f"invalid inherited runtime path in {current}")
+            raise WorkflowError(f"invalid inherited runtime path in {current}")
         parent = Path(inherited)
-        current = parent.resolve() if parent.is_absolute() else (current.parent / parent).resolve()
+        current = (
+            parent.resolve()
+            if parent.is_absolute()
+            else (current.parent / parent).resolve()
+        )
         if current in inputs:
-            raise _base.WorkflowError("runtime inheritance cycle")
+            raise WorkflowError("runtime inheritance cycle")
         inputs.append(current)
 
 
 def build_manifest(*, spec_path: Path, runtime_path: Path, output_root: Path) -> dict[str, Any]:
-    manifest = _ORIGINAL_BUILD(
-        spec_path=spec_path, runtime_path=runtime_path, output_root=output_root
+    manifest = _workflow.build_manifest(
+        spec_path=spec_path,
+        runtime_path=runtime_path,
+        output_root=output_root,
+        variant=C_VARIANT,
     )
-    manifest["workflow_module"] = WORKFLOW_MODULE
     contract = dict(manifest["resolved_training_profile_contract"])
-    contract["source"] = (
-        "configs/scaling_law/multilingual_moe_c_v1/study_spec.json"
-    )
     contract.update(
         {
+            "source": "configs/scaling_law/multilingual_moe_c_v1/study_spec.json",
             "cuda_graph_impl": "transformer_engine",
             "cuda_graph_scope": "attn",
             "cuda_graph_warmup_steps": 5,
@@ -266,81 +213,44 @@ def build_manifest(*, spec_path: Path, runtime_path: Path, output_root: Path) ->
     manifest["resolved_training_profile_contract"] = contract
     fixed = dict(manifest["fixed_input_sha256"])
     for path in (
-        Path(__file__),
-        Path(__file__).with_name("c_v1_spec.py"),
         *_parent_inputs(runtime_path),
         Path(spec_path).resolve().parent.parent / "multilingual_moe_ab_v2" / "study_spec.json",
     ):
-        fixed[_base._rel_or_abs(path)] = _base._file_sha256(path)
+        fixed[_rel_or_abs(path)] = _file_sha256(path)
     manifest["fixed_input_sha256"] = dict(sorted(fixed.items()))
-    manifest["manifest_sha256"] = _base._payload_sha256(
-        _base._manifest_without_hash(manifest)
-    )
+    manifest["manifest_sha256"] = _payload_sha256(_manifest_without_hash(manifest))
     return manifest
 
 
-def validate_manifest(payload: Mapping[str, Any], *, verify_inputs: bool = True) -> dict[str, Any]:
+def validate_manifest(
+    payload: Mapping[str, Any], *, verify_inputs: bool = True
+) -> dict[str, Any]:
     if payload.get("study_id") != "multilingual_moe_c_v1":
-        raise _base.WorkflowError("C workflow manifest has the wrong study_id")
+        raise WorkflowError("C workflow manifest has the wrong study_id")
     if payload.get("workflow_module") != WORKFLOW_MODULE:
-        raise _base.WorkflowError("C workflow manifest must launch the C worker module")
-    validate_c_v1_spec(repo_root=_base.REPO_ROOT, spec_path=Path(str(payload["spec_path"])))
-    result = _ORIGINAL_VALIDATE(payload, verify_inputs=verify_inputs)
-    runtime = _base._load_object(Path(str(payload["runtime_path"])))
+        raise WorkflowError("C workflow manifest must launch the C worker module")
+    validate_c_v1_spec(repo_root=REPO_ROOT, spec_path=Path(str(payload["spec_path"])))
+    result = _workflow.validate_manifest(
+        dict(payload), verify_inputs=verify_inputs, variant=C_VARIANT
+    )
+    runtime = _load_object(Path(str(payload["runtime_path"])))
     expected_dp = {"C": {"1": 1, "4": 1, "16": 1, "32": 2}}
     if runtime.get("training", {}).get("data_parallel_size_by_ladder_and_experts") != expected_dp:
-        raise _base.WorkflowError("C must freeze DP=1 for E1/E4/E16 and DP=2 for E32 EP2")
+        raise WorkflowError("C must freeze DP=1 for E1/E4/E16 and DP=2 for E32 EP2")
     contract = payload.get("resolved_training_profile_contract", {})
     if not isinstance(contract, Mapping) or contract.get("cuda_graph_impl") != "transformer_engine":
-        raise _base.WorkflowError("C manifest must freeze the verified CUDA-graph path")
+        raise WorkflowError("C manifest must freeze the verified CUDA-graph path")
     if contract.get("e32_runtime_env") != C_E32_RUNTIME_ENV:
-        raise _base.WorkflowError("C manifest must freeze the measured E32 EP2 runtime environment")
+        raise WorkflowError("C manifest must freeze the measured E32 EP2 runtime environment")
     return result
 
 
-def _activate() -> None:
-    """Install C's narrow policy hooks into the reusable workflow module."""
-
-    _base.DEFAULT_SPEC = DEFAULT_SPEC
-    _base.DEFAULT_RUNTIME = DEFAULT_RUNTIME
-    _base.DEFAULT_OUTPUT = DEFAULT_OUTPUT
-    _base.LADDERS = C_LADDERS
-    _base.EXPECTED_MICRO_BATCH_SIZE = C_MBS
-    _base.REQUIRED_SENTINEL_PROBES = C_SENTINELS
-    _base.FIXED_LR_SCHEDULE_PROBE_CELLS = C_LR_PROBES
-    _base.REQUIRED_TRAINING_ENV_KEYS = set(_base.REQUIRED_TRAINING_ENV_KEYS) | {
-        "NCCL_GRAPH_REGISTER"
-    }
-    _base.validate_ab_v2_spec = validate_c_v1_spec
-    _base._add_job = _c_add_job
-    _base._job_env = _c_job_env
-    _base._training_overrides = _c_training_overrides
-    _base._profile_payload = _c_profile_payload
-    _base._evaluation_model_overrides = lambda *, experts, model_seed, tokenizer_model: [
-        override
-        for override in _c_training_overrides(
-            experts=experts,
-            peak_lr=_base.FIXED_PEAK_LEARNING_RATE,
-            model_seed=model_seed,
-            tokenizer_model=tokenizer_model,
-        )
-        if override.startswith("model.") or override.startswith("mixed_precision=")
-    ]
-    _base.build_workflow_evaluation_spec = _c_evaluation_spec
-    _base._run_validation_job = _c_run_validation_job
-    _base.build_manifest = build_manifest
-    _base.validate_manifest = validate_manifest
-
-
-_activate()
-
-
 def main(argv: Sequence[str] | None = None) -> int:
-    return _base.main(argv)
+    return _workflow.main(argv, variant=C_VARIANT)
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
 
 
-__all__ = ["build_manifest", "main", "validate_manifest"]
+__all__ = ["C_VARIANT", "build_manifest", "main", "validate_manifest"]

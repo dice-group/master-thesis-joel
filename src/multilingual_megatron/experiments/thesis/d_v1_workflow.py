@@ -1,15 +1,47 @@
 #!/usr/bin/env python3
-"""Operate D-specific probes and promoted production with the sealed workflow."""
+"""D-ladder adapter for probe-gated, promoted shared workflow execution.
+
+The D contract is expressed as immutable variant data plus D-owned promotion
+logic.  It does not patch A/B implementation modules or rely on import order.
+"""
 
 from __future__ import annotations
 
 import json
 import sys
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from multilingual_megatron.experiments.thesis import ab_v2_workflow as _base
+from multilingual_megatron.experiments.thesis.ab_v2 import api as _workflow
+from multilingual_megatron.experiments.thesis.ab_v2.common import (
+    REPO_ROOT,
+    SUBMISSION_PHASES,
+    WorkflowError,
+    _abs,
+    _file_sha256,
+    _load_object,
+    _paths_for_manifest,
+    _payload_sha256,
+    _rel_or_abs,
+    _submission_phase,
+    _submit_slot_count,
+)
+from multilingual_megatron.experiments.thesis.ab_v2.contract import (
+    _apply_conservative_job_time_limits,
+    _manifest_without_hash,
+)
+from multilingual_megatron.experiments.thesis.ab_v2.estimates import (
+    _gpu_estimate,
+    _storage_estimate,
+)
+from multilingual_megatron.experiments.thesis.ab_v2.jobs import _add_job, _validate_dag
+from multilingual_megatron.experiments.thesis.ab_v2.policy import AB_POLICY
+from multilingual_megatron.experiments.thesis.ab_v2.variant import (
+    WorkflowVariant,
+    variant_scope,
+)
 from multilingual_megatron.experiments.thesis.d_v1_spec import validate_d_v1_spec
 
 
@@ -40,16 +72,6 @@ D_EP_RUNTIME_ENV = {
     "PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS": "1",
 }
 
-_ORIGINAL_BUILD = _base.build_manifest
-_ORIGINAL_VALIDATE = _base.validate_manifest
-_ORIGINAL_ADD_JOB = _base._add_job
-_ORIGINAL_JOB_ENV = _base._job_env
-_ORIGINAL_TRAINING_OVERRIDES = _base._training_overrides
-_ORIGINAL_PROFILE_PAYLOAD = _base._profile_payload
-_ORIGINAL_EVALUATION_SPEC = _base.build_workflow_evaluation_spec
-_ORIGINAL_VERIFY_THROUGHPUT = _base._verify_training_throughput_evidence
-_PROMOTION_BUILD = False
-
 
 def _replace_override(overrides: Sequence[str], value: str) -> list[str]:
     key = value.split("=", 1)[0]
@@ -64,53 +86,28 @@ def _d_gpu_count(experts: int) -> int:
     return 1
 
 
-def _d_add_job(
-    jobs: list[dict[str, Any]],
-    *,
-    job_id: str,
-    stage: str,
-    action: str,
-    resource: str,
-    dependencies: Sequence[str] = (),
-    array: str | None = None,
-    arguments: Mapping[str, Any] | None = None,
-    outputs: Sequence[Path | str] = (),
-    gpu_tokens: int = 0,
-) -> str:
-    args = dict(arguments or {})
-    if resource == "h100" and str(args.get("ladder", "")) == "D":
-        gpu_count = _d_gpu_count(int(args.get("experts", 0) or 0))
-        if gpu_count > 1:
-            resource = f"h100_{gpu_count}"
-    return _ORIGINAL_ADD_JOB(
-        jobs,
-        job_id=job_id,
-        stage=stage,
-        action=action,
-        resource=resource,
-        dependencies=dependencies,
-        array=array,
-        arguments=args,
-        outputs=outputs,
-        gpu_tokens=gpu_tokens,
-    )
+def _d_resource_selector(resource: str, arguments: Mapping[str, Any]) -> str:
+    if resource == "h100" and str(arguments.get("ladder", "")) == "D":
+        count = _d_gpu_count(int(arguments.get("experts", 0) or 0))
+        if count > 1:
+            return f"h100_{count}"
+    return resource
 
 
-def _d_training_overrides(
-    *,
-    experts: int,
-    peak_lr: float,
-    model_seed: int,
-    tokenizer_model: Path,
-    dataset_random_seed: int | None = None,
-) -> list[str]:
-    overrides = _ORIGINAL_TRAINING_OVERRIDES(
-        experts=experts,
-        peak_lr=peak_lr,
-        model_seed=model_seed,
-        tokenizer_model=tokenizer_model,
-        dataset_random_seed=dataset_random_seed,
-    )
+def _d_job_environment(
+    _manifest: Mapping[str, Any], job: Mapping[str, Any], _runtime: Mapping[str, Any]
+) -> Mapping[str, str]:
+    arguments = job.get("arguments", {})
+    if (
+        isinstance(arguments, Mapping)
+        and str(arguments.get("ladder", "")) == "D"
+        and int(arguments.get("experts", 0) or 0) in {16, 32}
+    ):
+        return D_EP_RUNTIME_ENV
+    return {}
+
+
+def _d_training_overrides(overrides: list[str], *, experts: int, **_kwargs: Any) -> list[str]:
     overrides = _replace_override(overrides, "model.cuda_graph_impl=none")
     if experts in {16, 32}:
         ep = _d_gpu_count(experts)
@@ -124,42 +121,25 @@ def _d_training_overrides(
         ):
             overrides = _replace_override(overrides, value)
     if any("precision_aware" in item or "exp_avg_dtype" in item for item in overrides):
-        raise _base.WorkflowError("D execution must retain ordinary FP32 AdamW moments")
+        raise WorkflowError("D execution must retain ordinary FP32 AdamW moments")
     return overrides
 
 
-def _d_job_env(
-    manifest: Mapping[str, Any],
-    job: Mapping[str, Any],
-    runtime: Mapping[str, Any],
-) -> dict[str, str]:
-    env = _ORIGINAL_JOB_ENV(manifest, job, runtime)
-    arguments = job.get("arguments", {})
-    if (
-        isinstance(arguments, Mapping)
-        and str(arguments.get("ladder", "")) == "D"
-        and int(arguments.get("experts", 0) or 0) in {16, 32}
-    ):
-        env.update(D_EP_RUNTIME_ENV)
-    return env
-
-
-def _d_profile_payload(**kwargs: Any) -> tuple[dict[str, Any], str]:
-    config, run_id = _ORIGINAL_PROFILE_PAYLOAD(**kwargs)
-    runtime = kwargs["runtime"]
-    profile = config["profiles"][_base._workflow_profile_name(runtime)]
-    training = profile["training"]
-    experts = int(kwargs["experts"])
+def _d_profile_transform(
+    profile: dict[str, Any], *, experts: int, **_kwargs: Any
+) -> dict[str, Any]:
     nproc = _d_gpu_count(experts)
-    training["nproc_per_node"] = nproc
+    if int(profile["training"]["nproc_per_node"]) != nproc:
+        raise WorkflowError("D profile process count differs from its execution contract")
     if nproc > 1:
         profile["runtime"]["env"].update(D_EP_RUNTIME_ENV)
-    return config, run_id
+    return profile
 
 
-def _d_evaluation_spec(**kwargs: Any) -> dict[str, Any]:
-    spec = _ORIGINAL_EVALUATION_SPEC(**kwargs)
-    experts = int(kwargs["arguments"]["experts"])
+def _d_evaluation_spec(
+    spec: dict[str, Any], *, arguments: Mapping[str, Any], **_kwargs: Any
+) -> dict[str, Any]:
+    experts = int(arguments["experts"])
     if experts in {16, 32}:
         spec["model_recipe"]["expected_model"].update(
             {
@@ -170,47 +150,43 @@ def _d_evaluation_spec(**kwargs: Any) -> dict[str, Any]:
     return spec
 
 
-def _d_run_validation_job(
-    manifest: Mapping[str, Any],
-    job: Mapping[str, Any],
-    paths: _base.Paths,
-    runtime: Mapping[str, Any],
-) -> None:
-    args = dict(job["arguments"])
-    training_result = _base._load_object(
-        paths.jobs / str(args["training_job_id"]) / "result.json"
-    )
-    job_root = paths.jobs / str(job["job_id"])
-    job_root.mkdir(parents=True, exist_ok=True)
-    spec = _d_evaluation_spec(
-        run_id=str(job["job_id"]),
-        arguments=args,
-        training_result=training_result,
-        paths=paths,
-        runtime=runtime,
-        output_dir=job_root,
-    )
-    spec_path = job_root / "evaluation_spec.json"
-    _base._atomic_json(spec_path, spec)
-    _base._run(
-        [
-            "python",
-            "-m",
-            (
-                "multilingual_megatron.pipeline.backends.megatron_bridge."
-                "run_megatron_bridge_per_language_validation"
-            ),
-            "--bridge-root",
-            str(_base._abs("external/Megatron-Bridge")),
-            "--spec",
-            str(spec_path),
-            "--python-executable",
-            str(runtime["bridge_python_executable"]),
-            "--nproc-per-node",
-            str(_d_gpu_count(int(args["experts"]))),
-            "--preflight-cuda",
-        ]
-    )
+def _d_throughput_evidence_required(runtime: Mapping[str, Any]) -> bool:
+    """Probe-only D jobs establish evidence; promoted D requires it."""
+
+    return runtime.get("probe_only_unmeasured") is not True
+
+
+D_POLICY = replace(
+    AB_POLICY,
+    default_spec=DEFAULT_SPEC,
+    default_runtime=DEFAULT_RUNTIME,
+    default_output=DEFAULT_OUTPUT,
+    ladders=D_LADDERS,
+    expected_micro_batch_size=D_MBS,
+    required_sentinel_probes=frozenset(D_REQUIRED_SENTINELS),
+    fixed_lr_schedule_probe_cells=D_LR_PROBES,
+    required_training_env_keys=frozenset(
+        set(AB_POLICY.required_training_env_keys) | {"NCCL_GRAPH_REGISTER"}
+    ),
+    spec_validator=validate_d_v1_spec,
+)
+D_VARIANT = WorkflowVariant(
+    identifier="d_v1",
+    worker_module=WORKFLOW_MODULE,
+    policy=D_POLICY,
+    resource_selector=_d_resource_selector,
+    job_environment_transform=_d_job_environment,
+    training_overrides_transform=_d_training_overrides,
+    profile_transform=_d_profile_transform,
+    evaluation_spec_transform=_d_evaluation_spec,
+    processes_for_experts=_d_gpu_count,
+    throughput_evidence_required=_d_throughput_evidence_required,
+    provenance_files=(
+        Path(__file__),
+        Path(__file__).with_name("d_v1_spec.py"),
+        Path(__file__).with_name("d_v1_readiness.py"),
+    ),
+)
 
 
 def _parent_inputs(path: Path) -> list[Path]:
@@ -222,12 +198,45 @@ def _parent_inputs(path: Path) -> list[Path]:
         if inherited is None:
             return inputs
         if not isinstance(inherited, str) or not inherited.strip():
-            raise _base.WorkflowError(f"invalid inherited runtime path in {current}")
+            raise WorkflowError(f"invalid inherited runtime path in {current}")
         parent = Path(inherited)
-        current = parent.resolve() if parent.is_absolute() else (current.parent / parent).resolve()
+        current = (
+            parent.resolve()
+            if parent.is_absolute()
+            else (current.parent / parent).resolve()
+        )
         if current in inputs:
-            raise _base.WorkflowError("runtime inheritance cycle")
+            raise WorkflowError("runtime inheritance cycle")
         inputs.append(current)
+
+
+def _refresh_derived_plan_fields(
+    manifest: dict[str, Any], runtime: Mapping[str, Any]
+) -> None:
+    """Recompute controller views after a D-owned graph transformation."""
+
+    jobs = manifest["jobs"]
+    manifest["stage_counts"] = dict(
+        sorted(Counter(str(row["stage"]) for row in jobs).items())
+    )
+    phase_jobs = {phase: [] for phase in SUBMISSION_PHASES}
+    phase_slots = {phase: 0 for phase in SUBMISSION_PHASES}
+    for row in jobs:
+        phase = _submission_phase(row)
+        phase_jobs[phase].append(str(row["job_id"]))
+        phase_slots[phase] += _submit_slot_count(row)
+    manifest["staged_submission"]["phase_jobs"] = phase_jobs
+    manifest["staged_submission"]["phase_submit_slots"] = phase_slots
+    paths = _paths_for_manifest(manifest)
+    estimate = _gpu_estimate(jobs, runtime, paths)
+    manifest["gpu_hour_estimate"] = estimate
+    walltime = _apply_conservative_job_time_limits(jobs, runtime, estimate)
+    if walltime is None:
+        manifest.pop("walltime_contract", None)
+    else:
+        manifest["walltime_contract"] = walltime
+    manifest["storage_estimate"] = _storage_estimate(jobs, runtime)
+    _validate_dag(jobs)
 
 
 def _apply_production_waves(
@@ -284,13 +293,7 @@ def _apply_production_waves(
             if str(row["job_id"]) not in retained
         ]
         summary_id = f"wave_summary_{wave_name}"
-        summary_output = (
-            Path(str(manifest["output_root"]))
-            / "control"
-            / "waves"
-            / f"{wave_name}_summary.json"
-        )
-        _ORIGINAL_ADD_JOB(
+        _add_job(
             jobs,
             job_id=summary_id,
             stage="summary",
@@ -298,10 +301,15 @@ def _apply_production_waves(
             resource="cpu",
             dependencies=tuple(str(row["job_id"]) for row in evaluations),
             arguments={"evaluation_jobs": [str(row["job_id"]) for row in evaluations]},
-            outputs=(summary_output,),
+            outputs=(
+                Path(str(manifest["output_root"]))
+                / "control"
+                / "waves"
+                / f"{wave_name}_summary.json",
+            ),
         )
         prune_id = f"retention_prune_{wave_name}"
-        _ORIGINAL_ADD_JOB(
+        _add_job(
             jobs,
             job_id=prune_id,
             stage="retention",
@@ -311,10 +319,7 @@ def _apply_production_waves(
             arguments={
                 "source_jobs": prune_sources,
                 "retained_jobs": retained,
-                "evidence_jobs": [
-                    summary_id,
-                    *[str(row["job_id"]) for row in evaluations],
-                ],
+                "evidence_jobs": [summary_id, *[str(row["job_id"]) for row in evaluations]],
                 "retention_scope": (
                     f"D {wave_name}: retain only the largest-D branch for each cell "
                     "before releasing the next storage wave"
@@ -344,9 +349,12 @@ def _apply_production_waves(
             }
         )
 
-    final_prune = by_id["retention_prune_production_after_summary"]
-    final_prune["dependencies"] = ["final_summary", str(prior_prune)]
+    by_id["retention_prune_production_after_summary"]["dependencies"] = [
+        "final_summary",
+        str(prior_prune),
+    ]
     manifest["production_waves"] = wave_records
+    _refresh_derived_plan_fields(manifest, runtime)
 
     storage = dict(manifest["storage_estimate"])
     per_checkpoint = {
@@ -384,52 +392,36 @@ def _apply_production_waves(
         int(storage["phase_checkpoint_peak_bytes"]["lr_verification"]),
         production_peak,
     )
-    storage["schema_version"] = 2
-    storage["method"] = "two_wave_full_state_peak_with_hash_gated_pruning"
-    storage["production_waves"] = wave_storage
-    storage["phase_checkpoint_peak_bytes"] = {
-        **storage["phase_checkpoint_peak_bytes"],
-        "production": production_peak,
-    }
-    storage["checkpoint_peak_bytes"] = checkpoint_peak
-    storage["required_available_bytes_at_preflight"] = (
-        checkpoint_peak
-        + int(storage["retained_data_and_other_artifacts_reserve_bytes"])
-        + int(storage["required_post_allocation_free_headroom_bytes"])
+    storage.update(
+        {
+            "schema_version": 2,
+            "method": "two_wave_full_state_peak_with_hash_gated_pruning",
+            "production_waves": wave_storage,
+            "phase_checkpoint_peak_bytes": {
+                **storage["phase_checkpoint_peak_bytes"],
+                "production": production_peak,
+            },
+            "checkpoint_peak_bytes": checkpoint_peak,
+            "required_available_bytes_at_preflight": (
+                checkpoint_peak
+                + int(storage["retained_data_and_other_artifacts_reserve_bytes"])
+                + int(storage["required_post_allocation_free_headroom_bytes"])
+            ),
+        }
     )
     manifest["storage_estimate"] = storage
-
-    manifest["stage_counts"] = dict(
-        sorted(Counter(str(row["stage"]) for row in jobs).items())
-    )
-    phase_jobs = {phase: [] for phase in _base.SUBMISSION_PHASES}
-    phase_slots = {phase: 0 for phase in _base.SUBMISSION_PHASES}
-    for row in jobs:
-        phase = _base._submission_phase(row)
-        phase_jobs[phase].append(str(row["job_id"]))
-        phase_slots[phase] += _base._submit_slot_count(row)
-    manifest["staged_submission"]["phase_jobs"] = phase_jobs
-    manifest["staged_submission"]["phase_submit_slots"] = phase_slots
-    _base._validate_dag(jobs)
 
 
 def _reuse_promoted_preproduction_evidence(
     manifest: dict[str, Any], runtime: Mapping[str, Any]
 ) -> None:
-    """Avoid rerunning probe phases already sealed by D runtime promotion.
-
-    A production runtime is created only after the D-specific readiness and
-    promotion receipts have verified the sentinel and fixed-LR implementation
-    gates.  Production still performs its own storage, data-reuse, and Megatron
-    reader preflight, but a second copy of the GPU probe phases would add no new
-    evidence and unnecessarily delay the reservation-critical trunks.
-    """
+    """Replace duplicate D probe jobs with hash-bound promotion evidence."""
 
     jobs = list(manifest["jobs"])
     removed = {
         str(row["job_id"])
         for row in jobs
-        if _base._submission_phase(row) in {"sentinel", "lr_verification"}
+        if _submission_phase(row) in {"sentinel", "lr_verification"}
     }
     retained: list[dict[str, Any]] = []
     for original in jobs:
@@ -447,12 +439,11 @@ def _reuse_promoted_preproduction_evidence(
             ):
                 job["dependencies"] = ["data_megatron_reader_smoke"]
             else:
-                raise _base.WorkflowError(
+                raise WorkflowError(
                     f"{job_id} unexpectedly depends on promoted probe jobs: "
                     + ", ".join(sorted(removed_dependencies))
                 )
         retained.append(job)
-
     manifest["jobs"] = retained
     manifest["promoted_preproduction_evidence"] = {
         "contract": (
@@ -467,9 +458,6 @@ def _reuse_promoted_preproduction_evidence(
         "removed_job_ids": sorted(removed),
         "production_entry_gate": "data_megatron_reader_smoke",
     }
-    manifest["stage_counts"] = dict(
-        sorted(Counter(str(row["stage"]) for row in retained).items())
-    )
     manifest["role_counts"] = {
         "fixed_lr_schedule_probes": 0,
         "production_trunks": sum(
@@ -482,28 +470,36 @@ def _reuse_promoted_preproduction_evidence(
             str(row["job_id"]).startswith("prod_eval_") for row in retained
         ),
     }
-    phase_jobs = {phase: [] for phase in _base.SUBMISSION_PHASES}
-    phase_slots = {phase: 0 for phase in _base.SUBMISSION_PHASES}
-    for row in retained:
-        phase = _base._submission_phase(row)
-        phase_jobs[phase].append(str(row["job_id"]))
-        phase_slots[phase] += _base._submit_slot_count(row)
-    manifest["staged_submission"]["phase_jobs"] = phase_jobs
-    manifest["staged_submission"]["phase_submit_slots"] = phase_slots
-
-    paths = _base._paths_for_manifest(manifest)
-    estimate = _base._gpu_estimate(retained, runtime, paths)
-    manifest["gpu_hour_estimate"] = estimate
-    manifest["walltime_contract"] = _base._apply_conservative_job_time_limits(
-        retained, runtime, estimate
-    )
-    manifest["storage_estimate"] = _base._storage_estimate(retained, runtime)
-    _base._validate_dag(retained)
+    _refresh_derived_plan_fields(manifest, runtime)
 
 
-def build_manifest(*, spec_path: Path, runtime_path: Path, output_root: Path) -> dict[str, Any]:
-    runtime = _base._load_object(runtime_path)
-    if runtime.get("probe_only_unmeasured") is not True and not _PROMOTION_BUILD:
+def _remove_probe_only_production(
+    manifest: dict[str, Any], runtime: Mapping[str, Any]
+) -> None:
+    jobs = [
+        row for row in manifest["jobs"] if _submission_phase(row) != "production"
+    ]
+    manifest["jobs"] = jobs
+    manifest["role_counts"] = {
+        "fixed_lr_schedule_probes": sum(
+            row["action"] == "fixed_lr_schedule_probe" for row in jobs
+        ),
+        "production_trunks": 0,
+        "production_branches": 0,
+        "production_evaluations": 0,
+    }
+    _refresh_derived_plan_fields(manifest, runtime)
+
+
+def build_manifest(
+    *,
+    spec_path: Path,
+    runtime_path: Path,
+    output_root: Path,
+    skip_promotion_validation: bool = False,
+) -> dict[str, Any]:
+    runtime = _load_object(runtime_path)
+    if runtime.get("probe_only_unmeasured") is not True and not skip_promotion_validation:
         from multilingual_megatron.experiments.thesis.d_v1_readiness import (
             validate_runtime_promotion,
         )
@@ -512,143 +508,70 @@ def build_manifest(*, spec_path: Path, runtime_path: Path, output_root: Path) ->
         validate_runtime_promotion(
             runtime_path=runtime_path.resolve(), receipt_path=receipt_path.resolve()
         )
-    if runtime.get("probe_only_unmeasured") is True:
-        _base._verify_training_throughput_evidence = lambda _runtime: None
-    try:
-        manifest = _ORIGINAL_BUILD(
+    with variant_scope(D_VARIANT):
+        manifest = _workflow.build_manifest(
             spec_path=spec_path,
             runtime_path=runtime_path,
             output_root=output_root,
+            variant=D_VARIANT,
         )
-    finally:
-        _base._verify_training_throughput_evidence = _ORIGINAL_VERIFY_THROUGHPUT
-    if runtime.get("probe_only_unmeasured") is True:
-        jobs = [
-            row
-            for row in manifest["jobs"]
-            if _base._submission_phase(row) != "production"
-        ]
-        manifest["jobs"] = jobs
-        manifest["stage_counts"] = dict(
-            sorted(Counter(str(row["stage"]) for row in jobs).items())
+        if runtime.get("probe_only_unmeasured") is True:
+            _remove_probe_only_production(manifest, runtime)
+        else:
+            _reuse_promoted_preproduction_evidence(manifest, runtime)
+            _apply_production_waves(manifest, runtime)
+        contract = dict(manifest["resolved_training_profile_contract"])
+        contract.update(
+            {
+                "source": "configs/scaling_law/multilingual_moe_d_v1/study_spec.json",
+                "cuda_graph_impl": "none",
+                "d_execution": "E1/E4 EP1; E16 EP2; E32 EP4; all multi-rank paths use all-to-all",
+                "optimizer_moments": "ordinary FP32 AdamW defaults",
+                "probe_only_unmeasured": bool(runtime.get("probe_only_unmeasured")),
+            }
         )
-        manifest["role_counts"] = {
-            "fixed_lr_schedule_probes": sum(
-                row["action"] == "fixed_lr_schedule_probe" for row in jobs
-            ),
-            "production_trunks": 0,
-            "production_branches": 0,
-            "production_evaluations": 0,
-        }
-        phase_jobs = {phase: [] for phase in _base.SUBMISSION_PHASES}
-        phase_slots = {phase: 0 for phase in _base.SUBMISSION_PHASES}
-        for row in jobs:
-            phase = _base._submission_phase(row)
-            phase_jobs[phase].append(str(row["job_id"]))
-            phase_slots[phase] += _base._submit_slot_count(row)
-        manifest["staged_submission"]["phase_jobs"] = phase_jobs
-        manifest["staged_submission"]["phase_submit_slots"] = phase_slots
-        paths = _base._paths_for_manifest(manifest)
-        estimate = _base._gpu_estimate(jobs, runtime, paths)
-        manifest["gpu_hour_estimate"] = estimate
-        manifest["walltime_contract"] = _base._apply_conservative_job_time_limits(
-            jobs, runtime, estimate
+        manifest["resolved_training_profile_contract"] = contract
+        fixed = dict(manifest["fixed_input_sha256"])
+        for path in _parent_inputs(runtime_path):
+            fixed[_rel_or_abs(path)] = _file_sha256(path)
+        if runtime.get("probe_only_unmeasured") is not True:
+            promotion = Path(str(runtime["production_promotion_receipt_path"]))
+            fixed[_rel_or_abs(promotion)] = _file_sha256(promotion)
+            evidence = runtime.get("performance_budget", {}).get(
+                "training_throughput_evidence", {}
+            )
+            for descriptor in evidence.values():
+                if isinstance(descriptor, Mapping) and descriptor.get("report"):
+                    report = Path(str(descriptor["report"]))
+                    fixed[_rel_or_abs(report)] = _file_sha256(report)
+        manifest["fixed_input_sha256"] = dict(sorted(fixed.items()))
+        manifest["production_generation_enabled"] = not bool(
+            runtime.get("probe_only_unmeasured")
         )
-        manifest["storage_estimate"] = _base._storage_estimate(jobs, runtime)
-    else:
-        _reuse_promoted_preproduction_evidence(manifest, runtime)
-        _apply_production_waves(manifest, runtime)
-    manifest["workflow_module"] = WORKFLOW_MODULE
-    contract = dict(manifest["resolved_training_profile_contract"])
-    contract.update(
-        {
-            "source": "configs/scaling_law/multilingual_moe_d_v1/study_spec.json",
-            "cuda_graph_impl": "none",
-            "d_execution": "E1/E4 EP1; E16 EP2; E32 EP4; all multi-rank paths use all-to-all",
-            "optimizer_moments": "ordinary FP32 AdamW defaults",
-            "probe_only_unmeasured": bool(runtime.get("probe_only_unmeasured")),
-        }
-    )
-    manifest["resolved_training_profile_contract"] = contract
-    fixed = dict(manifest["fixed_input_sha256"])
-    for path in (
-        Path(__file__),
-        Path(__file__).with_name("d_v1_spec.py"),
-        Path(__file__).with_name("d_v1_readiness.py"),
-        *_parent_inputs(runtime_path),
-    ):
-        fixed[_base._rel_or_abs(path)] = _base._file_sha256(path)
-    if runtime.get("probe_only_unmeasured") is not True:
-        promotion = Path(str(runtime["production_promotion_receipt_path"]))
-        fixed[_base._rel_or_abs(promotion)] = _base._file_sha256(promotion)
-        evidence = runtime.get("performance_budget", {}).get(
-            "training_throughput_evidence", {}
-        )
-        for descriptor in evidence.values():
-            if isinstance(descriptor, Mapping) and descriptor.get("report"):
-                report = Path(str(descriptor["report"]))
-                fixed[_base._rel_or_abs(report)] = _base._file_sha256(report)
-    manifest["fixed_input_sha256"] = dict(sorted(fixed.items()))
-    manifest["production_generation_enabled"] = not bool(runtime.get("probe_only_unmeasured"))
-    manifest["manifest_sha256"] = _base._payload_sha256(
-        _base._manifest_without_hash(manifest)
-    )
-    return manifest
+        manifest["manifest_sha256"] = _payload_sha256(_manifest_without_hash(manifest))
+        return manifest
 
 
 def validate_manifest(
     payload: Mapping[str, Any], *, verify_inputs: bool = True
 ) -> dict[str, Any]:
     if payload.get("study_id") != "multilingual_moe_d_v1":
-        raise _base.WorkflowError("D workflow manifest has the wrong study_id")
+        raise WorkflowError("D workflow manifest has the wrong study_id")
     if payload.get("workflow_module") != WORKFLOW_MODULE:
-        raise _base.WorkflowError("D workflow manifest must launch the D worker module")
-    validate_d_v1_spec(repo_root=_base.REPO_ROOT, spec_path=Path(str(payload["spec_path"])))
-    result = _ORIGINAL_VALIDATE(payload, verify_inputs=verify_inputs)
-    runtime = _base._load_object(Path(str(payload["runtime_path"])))
+        raise WorkflowError("D workflow manifest must launch the D worker module")
+    validate_d_v1_spec(repo_root=REPO_ROOT, spec_path=Path(str(payload["spec_path"])))
+    result = _workflow.validate_manifest(
+        dict(payload), verify_inputs=verify_inputs, variant=D_VARIANT
+    )
+    runtime = _load_object(Path(str(payload["runtime_path"])))
     expected_dp = {"D": {"1": 1, "4": 1, "16": 2, "32": 4}}
     if runtime.get("training", {}).get("data_parallel_size_by_ladder_and_experts") != expected_dp:
-        raise _base.WorkflowError("D must freeze DP=1/1/2/4 for E1/E4/E16/E32")
+        raise WorkflowError("D must freeze DP=1/1/2/4 for E1/E4/E16/E32")
     if bool(runtime.get("probe_only_unmeasured")) == bool(
         payload.get("production_generation_enabled")
     ):
-        raise _base.WorkflowError("D probe/production enablement binding is inconsistent")
+        raise WorkflowError("D probe/production enablement binding is inconsistent")
     return result
-
-
-def _activate() -> None:
-    _base.DEFAULT_SPEC = DEFAULT_SPEC
-    _base.DEFAULT_RUNTIME = DEFAULT_RUNTIME
-    _base.DEFAULT_OUTPUT = DEFAULT_OUTPUT
-    _base.LADDERS = D_LADDERS
-    _base.EXPECTED_MICRO_BATCH_SIZE = D_MBS
-    _base.REQUIRED_SENTINEL_PROBES = D_REQUIRED_SENTINELS
-    _base.FIXED_LR_SCHEDULE_PROBE_CELLS = D_LR_PROBES
-    _base.REQUIRED_TRAINING_ENV_KEYS = set(_base.REQUIRED_TRAINING_ENV_KEYS) | {
-        "NCCL_GRAPH_REGISTER"
-    }
-    _base.validate_ab_v2_spec = validate_d_v1_spec
-    _base._add_job = _d_add_job
-    _base._job_env = _d_job_env
-    _base._training_overrides = _d_training_overrides
-    _base._profile_payload = _d_profile_payload
-    _base._evaluation_model_overrides = lambda *, experts, model_seed, tokenizer_model: [
-        override
-        for override in _d_training_overrides(
-            experts=experts,
-            peak_lr=_base.FIXED_PEAK_LEARNING_RATE,
-            model_seed=model_seed,
-            tokenizer_model=tokenizer_model,
-        )
-        if override.startswith("model.") or override.startswith("mixed_precision=")
-    ]
-    _base.build_workflow_evaluation_spec = _d_evaluation_spec
-    _base._run_validation_job = _d_run_validation_job
-    _base.build_manifest = build_manifest
-    _base.validate_manifest = validate_manifest
-
-
-_activate()
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -656,18 +579,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     if arguments and arguments[0] == "submit" and "--through-stage" in arguments:
         stage = arguments[arguments.index("--through-stage") + 1]
         manifest_path = Path(arguments[arguments.index("--manifest") + 1])
-        manifest = _base._load_object(_base._abs(manifest_path))
+        manifest = _load_object(_abs(manifest_path))
         if stage == "production" and manifest.get("production_generation_enabled") is not True:
             print(
                 "[ERROR] D production is blocked until D-specific probe evidence is promoted",
                 file=sys.stderr,
             )
             return 2
-    return _base.main(arguments)
+    return _workflow.main(arguments, variant=D_VARIANT)
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
 
 
-__all__ = ["build_manifest", "main", "validate_manifest"]
+__all__ = ["D_VARIANT", "build_manifest", "main", "validate_manifest"]

@@ -1742,10 +1742,10 @@ def _run_predecessor_seal_verification(
 ) -> None:
     """Verify the old stat-identity seal without rewriting any old artifact."""
 
-    from multilingual_megatron.experiments.thesis.ab_v2_workflow import (
-        Paths as ABV2Paths,
+    from multilingual_megatron.experiments.thesis.ab_v2.artifacts import (
         _verify_data_artifact_seal,
     )
+    from multilingual_megatron.experiments.thesis.ab_v2.common import Paths as ABV2Paths
 
     paths = _paths_from_manifest(manifest)
     old_manifest_path = paths.predecessor / "control" / "launch_manifest.json"

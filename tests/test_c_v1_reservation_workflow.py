@@ -5,6 +5,10 @@ import unittest
 from pathlib import Path
 
 from multilingual_megatron.experiments.thesis import c_v1_workflow as workflow
+from multilingual_megatron.experiments.thesis.ab_v2.common import _load_object
+from multilingual_megatron.experiments.thesis.ab_v2.contract import (
+    _parse_slurm_duration,
+)
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -27,7 +31,7 @@ class CV1ReservationWorkflowTest(unittest.TestCase):
                 "production_evaluations": 112,
             },
         )
-        runtime = workflow._base._load_object(REPO_ROOT / workflow.DEFAULT_RUNTIME)
+        runtime = _load_object(REPO_ROOT / workflow.DEFAULT_RUNTIME)
         for resource_name in ("h100", "h100_2"):
             flags = runtime["resources"][resource_name]["extra_sbatch_flags"]
             self.assertIn("--account=hpc-prf-merlin", flags)
@@ -39,11 +43,11 @@ class CV1ReservationWorkflowTest(unittest.TestCase):
         for row in manifest["jobs"]:
             if "predicted_wall_hours" not in row:
                 continue
-            requested = workflow._base._parse_slurm_duration(row["slurm_time_limit"])
+            requested = _parse_slurm_duration(row["slurm_time_limit"])
             self.assertGreaterEqual(
                 requested, (float(row["predicted_wall_hours"]) + 96.0) * 3600
             )
-            minimum = workflow._base._parse_slurm_duration(row["slurm_time_min"])
+            minimum = _parse_slurm_duration(row["slurm_time_min"])
             minimum_margin = 6.0 if row["action"] == "per_language_eval" else 24.0
             self.assertGreaterEqual(
                 minimum,

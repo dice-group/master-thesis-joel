@@ -20,7 +20,25 @@ import sys
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from multilingual_megatron.experiments.thesis import ab_v2_workflow as workflow
+from multilingual_megatron.experiments.thesis.ab_v2.artifacts import (
+    _verify_data_artifact_seal,
+)
+from multilingual_megatron.experiments.thesis.ab_v2.common import (
+    DATA_ARTIFACT_SEAL_NAME,
+    EXPERTS,
+    REPO_ROOT,
+    SENTINEL_INTEGRATION_LANGUAGE,
+    Paths,
+    WorkflowError,
+    _file_sha256,
+    _payload_sha256,
+)
+from multilingual_megatron.experiments.thesis.ab_v2.contract import validate_manifest
+from multilingual_megatron.experiments.thesis.ab_v2.scheduler import _job_env
+from multilingual_megatron.experiments.thesis.ab_v2.training import (
+    _evaluation_model_overrides,
+)
+from multilingual_megatron.pipeline.executor import SlurmExecutor
 
 
 DEFAULT_SOURCE_MANIFEST = Path(
@@ -50,7 +68,7 @@ class ValidationPerformanceError(RuntimeError):
 
 def _abs(path: Path | str) -> Path:
     value = Path(path)
-    return value if value.is_absolute() else (workflow.REPO_ROOT / value).resolve()
+    return value if value.is_absolute() else (REPO_ROOT / value).resolve()
 
 
 def _load(path: Path) -> dict[str, Any]:
@@ -75,7 +93,7 @@ def _write(path: Path, payload: Mapping[str, Any]) -> None:
 
 def _with_hash(payload: Mapping[str, Any]) -> dict[str, Any]:
     result = dict(payload)
-    result["payload_sha256"] = workflow._payload_sha256(result)  # noqa: SLF001
+    result["payload_sha256"] = _payload_sha256(result)
     return result
 
 
@@ -83,7 +101,7 @@ def _verify_hash(payload: Mapping[str, Any], *, label: str) -> None:
     expected = payload.get("payload_sha256")
     candidate = dict(payload)
     candidate.pop("payload_sha256", None)
-    if expected != workflow._payload_sha256(candidate):  # noqa: SLF001
+    if expected != _payload_sha256(candidate):
         raise ValidationPerformanceError(f"{label} payload hash mismatch")
 
 
@@ -92,17 +110,17 @@ def _validated_source(
     source_eval_spec_path: Path,
     *,
     experts: int,
-) -> tuple[dict[str, Any], dict[str, Any], workflow.Paths, dict[str, Any], dict[str, Any]]:
+) -> tuple[dict[str, Any], dict[str, Any], Paths, dict[str, Any], dict[str, Any]]:
     source = _load(source_manifest_path)
     try:
-        workflow.validate_manifest(source, verify_inputs=False)
-    except workflow.WorkflowError as exc:
+        validate_manifest(source, verify_inputs=False)
+    except WorkflowError as exc:
         raise ValidationPerformanceError(f"source A/B-v2 manifest is invalid: {exc}") from exc
     runtime = _load(_abs(str(source["runtime_path"])))
-    paths = workflow.Paths(Path(str(source["output_root"])))
+    paths = Paths(Path(str(source["output_root"])))
     try:
-        workflow._verify_data_artifact_seal(source, paths)  # noqa: SLF001
-    except workflow.WorkflowError as exc:
+        _verify_data_artifact_seal(source, paths)
+    except WorkflowError as exc:
         raise ValidationPerformanceError(f"sealed source corpus is invalid: {exc}") from exc
     source_spec = _load(source_eval_spec_path)
     source_output = Path(str(source_spec.get("output_dir", "")))
@@ -110,10 +128,10 @@ def _validated_source(
     baseline = _load(baseline_path)
     if baseline.get("status") != "complete":
         raise ValidationPerformanceError("source evaluator baseline is not complete")
-    if baseline.get("spec", {}).get("sha256") != workflow._file_sha256(source_eval_spec_path):  # noqa: SLF001
+    if baseline.get("spec", {}).get("sha256") != _file_sha256(source_eval_spec_path):
         raise ValidationPerformanceError("source evaluator manifest does not attest its spec")
     languages = source_spec.get("required_languages")
-    if languages != [workflow.SENTINEL_INTEGRATION_LANGUAGE]:
+    if languages != [SENTINEL_INTEGRATION_LANGUAGE]:
         raise ValidationPerformanceError("probe must use the exact full-English integration sentinel")
     if int(source_spec.get("eval_micro_batch_size", 0)) < 1:
         raise ValidationPerformanceError("source evaluator baseline lacks a positive microbatch")
@@ -146,7 +164,7 @@ def plan(
     experts = int(experts)
     if ladder not in {"A", "B"}:
         raise ValidationPerformanceError(f"unknown ladder {ladder}")
-    if experts not in workflow.EXPERTS or experts <= 1:
+    if experts not in EXPERTS or experts <= 1:
         raise ValidationPerformanceError("validation performance probe requires a configured MoE expert count")
     if eval_micro_batch_size < 1:
         raise ValidationPerformanceError("evaluation microbatch must be positive")
@@ -188,17 +206,17 @@ def plan(
         "source_manifest": str(source_manifest),
         "source_manifest_sha256": source["manifest_sha256"],
         "source_runtime": str(_abs(str(source["runtime_path"]))),
-        "source_runtime_sha256": workflow._file_sha256(_abs(str(source["runtime_path"]))),  # noqa: SLF001
+        "source_runtime_sha256": _file_sha256(_abs(str(source["runtime_path"]))),
         "source_output_root": str(source_paths.root),
         "source_eval_spec": str(source_eval_spec),
-        "source_eval_spec_sha256": workflow._file_sha256(source_eval_spec),  # noqa: SLF001
+        "source_eval_spec_sha256": _file_sha256(source_eval_spec),
         "source_baseline_evaluation_manifest": str(
             Path(str(source_spec["output_dir"])) / "evaluation_manifest.json"
         ),
-        "source_baseline_evaluation_manifest_sha256": workflow._payload_sha256(source_baseline),  # noqa: SLF001
+        "source_baseline_evaluation_manifest_sha256": _payload_sha256(source_baseline),
         "reference_evaluation_manifest": str(reference_path),
-        "reference_evaluation_manifest_sha256": workflow._payload_sha256(reference),  # noqa: SLF001
-        "data_artifact_seal": str(source_paths.control / workflow.DATA_ARTIFACT_SEAL_NAME),
+        "reference_evaluation_manifest_sha256": _payload_sha256(reference),
+        "data_artifact_seal": str(source_paths.control / DATA_ARTIFACT_SEAL_NAME),
         "scientific_recipe": {
             "checkpoint": source_spec["checkpoint"],
             "languages": source_spec["required_languages"],
@@ -219,7 +237,7 @@ def plan(
                 "id": probe_id,
                 "ladder": ladder,
                 "experts": experts,
-                "language": workflow.SENTINEL_INTEGRATION_LANGUAGE,
+                "language": SENTINEL_INTEGRATION_LANGUAGE,
                 "baseline_eval_micro_batch_size": baseline_mbs,
                 "eval_micro_batch_size": int(eval_micro_batch_size),
                 "numerical_contract": {
@@ -260,7 +278,7 @@ def _render_script(manifest: Mapping[str, Any], runtime: Mapping[str, Any]) -> N
     output_root = Path(str(manifest["output_root"]))
     resource = copy.deepcopy(runtime["resources"]["h100"])
     resource["time"] = "00:45:00"
-    executor = workflow.SlurmExecutor(  # noqa: SLF001
+    executor = SlurmExecutor(
         partition=str(resource["partition"]),
         gres=str(resource["gres"]),
         mem=str(resource["mem"]),
@@ -274,7 +292,7 @@ def _render_script(manifest: Mapping[str, Any], runtime: Mapping[str, Any]) -> N
         extra_sbatch_flags=[str(value) for value in resource["extra_sbatch_flags"]],
     )
     source = _load(Path(str(manifest["source_manifest"])))
-    env = workflow._job_env(source, {"resource": "h100"}, runtime)  # noqa: SLF001
+    env = _job_env(source, {"resource": "h100"}, runtime)
     env.update(
         {
             "PROOF_AB_V2_VALIDATION_PERFORMANCE_MANIFEST": str(
@@ -389,16 +407,16 @@ def execute(*, manifest_path: Path, probe_id: str) -> Path:
     )
     if source["manifest_sha256"] != manifest["source_manifest_sha256"]:
         raise ValidationPerformanceError("source A/B-v2 manifest changed since planning")
-    if workflow._file_sha256(_abs(str(source["runtime_path"]))) != manifest["source_runtime_sha256"]:  # noqa: SLF001
+    if _file_sha256(_abs(str(source["runtime_path"]))) != manifest["source_runtime_sha256"]:
         raise ValidationPerformanceError("source runtime changed since planning")
-    if workflow._file_sha256(Path(str(manifest["source_eval_spec"]))) != manifest["source_eval_spec_sha256"]:  # noqa: SLF001
+    if _file_sha256(Path(str(manifest["source_eval_spec"]))) != manifest["source_eval_spec_sha256"]:
         raise ValidationPerformanceError("source evaluator spec changed since planning")
-    if workflow._payload_sha256(source_baseline) != manifest["source_baseline_evaluation_manifest_sha256"]:  # noqa: SLF001
+    if _payload_sha256(source_baseline) != manifest["source_baseline_evaluation_manifest_sha256"]:
         raise ValidationPerformanceError("source evaluator result changed since planning")
     reference = _load(Path(str(manifest["reference_evaluation_manifest"])))
     if reference.get("status") != "complete":
         raise ValidationPerformanceError("reference evaluator result is not complete")
-    if workflow._payload_sha256(reference) != manifest["reference_evaluation_manifest_sha256"]:  # noqa: SLF001
+    if _payload_sha256(reference) != manifest["reference_evaluation_manifest_sha256"]:
         raise ValidationPerformanceError("reference evaluator result changed since planning")
     probe = _probe(manifest, probe_id)
     output_root = Path(str(manifest["output_root"]))
@@ -417,7 +435,7 @@ def execute(*, manifest_path: Path, probe_id: str) -> Path:
         candidate_spec["output_dir"] = str(job_root / "evaluation")
         candidate_spec["eval_micro_batch_size"] = int(probe["eval_micro_batch_size"])
         candidate_model = candidate_spec["model_recipe"]
-        candidate_model["overrides"] = workflow._evaluation_model_overrides(  # noqa: SLF001
+        candidate_model["overrides"] = _evaluation_model_overrides(
             experts=int(probe["experts"]),
             model_seed=int(runtime["seeds"]["model"]),
             tokenizer_model=source_paths.tokenizer / "tokenizer.model",
@@ -452,7 +470,7 @@ def execute(*, manifest_path: Path, probe_id: str) -> Path:
         with controller_log.open("w", encoding="utf-8") as handle:
             completed = subprocess.run(
                 command,
-                cwd=str(workflow.REPO_ROOT),
+                cwd=str(REPO_ROOT),
                 stdout=handle,
                 stderr=subprocess.STDOUT,
                 check=False,
@@ -484,7 +502,7 @@ def execute(*, manifest_path: Path, probe_id: str) -> Path:
             "source_manifest_sha256": manifest["source_manifest_sha256"],
             "validation_performance_manifest_sha256": manifest["payload_sha256"],
             "candidate_evaluation_manifest": str(job_root / "evaluation" / "evaluation_manifest.json"),
-            "candidate_evaluation_manifest_sha256": workflow._payload_sha256(candidate_manifest),  # noqa: SLF001
+            "candidate_evaluation_manifest_sha256": _payload_sha256(candidate_manifest),
             "comparison": comparison,
             "metrics": {
                 "scored_tokens": token_count,

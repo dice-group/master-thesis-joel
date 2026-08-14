@@ -20,10 +20,12 @@ import re
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
-from multilingual_megatron.experiments.thesis import ab_v2_workflow as workflow
+from multilingual_megatron.experiments.thesis.ab_v2.common import (
+    REPO_ROOT,
+    _payload_sha256,
+)
 
 
-REPO_ROOT = workflow.REPO_ROOT
 SCHEMA_VERSION = 1
 PROBE_TOKENS = 134_217_728
 EXPECTED_EXECUTION = {
@@ -243,7 +245,7 @@ def build_report(*, input_csvs: Sequence[Path], global_batch_size: int) -> dict[
         "source_csv_sha256": identities,
         "rows": selected,
     }
-    payload["payload_sha256"] = workflow._payload_sha256(payload)  # noqa: SLF001
+    payload["payload_sha256"] = _payload_sha256(payload)
     return payload
 
 

@@ -20,7 +20,14 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from multilingual_megatron.experiments.thesis import c_v1_workflow as c_workflow
-from multilingual_megatron.experiments.thesis import ab_v2_workflow as workflow
+from multilingual_megatron.experiments.thesis.ab_v2 import (
+    api as _api,
+    artifacts,
+    common,
+    contract,
+    jobs,
+    scheduler,
+)
 
 
 DEFAULT_MANIFEST = Path(
@@ -75,20 +82,20 @@ def _utc_now() -> str:
 
 
 def _abs(path: Path) -> Path:
-    return path.resolve() if path.is_absolute() else (workflow.REPO_ROOT / path).resolve()
+    return path.resolve() if path.is_absolute() else (common.REPO_ROOT / path).resolve()
 
 
 def _manifest(path: Path) -> dict[str, Any]:
-    payload = workflow._load_object(_abs(path))
+    payload = common._load_object(_abs(path))
     expected = str(payload.get("manifest_sha256", ""))
-    actual = workflow._payload_sha256(workflow._manifest_without_hash(payload))
+    actual = common._payload_sha256(contract._manifest_without_hash(payload))
     if expected != EXPECTED_MANIFEST_SHA256 or actual != expected:
-        raise workflow.WorkflowError(
+        raise common.WorkflowError(
             f"unexpected C-v1 manifest identity: expected={EXPECTED_MANIFEST_SHA256} "
             f"declared={expected} actual={actual}"
         )
     if payload.get("study_id") != "multilingual_moe_c_v1":
-        raise workflow.WorkflowError("recovery manifest is not C-v1")
+        raise common.WorkflowError("recovery manifest is not C-v1")
     launch_commit = payload.get("git_provenance", {}).get(
         "orchestration_repo", {}
     ).get("commit")
@@ -96,29 +103,29 @@ def _manifest(path: Path) -> dict[str, Any]:
         "megatron_bridge_submodule", {}
     ).get("commit")
     if launch_commit != EXPECTED_LAUNCH_COMMIT or bridge_commit != EXPECTED_BRIDGE_COMMIT:
-        raise workflow.WorkflowError("frozen launch Git identities are unexpected")
+        raise common.WorkflowError("frozen launch Git identities are unexpected")
     return payload
 
 
 def _selected_jobs(
     manifest: Mapping[str, Any],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    ordered = workflow._topological(manifest["jobs"])
+    ordered = jobs._topological(manifest["jobs"])
     branches = [dict(job) for job in ordered if BRANCH_RE.fullmatch(str(job["job_id"]))]
     evaluations = [dict(job) for job in ordered if EVAL_RE.fullmatch(str(job["job_id"]))]
     if len(branches) != 28 or len(evaluations) != 28:
-        raise workflow.WorkflowError(
+        raise common.WorkflowError(
             f"C/K200 recovery must select 28 branches and 28 evaluations, got "
             f"{len(branches)} and {len(evaluations)}"
         )
     for job in branches:
         dependencies = list(job.get("dependencies", []))
         if len(dependencies) != 1 or not str(dependencies[0]).startswith("prod_trunk_c_"):
-            raise workflow.WorkflowError(f"unexpected branch dependency for {job['job_id']}")
+            raise common.WorkflowError(f"unexpected branch dependency for {job['job_id']}")
     for job in evaluations:
         dependencies = list(job.get("dependencies", []))
         if len(dependencies) != 1 or not BRANCH_RE.fullmatch(str(dependencies[0])):
-            raise workflow.WorkflowError(f"unexpected evaluation dependency for {job['job_id']}")
+            raise common.WorkflowError(f"unexpected evaluation dependency for {job['job_id']}")
     return branches, evaluations
 
 
@@ -145,9 +152,9 @@ def _trunk_evidence(manifest: Mapping[str, Any]) -> dict[str, Any]:
     evidence: dict[str, Any] = {}
     for experts in (1, 4, 16, 32):
         job_id = f"prod_trunk_c_e{experts}_k200"
-        workflow._verified_receipt_evidence(manifest, job_id)
+        artifacts._verified_receipt_evidence(manifest, job_id)
         result_path = root / "jobs" / job_id / "result.json"
-        result = workflow._load_object(result_path)
+        result = common._load_object(result_path)
         if (
             result.get("status") != "complete"
             or result.get("role") != "trunk"
@@ -155,24 +162,24 @@ def _trunk_evidence(manifest: Mapping[str, Any]) -> dict[str, Any]:
             or result.get("training_health", {}).get("status") != "ok"
             or result.get("training_health", {}).get("errors")
         ):
-            raise workflow.WorkflowError(f"trunk result is not reusable: {job_id}")
+            raise common.WorkflowError(f"trunk result is not reusable: {job_id}")
         audits = sorted((root / "jobs" / job_id).rglob("checkpoint_state_audit.json"))
         if len(audits) != 9:
-            raise workflow.WorkflowError(
+            raise common.WorkflowError(
                 f"{job_id} must have nine checkpoint-state audits, got {len(audits)}"
             )
         audit_hashes: dict[str, str] = {}
         for audit_path in audits:
-            audit = workflow._load_object(audit_path)
+            audit = common._load_object(audit_path)
             if audit.get("valid_full_state") is not True or audit.get("errors"):
-                raise workflow.WorkflowError(f"invalid trunk checkpoint audit: {audit_path}")
-            audit_hashes[str(audit_path.resolve())] = workflow._file_sha256(audit_path)
-        receipt_path = workflow._receipt_path(manifest, job_id)
+                raise common.WorkflowError(f"invalid trunk checkpoint audit: {audit_path}")
+            audit_hashes[str(audit_path.resolve())] = common._file_sha256(audit_path)
+        receipt_path = artifacts._receipt_path(manifest, job_id)
         evidence[job_id] = {
             "result": str(result_path.resolve()),
-            "result_sha256": workflow._file_sha256(result_path),
+            "result_sha256": common._file_sha256(result_path),
             "receipt": str(receipt_path.resolve()),
-            "receipt_sha256": workflow._file_sha256(receipt_path),
+            "receipt_sha256": common._file_sha256(receipt_path),
             "actual_end_tokens": EXPECTED_TRUNK_TOKENS,
             "checkpoint_audits": audit_hashes,
         }
@@ -184,12 +191,12 @@ def _require_no_recovery_outputs(
 ) -> None:
     for job in jobs:
         job_id = str(job["job_id"])
-        receipt = workflow._receipt_path(manifest, job_id)
+        receipt = artifacts._receipt_path(manifest, job_id)
         if receipt.exists():
-            raise workflow.WorkflowError(f"recovery target already has a receipt: {receipt}")
+            raise common.WorkflowError(f"recovery target already has a receipt: {receipt}")
         existing = [str(path) for path in _declared_outputs(manifest, job) if path.exists()]
         if existing:
-            raise workflow.WorkflowError(
+            raise common.WorkflowError(
                 f"recovery target already owns outputs: {job_id}: {existing}"
             )
 
@@ -202,7 +209,7 @@ def _git_ancestor(root: Path, ancestor: str, descendant: str) -> None:
         stderr=subprocess.PIPE,
     )
     if completed.returncode:
-        raise workflow.WorkflowError(
+        raise common.WorkflowError(
             f"recovery execution commit {descendant} does not descend from {ancestor}"
         )
 
@@ -213,23 +220,23 @@ def authorize(manifest_path: Path, output_path: Path) -> dict[str, Any]:
     _require_no_recovery_outputs(manifest, [*branches, *evaluations])
     trunks = _trunk_evidence(manifest)
 
-    execution_provenance = workflow._git_provenance()
+    execution_provenance = common._git_provenance()
     orchestration = execution_provenance["orchestration_repo"]
     bridge = execution_provenance["megatron_bridge_submodule"]
     if orchestration["tracked_diff_sha256"] != hashlib.sha256(b"").hexdigest():
-        raise workflow.WorkflowError("recovery execution checkout has tracked changes")
+        raise common.WorkflowError("recovery execution checkout has tracked changes")
     if bridge["commit"] != EXPECTED_BRIDGE_COMMIT:
-        raise workflow.WorkflowError("recovery Bridge submodule commit changed")
+        raise common.WorkflowError("recovery Bridge submodule commit changed")
     if bridge["tracked_diff_sha256"] != hashlib.sha256(b"").hexdigest():
-        raise workflow.WorkflowError("recovery Bridge submodule has tracked changes")
+        raise common.WorkflowError("recovery Bridge submodule has tracked changes")
     execution_commit = str(orchestration["commit"])
-    _git_ancestor(workflow.REPO_ROOT, EXPECTED_LAUNCH_COMMIT, execution_commit)
-    diff_identity = workflow._git_diff_identity(
-        workflow.REPO_ROOT, EXPECTED_LAUNCH_COMMIT, execution_commit
+    _git_ancestor(common.REPO_ROOT, EXPECTED_LAUNCH_COMMIT, execution_commit)
+    diff_identity = common._git_diff_identity(
+        common.REPO_ROOT, EXPECTED_LAUNCH_COMMIT, execution_commit
     )
     changed_paths = {str(row["path"]) for row in diff_identity["changed_paths"]}
     if changed_paths != EXPECTED_EXECUTION_DIFF_PATHS:
-        raise workflow.WorkflowError(
+        raise common.WorkflowError(
             "recovery execution diff has unexpected paths: "
             f"observed={sorted(changed_paths)} expected={sorted(EXPECTED_EXECUTION_DIFF_PATHS)}"
         )
@@ -237,10 +244,10 @@ def authorize(manifest_path: Path, output_path: Path) -> dict[str, Any]:
     allowed_fixed_changes: dict[str, dict[str, str]] = {}
     observed_fixed_changes: set[str] = set()
     for raw_path, launch_sha in manifest["fixed_input_sha256"].items():
-        execution_path = workflow._abs(str(raw_path))
+        execution_path = common._abs(str(raw_path))
         if not execution_path.is_file():
-            raise workflow.WorkflowError(f"recovery fixed input is missing: {execution_path}")
-        execution_sha = workflow._file_sha256(execution_path)
+            raise common.WorkflowError(f"recovery fixed input is missing: {execution_path}")
+        execution_sha = common._file_sha256(execution_path)
         if execution_sha != launch_sha:
             observed_fixed_changes.add(str(raw_path))
             allowed_fixed_changes[str(raw_path)] = {
@@ -248,7 +255,7 @@ def authorize(manifest_path: Path, output_path: Path) -> dict[str, Any]:
                 "execution_sha256": execution_sha,
             }
     if observed_fixed_changes != {EXPECTED_FIXED_INPUT_CHANGE}:
-        raise workflow.WorkflowError(
+        raise common.WorkflowError(
             "recovery changed frozen inputs are not provenance-only: "
             f"{sorted(observed_fixed_changes)}"
         )
@@ -277,19 +284,19 @@ def authorize(manifest_path: Path, output_path: Path) -> dict[str, Any]:
             "non_k200_revival_forbidden": True,
         },
     }
-    payload["authorization_sha256"] = workflow._payload_sha256(payload)
+    payload["authorization_sha256"] = common._payload_sha256(payload)
     output = _abs(output_path)
-    workflow._atomic_json(output, payload)
+    common._atomic_json(output, payload)
     return payload
 
 
 def _install_authorization_env(path: Path) -> dict[str, Any]:
     resolved = _abs(path)
-    os.environ[workflow.RECOVERY_AUTHORIZATION_ENV] = str(resolved)
-    os.environ[workflow.RECOVERY_AUTHORIZATION_SHA256_ENV] = workflow._file_sha256(
+    os.environ[common.RECOVERY_AUTHORIZATION_ENV] = str(resolved)
+    os.environ[common.RECOVERY_AUTHORIZATION_SHA256_ENV] = common._file_sha256(
         resolved
     )
-    return workflow._load_object(resolved)
+    return common._load_object(resolved)
 
 
 def preflight(manifest_path: Path, authorization_path: Path) -> dict[str, Any]:
@@ -298,23 +305,23 @@ def preflight(manifest_path: Path, authorization_path: Path) -> dict[str, Any]:
     validated = c_workflow.validate_manifest(manifest)
     branches, evaluations = _selected_jobs(manifest)
     for job in [*branches, *evaluations]:
-        workflow._validate_recovery_job_authorization(manifest, str(job["job_id"]))
+        common._validate_recovery_job_authorization(manifest, str(job["job_id"]))
     _require_no_recovery_outputs(manifest, [*branches, *evaluations])
     trunks = _trunk_evidence(manifest)
-    state_path = Path(str(manifest["output_root"])) / "control" / workflow.STATE_NAME
-    state = workflow._load_state(state_path, manifest)
+    state_path = Path(str(manifest["output_root"])) / "control" / common.STATE_NAME
+    state = scheduler._load_state(state_path, manifest)
     cleanup_ids = [
         str(state["jobs"].get(str(job["job_id"]), {}).get("slurm_job_id", ""))
         for job in evaluations
     ]
     if any(not value for value in cleanup_ids):
-        raise workflow.WorkflowError("one or more blocked evaluations lack a Slurm ID")
+        raise common.WorkflowError("one or more blocked evaluations lack a Slurm ID")
     return {
         "schema_version": 1,
         "status": "ready",
         "manifest_validation": validated,
         "authorization": str(_abs(authorization_path)),
-        "authorization_file_sha256": workflow._file_sha256(_abs(authorization_path)),
+        "authorization_file_sha256": common._file_sha256(_abs(authorization_path)),
         "branches": [str(job["job_id"]) for job in branches],
         "evaluations": [str(job["job_id"]) for job in evaluations],
         "canaries": list(CANARY_BRANCH_IDS),
@@ -335,16 +342,16 @@ def _preflight_terminal_states(
     ):
         job_id = str(job["job_id"])
         prior = state["jobs"].get(job_id, {})
-        observed = workflow._normalized_slurm_state(prior.get("state"))
+        observed = scheduler._normalized_slurm_state(prior.get("state"))
         if observed != expected:
-            raise workflow.WorkflowError(
+            raise common.WorkflowError(
                 f"{job_id} must be {expected} before recovery submission, got {observed!r}"
             )
-        if workflow._receipt_path(manifest, job_id).exists():
-            raise workflow.WorkflowError(f"recovery target unexpectedly has receipt: {job_id}")
+        if artifacts._receipt_path(manifest, job_id).exists():
+            raise common.WorkflowError(f"recovery target unexpectedly has receipt: {job_id}")
         existing = [str(path) for path in _declared_outputs(manifest, job) if path.exists()]
         if existing:
-            raise workflow.WorkflowError(f"recovery target has outputs: {job_id}: {existing}")
+            raise common.WorkflowError(f"recovery target has outputs: {job_id}: {existing}")
 
 
 def _submit_one(
@@ -361,7 +368,7 @@ def _submit_one(
     prior = dict(state["jobs"][job_id])
     history = list(prior.get("submission_history", []))
     history.append(
-        workflow._retry_history_entry(
+        artifacts._retry_history_entry(
             prior=prior,
             job=job,
             quarantined_receipts=[],
@@ -369,12 +376,12 @@ def _submit_one(
             output_root=Path(str(manifest["output_root"])),
         )
     )
-    executor = workflow._resource_executor(runtime, str(job["resource"]))
+    executor = scheduler._resource_executor(runtime, str(job["resource"]))
     output_root = Path(str(manifest["output_root"]))
-    job_env = workflow._job_env(manifest, job, runtime)
+    job_env = scheduler._job_env(manifest, job, runtime)
     job_env["PROOF_AB_V2_RETRY_FAILED"] = "1"
     slurm_id = executor.submit(
-        cmd=workflow._runner_command(
+        cmd=scheduler._runner_command(
             manifest_path, job_id, str(runtime["bridge_python_executable"])
         ),
         env=job_env,
@@ -386,7 +393,7 @@ def _submit_one(
         slurm_output=output_root / "logs" / f"{job_id}.%j.log",
     )
     if not slurm_id:
-        raise workflow.WorkflowError(f"Slurm returned no ID for {job_id}")
+        raise common.WorkflowError(f"Slurm returned no ID for {job_id}")
     state["jobs"][job_id] = {
         "slurm_job_id": str(slurm_id),
         "state": "SUBMITTED",
@@ -395,23 +402,23 @@ def _submit_one(
         "dependencies": list(job.get("dependencies", [])),
         "submission_history": history,
     }
-    workflow._atomic_json(state_path, state)
+    common._atomic_json(state_path, state)
     return str(slurm_id)
 
 
 def _gate_env(manifest: Mapping[str, Any], runtime: Mapping[str, Any]) -> dict[str, str]:
     return {
         "PYTHONPATH": (
-            f"{workflow.REPO_ROOT / 'external' / 'Megatron-Bridge' / '3rdparty' / 'Megatron-LM'}:"
+            f"{common.REPO_ROOT / 'external' / 'Megatron-Bridge' / '3rdparty' / 'Megatron-LM'}:"
             "src:."
         ),
-        "PROOF_PIPELINE_REPO_ROOT": str(workflow.REPO_ROOT),
+        "PROOF_PIPELINE_REPO_ROOT": str(common.REPO_ROOT),
         "PROOF_EXPECTED_PYTHON_EXECUTABLE": str(runtime["bridge_python_executable"]),
-        workflow.RECOVERY_AUTHORIZATION_ENV: os.environ[
-            workflow.RECOVERY_AUTHORIZATION_ENV
+        common.RECOVERY_AUTHORIZATION_ENV: os.environ[
+            common.RECOVERY_AUTHORIZATION_ENV
         ],
-        workflow.RECOVERY_AUTHORIZATION_SHA256_ENV: os.environ[
-            workflow.RECOVERY_AUTHORIZATION_SHA256_ENV
+        common.RECOVERY_AUTHORIZATION_SHA256_ENV: os.environ[
+            common.RECOVERY_AUTHORIZATION_SHA256_ENV
         ],
     }
 
@@ -446,10 +453,10 @@ def submit(
     if dry_run:
         return {"schema_version": 1, "status": "dry_run", **plan}
 
-    runtime = workflow._load_object(Path(str(manifest["runtime_path"])))
+    runtime = common._load_object(Path(str(manifest["runtime_path"])))
     output_root = Path(str(manifest["output_root"]))
-    state_path = output_root / "control" / workflow.STATE_NAME
-    state = workflow._load_state(state_path, manifest)
+    state_path = output_root / "control" / common.STATE_NAME
+    state = scheduler._load_state(state_path, manifest)
     _preflight_terminal_states(manifest, state, branches, evaluations)
     _require_no_recovery_outputs(manifest, [*branches, *evaluations])
     _trunk_evidence(manifest)
@@ -459,16 +466,16 @@ def submit(
         "status": "submitting",
         "started_at_utc": _utc_now(),
         "manifest_sha256": manifest["manifest_sha256"],
-        "authorization_file_sha256": workflow._file_sha256(_abs(authorization_path)),
+        "authorization_file_sha256": common._file_sha256(_abs(authorization_path)),
         "plan": plan,
         "slurm_job_ids": {},
     }
     submission_output = _abs(submission_path)
     if submission_output.exists():
-        raise workflow.WorkflowError(
+        raise common.WorkflowError(
             f"recovery submission artifact already exists: {submission_output}"
         )
-    workflow._atomic_json(submission_output, submission_record)
+    common._atomic_json(submission_output, submission_record)
 
     jobs_by_id = {str(job["job_id"]): job for job in manifest["jobs"]}
     new_ids: dict[str, str] = {}
@@ -483,12 +490,12 @@ def submit(
             dependency=None,
         )
         submission_record["slurm_job_ids"] = dict(new_ids)
-        workflow._atomic_json(submission_output, submission_record)
+        common._atomic_json(submission_output, submission_record)
 
-    gate_executor = workflow._resource_executor(runtime, "cpu")
+    gate_executor = scheduler._resource_executor(runtime, "cpu")
     gate_output = _abs(DEFAULT_CANARY_GATE)
     if gate_output.exists():
-        raise workflow.WorkflowError(f"canary gate artifact already exists: {gate_output}")
+        raise common.WorkflowError(f"canary gate artifact already exists: {gate_output}")
     gate_command = [
         str(runtime["bridge_python_executable"]),
         "-m",
@@ -512,9 +519,9 @@ def submit(
         slurm_output=output_root / "logs" / "c_k200_recovery_canary_gate.%j.log",
     )
     if not gate_id:
-        raise workflow.WorkflowError("Slurm returned no ID for the recovery canary gate")
+        raise common.WorkflowError("Slurm returned no ID for the recovery canary gate")
     submission_record["canary_gate_slurm_job_id"] = str(gate_id)
-    workflow._atomic_json(submission_output, submission_record)
+    common._atomic_json(submission_output, submission_record)
 
     for job in branches:
         job_id = str(job["job_id"])
@@ -530,7 +537,7 @@ def submit(
             dependency=f"afterok:{gate_id}",
         )
         submission_record["slurm_job_ids"] = dict(new_ids)
-        workflow._atomic_json(submission_output, submission_record)
+        common._atomic_json(submission_output, submission_record)
 
     for job in evaluations:
         job_id = str(job["job_id"])
@@ -550,7 +557,7 @@ def submit(
             dependency=dependency,
         )
         submission_record["slurm_job_ids"] = dict(new_ids)
-        workflow._atomic_json(submission_output, submission_record)
+        common._atomic_json(submission_output, submission_record)
 
     state["last_submission"] = {
         "through_stage": "authorized_c_k200_recovery",
@@ -558,7 +565,7 @@ def submit(
         "canary_gate_slurm_job_id": str(gate_id),
         "authorization_file_sha256": submission_record["authorization_file_sha256"],
     }
-    workflow._atomic_json(state_path, state)
+    common._atomic_json(state_path, state)
     submission_record.update(
         {
             "status": "submitted",
@@ -566,7 +573,7 @@ def submit(
             "slurm_job_ids": dict(new_ids),
         }
     )
-    workflow._atomic_json(submission_output, submission_record)
+    common._atomic_json(submission_output, submission_record)
     return submission_record
 
 
@@ -579,10 +586,10 @@ def gate(manifest_path: Path, authorization_path: Path, output_path: Path) -> di
     rows: list[dict[str, Any]] = []
     for job_id in CANARY_BRANCH_IDS:
         job = jobs_by_id[job_id]
-        workflow._validate_recovery_job_authorization(manifest, job_id)
-        workflow._verified_receipt_evidence(manifest, job_id)
+        common._validate_recovery_job_authorization(manifest, job_id)
+        artifacts._verified_receipt_evidence(manifest, job_id)
         result_path = root / "jobs" / job_id / "result.json"
-        result = workflow._load_object(result_path)
+        result = common._load_object(result_path)
         expected_arguments = dict(job["arguments"])
         target = int(expected_arguments["D"])
         actual = int(result.get("actual_end_tokens", 0))
@@ -596,37 +603,37 @@ def gate(manifest_path: Path, authorization_path: Path, output_path: Path) -> di
             or health.get("status") != "ok"
             or health.get("errors")
         ):
-            raise workflow.WorkflowError(f"canary branch result is invalid: {job_id}")
+            raise common.WorkflowError(f"canary branch result is invalid: {job_id}")
         plan_path = Path(str(result.get("segment_plan", "")))
-        plan = workflow._load_object(plan_path)
+        plan = common._load_object(plan_path)
         segments = plan.get("segments")
         if not isinstance(segments, list) or not segments:
-            raise workflow.WorkflowError(f"canary segment plan is empty: {job_id}")
+            raise common.WorkflowError(f"canary segment plan is empty: {job_id}")
         final = segments[-1]
         audit_path = Path(str(final.get("metadata", {}).get("checkpoint_state_audit", "")))
-        audit = workflow._load_object(audit_path)
+        audit = common._load_object(audit_path)
         if audit.get("valid_full_state") is not True or audit.get("errors"):
-            raise workflow.WorkflowError(f"canary final checkpoint is invalid: {job_id}")
+            raise common.WorkflowError(f"canary final checkpoint is invalid: {job_id}")
         health_segments = health.get("segments")
         if not isinstance(health_segments, list) or not health_segments:
-            raise workflow.WorkflowError(f"canary health has no segments: {job_id}")
+            raise common.WorkflowError(f"canary health has no segments: {job_id}")
         for segment in health_segments:
             if (
                 segment.get("status") != "ok"
                 or segment.get("max_skipped_iterations") not in (0, None)
                 or segment.get("max_nan_iterations") not in (0, None)
             ):
-                raise workflow.WorkflowError(f"canary training health failed: {job_id}")
+                raise common.WorkflowError(f"canary training health failed: {job_id}")
         rows.append(
             {
                 "job_id": job_id,
                 "result": str(result_path.resolve()),
-                "result_sha256": workflow._file_sha256(result_path),
+                "result_sha256": common._file_sha256(result_path),
                 "actual_end_tokens": actual,
                 "final_checkpoint_audit": str(audit_path.resolve()),
-                "final_checkpoint_audit_sha256": workflow._file_sha256(audit_path),
-                "receipt_sha256": workflow._file_sha256(
-                    workflow._receipt_path(manifest, job_id)
+                "final_checkpoint_audit_sha256": common._file_sha256(audit_path),
+                "receipt_sha256": common._file_sha256(
+                    artifacts._receipt_path(manifest, job_id)
                 ),
             }
         )
@@ -635,14 +642,14 @@ def gate(manifest_path: Path, authorization_path: Path, output_path: Path) -> di
         "status": "passed",
         "completed_at_utc": _utc_now(),
         "manifest_sha256": manifest["manifest_sha256"],
-        "authorization_file_sha256": workflow._file_sha256(_abs(authorization_path)),
+        "authorization_file_sha256": common._file_sha256(_abs(authorization_path)),
         "canaries": rows,
     }
-    payload["gate_payload_sha256"] = workflow._payload_sha256(payload)
+    payload["gate_payload_sha256"] = common._payload_sha256(payload)
     output = _abs(output_path)
     if output.exists():
-        raise workflow.WorkflowError(f"refusing to overwrite canary gate: {output}")
-    workflow._atomic_json(output, payload)
+        raise common.WorkflowError(f"refusing to overwrite canary gate: {output}")
+    common._atomic_json(output, payload)
     return payload
 
 
@@ -673,7 +680,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             report = preflight(args.manifest, args.authorization)
         elif args.command == "reconcile":
             _install_authorization_env(args.authorization)
-            report = workflow.reconcile_workflow(_abs(args.manifest))
+            report = _api.reconcile_workflow(
+                common._abs(args.manifest), variant=c_workflow.C_VARIANT
+            )
         elif args.command == "submit":
             report = submit(
                 args.manifest,
@@ -687,7 +696,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise AssertionError(args.command)
         print(json.dumps(report, indent=2, sort_keys=True))
         return 0
-    except workflow.WorkflowError as exc:
+    except common.WorkflowError as exc:
         print(f"[ERROR] {exc}", file=os.sys.stderr)
         return 2
 

@@ -19,7 +19,23 @@ import sys
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from multilingual_megatron.experiments.thesis import ab_v2_workflow as workflow
+from multilingual_megatron.experiments.thesis.ab_v2.artifacts import (
+    _verify_data_artifact_seal,
+)
+from multilingual_megatron.experiments.thesis.ab_v2.common import (
+    DATA_ARTIFACT_SEAL_NAME,
+    REPO_ROOT,
+    Paths,
+    WorkflowError,
+    _file_sha256,
+    _payload_sha256,
+)
+from multilingual_megatron.experiments.thesis.ab_v2.contract import validate_manifest
+from multilingual_megatron.experiments.thesis.ab_v2.scheduler import _job_env
+from multilingual_megatron.experiments.thesis.ab_v2.training import (
+    _execute_sentinel_profile,
+)
+from multilingual_megatron.pipeline.executor import SlurmExecutor
 
 
 DEFAULT_SOURCE_MANIFEST = Path(
@@ -38,7 +54,7 @@ class PerformanceError(RuntimeError):
 
 def _abs(path: Path | str) -> Path:
     value = Path(path)
-    return value if value.is_absolute() else (workflow.REPO_ROOT / value).resolve()
+    return value if value.is_absolute() else (REPO_ROOT / value).resolve()
 
 
 def _load(path: Path) -> dict[str, Any]:
@@ -61,7 +77,7 @@ def _write(path: Path, payload: Mapping[str, Any]) -> None:
 
 def _with_hash(payload: Mapping[str, Any]) -> dict[str, Any]:
     result = dict(payload)
-    result["payload_sha256"] = workflow._payload_sha256(result)  # noqa: SLF001
+    result["payload_sha256"] = _payload_sha256(result)
     return result
 
 
@@ -69,7 +85,7 @@ def _verify_hash(payload: Mapping[str, Any], *, label: str) -> None:
     expected = payload.get("payload_sha256")
     candidate = dict(payload)
     candidate.pop("payload_sha256", None)
-    if expected != workflow._payload_sha256(candidate):  # noqa: SLF001
+    if expected != _payload_sha256(candidate):
         raise PerformanceError(f"{label} payload hash mismatch")
 
 
@@ -209,7 +225,7 @@ def _cuda_connections_one_probe_rows(runtime: Mapping[str, Any]) -> list[dict[st
     ]
 
 
-def _source_context(source_manifest_path: Path) -> tuple[dict[str, Any], dict[str, Any], workflow.Paths]:
+def _source_context(source_manifest_path: Path) -> tuple[dict[str, Any], dict[str, Any], Paths]:
     source = _load(source_manifest_path)
     try:
         # The performance harness is deliberately added after the source
@@ -217,15 +233,15 @@ def _source_context(source_manifest_path: Path) -> tuple[dict[str, Any], dict[st
         # of that historical manifest's source closure.  Verify the immutable
         # manifest structure and hash here; verify the corpus independently
         # below through the stronger artifact seal.
-        workflow.validate_manifest(source, verify_inputs=False)
-    except workflow.WorkflowError as exc:
+        validate_manifest(source, verify_inputs=False)
+    except WorkflowError as exc:
         raise PerformanceError(f"source A/B-v2 manifest is invalid: {exc}") from exc
     runtime_path = _abs(str(source["runtime_path"]))
     runtime = _load(runtime_path)
-    paths = workflow.Paths(Path(str(source["output_root"])))
+    paths = Paths(Path(str(source["output_root"])))
     try:
-        workflow._verify_data_artifact_seal(source, paths)  # noqa: SLF001
-    except workflow.WorkflowError as exc:
+        _verify_data_artifact_seal(source, paths)
+    except WorkflowError as exc:
         raise PerformanceError(f"sealed source corpus is invalid: {exc}") from exc
     smoke = _load(paths.control / "megatron_data_smoke.json")
     if smoke.get("status") != "passed" or smoke.get("pass") is not True:
@@ -260,9 +276,9 @@ def plan(
         "source_manifest": str(source_manifest),
         "source_manifest_sha256": source["manifest_sha256"],
         "source_runtime": str(_abs(str(source["runtime_path"]))),
-        "source_runtime_sha256": workflow._file_sha256(_abs(str(source["runtime_path"]))),  # noqa: SLF001
+        "source_runtime_sha256": _file_sha256(_abs(str(source["runtime_path"]))),
         "source_output_root": str(source_paths.root),
-        "data_artifact_seal": str(source_paths.control / workflow.DATA_ARTIFACT_SEAL_NAME),
+        "data_artifact_seal": str(source_paths.control / DATA_ARTIFACT_SEAL_NAME),
         "reader_smoke": str(source_paths.control / "megatron_data_smoke.json"),
         "scientific_recipe": {
             "tokenizer": "sealed shared 64k unigram SentencePiece",
@@ -305,7 +321,7 @@ def _render_scripts(manifest: Mapping[str, Any], runtime: Mapping[str, Any]) -> 
     scripts.mkdir(parents=True, exist_ok=True)
     raw_resource = copy.deepcopy(runtime["resources"]["h100"])
     raw_resource["time"] = "02:00:00"
-    executor = workflow.SlurmExecutor(  # noqa: SLF001
+    executor = SlurmExecutor(
         partition=str(raw_resource["partition"]),
         gres=str(raw_resource["gres"]),
         mem=str(raw_resource["mem"]),
@@ -320,7 +336,7 @@ def _render_scripts(manifest: Mapping[str, Any], runtime: Mapping[str, Any]) -> 
     )
     source = _load(Path(str(manifest["source_manifest"])))
     fake_job = {"resource": "h100"}
-    env = workflow._job_env(source, fake_job, runtime)  # noqa: SLF001
+    env = _job_env(source, fake_job, runtime)
     env.update(
         {
             "PROOF_AB_V2_PERFORMANCE_MANIFEST": str(
@@ -371,7 +387,7 @@ def execute(*, manifest_path: Path, probe_id: str) -> Path:
     source, runtime, source_paths = _source_context(Path(str(manifest["source_manifest"])))
     if source.get("manifest_sha256") != manifest.get("source_manifest_sha256"):
         raise PerformanceError("source manifest changed since performance plan")
-    if workflow._file_sha256(_abs(str(manifest["source_runtime"]))) != manifest.get(  # noqa: SLF001
+    if _file_sha256(_abs(str(manifest["source_runtime"]))) != manifest.get(
         "source_runtime_sha256"
     ):
         raise PerformanceError("source runtime changed since performance plan")
@@ -387,7 +403,7 @@ def execute(*, manifest_path: Path, probe_id: str) -> Path:
         raise PerformanceError(f"probe {probe_id} has a non-complete prior result")
     job_root.mkdir(parents=True, exist_ok=False)
     try:
-        result = workflow._execute_sentinel_profile(  # noqa: SLF001
+        result = _execute_sentinel_profile(
             base={},
             runtime=runtime,
             paths=source_paths,

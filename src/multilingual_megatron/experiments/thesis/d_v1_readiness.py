@@ -540,15 +540,12 @@ def amend_cost_promotion(
 
     from multilingual_megatron.experiments.thesis import d_v1_workflow
 
-    d_v1_workflow._PROMOTION_BUILD = True
-    try:
-        production_manifest = d_v1_workflow.build_manifest(
-            spec_path=spec_path,
-            runtime_path=runtime_output,
-            output_root=production_output_root,
-        )
-    finally:
-        d_v1_workflow._PROMOTION_BUILD = False
+    production_manifest = d_v1_workflow.build_manifest(
+        spec_path=spec_path,
+        runtime_path=runtime_output,
+        output_root=production_output_root,
+        skip_promotion_validation=True,
+    )
     estimated = float(
         production_manifest["gpu_hour_estimate"]["worst_case_estimated_gpu_hours"]
     )
@@ -612,9 +609,9 @@ def promote_runtime(
     manifest = _load(control_root / "launch_manifest.json")
     gpu_hour_limit = float(readiness["gpu_hour_limit"])
     probe_runtime_path = Path(str(manifest["runtime_path"]))
-    from multilingual_megatron.experiments.thesis import ab_v2_workflow as workflow
+    from multilingual_megatron.experiments.thesis.ab_v2.common import _load_object
 
-    probe_runtime = workflow._load_object(probe_runtime_path)
+    probe_runtime = _load_object(probe_runtime_path)
     sentinel = _load(control_root / "sentinel_gate.json")
     sentinel_rows = sentinel["sentinels"]
     reports: dict[str, Any] = {}
@@ -715,15 +712,12 @@ def promote_runtime(
 
     from multilingual_megatron.experiments.thesis import d_v1_workflow
 
-    d_v1_workflow._PROMOTION_BUILD = True
-    try:
-        production_manifest = d_v1_workflow.build_manifest(
-            spec_path=spec_path,
-            runtime_path=runtime_output,
-            output_root=production_output_root,
-        )
-    finally:
-        d_v1_workflow._PROMOTION_BUILD = False
+    production_manifest = d_v1_workflow.build_manifest(
+        spec_path=spec_path,
+        runtime_path=runtime_output,
+        output_root=production_output_root,
+        skip_promotion_validation=True,
+    )
     estimated = float(
         production_manifest["gpu_hour_estimate"]["worst_case_estimated_gpu_hours"]
     )

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from multilingual_megatron.experiments.thesis.ab_v2_workflow import _batch_layout
+from multilingual_megatron.experiments.thesis.ab_v2.estimates import _batch_layout
 from multilingual_megatron.experiments.thesis.c_v1_spec import (
     CSpecValidationError,
     validate_c_v1_spec,

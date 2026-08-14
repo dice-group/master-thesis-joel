@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from multilingual_megatron.experiments.thesis.ab_v2_workflow import Paths
+from multilingual_megatron.experiments.thesis.ab_v2.common import Paths
 from multilingual_megatron.experiments.thesis.finalize_ab_v2_recovery import (
     _run_with_local_split_indexes,
 )

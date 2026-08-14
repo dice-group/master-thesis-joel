@@ -1,0 +1,788 @@
+"""Construct and validate the immutable A/B-v2 job DAG."""
+
+from __future__ import annotations
+
+import math
+import re
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+from .common import (
+    DATA_ARTIFACT_SEAL_NAME,
+    EXPERTS,
+    FIXED_LR_SCHEDULE_PROBE_CELLS,
+    FIXED_LR_SCHEDULE_PROBE_TOKENS,
+    FIXED_LR_SCHEDULE_WARMUP_STEPS,
+    FIXED_LR_SCHEDULE_WARMUP_TOKENS,
+    FIXED_PEAK_LEARNING_RATE,
+    JOINTMOE_PAPER_LR_ACTIVE_COEFFICIENT,
+    JOINTMOE_PAPER_LR_EXPERT_COEFFICIENT,
+    JOINTMOE_PAPER_LR_INTERCEPT,
+    LANGUAGE_COUNTS,
+    PRESCRIBED_LR_SCHEDULE_PROBE_CELLS,
+    PRESCRIBED_LR_SCHEDULE_PROBE_TOKENS,
+    PRESCRIBED_LR_SCHEDULE_WARMUP_STEPS,
+    PRESCRIBED_LR_SCHEDULE_WARMUP_TOKENS,
+    PRIMARY_TRAINING_SEED,
+    Paths,
+    REPLICATION_TRAINING_SEEDS,
+    SENTINEL_INTEGRATION_LANGUAGE,
+    WorkflowError,
+    _abs,
+    _prescribed_peak_learning_rate,
+    _rel_or_abs,
+)
+from .estimates import (
+    _batch_layout,
+    _expected_wsd_branch_endpoint,
+    _training_data_parallel_size,
+)
+from .variant import active_policy, active_variant
+
+
+def _add_job(
+    jobs: list[dict[str, Any]],
+    *,
+    job_id: str,
+    stage: str,
+    action: str,
+    resource: str,
+    dependencies: Sequence[str] = (),
+    array: str | None = None,
+    arguments: Mapping[str, Any] | None = None,
+    outputs: Sequence[Path | str] = (),
+    gpu_tokens: int = 0,
+) -> str:
+    args = dict(arguments or {})
+    resolved_resource = active_variant().resource_selector(resource, args)
+    if not isinstance(resolved_resource, str) or not resolved_resource.strip():
+        raise WorkflowError(f"{job_id} variant resolved an invalid resource")
+    if any(row["job_id"] == job_id for row in jobs):
+        raise WorkflowError(f"duplicate workflow job ID: {job_id}")
+    if any(not isinstance(value, str) or not value.strip() for value in dependencies):
+        raise WorkflowError(f"{job_id} contains an empty or non-string dependency")
+    jobs.append(
+        {
+            "job_id": job_id,
+            "stage": stage,
+            "action": action,
+            "resource": resolved_resource,
+            "dependencies": list(dependencies),
+            "array": array,
+            "arguments": args,
+            "outputs": [_rel_or_abs(_abs(value)) for value in outputs],
+            "gpu_tokens": int(gpu_tokens),
+        }
+    )
+    return job_id
+
+
+from .job_data import _add_megatron_data_smoke, _data_jobs
+def _training_contract_arguments(
+    prescription: Mapping[str, Any] | None,
+    *,
+    ladder: str,
+    experts: int,
+    training_seed: int,
+    lr_multiplier: float = 1.0,
+) -> dict[str, Any]:
+    if int(training_seed) <= 0:
+        raise WorkflowError("training seed must be positive")
+    if prescription is None:
+        if not math.isclose(float(lr_multiplier), 1.0, rel_tol=0.0, abs_tol=0.0):
+            raise WorkflowError("historical fixed-LR jobs do not allow LR multipliers")
+        return {
+            "learning_rate_policy": "fixed_across_all_cells",
+            "peak_lr": FIXED_PEAK_LEARNING_RATE,
+            "model_seed": int(training_seed),
+            "dataset_random_seed": int(training_seed),
+        }
+    base = _prescribed_peak_learning_rate(
+        prescription, ladder=ladder, experts=experts
+    )
+    return {
+        "learning_rate_policy": "jointmoe_paper_rounded_coefficients_k_invariant",
+        "base_peak_lr": base,
+        "lr_multiplier": float(lr_multiplier),
+        "peak_lr": _prescribed_peak_learning_rate(
+            prescription,
+            ladder=ladder,
+            experts=experts,
+            multiplier=lr_multiplier,
+        ),
+        "model_seed": int(training_seed),
+        "dataset_random_seed": int(training_seed),
+    }
+
+
+def _sentinel_jobs(
+    jobs: list[dict[str, Any]],
+    *,
+    data_gate: str,
+    runtime: Mapping[str, Any],
+    paths: Paths,
+    lr_prescription: Mapping[str, Any] | None,
+) -> str:
+    policy = active_policy()
+    sentinels: list[str] = []
+    sentinel_by_probe: dict[tuple[str, int, str], str] = {}
+    for raw in runtime["training"]["sentinels"]:
+        ladder = str(raw["ladder"])
+        experts = int(raw["experts"])
+        k = int(raw["language_count"])
+        tokens = int(raw["tokens"])
+        kind = str(raw["kind"])
+        global_batch_size = int(raw["global_batch_size"])
+        plateau_mbs = int(runtime["training"]["micro_batch_size"][ladder][str(experts)])
+        data_parallel_size = _training_data_parallel_size(
+            runtime, ladder=ladder, experts=experts
+        )
+        from multilingual_megatron.pipeline.stages.training.batch_policy import (
+            derive_segment_micro_batch_size,
+        )
+
+        micro_batch_size = derive_segment_micro_batch_size(
+            plateau_micro_batch_size=plateau_mbs,
+            global_batch_size=global_batch_size,
+            data_parallel_size=data_parallel_size,
+        )
+        if global_batch_size % (micro_batch_size * data_parallel_size):
+            raise WorkflowError(
+                f"invalid sentinel GBS/MBS/DP for {kind}/{ladder}/E{experts}"
+            )
+        sentinel_id = _add_job(
+            jobs,
+            job_id=f"sentinel_{kind}_{ladder.lower()}_e{experts}_k{k:03d}_gbs{global_batch_size}",
+            stage="sentinel",
+            action="training_sentinel",
+            resource="h100",
+            dependencies=(data_gate,),
+            arguments={
+                "ladder": ladder,
+                "experts": experts,
+                "K": k,
+                "tokens": tokens,
+                "sentinel_kind": kind,
+                "global_batch_size": global_batch_size,
+                "micro_batch_size": micro_batch_size,
+                "data_parallel_size": data_parallel_size,
+                "gradient_accumulation_steps": global_batch_size
+                // (micro_batch_size * data_parallel_size),
+                **_training_contract_arguments(
+                    lr_prescription,
+                    ladder=ladder,
+                    experts=experts,
+                    training_seed=PRIMARY_TRAINING_SEED,
+                ),
+            },
+            outputs=(
+                paths.jobs
+                / f"sentinel_{kind}_{ladder.lower()}_e{experts}_k{k:03d}_gbs{global_batch_size}"
+                / "result.json",
+            ),
+            gpu_tokens=tokens,
+        )
+        sentinels.append(sentinel_id)
+        sentinel_by_probe[(ladder, experts, kind)] = sentinel_id
+
+    # Exercise the exact checkpoint-load, real-prefix forward, sufficient-
+    # statistic, adjusted-metric, and routing-diagnostic path before spending
+    # any LR-diagnostic GPU hours. English is a full frozen validation prefix
+    # (capped at 20M tokens by the corpus policy), not a synthetic fixture.
+    raw_integration_cells = runtime["training"].get(
+        "integration_sentinel_cells", (("A", 1), ("A", 32), ("B", 32))
+    )
+    if not isinstance(raw_integration_cells, (list, tuple)):
+        raise WorkflowError("training.integration_sentinel_cells must be a sequence")
+    integration_cells: list[tuple[str, int]] = []
+    for cell in raw_integration_cells:
+        if not isinstance(cell, (list, tuple)) or len(cell) != 2:
+            raise WorkflowError("each evaluator integration sentinel cell must be [ladder, experts]")
+        ladder, experts = str(cell[0]), int(cell[1])
+        if ladder not in policy.ladders or experts not in EXPERTS:
+            raise WorkflowError(f"invalid evaluator integration sentinel cell {cell!r}")
+        integration_cells.append((ladder, experts))
+    if len(integration_cells) != len(set(integration_cells)):
+        raise WorkflowError("evaluator integration sentinel cells must be unique")
+    integration_jobs: list[str] = []
+    for ladder, experts in integration_cells:
+        preferred_kind = "early_correctness" if experts == 1 else "plateau_memory_perf"
+        training_job_id = sentinel_by_probe.get((ladder, experts, preferred_kind))
+        if training_job_id is None:
+            raise WorkflowError(
+                f"missing {ladder}/E{experts} training sentinel for evaluator integration"
+            )
+        eval_id = f"sentinel_eval_{ladder.lower()}_e{experts}_eng"
+        integration_jobs.append(
+            _add_job(
+                jobs,
+                job_id=eval_id,
+                stage="sentinel",
+                action="per_language_eval",
+                resource="h100",
+                dependencies=(training_job_id,),
+                arguments={
+                    "training_job_id": training_job_id,
+                    "ladder": ladder,
+                    "experts": experts,
+                    "K": 50,
+                    "purpose": "sentinel_integration",
+                    "integration_languages": [SENTINEL_INTEGRATION_LANGUAGE],
+                    "model_seed": PRIMARY_TRAINING_SEED,
+                    "dataset_random_seed": PRIMARY_TRAINING_SEED,
+                },
+                outputs=(paths.jobs / eval_id / "evaluation_manifest.json",),
+            )
+        )
+    gate_id = _add_job(
+        jobs,
+        job_id="sentinel_gate",
+        stage="sentinel",
+        action="sentinel_gate",
+        resource="cpu",
+        dependencies=tuple([*sentinels, *integration_jobs]),
+        arguments={
+            "sentinel_jobs": sentinels,
+            "integration_evaluation_jobs": integration_jobs,
+        },
+        outputs=(paths.control / "sentinel_gate.json",),
+    )
+    return _add_job(
+        jobs,
+        job_id="retention_prune_sentinels",
+        stage="retention",
+        action="checkpoint_prune",
+        resource="cpu",
+        dependencies=(gate_id,),
+        arguments={
+            "source_jobs": sentinels,
+            "evidence_jobs": [gate_id, *integration_jobs],
+            "retention_scope": "sentinel_checkpoints_after_gate",
+        },
+        outputs=(paths.control / "prune" / "retention_prune_sentinels.json",),
+    )
+
+
+def _fixed_lr_verification_jobs(
+    jobs: list[dict[str, Any]],
+    *,
+    sentinel_gate: str,
+    paths: Paths,
+    runtime: Mapping[str, Any],
+) -> str:
+    """Build only the verification probes frozen by historical C/D contracts."""
+
+    probe_jobs: list[str] = []
+    for ladder, experts, k in active_policy().fixed_lr_schedule_probe_cells:
+        probe_id = f"fixed_lr_schedule_probe_{ladder.lower()}_e{experts}_k{k:03d}"
+        micro_batch_size, data_parallel_size, gradient_accumulation_steps = _batch_layout(
+            runtime,
+            ladder=ladder,
+            experts=experts,
+            global_batch_size=32,
+        )
+        probe_jobs.append(
+            _add_job(
+                jobs,
+                job_id=probe_id,
+                stage="lr_verification",
+                action="fixed_lr_schedule_probe",
+                resource="h100",
+                dependencies=(sentinel_gate,),
+                arguments={
+                    "ladder": ladder,
+                    "experts": experts,
+                    "K": k,
+                    **_training_contract_arguments(
+                        None,
+                        ladder=ladder,
+                        experts=experts,
+                        training_seed=PRIMARY_TRAINING_SEED,
+                    ),
+                    "tokens": FIXED_LR_SCHEDULE_PROBE_TOKENS,
+                    "purpose": "fixed_lr_cross_k_early_schedule_verification",
+                    "fit_observation": False,
+                    "constant_after_warmup": True,
+                    "warmup_tokens": FIXED_LR_SCHEDULE_WARMUP_TOKENS,
+                    "warmup_steps": FIXED_LR_SCHEDULE_WARMUP_STEPS,
+                    "total_steps": 2_560,
+                    "global_batch_size": 32,
+                    "micro_batch_size": micro_batch_size,
+                    "data_parallel_size": data_parallel_size,
+                    "gradient_accumulation_steps": gradient_accumulation_steps,
+                    "data_tier": f"K{k}",
+                },
+                outputs=(paths.jobs / probe_id / "result.json",),
+                gpu_tokens=FIXED_LR_SCHEDULE_PROBE_TOKENS,
+            )
+        )
+    verification_gate = _add_job(
+        jobs,
+        job_id="fixed_lr_schedule_gate",
+        stage="lr_verification",
+        action="fixed_lr_schedule_gate",
+        resource="cpu",
+        dependencies=tuple(probe_jobs),
+        arguments={
+            "probe_jobs": probe_jobs,
+            "peak_lr": FIXED_PEAK_LEARNING_RATE,
+            "protocol": (
+                "historical fixed 2e-4 peak LR; exact 130,023,424-token linear "
+                "warmup then constant stable window; verification only"
+            ),
+            "fit_observation": False,
+            "selection_mutation_allowed": False,
+        },
+        outputs=(paths.control / "fixed_lr_schedule_gate.json",),
+    )
+    _add_job(
+        jobs,
+        job_id="retention_prune_fixed_lr_schedule_probes",
+        stage="lr_verification",
+        action="checkpoint_prune",
+        resource="cpu",
+        dependencies=(verification_gate,),
+        arguments={
+            "source_jobs": probe_jobs,
+            "evidence_jobs": [verification_gate],
+            "retention_scope": "fixed_lr_schedule_probe_checkpoints_after_gate",
+        },
+        outputs=(
+            paths.control
+            / "prune"
+            / "retention_prune_fixed_lr_schedule_probes.json",
+        ),
+    )
+    return verification_gate
+
+
+def _prescribed_lr_verification_jobs(
+    jobs: list[dict[str, Any]],
+    *,
+    sentinel_gate: str,
+    paths: Paths,
+    lr_prescription: Mapping[str, Any],
+    runtime: Mapping[str, Any],
+) -> str:
+    probe_jobs: list[str] = []
+    for ladder, experts, k in PRESCRIBED_LR_SCHEDULE_PROBE_CELLS:
+        probe_id = f"prescribed_lr_schedule_probe_{ladder.lower()}_e{experts}_k{k:03d}"
+        micro_batch_size, data_parallel_size, gradient_accumulation_steps = _batch_layout(
+            runtime,
+            ladder=ladder,
+            experts=experts,
+            global_batch_size=32,
+        )
+        probe_jobs.append(
+            _add_job(
+                jobs,
+                job_id=probe_id,
+                stage="lr_verification",
+                action="prescribed_lr_schedule_probe",
+                resource="h100",
+                dependencies=(sentinel_gate,),
+                arguments={
+                    "ladder": ladder,
+                    "experts": experts,
+                    "K": k,
+                    **_training_contract_arguments(
+                        lr_prescription,
+                        ladder=ladder,
+                        experts=experts,
+                        training_seed=PRIMARY_TRAINING_SEED,
+                    ),
+                    "tokens": PRESCRIBED_LR_SCHEDULE_PROBE_TOKENS,
+                    "purpose": "prescribed_lr_cross_k_early_schedule_verification",
+                    "fit_observation": False,
+                    "constant_after_warmup": True,
+                    "warmup_tokens": PRESCRIBED_LR_SCHEDULE_WARMUP_TOKENS,
+                    "warmup_steps": PRESCRIBED_LR_SCHEDULE_WARMUP_STEPS,
+                    "total_steps": 2_560,
+                    "global_batch_size": 32,
+                    "micro_batch_size": micro_batch_size,
+                    "data_parallel_size": data_parallel_size,
+                    "gradient_accumulation_steps": gradient_accumulation_steps,
+                    "data_tier": f"K{k}",
+                },
+                outputs=(paths.jobs / probe_id / "result.json",),
+                gpu_tokens=PRESCRIBED_LR_SCHEDULE_PROBE_TOKENS,
+            )
+        )
+    verification_gate = _add_job(
+        jobs,
+        job_id="prescribed_lr_schedule_gate",
+        stage="lr_verification",
+        action="prescribed_lr_schedule_gate",
+        resource="cpu",
+        dependencies=tuple(probe_jobs),
+        arguments={
+            "probe_jobs": probe_jobs,
+            "protocol": (
+                "JointMoE paper-prescribed cell LR; exact 130,023,424-token linear "
+                "warmup then constant stable window; LR and K extremes; verification only"
+            ),
+            "fit_observation": False,
+            "selection_mutation_allowed": False,
+        },
+        outputs=(paths.control / "prescribed_lr_schedule_gate.json",),
+    )
+    return _add_job(
+        jobs,
+        job_id="retention_prune_prescribed_lr_schedule_probes",
+        stage="lr_verification",
+        action="checkpoint_prune",
+        resource="cpu",
+        dependencies=(verification_gate,),
+        arguments={
+            "source_jobs": probe_jobs,
+            "evidence_jobs": [verification_gate],
+            "retention_scope": "prescribed_lr_schedule_probe_checkpoints_after_gate",
+        },
+        outputs=(
+            paths.control
+            / "prune"
+            / "retention_prune_prescribed_lr_schedule_probes.json",
+        ),
+    )
+
+
+def _diagnostic_multiplier_id(multiplier: float) -> str:
+    value = int(round(float(multiplier) * 100))
+    if not math.isclose(float(multiplier), value / 100.0, rel_tol=0.0, abs_tol=0.0):
+        raise WorkflowError(f"diagnostic LR multiplier cannot be named exactly: {multiplier}")
+    return f"m{value:03d}"
+
+
+def _lr_diagnostic_jobs(
+    jobs: list[dict[str, Any]],
+    *,
+    verification_gate: str,
+    paths: Paths,
+    lr_prescription: Mapping[str, Any],
+    runtime: Mapping[str, Any],
+) -> str:
+    policy = active_policy()
+    config = runtime["training"]["learning_rate_diagnostics"]
+    horizon = int(config["horizon_tokens"])
+    corner_experts = tuple(int(value) for value in config["corner_experts"])
+    corner_ks = tuple(int(value) for value in config["corner_language_counts"])
+    trajectories: list[tuple[str, int, int, int, float, tuple[str, ...]]] = []
+    for ladder in policy.ladders:
+        for experts in corner_experts:
+            for k in corner_ks:
+                for seed in REPLICATION_TRAINING_SEEDS:
+                    roles = ["seed_replication"]
+                    if ladder == "B" and seed == PRIMARY_TRAINING_SEED:
+                        roles.append("lr_transfer_baseline")
+                    trajectories.append((ladder, experts, k, seed, 1.0, tuple(roles)))
+    for ladder in config["neighbor_ladders"]:
+        for experts in corner_experts:
+            for k in corner_ks:
+                for multiplier in config["neighbor_multipliers"]:
+                    trajectories.append(
+                        (
+                            str(ladder),
+                            experts,
+                            k,
+                            PRIMARY_TRAINING_SEED,
+                            float(multiplier),
+                            ("lr_transfer_neighbor",),
+                        )
+                    )
+    identity = [row[:5] for row in trajectories]
+    if len(identity) != len(set(identity)):
+        raise WorkflowError("LR diagnostic trajectory identities are not unique")
+
+    evaluation_jobs: list[str] = []
+    prune_sources: list[str] = []
+    for ladder, experts, k, seed, multiplier, diagnostic_roles in trajectories:
+        suffix = (
+            f"{ladder.lower()}_e{experts}_k{k:03d}_s{seed}_"
+            f"{_diagnostic_multiplier_id(multiplier)}"
+        )
+        trajectory_id = f"lrdiag_{suffix}"
+        contract = _training_contract_arguments(
+            lr_prescription,
+            ladder=ladder,
+            experts=experts,
+            training_seed=seed,
+            lr_multiplier=multiplier,
+        )
+        endpoint = _expected_wsd_branch_endpoint(
+            runtime,
+            ladder=ladder,
+            experts=experts,
+            nominal_horizon_tokens=horizon,
+        )
+        common = {
+            "trajectory_id": trajectory_id,
+            "diagnostic_roles": list(diagnostic_roles),
+            "checkpoint_horizons_tokens": [horizon],
+            "ladder": ladder,
+            "experts": experts,
+            "K": k,
+            "D": horizon,
+            "expected_endpoint": endpoint,
+            **contract,
+        }
+        trunk_id = f"lrdiag_trunk_{suffix}"
+        branch_id = f"lrdiag_branch_{suffix}"
+        eval_id = f"lrdiag_eval_{suffix}"
+        _add_job(
+            jobs,
+            job_id=trunk_id,
+            stage="lr_diagnostics",
+            action="production_train",
+            resource="h100",
+            dependencies=(verification_gate,),
+            arguments={"role": "trunk", "purpose": "lr_diagnostic", **common},
+            outputs=(paths.jobs / trunk_id / "result.json",),
+            gpu_tokens=int(0.8 * horizon),
+        )
+        _add_job(
+            jobs,
+            job_id=branch_id,
+            stage="lr_diagnostics",
+            action="production_train",
+            resource="h100",
+            dependencies=(trunk_id,),
+            arguments={
+                "role": "branch",
+                "parent_job_id": trunk_id,
+                "purpose": "lr_diagnostic",
+                **common,
+            },
+            outputs=(paths.jobs / branch_id / "result.json",),
+            gpu_tokens=horizon - int(0.8 * horizon),
+        )
+        _add_job(
+            jobs,
+            job_id=eval_id,
+            stage="lr_diagnostics",
+            action="per_language_eval",
+            resource="h100",
+            dependencies=(branch_id,),
+            arguments={
+                "training_job_id": branch_id,
+                "purpose": "lr_diagnostic",
+                **common,
+            },
+            outputs=(paths.jobs / eval_id / "evaluation_manifest.json",),
+        )
+        evaluation_jobs.append(eval_id)
+        prune_sources.extend((trunk_id, branch_id))
+
+    gate_id = _add_job(
+        jobs,
+        job_id="lr_diagnostic_gate",
+        stage="lr_diagnostics",
+        action="lr_diagnostic_gate",
+        resource="cpu",
+        dependencies=tuple(evaluation_jobs),
+        arguments={
+            "evaluation_jobs": evaluation_jobs,
+            "horizon_tokens": horizon,
+            "endpoint_contract": "nominal horizon plus exact batch-aligned endpoint",
+            "allowed_nominal_token_undershoot": 0,
+            "systematic_block_count": int(config["systematic_block_count"]),
+            "automatic_learning_rate_mutation": False,
+        },
+        outputs=(paths.control / "lr_diagnostic_gate.json",),
+    )
+    return _add_job(
+        jobs,
+        job_id="retention_prune_lr_diagnostics",
+        stage="lr_diagnostics",
+        action="checkpoint_prune",
+        resource="cpu",
+        dependencies=(gate_id,),
+        arguments={
+            "source_jobs": prune_sources,
+            "evidence_jobs": [gate_id, *evaluation_jobs],
+            "retention_scope": "all_lr_diagnostic_checkpoints_after_gate",
+        },
+        outputs=(paths.control / "prune" / "retention_prune_lr_diagnostics.json",),
+    )
+
+
+def _production_wave_id(ladder: str, experts: int) -> str:
+    return f"retention_prune_production_wave_{ladder.lower()}_e{experts}"
+
+
+def _production_jobs(
+    jobs: list[dict[str, Any]],
+    *,
+    diagnostic_gate: str,
+    lr_prescription: Mapping[str, Any] | None,
+    runtime: Mapping[str, Any],
+    paths: Paths,
+) -> str:
+    policy = active_policy()
+    all_evaluations: list[str] = []
+    prune_sources: list[str] = []
+    retained_jobs: list[str] = []
+    horizons = runtime["training"]["checkpoint_horizons_tokens"]
+    storage_waves = lr_prescription is not None
+    previous_wave_gate = diagnostic_gate
+    for wave_index, (ladder, experts) in enumerate(
+        ((ladder, experts) for ladder in policy.ladders for experts in EXPERTS),
+        start=1,
+    ):
+        wave_evaluations: list[str] = []
+        wave_prune_sources: list[str] = []
+        wave_retained_jobs: list[str] = []
+        trunk_gate = previous_wave_gate if storage_waves else diagnostic_gate
+        for k in LANGUAGE_COUNTS:
+            smaller_branches: list[str] = []
+            trunk_id = f"prod_trunk_{ladder.lower()}_e{experts}_k{k:03d}"
+            d_max = int(horizons[ladder][-1])
+            contract = _training_contract_arguments(
+                lr_prescription,
+                ladder=ladder,
+                experts=experts,
+                training_seed=PRIMARY_TRAINING_SEED,
+            )
+            _add_job(
+                jobs,
+                job_id=trunk_id,
+                stage="production",
+                action="production_train",
+                resource="h100",
+                dependencies=(trunk_gate,),
+                arguments={
+                    "role": "trunk",
+                    "ladder": ladder,
+                    "experts": experts,
+                    "K": k,
+                    "D": d_max,
+                    **contract,
+                },
+                outputs=(paths.jobs / trunk_id / "result.json",),
+                gpu_tokens=int(0.8 * d_max),
+            )
+            for d_tokens in horizons[ladder]:
+                branch_id = (
+                    f"prod_branch_{ladder.lower()}_e{experts}_"
+                    f"k{k:03d}_d{int(d_tokens)}"
+                )
+                _add_job(
+                    jobs,
+                    job_id=branch_id,
+                    stage="production",
+                    action="production_train",
+                    resource="h100",
+                    dependencies=(trunk_id,),
+                    arguments={
+                        "role": "branch",
+                        "parent_job_id": trunk_id,
+                        "ladder": ladder,
+                        "experts": experts,
+                        "K": k,
+                        "D": int(d_tokens),
+                        **contract,
+                    },
+                    outputs=(paths.jobs / branch_id / "result.json",),
+                    gpu_tokens=int(0.2 * int(d_tokens)),
+                )
+                eval_id = branch_id.replace("prod_branch_", "prod_eval_", 1)
+                _add_job(
+                    jobs,
+                    job_id=eval_id,
+                    stage="validation",
+                    action="per_language_eval",
+                    resource="h100",
+                    dependencies=(branch_id,),
+                    arguments={
+                        "training_job_id": branch_id,
+                        "ladder": ladder,
+                        "experts": experts,
+                        "K": k,
+                        "D": int(d_tokens),
+                        "purpose": "production",
+                        "model_seed": PRIMARY_TRAINING_SEED,
+                        "dataset_random_seed": PRIMARY_TRAINING_SEED,
+                    },
+                    outputs=(paths.jobs / eval_id / "evaluation_manifest.json",),
+                )
+                all_evaluations.append(eval_id)
+                wave_evaluations.append(eval_id)
+                if int(d_tokens) != d_max:
+                    smaller_branches.append(branch_id)
+            wave_prune_sources.extend([trunk_id, *smaller_branches])
+            wave_retained_jobs.append(
+                f"prod_branch_{ladder.lower()}_e{experts}_k{k:03d}_d{d_max}"
+            )
+
+        if storage_waves:
+            wave_id = _production_wave_id(ladder, experts)
+            previous_wave_gate = _add_job(
+                jobs,
+                job_id=wave_id,
+                stage="production",
+                action="checkpoint_prune",
+                resource="cpu",
+                dependencies=tuple(wave_evaluations),
+                arguments={
+                    "source_jobs": wave_prune_sources,
+                    "retained_jobs": wave_retained_jobs,
+                    "evidence_jobs": wave_evaluations,
+                    "production_wave": {
+                        "index": wave_index,
+                        "ladder": ladder,
+                        "experts": experts,
+                    },
+                    "retention_scope": (
+                        f"after all {ladder}/E{experts} evaluations, prune its trunks "
+                        "and smaller-D branches; retain four largest-D final branches"
+                    ),
+                },
+                outputs=(paths.control / "prune" / f"{wave_id}.json",),
+            )
+        else:
+            prune_sources.extend(wave_prune_sources)
+            retained_jobs.extend(wave_retained_jobs)
+
+    summary_id = _add_job(
+        jobs,
+        job_id="final_summary",
+        stage="summary",
+        action="final_summary",
+        resource="cpu",
+        dependencies=(
+            (previous_wave_gate,) if storage_waves else tuple(all_evaluations)
+        ),
+        arguments={"evaluation_jobs": all_evaluations},
+        outputs=(paths.control / "final_summary.json",),
+    )
+    if storage_waves:
+        return summary_id
+    return _add_job(
+        jobs,
+        job_id="retention_prune_production_after_summary",
+        stage="retention",
+        action="checkpoint_prune",
+        resource="cpu",
+        dependencies=(summary_id,),
+        arguments={
+            "source_jobs": prune_sources,
+            "retained_jobs": retained_jobs,
+            "evidence_jobs": [summary_id, *all_evaluations],
+            "retention_scope": (
+                "after the complete hash-validated "
+                f"{len(all_evaluations)}-result summary, prune every trunk and smaller-D "
+                f"branch; retain {len(retained_jobs)} largest-D final branches"
+            ),
+        },
+        outputs=(
+            paths.control / "prune" / "retention_prune_production_after_summary.json",
+        ),
+    )
+
+
+from .job_validation import (
+    _topological,
+    _validate_dag,
+    _validate_fixed_lr_contract,
+    _validate_lr_contract,
+    _validate_production_checkpoint_waves,
+)

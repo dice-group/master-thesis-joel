@@ -6,6 +6,20 @@ import unittest
 from pathlib import Path
 
 from multilingual_megatron.experiments.thesis import d_v1_workflow as workflow
+from multilingual_megatron.experiments.thesis.ab_v2.common import (
+    _file_sha256,
+    _load_object,
+    _payload_sha256,
+    _submission_phase,
+)
+from multilingual_megatron.experiments.thesis.ab_v2.contract import (
+    _parse_slurm_duration,
+)
+from multilingual_megatron.experiments.thesis.ab_v2.training import (
+    _assert_clean_training_profile,
+    _training_overrides,
+)
+from multilingual_megatron.experiments.thesis.ab_v2.variant import variant_scope
 from multilingual_megatron.experiments.thesis.d_v1_readiness import (
     DReadinessError,
     _cost_only_spec_amendment,
@@ -37,11 +51,11 @@ def _write_report(path: Path, *, gbs: int, rate: float) -> dict[str, str]:
             for experts in (1, 4, 16, 32)
         ],
     }
-    payload["payload_sha256"] = workflow._base._payload_sha256(payload)
+    payload["payload_sha256"] = _payload_sha256(payload)
     path.write_text(json.dumps(payload) + "\n", encoding="utf-8")
     return {
         "report": str(path),
-        "file_sha256": workflow._base._file_sha256(path),
+        "file_sha256": _file_sha256(path),
         "payload_sha256": payload["payload_sha256"],
         "contract": "unit-test complete direct D evidence",
     }
@@ -116,24 +130,25 @@ class DV1WorkflowTest(unittest.TestCase):
         )
 
     def test_probe_runtime_matches_d_cuda_graph_contract(self) -> None:
-        runtime = workflow._base._load_object(PROBE_RUNTIME)
+        runtime = _load_object(PROBE_RUNTIME)
         expected = {str(experts): "none" for experts in (1, 4, 16, 32)}
         self.assertEqual(
             runtime["training"]["cuda_graph_impl_by_experts"], expected
         )
         for experts in (1, 4, 16, 32):
-            overrides = workflow._d_training_overrides(
-                experts=experts,
-                peak_lr=2.0e-4,
-                model_seed=1234,
-                tokenizer_model=Path("tokenizer.model"),
-            )
+            with variant_scope(workflow.D_VARIANT):
+                overrides = _training_overrides(
+                    experts=experts,
+                    peak_lr=2.0e-4,
+                    model_seed=1234,
+                    tokenizer_model=Path("tokenizer.model"),
+                )
             self.assertIn("model.cuda_graph_impl=none", overrides)
             profile = {
                 "runtime": {"env": runtime["training"]["runtime_env"]},
                 "training": {"overrides": overrides},
             }
-            workflow._base._assert_clean_training_profile(
+            _assert_clean_training_profile(
                 profile,
                 experts=experts,
                 runtime=runtime,
@@ -166,7 +181,7 @@ class DV1WorkflowTest(unittest.TestCase):
         self.assertEqual(manifest["walltime_contract"]["assigned_gpu_jobs"], 24)
         for row in manifest["jobs"]:
             if "predicted_wall_hours" in row:
-                requested = workflow._base._parse_slurm_duration(row["slurm_time_limit"])
+                requested = _parse_slurm_duration(row["slurm_time_limit"])
                 self.assertGreaterEqual(
                     requested,
                     (row["predicted_wall_hours"] + 96.0) * 3600,
@@ -177,7 +192,7 @@ class DV1WorkflowTest(unittest.TestCase):
         )
 
     def test_reservation_tail_time_min_keeps_large_requested_limits(self) -> None:
-        runtime = workflow._base._load_object(PROBE_RUNTIME)
+        runtime = _load_object(PROBE_RUNTIME)
         runtime["scheduling"]["reservation_tail_time_min"] = True
         runtime["scheduling"]["training_time_min_safety_margin_hours"] = 1.0
         runtime["scheduling"]["evaluation_time_min_safety_margin_hours"] = 1.0
@@ -197,8 +212,8 @@ class DV1WorkflowTest(unittest.TestCase):
         for row in manifest["jobs"]:
             if "predicted_wall_hours" not in row:
                 continue
-            requested = workflow._base._parse_slurm_duration(row["slurm_time_limit"])
-            minimum = workflow._base._parse_slurm_duration(row["slurm_time_min"])
+            requested = _parse_slurm_duration(row["slurm_time_limit"])
+            minimum = _parse_slurm_duration(row["slurm_time_min"])
             self.assertGreaterEqual(
                 requested,
                 (row["predicted_wall_hours"] + 96.0) * 3600,
@@ -211,7 +226,7 @@ class DV1WorkflowTest(unittest.TestCase):
     def test_production_manifest_has_two_storage_gated_waves(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            runtime = workflow._base._load_object(PROBE_RUNTIME)
+            runtime = _load_object(PROBE_RUNTIME)
             runtime["probe_only_unmeasured"] = False
             runtime["output_root"] = str(root / "production")
             runtime["gpu_hour_limit"] = 2500.0
@@ -245,15 +260,12 @@ class DV1WorkflowTest(unittest.TestCase):
             runtime["production_promotion_receipt_path"] = str(promotion)
             runtime_path = root / "runtime.json"
             runtime_path.write_text(json.dumps(runtime) + "\n", encoding="utf-8")
-            workflow._PROMOTION_BUILD = True
-            try:
-                manifest = workflow.build_manifest(
-                    spec_path=SPEC,
-                    runtime_path=runtime_path,
-                    output_root=root / "production",
-                )
-            finally:
-                workflow._PROMOTION_BUILD = False
+            manifest = workflow.build_manifest(
+                spec_path=SPEC,
+                runtime_path=runtime_path,
+                output_root=root / "production",
+                skip_promotion_validation=True,
+            )
 
         self.assertTrue(manifest["production_generation_enabled"])
         self.assertEqual(manifest["role_counts"]["production_trunks"], 16)
@@ -262,7 +274,7 @@ class DV1WorkflowTest(unittest.TestCase):
         self.assertEqual(manifest["role_counts"]["fixed_lr_schedule_probes"], 0)
         self.assertFalse(
             any(
-                workflow._base._submission_phase(row)
+                _submission_phase(row)
                 in {"sentinel", "lr_verification"}
                 for row in manifest["jobs"]
             )
@@ -378,11 +390,11 @@ class DV1WorkflowTest(unittest.TestCase):
                     "array_task_id": None,
                     "status": "complete",
                     "output_sha256": {
-                        str(output): workflow._base._file_sha256(output)
+                        str(output): _file_sha256(output)
                     },
                     "details": {},
                 }
-                receipt["receipt_sha256"] = workflow._base._payload_sha256(receipt)
+                receipt["receipt_sha256"] = _payload_sha256(receipt)
                 (receipts / f"{job_id}.json").write_text(
                     json.dumps(receipt) + "\n", encoding="utf-8"
                 )
@@ -417,7 +429,7 @@ class DV1WorkflowTest(unittest.TestCase):
             )
             self.assertEqual(
                 {
-                    workflow._base._submission_phase(row)
+                    _submission_phase(row)
                     for row in production["jobs"]
                 }.intersection({"sentinel", "lr_verification"}),
                 set(),
