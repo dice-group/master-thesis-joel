@@ -1003,6 +1003,94 @@ def install_mtp_full_recompute_padding_mask_compat_patch() -> bool:
     return True
 
 
+def install_torch_dcp_no_dist_compat_patch() -> bool:
+    """Bridge the removed Torch DCP no_dist=True load argument, opt-in only.
+
+    The pinned Megatron-Core Torch checkpoint strategy passes no_dist=True
+    when loading a checkpoint. Torch 2.6 removed that argument from
+    torch.distributed.checkpoint.load. The validation launcher explicitly
+    declares one-, two-, four-, or eight-rank initialized torchrun group through
+    PROOF_TORCH_DCP_NO_DIST_COMPAT_EXPECTED_WORLD_SIZE (default: one).
+    Delegating to the current DCP default then uses that already-initialized
+    group. Refuse every other legacy value, group size, and an uninitialized
+    group rather than silently widening the compatibility path.
+
+    This touches no model or checkpoint payload code and is limited to the
+    validation process that explicitly enables it.
+    """
+
+    if str(os.environ.get("PROOF_ENABLE_TORCH_DCP_NO_DIST_COMPAT", "")).strip() != "1":
+        return False
+
+    raw_expected_world_size = os.environ.get(
+        "PROOF_TORCH_DCP_NO_DIST_COMPAT_EXPECTED_WORLD_SIZE", "1"
+    ).strip()
+    try:
+        expected_world_size = int(raw_expected_world_size)
+    except ValueError as exc:
+        raise RuntimeError(
+            "PROOF_TORCH_DCP_NO_DIST_COMPAT_EXPECTED_WORLD_SIZE must be 1, 2, 4, or 8"
+        ) from exc
+    if expected_world_size not in {1, 2, 4, 8}:
+        raise RuntimeError(
+            "PROOF_TORCH_DCP_NO_DIST_COMPAT_EXPECTED_WORLD_SIZE must be 1, 2, 4, or 8"
+        )
+
+    try:
+        import inspect
+
+        import torch.distributed as dist
+        from torch.distributed import checkpoint
+    except Exception as exc:  # pragma: no cover - depends on the cluster runtime.
+        print(f"[study_torch_dcp_compat] could not import Torch DCP: {exc}", flush=True)
+        return False
+
+    current = checkpoint.load
+    if getattr(current, "_study_torch_dcp_no_dist_compat", False):
+        return True
+    try:
+        parameters = inspect.signature(current).parameters
+    except (TypeError, ValueError):
+        return False
+    if "no_dist" in parameters:
+        return False
+
+    original_load = current
+
+    def _load_compat(*args: Any, **kwargs: Any):
+        if "no_dist" not in kwargs:
+            return original_load(*args, **kwargs)
+        no_dist = kwargs.pop("no_dist")
+        if no_dist is not True:
+            raise RuntimeError(
+                "Torch DCP no_dist compatibility only supports the pinned "
+                "Megatron-Core no_dist=True load path"
+            )
+        if not dist.is_initialized():
+            raise RuntimeError(
+                "Torch DCP no_dist compatibility requires an initialized "
+                f"{expected_world_size}-rank process group"
+            )
+        observed_world_size = dist.get_world_size()
+        if observed_world_size != expected_world_size:
+            raise RuntimeError(
+                "Torch DCP no_dist compatibility expected an initialized "
+                f"{expected_world_size}-rank validation group, observed {observed_world_size}"
+            )
+        return original_load(*args, **kwargs)
+
+    _load_compat._study_torch_dcp_no_dist_compat = True  # type: ignore[attr-defined]
+    _load_compat._study_original = original_load  # type: ignore[attr-defined]
+    _load_compat._study_expected_world_size = expected_world_size  # type: ignore[attr-defined]
+    checkpoint.load = _load_compat
+    print(
+        "[study_torch_dcp_compat] installed "
+        f"{expected_world_size}-rank no_dist=True load compatibility wrapper",
+        flush=True,
+    )
+    return True
+
+
 def install_fused_te_moe_act_checkpoint_patch() -> bool:
     """Checkpoint scaled activation output in the narrow fused-TE H100 MoE path.
 

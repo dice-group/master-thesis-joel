@@ -42,6 +42,14 @@ from multilingual_megatron.experiments.thesis.ab_v2.training import (
     _execute_training_role,
     build_workflow_evaluation_spec,
 )
+from multilingual_megatron.experiments.thesis.stage1_lr_seed.a100_tp2 import (
+    accelerator_multiplier,
+    execution_scope,
+    nnodes,
+    nproc_per_node,
+    topology_for_runtime,
+    validation_runtime_overrides,
+)
 from multilingual_megatron.pipeline.stages.training.batch_policy import (
     build_joint_moe_full_state_wsd_v2_plan,
 )
@@ -101,6 +109,7 @@ def _validate_spec(spec: Mapping[str, Any]) -> None:
 def _validate_runtime(runtime: Mapping[str, Any]) -> str:
     """Require target-A100 evidence before a runnable manifest can be emitted."""
 
+    topology = topology_for_runtime(runtime)
     campaign = runtime.get("lr_seed_campaign")
     if not isinstance(campaign, Mapping):
         raise WorkflowError("runtime lacks lr_seed_campaign A100 readiness contract")
@@ -122,6 +131,11 @@ def _validate_runtime(runtime: Mapping[str, Any]) -> str:
         raise WorkflowError("A100 resource profile must be an object")
     if "REPLACE" in json.dumps(resource, sort_keys=True).upper():
         raise WorkflowError("A100 resource profile still contains REPLACE placeholders")
+    if topology is not None:
+        if resource.get("gres") != "gpu:a100:4":
+            raise WorkflowError("TP=4 campaign runtime must request exactly four A100s")
+        if nproc_per_node(runtime) != 4 or nnodes(runtime) != 2 or accelerator_multiplier(runtime) != 8:
+            raise WorkflowError("TP=4 x EP=2 campaign topology must use four ranks per node across two A100 nodes")
     bridge_python = str(runtime.get("bridge_python_executable", "")).strip()
     if not bridge_python or "REPLACE" in bridge_python.upper():
         raise WorkflowError("bridge_python_executable is not configured for the A100 cluster")
@@ -247,6 +261,30 @@ def _training_hours(
     return seconds / 3600.0
 
 
+def _validation_language_count(k: int) -> int:
+    """Return the frozen endpoint-validation coverage for one trajectory."""
+
+    if k == 1:
+        return 200
+    if k in {12, 200}:
+        return k
+    raise WorkflowError(f"unsupported Stage-1 language tier K={k}")
+
+
+def _validation_hours(runtime: Mapping[str, Any], *, experts: int, k: int) -> float:
+    """Estimate endpoint validation from target-cluster receipts."""
+
+    _ = experts  # The runtime timing budget is ladder-owned.
+    budget = runtime.get("performance_budget", {})
+    if not isinstance(budget, Mapping):
+        raise WorkflowError("runtime performance_budget must be an object")
+    setup = float(budget.get("evaluation_setup_seconds", {}).get("B", 0.0))
+    residual = float(budget.get("evaluation_residual_seconds_per_language", {}).get("B", 0.0))
+    if not all(math.isfinite(value) and value >= 0.0 for value in (setup, residual)):
+        raise WorkflowError("A100 validation timing budget must be finite and non-negative")
+    return (setup + _validation_language_count(k) * residual) / 3600.0
+
+
 def _verify_data_root(data_root: Path) -> dict[str, str]:
     required = [
         "corpus/tokenizer/sp_unigram_64k/tokenizer.model",
@@ -290,13 +328,24 @@ def build_campaign_manifest(
     runtime = _load_object(runtime_path)
     _validate_spec(spec)
     resource_key = _validate_runtime(runtime)
+    topology = topology_for_runtime(runtime)
+    allocated_gpus = accelerator_multiplier(runtime)
     policies = _selected_policies(spec, phase=phase, requested=selected_policy_ids)
     seeds = _phase_seeds(spec, phase)
     horizon = _phase_horizon(spec, phase)
     data_hashes = _verify_data_root(data_root) if verify_data else {}
     hours_by_expert = {
         experts: _training_hours(runtime, experts=experts, horizon=horizon)
+        * allocated_gpus
         for experts in spec["axes"]["experts"]
+    }
+    validation_hours_by_expert_and_k = {
+        (int(experts), int(k)): _validation_hours(
+            runtime, experts=int(experts), k=int(k)
+        )
+        * allocated_gpus
+        for experts in spec["axes"]["experts"]
+        for k in spec["axes"]["language_counts"]
     }
 
     tasks: list[dict[str, Any]] = []
@@ -310,6 +359,8 @@ def build_campaign_manifest(
                         f"{phase}_b_e{int(experts):02d}_k{int(k):03d}_"
                         f"s{int(seed)}_{policy_id}"
                     )
+                    training_hours = hours_by_expert[int(experts)]
+                    validation_hours = validation_hours_by_expert_and_k[(int(experts), int(k))]
                     tasks.append(
                         {
                             "task_index": len(tasks),
@@ -326,9 +377,11 @@ def build_campaign_manifest(
                             "lr_factor": policy.get("factor"),
                             "peak_lr": peak_lr,
                             "horizon_tokens": horizon,
-                            "estimated_training_accelerator_hours": hours_by_expert[
-                                int(experts)
-                            ],
+                            "execution_topology": dict(topology) if topology else None,
+                            "allocated_gpus": allocated_gpus,
+                            "estimated_training_accelerator_hours": training_hours,
+                            "estimated_validation_accelerator_hours": validation_hours,
+                            "estimated_trajectory_accelerator_hours": training_hours + validation_hours,
                         }
                     )
     manifest: dict[str, Any] = {
@@ -355,6 +408,8 @@ def build_campaign_manifest(
             "class": "A100",
             "memory_gb": int(runtime["lr_seed_campaign"]["gpu_memory_gb"]),
             "resource": resource_key,
+            "execution_topology": dict(topology) if topology else None,
+            "allocated_gpus": allocated_gpus,
             "throughput_evidence": str(
                 runtime["lr_seed_campaign"]["throughput_evidence"]
             ),
@@ -365,6 +420,12 @@ def build_campaign_manifest(
         "task_count": len(tasks),
         "estimated_training_accelerator_hours": sum(
             float(row["estimated_training_accelerator_hours"]) for row in tasks
+        ),
+        "estimated_validation_accelerator_hours": sum(
+            float(row["estimated_validation_accelerator_hours"]) for row in tasks
+        ),
+        "estimated_total_accelerator_hours": sum(
+            float(row["estimated_trajectory_accelerator_hours"]) for row in tasks
         ),
         "selection_is_automatic": False,
         "tasks": tasks,
@@ -387,7 +448,11 @@ def _validate_manifest(manifest: Mapping[str, Any], *, verify_data: bool) -> Non
             raise WorkflowError(f"campaign {label} source drifted: {path}")
         if _payload_sha256(_load_object(path)) != source.get("resolved_payload_sha256"):
             raise WorkflowError(f"campaign {label} inherited payload drifted: {path}")
-    _validate_runtime(_load_object(Path(str(manifest["runtime"]["path"]))))
+    runtime = _load_object(Path(str(manifest["runtime"]["path"])))
+    _validate_runtime(runtime)
+    topology = topology_for_runtime(runtime)
+    expected_topology = dict(topology) if topology else None
+    expected_gpus = accelerator_multiplier(runtime)
     tasks = manifest.get("tasks")
     if not isinstance(tasks, list) or len(tasks) != int(manifest.get("task_count", -1)):
         raise WorkflowError("campaign task count is invalid")
@@ -395,6 +460,11 @@ def _validate_manifest(manifest: Mapping[str, Any], *, verify_data: bool) -> Non
         raise WorkflowError("campaign task indices are not contiguous")
     if len({str(row.get("task_id")) for row in tasks}) != len(tasks):
         raise WorkflowError("campaign task IDs are not unique")
+    for task in tasks:
+        if task.get("execution_topology") != expected_topology:
+            raise WorkflowError("campaign task execution topology drifted from runtime")
+        if int(task.get("allocated_gpus", 0)) != expected_gpus:
+            raise WorkflowError("campaign task GPU allocation drifted from runtime")
     if verify_data:
         observed = _verify_data_root(Path(str(manifest["data_root"])))
         frozen = manifest.get("data_artifact_sha256", {})
@@ -428,12 +498,14 @@ def _render_slurm(
     lines.extend(
         [
             "",
-            "set -euo pipefail",
+            *([f"source {shlex.quote(str(resource['profile_init']))}"]
+              if resource.get("profile_init") else []),
             f"source {shlex.quote(str(resource['module_init']))}",
             "module purge",
             *[f"module load {shlex.quote(str(module))}" for module in resource.get("modules", [])],
             f"source {shlex.quote(str(Path(str(resource['conda_base'])) / 'etc/profile.d/conda.sh'))}",
             f"conda activate {shlex.quote(str(resource['conda_env']))}",
+            "set -euo pipefail",
             f"cd {shlex.quote(str(manifest['repo_root']))}",
             "export PYTHONPATH=src:.",
             "python -m multilingual_megatron.experiments.thesis.stage1_lr_seed.campaign run-task "
@@ -506,62 +578,67 @@ def _execute_task(manifest_path: Path, task_index: int) -> dict[str, Any]:
     trunk = _read_complete_result(trunk_result_path, task, role="trunk")
     if trunk is None:
         trunk_root.mkdir(parents=True, exist_ok=True)
-        trunk = _execute_training_role(
-            base={},
-            runtime=runtime,
-            paths=paths,
-            job_root=trunk_root,
-            ladder="B",
-            experts=int(task["experts"]),
-            k=int(task["K"]),
-            horizons=[int(task["horizon_tokens"])],
-            role="trunk",
-            d_tokens=int(task["horizon_tokens"]),
-            peak_lr=float(task["peak_lr"]),
-            parent_checkpoint_root=None,
-            model_seed=int(task["model_seed"]),
-            dataset_random_seed=int(task["dataset_random_seed"]),
-        )
+        with execution_scope(runtime):
+            trunk = _execute_training_role(
+                base={},
+                runtime=runtime,
+                paths=paths,
+                job_root=trunk_root,
+                ladder="B",
+                experts=int(task["experts"]),
+                k=int(task["K"]),
+                horizons=[int(task["horizon_tokens"])],
+                role="trunk",
+                d_tokens=int(task["horizon_tokens"]),
+                peak_lr=float(task["peak_lr"]),
+                parent_checkpoint_root=None,
+                model_seed=int(task["model_seed"]),
+                dataset_random_seed=int(task["dataset_random_seed"]),
+            )
         trunk.update({"task_id": task["task_id"], "peak_lr": task["peak_lr"], "arguments": args})
         _atomic_json(trunk_result_path, trunk)
 
     branch = _read_complete_result(branch_result_path, task, role="branch")
     if branch is None:
         branch_root.mkdir(parents=True, exist_ok=True)
-        branch = _execute_training_role(
-            base={},
-            runtime=runtime,
-            paths=paths,
-            job_root=branch_root,
-            ladder="B",
-            experts=int(task["experts"]),
-            k=int(task["K"]),
-            horizons=[int(task["horizon_tokens"])],
-            role="branch",
-            d_tokens=int(task["horizon_tokens"]),
-            peak_lr=float(task["peak_lr"]),
-            parent_checkpoint_root=_branch_parent_for_horizon(
-                trunk, int(task["horizon_tokens"])
-            ),
-            model_seed=int(task["model_seed"]),
-            dataset_random_seed=int(task["dataset_random_seed"]),
-        )
+        with execution_scope(runtime):
+            branch = _execute_training_role(
+                base={},
+                runtime=runtime,
+                paths=paths,
+                job_root=branch_root,
+                ladder="B",
+                experts=int(task["experts"]),
+                k=int(task["K"]),
+                horizons=[int(task["horizon_tokens"])],
+                role="branch",
+                d_tokens=int(task["horizon_tokens"]),
+                peak_lr=float(task["peak_lr"]),
+                parent_checkpoint_root=_branch_parent_for_horizon(
+                    trunk, int(task["horizon_tokens"])
+                ),
+                model_seed=int(task["model_seed"]),
+                dataset_random_seed=int(task["dataset_random_seed"]),
+            )
         branch.update({"task_id": task["task_id"], "peak_lr": task["peak_lr"], "arguments": args})
         _atomic_json(branch_result_path, branch)
 
     evaluation_manifest = eval_root / "evaluation_manifest.json"
     if not evaluation_manifest.is_file():
         eval_root.mkdir(parents=True, exist_ok=True)
-        spec = build_workflow_evaluation_spec(
-            run_id=eval_id,
-            arguments={**args, "training_job_id": branch_id},
-            training_result=branch,
-            paths=paths,
-            runtime=runtime,
-            output_dir=eval_root,
-        )
+        with execution_scope(runtime):
+            spec = build_workflow_evaluation_spec(
+                run_id=eval_id,
+                arguments={**args, "training_job_id": branch_id},
+                training_result=branch,
+                paths=paths,
+                runtime=runtime,
+                output_dir=eval_root,
+            )
         spec_path = eval_root / "evaluation_spec.json"
         _atomic_json(spec_path, spec)
+        validation_environment = dict(os.environ)
+        validation_environment.update(validation_runtime_overrides(runtime))
         _run(
             [
                 "python",
@@ -574,9 +651,13 @@ def _execute_task(manifest_path: Path, task_index: int) -> dict[str, Any]:
                 "--python-executable",
                 str(runtime["bridge_python_executable"]),
                 "--nproc-per-node",
-                "1",
+                str(nproc_per_node(runtime)),
+                "--nnodes",
+                str(nnodes(runtime)),
+                "--srun-arg=--gpus-per-task=4",
                 "--preflight-cuda",
-            ]
+            ],
+            env=validation_environment,
         )
     artifacts = _validate_full_evaluation_artifacts(evaluation_manifest)
     completion = {
@@ -743,6 +824,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "phase": args.phase,
                 "tasks": manifest["task_count"],
                 "estimated_training_accelerator_hours": manifest["estimated_training_accelerator_hours"],
+                "estimated_validation_accelerator_hours": manifest["estimated_validation_accelerator_hours"],
+                "estimated_total_accelerator_hours": manifest["estimated_total_accelerator_hours"],
                 "submitted": False,
             }
         elif args.command == "run-task":

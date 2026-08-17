@@ -558,6 +558,23 @@ def configure_checkpoint_evaluation(config: Any, spec: EvaluationSpec) -> Any:
     config.validation.skip_train = True
     config.validation.eval_interval = 0
     config.validation.eval_iters = 0
+    evaluation_micro_batch_size = int(spec.eval_micro_batch_size)
+    world_size = int(os.environ.get("WORLD_SIZE", "1"))
+    tensor_parallel_size = int(
+        getattr(config.model, "tensor_model_parallel_size", 1) or 1
+    )
+    pipeline_parallel_size = int(
+        getattr(config.model, "pipeline_model_parallel_size", 1) or 1
+    )
+    parallel_divisor = tensor_parallel_size * pipeline_parallel_size
+    if world_size <= 0 or parallel_divisor <= 0 or world_size % parallel_divisor:
+        raise ValueError(
+            "evaluation world size must be divisible by tensor and pipeline parallel sizes"
+        )
+    config.validation.eval_micro_batch_size = evaluation_micro_batch_size
+    config.validation.eval_global_batch_size = (
+        evaluation_micro_batch_size * (world_size // parallel_divisor)
+    )
     config.tokenizer.tokenizer_type = spec.tokenizer_type
     config.tokenizer.tokenizer_model = str(spec.tokenizer_model_path)
     return config

@@ -1,0 +1,397 @@
+{
+  "bridge_python_executable": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-stage1-lr-a100/bin/python",
+  "data": {
+    "a100_content_copy_target_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3",
+    "access_mode": "verified_content_copy_distinct_inode",
+    "content_copy": {
+      "mode": "verified_content_copy_distinct_inode",
+      "seal_path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3/control/stage1_a100_content_copy_seal.json",
+      "seal_payload_sha256": "af667b8e5ebdb5268d774a447a8b9928878eee43472247d22f6b24e8bd7bf30d",
+      "seal_sha256": "98b5236d2965d4b696344c849cdfa7aaac615367d99846efe309671310d70b67",
+      "source_data_seal_payload_sha256": "a40e5046c0dca317d56ab5c54eabe219b95797dc37965ad969c33afb3ada769a",
+      "source_data_seal_sha256": "9c3839c03026076da3d227597be66625472b5f3a8c8ad365128367aa13322433",
+      "source_root": "/scratch-otus/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3",
+      "target_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3",
+      "verified_file_count": 1012
+    },
+    "immutable_source_root": "/scratch-otus/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3",
+    "logical_prefix_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3",
+    "sealed_corpus_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3",
+    "source_verification": {
+      "critical_artifact_sha256": {
+        "corpus/release_32b/corpus_manifest.json": "4ffb120fb52ef81798899f060ed8e825d5df7e0e01ea7dec0e546de1e0f2bd28",
+        "corpus/tokenized/tiers/K1/megatron_data_manifest.json": "6870c2127c0de4d3167de4b07cbf5e7d21dc2af64a97af8e751a4731ba433b42",
+        "corpus/tokenized/tiers/K12/megatron_data_manifest.json": "856766e2ffa776eb251adb8b34bd640900a444d58d2ced645050e5a201e3ffe8",
+        "corpus/tokenized/tiers/K200/megatron_data_manifest.json": "feb0a43aa5d8b9842d5fb2d3d41924cef5ed6a425c5a8a712522f76ca0a342f6",
+        "corpus/tokenized/validation_megatron_data_manifest.json": "36fc7297f091d97992fa2d537b19872e87bfa2db8df6334e1a93165040452e2b",
+        "corpus/tokenizer/sp_unigram_64k/tokenizer.model": "54a25a061df0cfba143ca8af3380e4d6c4caccf2ea1c80d25ff011c407c187e8"
+      },
+      "data_artifact_seal_file_sha256": "9c3839c03026076da3d227597be66625472b5f3a8c8ad365128367aa13322433",
+      "data_artifact_seal_payload_sha256": "a40e5046c0dca317d56ab5c54eabe219b95797dc37965ad969c33afb3ada769a",
+      "launch_manifest_file_sha256": "5700c81b029ca75ca591d94eaefe4edb678fc149c6ba987387836590ee74fb82",
+      "launch_manifest_payload_sha256": "5cc4a27a68f378a0b022c83a2ac34d1cd9e385a130720b7eff45bb59bf6d35f0",
+      "status": "source_and_a100_content_copy_hash_verified"
+    }
+  },
+  "environment_build": {
+    "apex": {
+      "compatibility_patch": {
+        "path": "scripts/env/patches/apex_torch_2_6_annotation_compat.patch",
+        "sha256": "f4feecc771e8529e9a4c104d56d1a728475451fb75955bf997768bcc4c22e205"
+      },
+      "cuda_extensions": [
+        "cpp_ext",
+        "cuda_ext"
+      ],
+      "health_receipt": {
+        "path": "outputs/pipeline_runs/stage1_lr_seed_v1_noctua2_a100_preflight_retry3/control/a100_environment_health.json",
+        "sha256": "30021efef1460089a2888bd381259e2e2f06fa41f2ddb7c78ba5070705e3c53f"
+      },
+      "repair_job_id": "34061954",
+      "required_module": "fused_weight_gradient_mlp_cuda",
+      "source_archive": {
+        "path": "outputs/pipeline_runs/stage1_lr_seed_v1_noctua2_a100_preflight_retry3/control/apex_9e3568a_source.tar",
+        "sha256": "d15cae24ef94d01db677ca3b45c62d28312e61f5ff2ac4e133ffa6e17ef437d7"
+      },
+      "source_commit": "9e3568a6f90fbc1996a06f8f9e99310bdaf2253a",
+      "source_repository": "https://github.com/NVIDIA/apex",
+      "status": "a100_top_level_import_verified",
+      "wheel_sha256": "a9d2bbf0f1d37d2ad74a7dbb05843379a4a5b0222d11009a8da3065b6e8bb1a2"
+    },
+    "mamba_extensions_installed": false,
+    "torch_cuda_arch_list": "8.0"
+  },
+  "evaluation_throughput_tokens_per_second": {
+    "__replace__": {
+      "B": {
+        "1": 0.0,
+        "16": 0.0,
+        "32": 0.0
+      }
+    }
+  },
+  "inherits": "workflow_runtime_a100_template.json",
+  "lr_seed_campaign": {
+    "array_concurrency": 15,
+    "data_verification_evidence": "/scratch/hpc-prf-merlin/joel/megatron_bridge/stage1_lr_seed/master-thesis-joel/outputs/pipeline_runs/stage1_lr_seed_v1_noctua2_a100_preflight_tp4ep2dp1_r3/control/immutable_data_verification.json",
+    "environment_health_evidence": "/scratch/hpc-prf-merlin/joel/megatron_bridge/stage1_lr_seed/master-thesis-joel/outputs/pipeline_runs/stage1_lr_seed_v1_noctua2_a100_preflight_tp4ep2dp1_r3/control/a100_environment_health.json",
+    "environment_health_receipt_sha256": "6501e1ae8389a33b01be43c5391336bb21f7a9090bcd8d17275fe132b8cea0f4",
+    "execution_topology": {
+      "applies_to_experts": [
+        1,
+        16,
+        32
+      ],
+      "data_parallel_size_by_experts": {
+        "1": 2,
+        "16": 2,
+        "32": 2
+      },
+      "expert_data_parallel_size_by_experts": {
+        "1": 2,
+        "16": 1,
+        "32": 1
+      },
+      "expert_model_parallel_size_by_experts": {
+        "1": 1,
+        "16": 2,
+        "32": 2
+      },
+      "mode": "tensor_expert_parallel",
+      "moe_dispatcher_by_experts": {
+        "1": "allgather",
+        "16": "alltoall",
+        "32": "alltoall"
+      },
+      "moe_te_activation_module": false,
+      "nnodes": 2,
+      "nproc_per_node": 4,
+      "pipeline_model_parallel_size": 1,
+      "sequence_parallel_by_experts": {
+        "1": false,
+        "16": true,
+        "32": true
+      },
+      "tensor_model_parallel_size": 4,
+      "world_size": 8
+    },
+    "finalization_receipt": "/scratch/hpc-prf-merlin/joel/megatron_bridge/stage1_lr_seed/master-thesis-joel/outputs/pipeline_runs/stage1_lr_seed_v1_noctua2_a100_preflight_tp4ep2dp1_r3/control/a100_preflight_finalization.json",
+    "finalization_receipt_sha256": "c5f46f9efd70778d3543e3c183d4f3ccd46ed6d9ad93f8bd7b313372008390c3",
+    "gpu_memory_gb": 40,
+    "hardware_class": "A100",
+    "measured_throughput_cells": [
+      {
+        "data_parallel_size": 2,
+        "experts": 1,
+        "global_batch_size": 32,
+        "max_allocated_gb": 7.4,
+        "max_reserved_gb": 8.114,
+        "median_tokens_per_second": 531085.9,
+        "micro_batch_size": 16,
+        "plateau_micro_batch_size": 64,
+        "receipt": "/scratch/hpc-prf-merlin/joel/megatron_bridge/stage1_lr_seed/master-thesis-joel/outputs/pipeline_runs/stage1_lr_seed_v1_noctua2_a100_preflight_tp4ep2dp1_r3/control/cells/b_e01_gbs032.json",
+        "receipt_sha256": "c0d133af67d73890c462f75bb61c32d710148ffaf42186e7c7ad0c989d7cb71f"
+      },
+      {
+        "data_parallel_size": 2,
+        "experts": 1,
+        "global_batch_size": 64,
+        "max_allocated_gb": 13.892,
+        "max_reserved_gb": 15.651,
+        "median_tokens_per_second": 637975.18,
+        "micro_batch_size": 32,
+        "plateau_micro_batch_size": 64,
+        "receipt": "/scratch/hpc-prf-merlin/joel/megatron_bridge/stage1_lr_seed/master-thesis-joel/outputs/pipeline_runs/stage1_lr_seed_v1_noctua2_a100_preflight_tp4ep2dp1_r3/control/cells/b_e01_gbs064.json",
+        "receipt_sha256": "faf32da183d446d34d9f3170d62aa581673a0ed317c52f9901966fd6703e3c5a"
+      },
+      {
+        "data_parallel_size": 2,
+        "experts": 1,
+        "global_batch_size": 128,
+        "max_allocated_gb": 26.878,
+        "max_reserved_gb": 30.627,
+        "median_tokens_per_second": 702704.73,
+        "micro_batch_size": 64,
+        "plateau_micro_batch_size": 64,
+        "receipt": "/scratch/hpc-prf-merlin/joel/megatron_bridge/stage1_lr_seed/master-thesis-joel/outputs/pipeline_runs/stage1_lr_seed_v1_noctua2_a100_preflight_tp4ep2dp1_r3/control/cells/b_e01_gbs128.json",
+        "receipt_sha256": "735b5acb488bf6511007d947b83b60c6a4f0965acb4e98da0d577fb598e2e3dc"
+      },
+      {
+        "data_parallel_size": 2,
+        "experts": 16,
+        "global_batch_size": 32,
+        "max_allocated_gb": 13.807,
+        "max_reserved_gb": 14.024,
+        "median_tokens_per_second": 191934.4,
+        "micro_batch_size": 16,
+        "plateau_micro_batch_size": 64,
+        "receipt": "/scratch/hpc-prf-merlin/joel/megatron_bridge/stage1_lr_seed/master-thesis-joel/outputs/pipeline_runs/stage1_lr_seed_v1_noctua2_a100_preflight_tp4ep2dp1_r3/control/cells/b_e16_gbs032.json",
+        "receipt_sha256": "b3e4197018a8b316ca132b87a2b9a56f70c574d18762f47ca43ffe1f589132e4"
+      },
+      {
+        "data_parallel_size": 2,
+        "experts": 16,
+        "global_batch_size": 64,
+        "max_allocated_gb": 17.798,
+        "max_reserved_gb": 18.13,
+        "median_tokens_per_second": 322559.37,
+        "micro_batch_size": 32,
+        "plateau_micro_batch_size": 64,
+        "receipt": "/scratch/hpc-prf-merlin/joel/megatron_bridge/stage1_lr_seed/master-thesis-joel/outputs/pipeline_runs/stage1_lr_seed_v1_noctua2_a100_preflight_tp4ep2dp1_r3/control/cells/b_e16_gbs064.json",
+        "receipt_sha256": "66edcf5478c3dd4abb04f6bf8fcd8a439c34c346f71f62342aa56fa9191bb7fb"
+      },
+      {
+        "data_parallel_size": 2,
+        "experts": 16,
+        "global_batch_size": 128,
+        "max_allocated_gb": 26.255,
+        "max_reserved_gb": 26.971,
+        "median_tokens_per_second": 461358.68,
+        "micro_batch_size": 64,
+        "plateau_micro_batch_size": 64,
+        "receipt": "/scratch/hpc-prf-merlin/joel/megatron_bridge/stage1_lr_seed/master-thesis-joel/outputs/pipeline_runs/stage1_lr_seed_v1_noctua2_a100_preflight_tp4ep2dp1_r3/control/cells/b_e16_gbs128.json",
+        "receipt_sha256": "b8d584d08ce7ad8811614b4e376805a09f1297419046c037c51e5bfa39b8cf29"
+      },
+      {
+        "data_parallel_size": 2,
+        "experts": 32,
+        "global_batch_size": 32,
+        "max_allocated_gb": 23.087,
+        "max_reserved_gb": 23.241,
+        "median_tokens_per_second": 123164.82,
+        "micro_batch_size": 16,
+        "plateau_micro_batch_size": 32,
+        "receipt": "/scratch/hpc-prf-merlin/joel/megatron_bridge/stage1_lr_seed/master-thesis-joel/outputs/pipeline_runs/stage1_lr_seed_v1_noctua2_a100_preflight_tp4ep2dp1_r3/control/cells/b_e32_gbs032.json",
+        "receipt_sha256": "62f6539cab2312df44871c055ed6291e151ae416697156ae51de7d111617672b"
+      },
+      {
+        "data_parallel_size": 2,
+        "experts": 32,
+        "global_batch_size": 64,
+        "max_allocated_gb": 27.01,
+        "max_reserved_gb": 27.33,
+        "median_tokens_per_second": 224592.19,
+        "micro_batch_size": 32,
+        "plateau_micro_batch_size": 32,
+        "receipt": "/scratch/hpc-prf-merlin/joel/megatron_bridge/stage1_lr_seed/master-thesis-joel/outputs/pipeline_runs/stage1_lr_seed_v1_noctua2_a100_preflight_tp4ep2dp1_r3/control/cells/b_e32_gbs064.json",
+        "receipt_sha256": "7bc1a2775303ec7d4d8eb01e0425a3ddc4bb513fba21af04e899693a2493bd17"
+      },
+      {
+        "data_parallel_size": 2,
+        "experts": 32,
+        "global_batch_size": 128,
+        "max_allocated_gb": 27.099,
+        "max_reserved_gb": 27.498,
+        "median_tokens_per_second": 333029.28,
+        "micro_batch_size": 32,
+        "plateau_micro_batch_size": 32,
+        "receipt": "/scratch/hpc-prf-merlin/joel/megatron_bridge/stage1_lr_seed/master-thesis-joel/outputs/pipeline_runs/stage1_lr_seed_v1_noctua2_a100_preflight_tp4ep2dp1_r3/control/cells/b_e32_gbs128.json",
+        "receipt_sha256": "411d8fca012f6bcaf4743ca6dc402a53c5c63f876cf2b1e7d2ea12ef67cc2536"
+      }
+    ],
+    "preflight_array_concurrency": 1,
+    "preflight_manifest": "/scratch/hpc-prf-merlin/joel/megatron_bridge/stage1_lr_seed/master-thesis-joel/outputs/pipeline_runs/stage1_lr_seed_v1_noctua2_a100_preflight_tp4ep2dp1_r3/control/a100_preflight_manifest.json",
+    "preflight_manifest_sha256": "a2b890e710e78e829289992a37d9b7439fee0b6a23273432ea2b4288dc6b80d8",
+    "preflight_output_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/stage1_lr_seed/master-thesis-joel/outputs/pipeline_runs/stage1_lr_seed_v1_noctua2_a100_preflight_tp4ep2dp1_r3",
+    "preflight_status": "complete",
+    "preflight_walltime": "02:00:00",
+    "probe_contract": {
+      "dataset_random_seed": 1729,
+      "experts": [
+        1,
+        16,
+        32
+      ],
+      "global_batch_sizes": [
+        32,
+        64,
+        128
+      ],
+      "ladder": "B",
+      "language_tier": 200,
+      "model_seed": 1729,
+      "peak_lr": 0.0002,
+      "per_language_validation_smokes_at_gbs": 128,
+      "steady_state_iterations": 32,
+      "warmup_iterations": 16
+    },
+    "resource": "a100",
+    "submission_policy": "Generate and validate only; do not submit the 54-task screen array without explicit user approval after complete A100 preflight.",
+    "throughput_evidence": "/scratch/hpc-prf-merlin/joel/megatron_bridge/stage1_lr_seed/master-thesis-joel/outputs/pipeline_runs/stage1_lr_seed_v1_noctua2_a100_preflight_tp4ep2dp1_r3/control/a100_preflight_finalization.json",
+    "validated_evaluation_experts": [
+      1,
+      16,
+      32
+    ],
+    "walltime_safety_factor": 1.25
+  },
+  "output_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/stage1_lr_seed/master-thesis-joel/outputs/pipeline_runs/stage1_lr_seed_v1_noctua2_a100_tp4ep2dp1_r3",
+  "performance_budget": {
+    "__replace__": {
+      "checkpoint_overhead_seconds": {
+        "B": 0.0
+      },
+      "evaluation_residual_seconds_per_language": {
+        "B": 64.01508831977844
+      },
+      "evaluation_setup_seconds": {
+        "B": 0.0
+      },
+      "evidence": "Measured on Noctua2 A100 by the Stage-1 bounded preflight; see finalization receipt.",
+      "training_noncheckpoint_overhead_seconds_per_job": 115.2198739959427
+    }
+  },
+  "resources": {
+    "__replace__": {
+      "a100": {
+        "conda_base": "/pc2/users/j/joeldag/miniconda3",
+        "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-stage1-lr-a100",
+        "cpus_per_task": 128,
+        "extra_sbatch_flags": [
+          "--export=NIL",
+          "--nodes=2",
+          "--ntasks-per-node=1",
+          "--account=hpc-prf-merlin"
+        ],
+        "gres": "gpu:a100:4",
+        "mem": "450G",
+        "module_init": "/usr/share/lmod/lmod/init/bash",
+        "modules": [
+          "toolchain/foss/2024a",
+          "system/CUDA/12.6.0",
+          "lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0"
+        ],
+        "partition": "gpu",
+        "profile_init": "/etc/profile",
+        "time": "08:00:00"
+      }
+    }
+  },
+  "schema_version": 1,
+  "study_id": "stage1_lr_seed_v1",
+  "throughput_tokens_per_second": {
+    "__replace__": {
+      "B": {
+        "1": 0.0,
+        "16": 0.0,
+        "32": 0.0
+      }
+    }
+  },
+  "training": {
+    "data_parallel_size_by_ladder_and_experts": {
+      "B": {
+        "1": 2,
+        "16": 2,
+        "32": 2
+      }
+    },
+    "evaluation_micro_batch_size": {
+      "B": {
+        "1": 64,
+        "16": 64,
+        "32": 32
+      }
+    },
+    "micro_batch_size": {
+      "B": {
+        "1": 64,
+        "16": 64,
+        "32": 32
+      }
+    },
+    "runtime_env": {
+      "__replace__": {
+        "BRIDGE_LOG_THROUGHPUT": "1",
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "1",
+        "BRIDGE_PREFER_VENV_CUDA_LIBS": "0",
+        "BRIDGE_THROUGHPUT_WINDOW_SIZE": "32",
+        "CUDA_DEVICE_MAX_CONNECTIONS": "8",
+        "LD_LIBRARY_PATH": "${CONDA_PREFIX}/lib",
+        "NVTE_FLASH_ATTN": "0",
+        "NVTE_FUSED_ATTN": "1",
+        "NVTE_UNFUSED_ATTN": "0",
+        "OMP_NUM_THREADS": "1",
+        "PROOF_DATASET_BUILDER_THREADS": "1",
+        "PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS": "1",
+        "PROOF_ENABLE_TORCH_DCP_NO_DIST_COMPAT": "1",
+        "PROOF_GPU_MONITOR_INTERVAL_SECONDS": "10",
+        "PROOF_REQUIRE_REAL_MODELOPT": "1",
+        "PROOF_TORCH_DCP_NO_DIST_COMPAT_EXPECTED_WORLD_SIZE": "8",
+        "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
+        "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+        "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp"
+      }
+    }
+  },
+  "training_throughput_tokens_per_second_by_global_batch_size": {
+    "__replace__": {
+      "128": {
+        "B": {
+          "1": 702704.73,
+          "16": 461358.68,
+          "32": 333029.28
+        }
+      },
+      "32": {
+        "B": {
+          "1": 531085.9,
+          "16": 191934.4,
+          "32": 123164.82
+        }
+      },
+      "64": {
+        "B": {
+          "1": 637975.18,
+          "16": 322559.37,
+          "32": 224592.19
+        }
+      }
+    }
+  },
+  "workflow_attempt_id": "stage1_lr_seed_v1_noctua2_a100_tp4ep2dp1_r3",
+  "workflow_job_prefix": "lrseedv1a100tp4ep2dp1r3",
+  "workflow_profile_name": "stage1_lr_seed_v1_job",
+  "workflow_tag": "stage1-lr-seed-v1-noctua2-a100-tp4ep2dp1-r3"
+}

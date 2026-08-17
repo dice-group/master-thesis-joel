@@ -25,7 +25,7 @@ fi
 export CC="${CC:-gcc}"
 export CXX="${CXX:-g++}"
 export CUDAHOSTCXX="${CUDAHOSTCXX:-${CXX}}"
-export TORCH_CUDA_ARCH_LIST="${TORCH_CUDA_ARCH_LIST:-9.0}"
+export TORCH_CUDA_ARCH_LIST="${TORCH_CUDA_ARCH_LIST:-${BRIDGE_TRAIN_TORCH_CUDA_ARCH_LIST:-9.0}}"
 
 if [[ -f "${CONDA_BASE}/etc/profile.d/conda.sh" ]]; then
   # shellcheck disable=SC1091
@@ -36,13 +36,21 @@ else
 fi
 
 if [[ "${BRIDGE_TRAIN_RECREATE:-0}" == "1" ]] && conda env list | awk '{print $1}' | grep -qx "${ENV_NAME}"; then
-  conda env remove -n "${ENV_NAME}" -y
+  ENV_PREFIX="$(conda env list | awk -v name="${ENV_NAME}" '$1 == name {print $NF; exit}')"
+  if [[ -z "${ENV_PREFIX}" || ! -d "${ENV_PREFIX}" ]]; then
+    echo "could not resolve exact environment prefix for ${ENV_NAME}" >&2
+    exit 1
+  fi
+  conda env remove --prefix "${ENV_PREFIX}" -y
 fi
 
 if conda env list | awk '{print $1}' | grep -qx "${ENV_NAME}"; then
   conda env update -n "${ENV_NAME}" -f "${REPO_ROOT}/envs/bridge-train.yml" --prune
 else
-  conda env create -f "${REPO_ROOT}/envs/bridge-train.yml"
+  # Respect the caller-selected isolated environment name. In particular,
+  # cluster-specific campaigns must not accidentally create or overwrite the
+  # shared default ``bridge-train`` environment.
+  conda env create -n "${ENV_NAME}" -f "${REPO_ROOT}/envs/bridge-train.yml"
 fi
 
 set +u
@@ -50,6 +58,10 @@ conda activate "${ENV_NAME}"
 set -u
 
 python -m pip install --upgrade pip "setuptools<80" wheel
+python -m uv pip install --python "$(command -v python)" --no-cache \
+  --torch-backend "${BRIDGE_TRAIN_TORCH_BACKEND:-cu126}" \
+  "torch==${BRIDGE_TRAIN_TORCH_VERSION:-2.6.0}"
+
 PY_SITE="$(python - <<'PY'
 import site
 print(site.getsitepackages()[0])
@@ -128,45 +140,110 @@ if [[ "${#NVIDIA_LIB_DIRS[@]}" -gt 0 ]]; then
   unset IFS
 fi
 python -m pip install --no-build-isolation --no-cache-dir \
-  "transformer-engine[pytorch]>=2.14,<2.15" \
-  "causal-conv1d>=1.5,<1.6" \
-  "mamba-ssm>=2.3,<2.4"
+  "torch==${BRIDGE_TRAIN_TORCH_VERSION:-2.6.0}" \
+  "transformer-engine[pytorch]>=2.14,<2.15"
 
-python -m pip install --no-deps --no-build-isolation -e "${REPO_ROOT}/external/Megatron-Bridge"
-
-if [[ "${INSTALL_APEX:-0}" == "1" ]]; then
+# Architecture-B Stage-1 does not use Mamba layers. Keep the optional Mamba
+# extensions opt-in because their current upstream wheels/build products are
+# not compatible with Noctua2's glibc 2.28 baseline.
+if [[ "${BRIDGE_TRAIN_INSTALL_MAMBA_EXTENSIONS:-1}" == "1" ]]; then
   python -m pip install --no-build-isolation --no-cache-dir \
-    --config-settings "--build-option=--cpp_ext" \
-    --config-settings "--build-option=--cuda_ext" \
-    "git+https://github.com/NVIDIA/apex.git"
+    "causal-conv1d>=1.5,<1.6" \
+    "mamba-ssm>=2.3,<2.4"
 fi
 
-python - <<'PY'
-import importlib
+NVRX_SOURCE="${BRIDGE_TRAIN_NVRX_SOURCE:-git+https://github.com/NVIDIA/nvidia-resiliency-ext.git@v0.4.1}"
+python -m pip install --no-cache-dir "${NVRX_SOURCE}"
+# Installed with --no-deps because the current Noctua2 Torch/TE ABI is pinned;
+# these are the non-optional ModelOpt runtime imports Bridge exercises for B.
+python -m pip install --no-cache-dir "ninja==1.11.1.3" "pulp==2.9.0" "scipy==1.14.1"
+python -m pip install --no-cache-dir --no-deps "nvidia-modelopt==0.44.0"
 
-required = [
-    "torch",
-    "transformer_engine.pytorch",
-    "causal_conv1d",
-    "mamba_ssm",
-    "pybind11",
-    "hydra",
-    "tensorboard",
-    "sentencepiece",
-    "modelopt",
-    "nvidia_resiliency_ext",
-    "megatron.bridge",
-]
+# Keep the local Bridge checkout and its pinned Megatron Core source in the
+# isolated runtime. Install them without resolving unrelated upstream extras,
+# against the already-proven native extensions above.
+python -m pip install --no-deps --no-build-isolation -e "${REPO_ROOT}/external/Megatron-Bridge/3rdparty/Megatron-LM"
+python -m pip install --no-deps --no-build-isolation -e "${REPO_ROOT}/external/Megatron-Bridge"
+
+if [[ "${BRIDGE_TRAIN_INSTALL_APEX:-${INSTALL_APEX:-0}}" == "1" ]]; then
+  # Torch 2.6's custom-op schema registrar accepts typing.List/Tuple but not
+  # the PEP-585 built-in spellings used by current Apex. Build the pinned
+  # source with the narrow annotation-only compatibility patch; native kernels
+  # and their model semantics are unchanged.
+  APEX_REPOSITORY="${BRIDGE_TRAIN_APEX_REPOSITORY:-${BRIDGE_TRAIN_APEX_SOURCE:-https://github.com/NVIDIA/apex.git}}"
+  APEX_REPOSITORY="${APEX_REPOSITORY#git+}"
+  APEX_COMMIT="${BRIDGE_TRAIN_APEX_COMMIT:-9e3568a6f90fbc1996a06f8f9e99310bdaf2253a}"
+  APEX_PATCH="${BRIDGE_TRAIN_APEX_PATCH:-${REPO_ROOT}/scripts/env/patches/apex_torch_2_6_annotation_compat.patch}"
+  APEX_BUILD_ROOT="${BRIDGE_TRAIN_APEX_BUILD_ROOT:-/tmp}"
+  if [[ ! -f "${APEX_PATCH}" ]]; then
+    echo "Apex compatibility patch not found: ${APEX_PATCH}" >&2
+    exit 1
+  fi
+  if [[ ! -d "${APEX_BUILD_ROOT}" ]]; then
+    echo "Apex build root does not exist: ${APEX_BUILD_ROOT}" >&2
+    exit 1
+  fi
+  APEX_BUILD_DIR="$(mktemp -d "${APEX_BUILD_ROOT%/}/bridge-train-apex.XXXXXX")"
+  git clone --quiet --no-checkout "${APEX_REPOSITORY}" "${APEX_BUILD_DIR}/source"
+  git -C "${APEX_BUILD_DIR}/source" checkout --quiet --detach "${APEX_COMMIT}"
+  git -C "${APEX_BUILD_DIR}/source" apply --check "${APEX_PATCH}"
+  git -C "${APEX_BUILD_DIR}/source" apply "${APEX_PATCH}"
+  APEX_CPP_EXT=1 APEX_CUDA_EXT=1 python -m pip install --no-build-isolation --no-cache-dir --no-deps \
+    "${APEX_BUILD_DIR}/source"
+  rm -rf "${APEX_BUILD_DIR}"
+fi
+
+PYTHONPATH="${REPO_ROOT}/src:${PYTHONPATH:-}" python - <<'PY'
+import importlib
+import importlib.metadata
+import os
+
+from multilingual_megatron.experiments.thesis.nvrx_compat import (
+    prepare_nvrx_synchronous_checkpoint_compatibility,
+)
+
+prepare_nvrx_synchronous_checkpoint_compatibility()
+
+# CUDA-driver-dependent extensions must be proved in the Slurm A100 health
+# allocation. Login nodes have no active driver, so do only CPU-safe package
+# and ABI checks here.
+import torch
 
 missing = []
-for name in required:
+if not torch.__version__.startswith("2.6.0"):
+    missing.append(f"torch version is {torch.__version__}, expected 2.6.0")
+if str(torch.version.cuda) != "12.6":
+    missing.append(f"torch CUDA runtime is {torch.version.cuda}, expected 12.6")
+
+for name in ("pybind11", "hydra", "tensorboard", "sentencepiece"):
     try:
         importlib.import_module(name)
     except Exception as exc:
         missing.append(f"{name}: {exc}")
 
-if missing:
-    raise SystemExit("Bridge train env verification failed:\n" + "\n".join(missing))
+required_distributions = [
+    "transformer-engine",
+    "nvidia-modelopt",
+    "nvidia-resiliency-ext",
+    "megatron-core",
+    "megatron-bridge",
+]
+if os.environ.get("BRIDGE_TRAIN_INSTALL_MAMBA_EXTENSIONS", "1") == "1":
+    required_distributions.extend(["causal-conv1d", "mamba-ssm"])
+if os.environ.get("BRIDGE_TRAIN_INSTALL_APEX", os.environ.get("INSTALL_APEX", "0")) == "1":
+    required_distributions.append("apex")
+    try:
+        importlib.import_module("apex")
+    except Exception as exc:
+        missing.append(f"apex import: {exc}")
+for distribution in required_distributions:
+    try:
+        importlib.metadata.version(distribution)
+    except importlib.metadata.PackageNotFoundError:
+        missing.append(f"missing distribution: {distribution}")
 
-print("bridge-train environment verified")
+if missing:
+    raise SystemExit("Bridge train CPU-side verification failed:\n" + "\n".join(missing))
+
+print("bridge-train CPU-side environment verified; A100 health allocation still required")
 PY

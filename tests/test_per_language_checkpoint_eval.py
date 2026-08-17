@@ -32,6 +32,8 @@ from multilingual_megatron.pipeline.stages.final_loss.moe_validation_diagnostics
     reset_moe_validation_diagnostics,
 )
 from multilingual_megatron.pipeline.backends.megatron_bridge.run_megatron_bridge_per_language_validation import (  # noqa: E402,E501
+    _multi_node_inner_command,
+    _runtime_environment,
     build_validation_command,
 )
 
@@ -71,6 +73,33 @@ class _SequenceSource:
 
 
 class PerLanguageCheckpointEvalTest(unittest.TestCase):
+    def test_validation_launcher_uses_rank_scoped_triton_cache_when_requested(self) -> None:
+        bridge_root = REPO_ROOT / "external" / "Megatron-Bridge"
+        with tempfile.TemporaryDirectory() as temporary:
+            output_dir = Path(temporary)
+            with patch.dict(
+                "os.environ",
+                {
+                    "PROOF_ISOLATE_TRITON_CACHE": "1",
+                    "TRITON_CACHE_DIR": "/shared/stale-triton-cache",
+                },
+                clear=True,
+            ):
+                isolated = _runtime_environment(
+                    bridge_root=bridge_root,
+                    output_dir=output_dir,
+                    python_executable=sys.executable,
+                )
+            with patch.dict("os.environ", {}, clear=True):
+                shared = _runtime_environment(
+                    bridge_root=bridge_root,
+                    output_dir=output_dir,
+                    python_executable=sys.executable,
+                )
+
+        self.assertNotIn("TRITON_CACHE_DIR", isolated)
+        self.assertEqual(shared["TRITON_CACHE_DIR"], str(output_dir / "triton_cache"))
+
     def _spec_fixture(self, root: Path, *, required: list[str] | None = None) -> Path:
         required = required or ["eng_Latn"]
         tokenizer = root / "tokenizer.model"
@@ -240,6 +269,8 @@ class PerLanguageCheckpointEvalTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             spec = load_evaluation_spec(self._spec_fixture(Path(tmp)))
             model = SimpleNamespace(**spec.model_contract)
+            model.tensor_model_parallel_size = 4
+            model.pipeline_model_parallel_size = 1
             config = SimpleNamespace(
                 model=model,
                 checkpoint=SimpleNamespace(),
@@ -247,7 +278,8 @@ class PerLanguageCheckpointEvalTest(unittest.TestCase):
                 tokenizer=SimpleNamespace(),
             )
 
-            configure_checkpoint_evaluation(config, spec)
+            with patch.dict("os.environ", {"WORLD_SIZE": "8"}):
+                configure_checkpoint_evaluation(config, spec)
 
         self.assertIsNone(config.model.num_moe_experts)
         self.assertEqual(config.checkpoint.load, str(spec.checkpoint_path))
@@ -257,6 +289,8 @@ class PerLanguageCheckpointEvalTest(unittest.TestCase):
         self.assertFalse(config.checkpoint.load_optim)
         self.assertFalse(config.checkpoint.load_rng)
         self.assertTrue(config.validation.skip_train)
+        self.assertEqual(config.validation.eval_micro_batch_size, 32)
+        self.assertEqual(config.validation.eval_global_batch_size, 64)
 
     def test_moe_model_contract_catches_wrong_expert_count(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -478,6 +512,29 @@ class PerLanguageCheckpointEvalTest(unittest.TestCase):
         self.assertIn("--per-language-validation-spec", command)
         self.assertIn("/tmp/eval.json", command)
         self.assertEqual(command[command.index("--seq_length") + 1], "2048")
+
+    def test_multinode_launcher_leaves_node_rank_for_remote_shell_expansion(self) -> None:
+        args = SimpleNamespace(
+            launcher="python",
+            python_executable="python",
+            nnodes=2,
+            nproc_per_node=4,
+            recipe="thesis_dense_scale_thesis_a_pretrain_config",
+            spec="/tmp/eval.json",
+            extra_override=[],
+        )
+
+        with patch.dict("os.environ", {"MASTER_PORT": "23456"}):
+            command = build_validation_command(
+                args,
+                sequence_length=2048,
+                recipe_name="thesis_dense_scale_thesis_a_pretrain_config",
+                recipe_overrides=(),
+            )
+
+        inner = _multi_node_inner_command(command)
+        self.assertIn("--node_rank=${SLURM_NODEID:-${SLURM_PROCID:-0}}", inner)
+        self.assertNotIn("'--node_rank=${SLURM_NODEID:-${SLURM_PROCID:-0}}'", inner)
 
 
 if __name__ == "__main__":

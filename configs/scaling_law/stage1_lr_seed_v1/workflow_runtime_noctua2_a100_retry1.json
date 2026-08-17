@@ -1,0 +1,32 @@
+{
+  "inherits": "workflow_runtime_noctua2_a100.json",
+  "workflow_attempt_id": "stage1_lr_seed_v1_noctua2_a100_tp4ep2dp1_retry1",
+  "workflow_tag": "stage1-lr-seed-v1-noctua2-a100-tp4ep2dp1-retry1",
+  "lr_seed_campaign": {
+    "array_concurrency": 8,
+    "submission_policy": "Retry only the 25 failed indices from the canonical 54-task screen; reuse every valid trunk, branch, and evaluation artifact.",
+    "retry_parent_manifest": "outputs/pipeline_runs/stage1_lr_seed_v1_noctua2_a100_tp4ep2dp1_r3/screen_manifest.json",
+    "retry_reason": {
+      "rendezvous": "Set a unique MASTER_PORT per array element in the retry launcher.",
+      "nccl_allocator": "Disable NCCL graph registration and cuMem registration for the retry launcher only.",
+      "e32_memory": "Reduce only B/E32 training and validation microbatch from 32 to 16 after the observed GBS64 CUDA allocator failure; retain global batches, token horizons, LRs, seeds, and data.",
+      "scientific_contract": "unchanged"
+    }
+  },
+  "training": {
+    "micro_batch_size": {
+      "B": {
+        "32": 16
+      }
+    },
+    "evaluation_micro_batch_size": {
+      "B": {
+        "32": 16
+      }
+    },
+    "runtime_env": {
+      "NCCL_CUMEM_ENABLE": "0",
+      "NCCL_GRAPH_REGISTER": "0"
+    }
+  }
+}

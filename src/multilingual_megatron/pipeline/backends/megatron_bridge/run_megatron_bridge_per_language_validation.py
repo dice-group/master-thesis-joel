@@ -106,7 +106,14 @@ def _runtime_environment(
     repo_root = find_repo_root(Path(__file__))
     env = dict(os.environ)
     env["NEMO_EXPERIMENTS_DIR"] = str(output_dir / "nemo_experiments")
-    env.setdefault("TRITON_CACHE_DIR", str(output_dir / "triton_cache"))
+    # The study runner assigns a node-local, local-rank-specific cache when
+    # explicitly requested. Do not pre-populate a shared validation cache in
+    # that mode: two torchrun ranks otherwise compile the same artifact into
+    # the same directory concurrently.
+    if str(env.get("PROOF_ISOLATE_TRITON_CACHE", "")).strip() == "1":
+        env.pop("TRITON_CACHE_DIR", None)
+    else:
+        env.setdefault("TRITON_CACHE_DIR", str(output_dir / "triton_cache"))
     shim_root = _prepare_pybind11_shim(output_dir, env)
     pythonpath = [
         str(repo_root / "src"),
@@ -122,6 +129,15 @@ def _runtime_environment(
     _prepend_bridge_venv_cuda_libs(env, bridge_root)
     _prepend_python_env_cuda_libs(env, python_executable)
     return env
+
+
+def _multi_node_inner_command(command: list[str]) -> str:
+    """Quote a multi-node launcher command while preserving node-rank expansion."""
+
+    return " ".join(
+        item if item.startswith("--node_rank=${") else shlex.quote(item)
+        for item in command
+    )
 
 
 def _run_preflight(
@@ -141,7 +157,7 @@ def _run_preflight(
         ),
     ]
     if int(args.nnodes) > 1:
-        inner = " ".join(shlex.quote(item) for item in command)
+        inner = _multi_node_inner_command(command)
         inner = _with_runtime_env(f"cd {shlex.quote(str(bridge_root))} && {inner}", env)
         command = _srun_cmd(int(args.nnodes), list(args.srun_arg), inner)
     subprocess.run(command, cwd=str(bridge_root), env=env, check=True)
@@ -208,7 +224,7 @@ def main(argv: list[str] | None = None) -> int:
     log_path = output_dir / "bridge_validation.log"
     with log_path.open("w", encoding="utf-8") as log:
         if int(args.nnodes) > 1:
-            inner = " ".join(shlex.quote(item) for item in command)
+            inner = _multi_node_inner_command(command)
             inner = _with_runtime_env(f"cd {shlex.quote(str(bridge_root))} && {inner}", env)
             launch = _srun_cmd(int(args.nnodes), list(args.srun_arg), inner)
             completed = subprocess.run(launch, cwd=str(bridge_root), env=env, stdout=log, stderr=subprocess.STDOUT)

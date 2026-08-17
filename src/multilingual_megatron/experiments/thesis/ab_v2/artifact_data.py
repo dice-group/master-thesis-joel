@@ -226,7 +226,20 @@ def _verify_data_artifact_seal(
         errors.append("seal payload hash mismatch")
     if seal.get("workflow_manifest_sha256") != manifest.get("manifest_sha256"):
         errors.append("seal belongs to another workflow manifest")
-    if seal.get("release_root") != str(paths.root.resolve()):
+    release_root = seal.get("release_root")
+    try:
+        sealed_root = Path(str(release_root)).resolve(strict=True)
+        observed_root = paths.root.resolve(strict=True)
+    except (OSError, ValueError):
+        errors.append("seal release root is not a resolvable path")
+    else:
+        # A retained immutable corpus can be exposed through a cluster-local
+        # symlink after a filesystem migration. Require the original recorded
+        # path to resolve to this exact physical root; all sealed file and
+        # directory identities are still checked below.
+        if sealed_root != observed_root:
+            errors.append("seal belongs to another release root")
+    if not isinstance(release_root, str) or not release_root:
         errors.append("seal belongs to another release root")
     if seal.get("status") != "sealed":
         errors.append("seal status is not sealed")

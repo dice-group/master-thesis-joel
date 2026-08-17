@@ -20,6 +20,14 @@ from multilingual_megatron.experiments.thesis.stage1_lr_seed.campaign import (
     build_campaign_manifest,
     joint_moe_peak_lr,
 )
+from multilingual_megatron.experiments.thesis.stage1_lr_seed.a100_tp2 import (
+    TP4_TOPOLOGY,
+    _tp4_evaluation_spec,
+    _tp4_profile_transform,
+    _tp4_training_overrides,
+    validation_config_data_parallel_size,
+    validation_runtime_overrides,
+)
 
 
 SPEC_PATH = REPO_ROOT / "configs/scaling_law/stage1_lr_seed_v1/study_spec.json"
@@ -110,6 +118,102 @@ class Stage1LRSeedCampaignTests(unittest.TestCase):
         self.assertEqual(len(identities), 54)
         self.assertGreater(manifest["estimated_training_accelerator_hours"], 100.0)
         self.assertLess(manifest["estimated_training_accelerator_hours"], 130.0)
+        self.assertGreater(manifest["estimated_validation_accelerator_hours"], 0.0)
+        self.assertGreater(
+            manifest["estimated_total_accelerator_hours"], manifest["estimated_training_accelerator_hours"]
+        )
+
+    def test_tp4ep2_manifest_records_eight_gpu_execution_and_gpu_hours(self) -> None:
+        runtime = json.loads(json.dumps(self.runtime))
+        runtime["lr_seed_campaign"]["execution_topology"] = TP4_TOPOLOGY
+        runtime["resources"]["a100"].update({"gres": "gpu:a100:4"})
+        path = Path(self.temp_dir.name) / "runtime_tp4.json"
+        path.write_text(
+            json.dumps(runtime, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        baseline = self._manifest()
+        manifest = build_campaign_manifest(
+            spec_path=SPEC_PATH,
+            runtime_path=path,
+            output_root=Path("/tmp/stage1-lr-seed-test-output-tp4"),
+            data_root=Path("/tmp/stage1-lr-seed-test-data"),
+            phase="screen",
+            verify_data=False,
+        )
+        self.assertEqual(manifest["hardware"]["execution_topology"], TP4_TOPOLOGY)
+        self.assertEqual(manifest["hardware"]["allocated_gpus"], 8)
+        self.assertTrue(
+            all(
+                row["execution_topology"] == TP4_TOPOLOGY
+                and row["allocated_gpus"] == 8
+                for row in manifest["tasks"]
+            )
+        )
+        self.assertAlmostEqual(
+            manifest["estimated_total_accelerator_hours"],
+            8.0 * baseline["estimated_total_accelerator_hours"],
+        )
+
+    def test_tp4_enables_sequence_parallel_only_for_moe(self) -> None:
+        dense = _tp4_training_overrides(
+            ["model.sequence_parallel=false"], experts=1
+        )
+        moe = _tp4_training_overrides(
+            ["model.sequence_parallel=false"], experts=16
+        )
+        self.assertIn("model.tensor_model_parallel_size=4", dense)
+        self.assertIn("model.expert_model_parallel_size=1", dense)
+        self.assertIn("model.sequence_parallel=false", dense)
+        self.assertIn("model.tensor_model_parallel_size=4", moe)
+        self.assertIn("model.expert_model_parallel_size=2", moe)
+        self.assertIn("model.moe_token_dispatcher_type=alltoall", moe)
+        self.assertIn("model.sequence_parallel=true", moe)
+        self.assertIn("model.use_te_activation_func=false", moe)
+        self.assertNotIn("model.sequence_parallel=false", moe)
+
+    def test_tp4_validation_environment_is_explicit_and_rank_local(self) -> None:
+        runtime = json.loads(json.dumps(self.runtime))
+        runtime["lr_seed_campaign"]["execution_topology"] = TP4_TOPOLOGY
+        self.assertEqual(
+            validation_runtime_overrides(runtime),
+            {
+                "PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS": "1",
+                "PROOF_REQUIRE_REAL_MODELOPT": "1",
+                "PROOF_ENABLE_TORCH_DCP_NO_DIST_COMPAT": "1",
+                "PROOF_TORCH_DCP_NO_DIST_COMPAT_EXPECTED_WORLD_SIZE": "8",
+                "PROOF_ISOLATE_TRITON_CACHE": "1",
+            },
+        )
+
+    def test_tp4_validation_batches_are_config_valid_for_training_and_checkpoint_eval(self) -> None:
+        profile = {
+            "training": {
+                "nproc_per_node": 4,
+                "train": {"micro_batch_size": 64},
+                "overrides": ["validation.eval_iters=0"],
+            }
+        }
+        transformed_profile = _tp4_profile_transform(profile, experts=16)
+        self.assertEqual(validation_config_data_parallel_size(), 2)
+        self.assertIn(
+            "validation.eval_micro_batch_size=64",
+            transformed_profile["training"]["overrides"],
+        )
+        self.assertIn(
+            "validation.eval_global_batch_size=128",
+            transformed_profile["training"]["overrides"],
+        )
+
+        spec = {
+            "eval_micro_batch_size": 32,
+            "model_recipe": {"overrides": [], "expected_model": {}},
+        }
+        transformed_spec = _tp4_evaluation_spec(spec, arguments={"experts": 32})
+        self.assertEqual(transformed_spec["model_recipe"]["overrides"], [])
+        self.assertEqual(
+            transformed_spec["model_recipe"]["expected_model"]["moe_token_dispatcher_type"],
+            "alltoall",
+        )
 
     def test_joint_moe_uses_nonembedding_active_parameters_and_is_fixed_across_k(self) -> None:
         spec = json.loads(SPEC_PATH.read_text(encoding="utf-8"))

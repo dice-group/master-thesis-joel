@@ -85,6 +85,7 @@ from .runtime_patches import (
     install_moe_alltoall_sync_profiler,
     install_p2p_batch_sync_disabled_guard,
     install_te_grouped_mlp_inspector,
+    install_torch_dcp_no_dist_compat_patch,
 )
 
 if not hasattr(typing, "override"):
@@ -659,6 +660,11 @@ def main() -> None:
     install_fused_te_moe_act_checkpoint_patch()
     install_p2p_batch_sync_disabled_guard()
     install_te_grouped_mlp_inspector()
+    # Torch 2.6 removed DCP's legacy no_dist keyword while the pinned
+    # Bridge checkpoint loader still passes it during full-state resumes.  The
+    # study-local opt-in shim is enabled by the A100 runtime profile for both
+    # training resumes and validation loads.
+    install_torch_dcp_no_dist_compat_patch()
     if args.per_language_validation_spec:
         from multilingual_megatron.pipeline.stages.final_loss.per_language_checkpoint_eval import (
             run_per_language_checkpoint_evaluation,

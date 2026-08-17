@@ -21,6 +21,7 @@ from multilingual_megatron.pipeline.backends.megatron_bridge.runtime_patches imp
     install_moe_alltoall_sync_profiler,
     install_p2p_batch_sync_disabled_guard,
     install_te_grouped_mlp_inspector,
+    install_torch_dcp_no_dist_compat_patch,
 )
 
 
@@ -108,6 +109,63 @@ class MegatronBridgeRuntimePatchesTest(unittest.TestCase):
     def test_mtp_full_recompute_padding_mask_compat_patch_is_opt_in(self) -> None:
         with patch.dict("os.environ", {}, clear=True):
             self.assertFalse(install_mtp_full_recompute_padding_mask_compat_patch())
+
+    def test_torch_dcp_no_dist_compat_patch_is_opt_in(self) -> None:
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertFalse(install_torch_dcp_no_dist_compat_patch())
+
+    def test_torch_dcp_no_dist_compat_patch_drops_only_true_legacy_argument(self) -> None:
+        import torch.distributed as dist
+        from torch.distributed import checkpoint
+
+        calls: list[tuple[object, object, object]] = []
+
+        def fake_load(
+            state_dict, *, checkpoint_id=None, storage_reader=None, planner=None, process_group=None
+        ):
+            calls.append((state_dict, storage_reader, planner))
+
+        with patch.dict(
+            "os.environ", {"PROOF_ENABLE_TORCH_DCP_NO_DIST_COMPAT": "1"}, clear=True
+        ), patch.object(checkpoint, "load", fake_load), patch.object(
+            dist, "is_initialized", return_value=True
+        ), patch.object(dist, "get_world_size", return_value=1):
+            self.assertTrue(install_torch_dcp_no_dist_compat_patch())
+            checkpoint.load(
+                {"model": "state"}, storage_reader="reader", planner="planner", no_dist=True
+            )
+            with self.assertRaisesRegex(RuntimeError, "only supports.*no_dist=True"):
+                checkpoint.load({"model": "state"}, storage_reader="reader", no_dist=False)
+
+        self.assertEqual(calls, [({"model": "state"}, "reader", "planner")])
+
+    def test_torch_dcp_no_dist_compat_patch_allows_explicit_eight_rank_validation(self) -> None:
+        import torch.distributed as dist
+        from torch.distributed import checkpoint
+
+        calls: list[tuple[object, object, object]] = []
+
+        def fake_load(
+            state_dict, *, checkpoint_id=None, storage_reader=None, planner=None, process_group=None
+        ):
+            calls.append((state_dict, storage_reader, planner))
+
+        with patch.dict(
+            "os.environ",
+            {
+                "PROOF_ENABLE_TORCH_DCP_NO_DIST_COMPAT": "1",
+                "PROOF_TORCH_DCP_NO_DIST_COMPAT_EXPECTED_WORLD_SIZE": "8",
+            },
+            clear=True,
+        ), patch.object(checkpoint, "load", fake_load), patch.object(
+            dist, "is_initialized", return_value=True
+        ), patch.object(dist, "get_world_size", return_value=8):
+            self.assertTrue(install_torch_dcp_no_dist_compat_patch())
+            checkpoint.load(
+                {"model": "state"}, storage_reader="reader", planner="planner", no_dist=True
+            )
+
+        self.assertEqual(calls, [({"model": "state"}, "reader", "planner")])
 
     def test_mtp_full_recompute_padding_mask_compat_matches_nonrecompute_path(self) -> None:
         class FakeMTP:

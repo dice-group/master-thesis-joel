@@ -991,6 +991,10 @@ class AbV2WorkflowTest(unittest.TestCase):
 
             _write_data_artifact_seal(manifest, paths)
             _verify_data_artifact_seal(manifest, paths)
+            alias = root.parent / "ab_v2_alias"
+            alias.symlink_to(root, target_is_directory=True)
+            _verify_data_artifact_seal(manifest, Paths(alias))
+
             seal = json.loads(
                 (paths.control / "data_artifact_seal.json").read_text(encoding="utf-8")
             )

@@ -36,16 +36,11 @@ def _atomic_json(path: Path, payload: dict[str, Any]) -> None:
 
 
 def run_smoke(tokenized_root: Path, output: Path) -> dict[str, Any]:
-    # Some cluster images expose the NVRx namespace package without version
-    # metadata. Megatron only needs a valid package version during import here.
-    try:
-        import nvidia_resiliency_ext as nvrx
+    from multilingual_megatron.experiments.thesis.nvrx_compat import (
+        prepare_nvrx_synchronous_checkpoint_compatibility,
+    )
 
-        if not hasattr(nvrx, "__version__"):
-            nvrx.__version__ = "0.6.0"
-    except ModuleNotFoundError:
-        pass
-
+    nvrx_compatibility = prepare_nvrx_synchronous_checkpoint_compatibility()
     from megatron.core.datasets.indexed_dataset import IndexedDataset
 
     tokenized_root = tokenized_root.resolve()
@@ -134,6 +129,7 @@ def run_smoke(tokenized_root: Path, output: Path) -> dict[str, Any]:
         "reader": "megatron.core.datasets.indexed_dataset.IndexedDataset",
         "boundary_reads_per_unique_prefix": 2,
         "unique_prefixes_opened": len(opened),
+        "nvrx_compatibility": nvrx_compatibility,
         "manifests": manifest_results,
     }
     result["report_payload_sha256"] = _payload_hash(result)
