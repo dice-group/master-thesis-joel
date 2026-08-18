@@ -144,6 +144,10 @@ mms-pipeline --config configs/pipeline --profile bridge_smoke_local --dry-run
 
 ## Current Status
 
+The central Stage 2 status and production handoff index is
+[`docs/stage2_status.md`](docs/stage2_status.md). It links the track-specific
+contracts, receipts, and next gates.
+
 The maintained refactor path is stage-complete for the smoke pipeline:
 
 ```text

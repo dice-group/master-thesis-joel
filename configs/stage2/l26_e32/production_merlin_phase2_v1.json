@@ -5,7 +5,6 @@
   "runtime_authority": "configs/stage2/l26_e32/runtime_otus_h100_v1.json",
   "selected_system_authority": "configs/stage2/l26_e32/winner_pp4_ep2_mbs8_v1.json",
   "production_contract": "configs/stage2/production/stage1_l26_e32_k200_law_production_v1.json",
-  "reservation_plan": "configs/stage2/production/stage1_l26_e32_k200_merlin_phase2_midnight_v1.json",
   "pipeline_profiles": {
     "preflight": "stage1_l26_e32_k200_merlin_phase2_preflight_base_v1",
     "checkpoint_resume": "stage1_l26_e32_k200_checkpoint_resume_merlin_phase2_v1",

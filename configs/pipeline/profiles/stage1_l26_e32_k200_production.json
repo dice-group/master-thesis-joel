@@ -25,7 +25,7 @@
       "poll_interval_seconds": 60,
       "extra_sbatch_flags": [
         "--export=NIL",
-        "--nodes=2",
+        "--nodes=2-2",
         "--ntasks-per-node=1",
         "--account=hpc-prf-merlin",
         "--signal=TERM@1800"
@@ -35,7 +35,7 @@
       "env": {
         "BRIDGE_LOG_THROUGHPUT": "1",
         "BRIDGE_THROUGHPUT_WINDOW_SIZE": "32",
-        "BRIDGE_MOE_TOKEN_DROP_METRICS": "1",
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
         "BRIDGE_PREFER_VENV_CUDA_LIBS": "0",
         "BRIDGE_SKIP_JIT_WARMUP": "1",
         "PROOF_APPEND_LD_LIBRARY_PATH": "0",
@@ -54,11 +54,21 @@
         "NVTE_FLASH_ATTN": "0",
         "NVTE_FUSED_ATTN": "1",
         "NVTE_UNFUSED_ATTN": "0",
-        "WANDB_MODE": "disabled",
+        "WANDB_MODE": "online",
+        "WANDB_DISABLE_GIT": "true",
+        "PROOF_SLURM_BIN_DIR": "/opt/software/slurm/25.11.5-1/bin",
         "TRANSFORMERS_OFFLINE": "1",
         "HF_HUB_OFFLINE": "1"
       }
     },
+    "wandb": {
+      "enabled": true,
+      "entity": "",
+      "mode": "online",
+      "project": "multilingual-megatron-study",
+      "train_prefix": "train"
+    },
+    "wandb_mode": "online",
     "sample": {
       "enabled": false,
       "source_type": "json",
@@ -142,6 +152,9 @@
         "optimizer.adam_eps=1e-8",
         "optimizer.weight_decay=0.1",
         "optimizer.clip_grad=1.0",
+        "logger.wandb_project=multilingual-megatron-study",
+        "logger.wandb_exp_name=stage1-l26-e32-k200-production-v1",
+        "logger.wandb_save_dir=outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/trunk/wandb",
         "optimizer.bf16=true",
         "optimizer.fp16=false",
         "optimizer.use_precision_aware_optimizer=false",
@@ -196,7 +209,7 @@
           "decay_fraction": 0.2,
           "dataset_horizon_tokens": 68682514430,
           "checkpoint_horizons_tokens": [68682514430],
-          "readout_horizons_tokens": [17170614784, 34341308928, 51512003072],
+          "readout_horizons_tokens": [17170614784, 34341308928, 45881412097, 51512003072],
           "plan_role": "trunk",
           "seq_length": 2048,
           "data_parallel_size": 2
@@ -250,7 +263,7 @@
         "batch_policy": {
           "plan_role": "branch",
           "branch_target_tokens": 68682514430,
-          "branch_parent_checkpoint_root": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/trunk/runs/stage1_l26_e32_k200_law_trunk/segments/05_gbs128/checkpoints"
+          "branch_parent_checkpoint_root": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/trunk/runs/stage1_l26_e32_k200_law_trunk/segments/06_gbs128/checkpoints"
         }
       },
       "runs": [
@@ -285,7 +298,8 @@
     "executor": {
       "extra_sbatch_flags": [
         "--export=NIL",
-        "--nodes=2",
+        "--nodes=2-2",
+        "--nodelist=gpu1001,gpu1202",
         "--ntasks-per-node=1",
         "--account=hpc-prf-merlin",
         "--reservation=merlin_phase2"
@@ -297,7 +311,8 @@
     "executor": {
       "extra_sbatch_flags": [
         "--export=NIL",
-        "--nodes=2",
+        "--nodes=2-2",
+        "--nodelist=gpu1001,gpu1202",
         "--ntasks-per-node=1",
         "--account=hpc-prf-merlin",
         "--signal=TERM@1800",
@@ -311,7 +326,8 @@
       "time": "28:00:00",
       "extra_sbatch_flags": [
         "--export=NIL",
-        "--nodes=2",
+        "--nodes=2-2",
+        "--nodelist=gpu1001,gpu1202",
         "--ntasks-per-node=1",
         "--account=hpc-prf-merlin",
         "--signal=TERM@1800",
@@ -331,7 +347,8 @@
       "time": "01:00:00",
       "extra_sbatch_flags": [
         "--export=NIL",
-        "--nodes=2",
+        "--nodes=2-2",
+        "--nodelist=gpu1001,gpu1202",
         "--ntasks-per-node=1",
         "--account=hpc-prf-merlin",
         "--reservation=merlin_phase2"
@@ -380,6 +397,31 @@
       "summary_csv": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/preflight/checkpoint_resume/summary.csv",
       "gate_json": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/preflight/checkpoint_resume/gate.json",
       "min_relative_improvement": 0.0
+    }
+  },
+  "stage1_l26_e32_k200_law_cooldown_resume_v2_merlin_phase2_v1": {
+    "extends": "stage1_l26_e32_k200_law_cooldown_merlin_phase2_v1",
+    "output_root": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/cooldown_resume_v2",
+    "logs_dir": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/cooldown_resume_v2/logs",
+    "run_naming": {
+      "experiment_tag": "stage1-l26-e32-k200-law-cooldown-resume-v2",
+      "job_name_prefix": "resumev2"
+    },
+    "sample": {
+      "output_dir": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/cooldown_resume_v2/disabled_sample"
+    },
+    "tokenization": {
+      "output_dir": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/cooldown_resume_v2/disabled_tokenization"
+    },
+    "training": {
+      "output_dir": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/cooldown_resume_v2/runs"
+    },
+    "benchmark": {
+      "output_dir": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/cooldown_resume_v2/benchmarks"
+    },
+    "summary": {
+      "summary_csv": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/cooldown_resume_v2/summary.csv",
+      "gate_json": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/cooldown_resume_v2/gate.json"
     }
   }
 }

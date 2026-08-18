@@ -16,7 +16,6 @@ if str(SRC_ROOT) not in sys.path:
 
 
 CONTRACT_PATH = REPO_ROOT / "configs/stage2/production/stage1_l26_e32_k200_law_production_v1.json"
-MIDNIGHT_PLAN_PATH = REPO_ROOT / "configs/stage2/production/stage1_l26_e32_k200_merlin_phase2_midnight_v1.json"
 PROFILE_PATH = REPO_ROOT / "configs/pipeline/profiles/stage1_l26_e32_k200_production.json"
 ARCHITECTURE_PATH = REPO_ROOT / "configs/stage2/architectures/stage1_l26_e32_v1.json"
 SYSTEMS_PATH = REPO_ROOT / "configs/stage2/l26_e32/winner_pp4_ep2_mbs8_v1.json"
@@ -26,7 +25,6 @@ class Stage1L26E32ProductionContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.contract = json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
-        cls.midnight_plan = json.loads(MIDNIGHT_PLAN_PATH.read_text(encoding="utf-8"))
         cls.profiles = json.loads(PROFILE_PATH.read_text(encoding="utf-8"))
         cls.profile = cls.profiles["stage1_l26_e32_k200_law_trunk_production_v1"]
         cls.cooldown_profile = cls.profiles["stage1_l26_e32_k200_law_cooldown_production_v1"]
@@ -89,10 +87,20 @@ class Stage1L26E32ProductionContractTests(unittest.TestCase):
         self.assertEqual(plan["checkpoint_horizons_tokens"], checkpoint_contract["checkpoint_horizons_tokens"])
         self.assertEqual(plan["readout_horizons_tokens"], checkpoint_contract["readout_horizons_tokens"])
         self.assertEqual(len(plan["branches"]), 1)
+        physical = checkpoint_contract["physical_500_h100_hour_checkpoint"]
+        physical_target = physical["profile_readout_horizon_tokens"]
+        scientific_readouts = [
+            row for row in plan["readout_endpoints"] if row["target_tokens"] != physical_target
+        ]
         self.assertEqual(
-            [row["actual_tokens"] for row in plan["readout_endpoints"]],
+            [row["actual_tokens"] for row in scientific_readouts],
             [row["executable_consumed_tokens"] for row in expected[:-1]],
         )
+        physical_readout = next(
+            row for row in plan["readout_endpoints"] if row["target_tokens"] == physical_target
+        )
+        self.assertEqual(physical_readout["actual_tokens"], physical["executable_consumed_tokens"])
+        self.assertEqual(physical_readout["expected_step"], physical["expected_step"])
         final = plan["branches"][-1]
         self.assertEqual(final["actual_end_tokens"], expected[-1]["executable_consumed_tokens"])
         self.assertEqual(final["expected_end_step"], expected[-1]["expected_step"])
@@ -110,19 +118,16 @@ class Stage1L26E32ProductionContractTests(unittest.TestCase):
     def test_exact_500_hour_checkpoint_is_an_explicit_prelaunch_gate(self) -> None:
         physical = self.contract["checkpoint_contract"]["physical_500_h100_hour_checkpoint"]
         self.assertTrue(physical["required"])
-        self.assertEqual(physical["status"], "unresolved_until_gbs32_gbs64_and_checkpoint_cycle_calibration")
-        self.assertIn("must not be used to submit production", physical["provisional_anchor_note"])
+        self.assertEqual(physical["status"], "selected_from_complete_calibration_receipt")
+        self.assertEqual(physical["profile_readout_horizon_tokens"], 45_881_412_097)
+        self.assertEqual(physical["executable_consumed_tokens"], 45_881_753_600)
+        self.assertEqual(physical["expected_step"], 182_655)
         self.assertEqual(
             self.contract["cost_forecast"]["allocation_request_walltime"],
             {"trunk": "96:00:00", "cooldown": "48:00:00"},
         )
 
-    def test_midnight_reservation_plan_binds_every_launch_to_the_formal_reservation(self) -> None:
-        reservation = self.midnight_plan["reservation"]
-        self.assertEqual(self.midnight_plan["status"], "prepared_not_submitted")
-        self.assertEqual(reservation["name"], "merlin_phase2")
-        self.assertEqual(reservation["run_h100_gpus"], 8)
-        self.assertEqual(reservation["reserved_h100_gpus"], 16)
+    def test_reservation_profiles_bind_every_launch_to_the_formal_reservation(self) -> None:
         for name in (
             "stage1_l26_e32_k200_merlin_phase2_preflight_base_v1",
             "stage1_l26_e32_k200_law_trunk_merlin_phase2_v1",
@@ -143,8 +148,6 @@ class Stage1L26E32ProductionContractTests(unittest.TestCase):
         self.assertTrue(
             checkpoint["training"]["train"]["batch_policy"]["require_full_state_checkpoint"]
         )
-        envelope = self.midnight_plan["budget"]
-        self.assertLessEqual(envelope["declared_reservation_envelope_h100_gpu_hours"], 8 * 144)
 
 
 if __name__ == "__main__":

@@ -22,6 +22,8 @@ defaults:
     - checkpoint.save=null
     - checkpoint.save_interval=0
     - checkpoint.async_save=false
+    - logger.wandb_exp_name=stage1-l26-e32-k200-preflight-v1
+    - logger.wandb_save_dir={row_root}/wandb
 
 candidate_variants: &candidate_variants
   - label: l26_e32_pp4_ep2_mbs8
