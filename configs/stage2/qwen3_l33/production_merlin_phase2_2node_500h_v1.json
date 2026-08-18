@@ -1,0 +1,203 @@
+{
+  "artifacts": {
+    "calibration_budget": {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/stage2_qwen3_l33_69b_production_v1/calibration/budget_final.json",
+      "sha256": "c4337e01f88ee728a3ba703eaab47dd7236eab9eab353376cf44112f1c68c00d"
+    },
+    "calibration_source_lock": {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/stage2_qwen3_l33_69b_production_v1/source_lock.json",
+      "sha256": "1027c8ec7e6b1d50a3aa59877772cf9067320e520ddddab30000326b92a048c1"
+    },
+    "lr_selection": {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/stage2_qwen3_l33_69b_production_v1/calibration/lr_selection.json",
+      "sha256": "0f29a281ebedd3ff3ec807c0eb66423442ebcc1cc59668c16aed7b9462b292e2"
+    },
+    "output_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/stage2_qwen3_l33_500h_production_v1",
+    "production_checkpoint_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/stage2_qwen3_l33_500h_production_v1/checkpoints",
+    "raw_byte_validation_manifest": {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/stage2_qwen3_l33_69b_production_v1/byte_validation/raw_byte_validation_manifest.json",
+      "sha256": "c61869fc02a62cd1c387816c27b573b785b8623b835949b86e02e7941ff5cb28"
+    },
+    "recovery_gate": {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/stage2_qwen3_l33_69b_production_v1/calibration/recovery_gate.json",
+      "sha256": "06f1b12a1c128c11d4bf729c42866f0e8c1fd90e5cffd33143694df53c5687f6"
+    },
+    "source_lock": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/stage2_qwen3_l33_500h_production_v1/source_lock.json",
+    "trajectory_plan": {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/stage2_qwen3_l33_69b_production_v1/calibration/trajectory_500h_plan.json",
+      "sha256": "6c0b7672f4b4afcca75fb5409946b9f0a56aee938031a82c7c5a8e2d289217c7"
+    }
+  },
+  "authority": {
+    "endpoint_reconciliation": "docs/stage2_qwen3_500h_endpoint_reconciliation_2026-08-16.md",
+    "stage1_5_decision": "external/research/master_thesis/docs/stage1.5_experimetnal_design_decision.tex",
+    "stage2_decision": "external/research/master_thesis/docs/stage2_experimental_design_decisions.tex"
+  },
+  "checkpoints": {
+    "immutable_steps": {
+      "25_percent": 24060,
+      "50_percent": 48120,
+      "75_percent": 72180,
+      "final_500h": 96240
+    },
+    "rolling_interval_steps": 7000,
+    "rolling_retention": 2,
+    "segment_end_steps": [
+      7000,
+      14000,
+      21000,
+      24060,
+      28000,
+      35000,
+      42000,
+      48120,
+      49000,
+      56000,
+      63000,
+      70000,
+      72180,
+      77000,
+      84000,
+      91000,
+      96240
+    ]
+  },
+  "comparison_contract": {
+    "baseline": "Completed L26/E32 baseline is a contextual source/weight reference, not a causal architecture control because its corpus/sampling differs.",
+    "benchmarks": "User-owned and explicitly out of this launch gate.",
+    "checkpoint_interpretation": "Readouts from one Qwen trajectory are correlated diagnostics, not independent training runs.",
+    "primary": "Qwen versus active Nemotron native-HQ recipe family comparison using the common raw-byte validation contract."
+  },
+  "contract_payload_sha256": "a71a5e8c9b8aede37ced0038e4e3eb2046295407bbe7e8247014044f67f5ce46",
+  "data_contract": {
+    "fallback_policy": "No T15 or emergency tokenizer/data fallback is admissible.",
+    "languages": 200,
+    "megatron_data_manifest": "outputs/pipeline_runs/stage2_native_k200_tokenization_v1/tokenized/qwen3_30b_a3b_base_k200_v1/megatron_data_manifest.json",
+    "megatron_data_manifest_sha256": "6ac0012e389810ebc01f5e61dd3f7d84c8b582292f7bec13652cad2bb56df1c2",
+    "semantic_class": "confirmatory_stage2",
+    "tokenizer_model": "outputs/pipeline_runs/stage2_native_tokenizers_v1/tokenizers/qwen3_30b_a3b_base_k200_v1",
+    "tokenizer_model_sha256": "bee9d4d991e2be0cbb31b99f7924bca08392e09a5e7143738d6a1a73f5d1a761"
+  },
+  "failure_policy": {
+    "all_other_failures": "fail_closed_require_audit",
+    "automatic_resume_only_for": [
+      "PREEMPTED",
+      "TIMEOUT"
+    ],
+    "never_touch": "active Nemotron allocation or checkpoints"
+  },
+  "model": {
+    "activated_experts": 8,
+    "adam_beta1": 0.9,
+    "adam_beta2": 0.95,
+    "adam_epsilon": 1e-08,
+    "family": "Qwen3-derived L33 active-parameter-matched MoE",
+    "gradient_clip_norm": 1.0,
+    "hidden_size": 1280,
+    "layers": 33,
+    "optimizer": "AdamW",
+    "precision": "BF16 compute with FP32 master parameters and Adam moments",
+    "recipe": "stage2_qwen3_moe_l33_pretrain_config",
+    "routed_experts": 128,
+    "seed": 1234,
+    "sequence_length": 4096,
+    "tokenizer_vocab_size": 151665,
+    "vocab_size": 151936,
+    "weight_decay": 0.1
+  },
+  "physical_accounting": {
+    "forecast": {
+      "allocated_h100_gpu_hours": 499.975033673766,
+      "allocated_h100_gpu_seconds": 1799910.1212255575,
+      "checkpoint_count": 17,
+      "checkpoint_h100_gpu_seconds": 5984.0,
+      "initial_h100_gpu_seconds": 495.0,
+      "maximum_segment_productive_wall_seconds": 16220.804562264784,
+      "maximum_segment_steps": 7000,
+      "productive_h100_gpu_seconds": 1784103.1212255575,
+      "resume_h100_gpu_seconds": 9328.0,
+      "segment_count": 17
+    },
+    "meter": "allocated H100 GPU-seconds while post-calibration training allocations are active; queue and evaluator time excluded; startup, resume, and synchronous checkpoints included",
+    "selection_rule": "last completed optimizer update plus synchronous full-state checkpoint at or below the calibrated 500-H100-hour cap",
+    "target_h100_gpu_hours": 500.0
+  },
+  "purpose": "Scientifically matched equal-500-allocated-H100-GPU-hour Qwen Stage-2 recipe-family trajectory.",
+  "reservation": {
+    "calibration_nodes": [
+      "gpu1001",
+      "gpu1202"
+    ],
+    "gpus_per_node": 4,
+    "name": "merlin_phase2",
+    "protected_nemotron_nodes": [
+      "gpu1004",
+      "gpu1006"
+    ],
+    "segment_wall_seconds": 21600,
+    "segment_walltime": "06:00:00",
+    "world_size": 8
+  },
+  "run_id": "stage2_qwen3_l33_native_k200_500h_8h100_v1",
+  "schedule": {
+    "lr_decay_style": "WSD",
+    "lr_wsd_decay_style": "minus_sqrt",
+    "minimum_lr_ratio": 0.0075,
+    "peak_lr": 0.0002,
+    "warmup_iters": 496,
+    "wsd_cooldown_iters": 19248
+  },
+  "schema": "stage2_qwen3_l33_500h_production/v1",
+  "source_calibration_contract": {
+    "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/configs/stage2/qwen3_l33/production_merlin_phase2_2node_69b_v1.json",
+    "sha256": "f11d107abdf7c5fd7af3c3d1f596fab9814e0c1bd8ac55b6f0002794d3670c3f"
+  },
+  "source_lock_paths": [
+    "configs/stage2/qwen3_l33/production_merlin_phase2_2node_500h_v1.json",
+    "scripts/slurm/submit_qwen3_merlin_phase2_2node_500h.sh",
+    "scripts/slurm/run_qwen3_raw_byte_eval.sh",
+    "src/multilingual_megatron/experiments/thesis/qwen3_500h_production.py",
+    "src/multilingual_megatron/experiments/thesis/qwen3_500h_trajectory.py",
+    "src/multilingual_megatron/experiments/thesis/qwen3_500h_overhead.py",
+    "src/multilingual_megatron/experiments/thesis/qwen3_production.py",
+    "src/multilingual_megatron/pipeline/backends/megatron_bridge/run_megatron_bridge_training.py",
+    "src/multilingual_megatron/pipeline/backends/megatron_bridge/run_study_bridge_recipe.py",
+    "src/multilingual_megatron/pipeline/backends/megatron_bridge/study_bridge_recipes.py",
+    "src/multilingual_megatron/pipeline/stages/final_loss/raw_byte_checkpoint_eval.py",
+    "src/multilingual_megatron/pipeline/stages/training/checkpoint_state.py"
+  ],
+  "state": "frozen_ready_for_segmented_500h_launch",
+  "systems": {
+    "deepep_num_sms": 20,
+    "dispatcher": "flex + DeepEP",
+    "hardware_identity": "NVIDIA GH100 [H100 SXM5 94GB] (rev a1), four-GPU NV6 local domain, 700W",
+    "health_requirements": [
+      "finite loss and gradients",
+      "zero skipped steps",
+      "zero NaNs/Infs",
+      "zero routed-token drops",
+      "all-rank checkpoint/resume exactness"
+    ],
+    "hybrid_ep_ranks_per_nvlink_domain": 4,
+    "minimum_memory_headroom_gib": 8.0,
+    "overlap_moe_expert_parallel_comm": true,
+    "topology": {
+      "context_parallel": 1,
+      "data_parallel": 2,
+      "expert_parallel": 4,
+      "expert_tensor_parallel": 1,
+      "pipeline_parallel": 1,
+      "tensor_parallel": 1,
+      "world_size": 8
+    },
+    "transport": "NCCL_NET_GDR_LEVEL=LOC; NCCL_CROSS_NIC and NCCL_IB_HCA unset"
+  },
+  "token_contract": {
+    "final_actual_tokens": 25228738560,
+    "final_step": 96240,
+    "global_batch_size": 64,
+    "micro_batch_size": 2,
+    "rounding_policy": "Loss-blind throughput-calibrated floor to a legal GBS64 step divisible by 20 for exact quarters and the 80/20 WSD split.",
+    "tokens_per_optimizer_step": 262144
+  }
+}
