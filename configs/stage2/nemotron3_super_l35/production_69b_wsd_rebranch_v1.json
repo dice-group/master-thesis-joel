@@ -1,0 +1,123 @@
+{
+  "schema": "otus_nemotron3_super_l35_69b_wsd_rebranch/v1",
+  "state": "submission_ready_pending_independent_audit_and_manual_authorization",
+  "purpose": "Scientifically valid continuation from the pre-old-cooldown full-state checkpoint to the 69,071,012,000-position reference without relabeling the historical 500-H100-hour endpoint.",
+  "canonical_data": {
+    "manifest": "../../../outputs/pipeline_runs/stage2_native_k200_tokenization_v1/tokenized/nemotron3_super_base_k200_v1/megatron_data_manifest.json",
+    "manifest_payload_sha256": "aa6c7fe7981310dfa9c8d216c0b085da076b30035df928d5a869c3320588555e",
+    "tokenizer_model_sha256": "93b4f21f4366a00f8d1727d8e2f1c70350d7e5ada7ab0757df13d629e97d189c",
+    "sampling_semantics": "Weighted document-level sampling.  Repeated documents are permitted exposures; phase 2 is a separately sealed weighted stream, not a claim of document-disjoint continuation."
+  },
+  "frozen_contract": {
+    "recipe": "stage2_nemotron3_super_l35_pretrain_config",
+    "sequence_length": 8192,
+    "global_batch_size": 32,
+    "micro_batch_size": 2,
+    "tokens_per_optimizer_step": 262144,
+    "tensor_parallel_size": 1,
+    "pipeline_parallel_size": 1,
+    "context_parallel_size": 1,
+    "expert_parallel_size": 4,
+    "expert_tensor_parallel_size": 1,
+    "data_parallel_size": 2,
+    "precision": "bf16_with_fp32_adam_state",
+    "optimizer_peak_lr": 0.0006,
+    "optimizer_min_lr": 0.0000045,
+    "scheduler": "WSD",
+    "scheduler_cooldown_style": "minus_sqrt",
+    "checkpoint_async_save": false,
+    "full_resume_required": {
+      "load_optim": true,
+      "load_rng": true,
+      "finetune": false,
+      "scheduler_override_opt_param_scheduler": true,
+      "scheduler_use_checkpoint_opt_param_scheduler": false
+    }
+  },
+  "source": {
+    "production_reference_checkpoint_root": "../../../outputs/pipeline_runs/otus_nemotron3_super_l35_merlin_phase2_2node_production_v1/train/checkpoints",
+    "checkpoint_root": "../../../outputs/pipeline_runs/otus_nemotron3_super_l35_merlin_phase2_2node_production_v1/train/checkpoints",
+    "checkpoint_step": 93624,
+    "consumed_train_samples": 2995968,
+    "checkpoint_role": "immutable_pre_old_cooldown_branch_point",
+    "manifest": "../../../outputs/pipeline_runs/stage2_native_k200_tokenization_v1/tokenized/nemotron3_super_base_k200_v1/megatron_data_manifest.json",
+    "manifest_payload_sha256": "aa6c7fe7981310dfa9c8d216c0b085da076b30035df928d5a869c3320588555e",
+    "tokenizer_model_sha256": "93b4f21f4366a00f8d1727d8e2f1c70350d7e5ada7ab0757df13d629e97d189c",
+    "original_cache_dir": "../../../outputs/pipeline_runs/otus_nemotron3_super_l35_merlin_phase2_2node_production_v1/train/dataset_cache",
+    "original_cache_manifest_sha256": "142d0a57af6339d8f9969bd0062ac9ce4dcbaba90f50262bc85651c1ce909f62",
+    "original_stream_random_seed": 1234,
+    "original_stream_final_step": 124832,
+    "original_stream_final_samples": 3994624
+  },
+  "target": {
+    "reference_token_positions": 69071012000,
+    "final_step": 263485,
+    "final_samples": 8431520,
+    "final_token_positions": 69071011840,
+    "reference_position_shortfall": 160,
+    "endpoint_rule": "Nearest non-overshooting whole optimizer step at the frozen 262,144 positions per optimizer step."
+  },
+  "optimizer_and_schedule": {
+    "warmup_iters": 496,
+    "stable_iters": 210292,
+    "cooldown_iters": 52697,
+    "cooldown_fraction": 0.2,
+    "cooldown_start_step": 210788,
+    "invariant": "warmup_iters + stable_iters + cooldown_iters == target.final_step",
+    "source_prefix_invariant": "The long schedule is numerically identical to the original WSD schedule through source.checkpoint_step=93624; no old cooldown update is retained."
+  },
+  "segments": {
+    "replay_gate": {
+      "start_step": 93624,
+      "end_step": 93880,
+      "steps": 256,
+      "end_samples": 3004160,
+      "stream": "exact immutable original cache, seed 1234, original 124832-step mapping; long-WSD scheduler overrides are already active",
+      "acceptance": "Full state checkpoint plus finite loss/gradients, zero skipped iterations, zero NaNs, and zero routed-token drops."
+    },
+    "trunk_rebranch": {
+      "start_step": 93624,
+      "end_step": 124832,
+      "steps": 31208,
+      "end_samples": 3994624,
+      "stream": "exact immutable original cache, seed 1234, original 124832-step mapping; long-WSD scheduler overrides are already active",
+      "role": "recompute the old 93,624-to-124,832 suffix under the long WSD schedule while retaining the original data mapping, creating the clean branch point for phase 2."
+    },
+    "phase2_extension": {
+      "start_step": 124832,
+      "end_step": 263485,
+      "steps": 138653,
+      "global_sample_offset": 3994624,
+      "phase_train_samples": 4436896,
+      "train_random_seed": 1235,
+      "validation_stream": "frozen original validation seed and physical splits",
+      "role": "Build once and seal a phase-local train cache; resume only with the globally restored sampler cursor translated to the phase-local offset."
+    }
+  },
+  "reservation_handoff": {
+    "reservation": "merlin_phase2",
+    "nodes": ["gpu1004", "gpu1006"],
+    "allocated_h100_gpus": 8,
+    "exit_deadline": "2026-08-17T21:00:00+02:00",
+    "deadline_buffer": "2 hours 59 minutes 59 seconds before the reservation end",
+    "duration_exit_safety_margin_minutes": 5,
+    "safety_rationale": "Subtract five minutes before converting the phase duration to whole minutes so process startup, the next optimizer iteration, the synchronous full-state save, and receipt writing complete before the 21:00 latest handoff deadline.",
+    "mechanism": "Bridge train.exit_duration_in_mins saves a full persistent checkpoint and exits normally; the wrapper then writes a validated handoff receipt.",
+    "normal_queue": {
+      "partition": "gpu_h100",
+      "account": "hpc-prf-merlin",
+      "qos": "lowcont",
+      "dependency": "afterok:<reservation_job_id>",
+      "precondition": "Validated handoff receipt with matching continuation-contract and data-stream-lineage digests."
+    }
+  },
+  "scientific_status": {
+    "historical_500_gpu_hour_checkpoint": "The pre-existing iter_0124832 remains the historical approximately-500-GPU-hour reference and is not overwritten or relabeled.",
+    "continuation_claim": "The new 69B run is a separately traceable rebranch from iter_0093624.  It recomputes the old suffix to retain optimizer, RNG, scheduler, model, and sampler-state continuity before extending the WSD horizon.",
+    "prohibited": [
+      "Resume from iter_0124832 after its old cooldown.",
+      "Change corpus, tokenizer, architecture, global batch size, or optimizer state.",
+      "Silently rebuild the original cache mapping or reset the global sampler cursor."
+    ]
+  }
+}

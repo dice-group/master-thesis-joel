@@ -1461,8 +1461,12 @@ def stage2_nemotron3_super_l35_pretrain_config() -> ConfigContainer:
     )
 
     # Native tokenizer and the fixed sequence/global-batch semantics (S2-D15).
+    # Production replaces this authority identifier with the audited local
+    # reconstruction from the Megatron data manifest. Keep the family default
+    # Super (rather than Nano) so an un-overridden recipe cannot silently train
+    # with the wrong tokenizer contract.
     cfg.tokenizer.tokenizer_type = "HuggingFaceTokenizer"
-    cfg.tokenizer.tokenizer_model = "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16"
+    cfg.tokenizer.tokenizer_model = "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-Base-BF16"
     cfg.tokenizer.vocab_size = 131072
     cfg.dataset.seq_length = 8192
     cfg.dataset.blend = None

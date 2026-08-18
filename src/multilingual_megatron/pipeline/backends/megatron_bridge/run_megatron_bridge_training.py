@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -29,7 +30,14 @@ import time
 from pathlib import Path
 
 from multilingual_megatron.repo import find_repo_root
+from multilingual_megatron.pipeline.backends.megatron_bridge.continuation_stream import (
+    load_continuation_stream_spec,
+    validate_continuation_contract,
+    validate_data_manifest_for_stream,
+    validate_handoff_receipt,
+)
 from multilingual_megatron.pipeline.stages.training.checkpoint_state import (
+    checkpoint_path_for_step,
     inspect_full_state_checkpoint,
     write_checkpoint_audit,
 )
@@ -542,12 +550,16 @@ def _write_wrapper_artifacts(
     runtime: float,
     error: str = "",
     return_code: int | None = None,
+    global_step: int | None = None,
+    consumed_train_samples: int | None = None,
+    mark_training_complete: bool = True,
 ) -> None:
     expected_consumed_samples = int(getattr(args, "expected_consumed_samples", 0) or 0)
     expected_end_step = int(getattr(args, "expected_end_step", 0) or 0)
+    actual_consumed_samples = int(consumed_train_samples or expected_consumed_samples or 0)
     expected_tokens = (
-        expected_consumed_samples * int(args.seq_length)
-        if expected_consumed_samples > 0
+        actual_consumed_samples * int(args.seq_length)
+        if actual_consumed_samples > 0
         else int(args.train_iters) * int(args.global_batch_size) * int(args.seq_length)
     )
     train_results = {
@@ -568,12 +580,18 @@ def _write_wrapper_artifacts(
         "backend": "megatron_bridge",
         "status": status,
         "log_history": [],
-        "global_step": (expected_end_step or int(args.train_iters)) if status == "complete" else 0,
+        "global_step": (
+            int(global_step)
+            if global_step is not None
+            else (expected_end_step or int(args.train_iters))
+            if status == "complete"
+            else 0
+        ),
     }
     if error:
         trainer_state["error"] = error
     (output_dir / "trainer_state.json").write_text(json.dumps(trainer_state, indent=2) + "\n", encoding="utf-8")
-    if status == "complete":
+    if status == "complete" and mark_training_complete:
         (output_dir / ".training_complete").write_text("ok\n", encoding="utf-8")
 
 
@@ -584,6 +602,111 @@ def _checkpoint_root_from_overrides(args: argparse.Namespace, output_dir: Path) 
         if value.startswith("checkpoint.save="):
             raw = value.split("=", 1)[1]
     return Path(raw).resolve()
+
+
+def _replace_extra_override(args: argparse.Namespace, key: str, value: str) -> None:
+    """Set a runner override once, removing any stale occurrence of the key."""
+
+    retained: list[str] = []
+    for item in args.extra_override:
+        raw = str(item)
+        if raw.split("=", 1)[0] != key:
+            retained.append(raw)
+    retained.append(f"{key}={value}")
+    args.extra_override = retained
+
+
+def _normalize_checkpoint_save_override(args: argparse.Namespace, output_dir: Path) -> None:
+    """Bind a checkpoint-save override to the wrapper's filesystem namespace.
+
+    The training command runs with ``bridge_root`` as its working directory,
+    while the wrapper audits paths relative to its caller.  Leaving a relative
+    ``checkpoint.save`` override unnormalised therefore lets the trainer and
+    auditor write/read different roots.  Preserve an explicit ``null`` value,
+    but canonicalize every real path before constructing the engine command.
+    """
+
+    raw = str(output_dir / "checkpoints")
+    for override in args.extra_override:
+        value = str(override)
+        if value.startswith("checkpoint.save="):
+            raw = value.split("=", 1)[1]
+    if raw.strip().lower() in {"", "null", "none"}:
+        return
+    _replace_extra_override(args, "checkpoint.save", str(Path(raw).expanduser().resolve()))
+
+
+def _set_full_state_resume_overrides(
+    args: argparse.Namespace,
+    *,
+    checkpoint_root: Path,
+    checkpoint_step: int,
+) -> None:
+    """Inject the only permitted continuation semantics into the engine command.
+
+    Bridge's root-level tracker can name a later non-persistent checkpoint even
+    when ``checkpoint.ckpt_step`` is present in an ordinary override list.  A
+    continuation must instead pass the immutable ``iter_*`` directory itself.
+    This makes the selected full state (rather than the mutable root tracker)
+    the engine's only load candidate.
+    """
+
+    selected_checkpoint = checkpoint_path_for_step(checkpoint_root, checkpoint_step)
+    if not selected_checkpoint.is_dir():
+        raise FileNotFoundError(
+            f"selected continuation checkpoint directory is missing: {selected_checkpoint}"
+        )
+
+    for key, value in (
+        ("checkpoint.load", str(selected_checkpoint.resolve())),
+        # The direct iteration directory controls selection.  Clearing this
+        # auxiliary option avoids any later configuration path re-resolving
+        # the mutable root-level checkpoint tracker.
+        ("checkpoint.ckpt_step", "null"),
+        ("checkpoint.load_optim", "true"),
+        ("checkpoint.load_rng", "true"),
+        ("checkpoint.finetune", "false"),
+        ("checkpoint.exit_on_missing_checkpoint", "true"),
+        # The continuation's frozen schedule (possibly a new longer WSD
+        # horizon) owns its hyperparameters; model/optimizer/RNG state remain
+        # exactly those of the selected full-state checkpoint.
+        ("scheduler.override_opt_param_scheduler", "true"),
+        ("scheduler.use_checkpoint_opt_param_scheduler", "false"),
+    ):
+        _replace_extra_override(args, key, value)
+
+
+def _write_handoff_receipt(
+    *,
+    path: Path,
+    checkpoint_root: Path,
+    checkpoint_state,
+    args: argparse.Namespace,
+) -> None:
+    target_step = int(args.train_iters)
+    latest_step = int(checkpoint_state.latest_step or 0)
+    payload: dict[str, object] = {
+        "schema_version": 1,
+        "kind": "continuation_handoff",
+        "status": "final" if latest_step == target_step else "handoff",
+        "checkpoint_root": str(checkpoint_root.resolve()),
+        "checkpoint_path": str(checkpoint_state.checkpoint_path),
+        "latest_step": latest_step,
+        "consumed_train_samples": int(checkpoint_state.consumed_train_samples or 0),
+        "scheduler_num_steps": int(checkpoint_state.scheduler_num_steps or 0),
+        "target_final_step": target_step,
+        "global_batch_size": int(args.global_batch_size),
+        "continuation_stream_spec": str(args.continuation_stream_spec),
+    }
+    if args.continuation_stream_spec:
+        stream_spec = load_continuation_stream_spec(args.continuation_stream_spec)
+        payload["continuation_stream_spec_sha256"] = stream_spec.digest
+        payload["continuation_stream_lineage_sha256"] = stream_spec.lineage_digest
+        payload["continuation_contract_sha256"] = stream_spec.continuation_contract_sha256
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(temporary, path)
 
 
 def _launcher_python_cmd(args: argparse.Namespace) -> list[str]:
@@ -747,6 +870,14 @@ def main() -> int:
     parser.add_argument("--expected-end-step", type=int, default=0)
     parser.add_argument("--expected-consumed-samples", type=int, default=0)
     parser.add_argument("--require-full-state-checkpoint", action="store_true")
+    parser.add_argument("--continuation-stream-spec", default="", help="Immutable replay or phase-extension stream spec.")
+    parser.add_argument("--continuation-contract", default="", help="Immutable continuation contract.")
+    parser.add_argument("--handoff-receipt", default="", help="Write a validated reservation handoff receipt.")
+    parser.add_argument("--handoff-minimum-step", type=int, default=0, help="Minimum allowed handoff step.")
+    parser.add_argument("--resume-handoff-receipt", default="", help="Validate and resume a handoff receipt.")
+    parser.add_argument("--resume-checkpoint-root", default="", help="Checkpoint root for exact full-state resume.")
+    parser.add_argument("--resume-checkpoint-step", type=int, default=0, help="Exact checkpoint step to resume.")
+    parser.add_argument("--resume-checkpoint-consumed-samples", type=int, default=0, help="Cumulative samples at the resume step.")
     args = parser.parse_args()
 
     bridge_root = Path(args.bridge_root).resolve()
@@ -758,6 +889,115 @@ def main() -> int:
     # before this wrapper is invoked.
     (output_dir / ".training_complete").unlink(missing_ok=True)
     (output_dir / "checkpoint_state_audit.json").unlink(missing_ok=True)
+
+    # A bounded reservation segment may resume from a prior handoff and emit
+    # the next handoff receipt when its duration expires.  These options are
+    # therefore intentionally composable: the former is an output receipt,
+    # while the latter is the input receipt used to select the full state.
+    if args.resume_checkpoint_root and args.resume_handoff_receipt:
+        raise SystemExit(
+            "--resume-checkpoint-root and --resume-handoff-receipt are mutually exclusive"
+        )
+    active_stream_spec = (
+        load_continuation_stream_spec(args.continuation_stream_spec)
+        if args.continuation_stream_spec
+        else None
+    )
+    if active_stream_spec is not None:
+        if args.dataset != "llm-pretrain" or not args.data_manifest:
+            raise SystemExit("continuation streams require an explicit llm-pretrain data manifest")
+        validate_data_manifest_for_stream(active_stream_spec, args.data_manifest)
+    if args.continuation_contract:
+        contract_path = Path(args.continuation_contract).expanduser().resolve()
+        contract_validation = validate_continuation_contract(contract_path)
+        actual_contract_digest = hashlib.sha256(contract_path.read_bytes()).hexdigest()
+        if active_stream_spec is None:
+            raise SystemExit("--continuation-contract requires --continuation-stream-spec")
+        if actual_contract_digest != active_stream_spec.continuation_contract_sha256:
+            raise SystemExit("continuation stream spec is not bound to the supplied contract")
+        (output_dir / "continuation_contract_validation.json").write_text(
+            json.dumps(
+                {
+                    "validation": contract_validation,
+                    "contract_sha256": actual_contract_digest,
+                    "stream_spec_sha256": active_stream_spec.digest,
+                    "stream_lineage_sha256": active_stream_spec.lineage_digest,
+                },
+                indent=2,
+                sort_keys=True,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+    if args.resume_checkpoint_step and not args.resume_checkpoint_root:
+        raise SystemExit("--resume-checkpoint-step requires --resume-checkpoint-root")
+    if args.resume_checkpoint_consumed_samples and not args.resume_checkpoint_root:
+        raise SystemExit(
+            "--resume-checkpoint-consumed-samples requires --resume-checkpoint-root"
+        )
+    if args.resume_checkpoint_root:
+        if int(args.resume_checkpoint_step) <= 0:
+            raise SystemExit("--resume-checkpoint-root requires positive --resume-checkpoint-step")
+        resume_root = Path(args.resume_checkpoint_root).expanduser().resolve()
+        resume_step = int(args.resume_checkpoint_step)
+        resume_samples = int(args.resume_checkpoint_consumed_samples or 0)
+        if resume_samples <= 0:
+            resume_samples = resume_step * int(args.global_batch_size)
+        resume_state = inspect_full_state_checkpoint(
+            checkpoint_root=resume_root,
+            checkpoint_step=resume_step,
+            expected_step=resume_step,
+            expected_consumed_samples=resume_samples,
+        )
+        write_checkpoint_audit(output_dir / "requested_resume_checkpoint_audit.json", resume_state)
+        if not resume_state.valid_full_state:
+            raise SystemExit(f"invalid requested full-state resume: {resume_state.errors}")
+        _set_full_state_resume_overrides(
+            args,
+            checkpoint_root=resume_root,
+            checkpoint_step=resume_step,
+        )
+    resume_handoff: dict[str, object] | None = None
+    if args.resume_handoff_receipt:
+        expected_stream_lineage_sha256 = (
+            active_stream_spec.lineage_digest if active_stream_spec is not None else None
+        )
+        resume_handoff = validate_handoff_receipt(
+            args.resume_handoff_receipt,
+            expected_final_step=int(args.train_iters),
+            global_batch_size=int(args.global_batch_size),
+            expected_stream_lineage_sha256=expected_stream_lineage_sha256,
+            expected_continuation_contract_sha256=(
+                active_stream_spec.continuation_contract_sha256
+                if active_stream_spec is not None
+                else None
+            ),
+        )
+        receipt = dict(resume_handoff["receipt"])
+        if bool(resume_handoff["is_final"]):
+            checkpoint_state = resume_handoff["checkpoint_state"]
+            (output_dir / "resumed_final_handoff.json").write_text(
+                json.dumps(resume_handoff, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            )
+            (output_dir / "checkpoint_state_audit.json").write_text(
+                json.dumps(checkpoint_state, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            )
+            _write_wrapper_artifacts(
+                output_dir=output_dir,
+                args=args,
+                status="complete",
+                runtime=0.0,
+                global_step=int(receipt["latest_step"]),
+                consumed_train_samples=int(receipt["consumed_train_samples"]),
+            )
+            return 0
+        _set_full_state_resume_overrides(
+            args,
+            checkpoint_root=Path(str(receipt["checkpoint_root"])),
+            checkpoint_step=int(receipt["latest_step"]),
+        )
+
+    _normalize_checkpoint_save_override(args, output_dir)
 
     nnodes = max(1, int(args.nnodes))
     cmd = _launcher_python_cmd(args)
@@ -790,6 +1030,8 @@ def main() -> int:
     )
     if args.hf_path:
         cmd.extend(["--hf_path", str(args.hf_path)])
+    if args.continuation_stream_spec:
+        cmd.extend(["--continuation-stream-spec", str(Path(args.continuation_stream_spec).resolve())])
     cmd.extend(
         [
             f"train.train_iters={int(args.train_iters)}",
@@ -834,8 +1076,11 @@ def main() -> int:
         str(repo_root / "src"),
         str(repo_root),
         str(bridge_root / "src"),
-        str(bridge_root / "3rdparty" / "Megatron-LM"),
     ]
+    mcore_override = str(env.get("PROOF_MCORE_OVERRIDE_PATH", "")).strip()
+    if mcore_override:
+        pythonpath_entries.append(str(Path(mcore_override).expanduser().resolve()))
+    pythonpath_entries.append(str(bridge_root / "3rdparty" / "Megatron-LM"))
     if pybind11_shim_root is not None:
         pythonpath_entries.insert(0, str(pybind11_shim_root))
     existing_pythonpath = env.get("PYTHONPATH", "")
@@ -869,6 +1114,9 @@ def main() -> int:
                 "nproc_per_node": int(args.nproc_per_node),
                 "nsys_profile": bool(args.nsys_profile),
                 "nsys_bin": str(args.nsys_bin or os.environ.get("NSYS_BIN", "")),
+                "continuation_stream_spec": str(args.continuation_stream_spec),
+                "handoff_receipt": str(args.handoff_receipt),
+                "resume_handoff_receipt": str(args.resume_handoff_receipt),
             },
             indent=2,
         )
@@ -935,6 +1183,53 @@ def main() -> int:
         )
         raise
     runtime = time.time() - started
+    if args.handoff_receipt:
+        checkpoint_root = _checkpoint_root_from_overrides(args, output_dir)
+        discovered = inspect_full_state_checkpoint(checkpoint_root=checkpoint_root)
+        latest_step = int(discovered.latest_step or 0)
+        expected_samples = latest_step * int(args.global_batch_size)
+        checkpoint_state = inspect_full_state_checkpoint(
+            checkpoint_root=checkpoint_root,
+            expected_step=latest_step if latest_step > 0 else None,
+            expected_consumed_samples=expected_samples if latest_step > 0 else None,
+        )
+        write_checkpoint_audit(output_dir / "checkpoint_state_audit.json", checkpoint_state)
+        errors = list(checkpoint_state.errors)
+        if latest_step <= int(args.handoff_minimum_step):
+            errors.append(
+                f"handoff_step_not_after_minimum:{latest_step}<={int(args.handoff_minimum_step)}"
+            )
+        if latest_step > int(args.train_iters):
+            errors.append(f"handoff_step_exceeds_target:{latest_step}>{int(args.train_iters)}")
+        if errors:
+            error = "invalid continuation handoff: " + ", ".join(errors)
+            _write_wrapper_artifacts(
+                output_dir=output_dir,
+                args=args,
+                status="invalid",
+                runtime=runtime,
+                error=error,
+                return_code=2,
+            )
+            raise SystemExit(error)
+        receipt_path = Path(args.handoff_receipt).resolve()
+        _write_handoff_receipt(
+            path=receipt_path,
+            checkpoint_root=checkpoint_root,
+            checkpoint_state=checkpoint_state,
+            args=args,
+        )
+        is_final = latest_step == int(args.train_iters)
+        _write_wrapper_artifacts(
+            output_dir=output_dir,
+            args=args,
+            status="complete" if is_final else "handoff",
+            runtime=runtime,
+            global_step=latest_step,
+            consumed_train_samples=expected_samples,
+            mark_training_complete=is_final,
+        )
+        return 0
     if bool(args.require_full_state_checkpoint):
         if int(args.expected_end_step) <= 0 or int(args.expected_consumed_samples) <= 0:
             raise SystemExit(

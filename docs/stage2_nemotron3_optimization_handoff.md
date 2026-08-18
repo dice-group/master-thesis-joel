@@ -21,9 +21,40 @@ full block recomputation of 27 main blocks, and router fusion. Its 48-step
 unprofiled run had finite loss/gradients, zero drops/skips/NaNs, 2.97495 s
 median step time, and 3.616 GiB memory headroom.
 
-This is a provisional mock-data systems result, not a production recipe. It
-still needs two 512-step confirmations within 3%, an exact-winner late Nsight
-trace, native K200 data, LR calibration, checkpoint/resume, and scale gates.
+The one-node result above is the historical optimization baseline, not the
+final production measurement. Production completion and its evidence are
+recorded below.
+
+## Production status — completed 2026-08-18
+
+The 69B Nemotron production continuation completed successfully; no training
+job remains active. It used the frozen contract
+`configs/stage2/nemotron3_super_l35/production_69b_wsd_rebranch_v1.json` with
+native Nemotron/K200 data, sequence length 8192, GBS32, BF16, EP4/all-gather,
+no token dropping, and the long WSD schedule.
+
+- **Training result:** step **263,485 / 263,485**, 8,431,520 samples, exactly
+  **69,071,011,840 token positions (69.071B)**.
+- **Scientific continuation:** validated full-state source `iter_0093624`
+  (before the prior cooldown), replayed under the long-WSD contract, then
+  continued through the reservation handoff at step 254,479, tail step
+  258,848, and final step 263,485.
+- **Slurm:** reservation-tail job **2462697** and normal-queue job
+  **2462698** both completed with exit code 0; the normal job was bound with
+  `afterok:2462697`.
+- **Health:** the final logged window (step 263,480) had loss **2.028159**,
+  LR **4.528252e-6**, about **169–170 TFLOP/s/GPU**, zero skipped/NaN updates,
+  and zero routed-token drops. Final model/optimizer/RNG/scheduler audits
+  pass at step 263,485.
+- **Evidence:** final checkpoint
+  `outputs/pipeline_runs/otus_nemotron3_super_l35_69b_wsd_rebranch_v1_retry3/normal_queue/checkpoints/iter_0263485`,
+  its full-state audit, and the `.training_complete` marker are present; the
+  reservation handoff receipt is under
+  `outputs/pipeline_runs/otus_nemotron3_super_l35_69b_wsd_rebranch_v1_retry3/reservation_tail/`.
+  The bound continuation contract SHA-256 is
+  `ca5dca3eeecc6a9b6e05af0959e50a2cf1b93589e3c1779d4a843812ddd6c5b9`.
+- **Remaining work:** downstream evaluation, export/benchmarking, archival,
+  and the final report. No further training steps are pending.
 
 ## Configuration map
 
@@ -182,7 +213,11 @@ PYTHONPATH=src:. conda run -n bridge-train python -m \
 Inside an existing holder use the controller's adopted `srun --jobid` or
 `ssh_extern` path recorded by that holder. Never submit nested Slurm jobs.
 
-## Production status
+## Historical pre-production projection
+
+The following estimates describe the pre-production optimization projection;
+they are retained for provenance and are superseded by the completed run
+status above.
 
 The four-GPU winner needs 115,485.51 tok/s for 20% MFU, another 31.06% over
 the current observation. For the recorded one-node reservation target it needs
@@ -194,10 +229,11 @@ Perfect two-node linear scaling would project 176,234.22 tok/s and 114.60 wall
 hours, but this is not measured evidence and preserves the same approximately
 916.79 GPU-hour cost. Inter-node DDP/EP behavior may reduce scale efficiency.
 
-There is intentionally no production launcher in this bundle. Long training
-remains blocked by native K200 data, LR calibration, two long winner
-confirmations, exact-winner profiling, checkpoint/resume, real-data health,
-two-node scaling, and explicit authorization.
+At the time of this projection, long training was blocked by native K200 data,
+LR calibration, winner confirmations, profiling, checkpoint/resume, real-data
+health, scale testing, and authorization. Those gates were subsequently
+closed by the production run documented above; only downstream evaluation and
+archival remain.
 
 ## Preserved evidence
 
