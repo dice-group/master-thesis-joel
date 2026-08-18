@@ -664,6 +664,30 @@ def _segmented_training_cmd(
             common=common,
             tokenized_path=tokenized_path,
         )
+        if initial_checkpoint is not None:
+            # Do not leave a branch or adjacent segment at the mercy of
+            # Bridge's mutable root-level checkpoint tracker.  The training
+            # wrapper validates this exact state and rewrites its engine
+            # command to the immutable iter_* directory before launch.
+            resume_root = _abs(repo_root, str(initial_checkpoint["checkpoint_root"])).resolve()
+            resume_step = int(initial_checkpoint["expected_step"])
+            resume_samples = int(initial_checkpoint["expected_consumed_samples"])
+            segment_cmd.extend(
+                [
+                    "--resume-checkpoint-root",
+                    str(resume_root),
+                    "--resume-checkpoint-step",
+                    str(resume_step),
+                    "--resume-checkpoint-consumed-samples",
+                    str(resume_samples),
+                ]
+            )
+            segment_metadata["resume_checkpoint"] = {
+                "checkpoint_root": str(resume_root),
+                "checkpoint_step": resume_step,
+                "consumed_train_samples": resume_samples,
+                "selection": "immutable_iter_directory",
+            }
         if fixed_dataset_sample_horizon is not None:
             scheduler_accounting = joint_moe_full_state_wsd_v2_scheduler_accounting(
                 policy=policy,

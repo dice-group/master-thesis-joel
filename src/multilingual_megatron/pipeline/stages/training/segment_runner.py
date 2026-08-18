@@ -43,6 +43,21 @@ def _replace_extra_override(cmd: list[str], key: str, value: str) -> list[str]:
     return updated
 
 
+def _replace_cli_option(cmd: list[str], option: str, value: str) -> list[str]:
+    """Replace a single-value CLI option while preserving all unrelated args."""
+
+    updated: list[str] = []
+    index = 0
+    while index < len(cmd):
+        if cmd[index] == option and index + 1 < len(cmd):
+            index += 2
+            continue
+        updated.append(cmd[index])
+        index += 1
+    updated.extend([option, value])
+    return updated
+
+
 def _v2_checkpoint_state(segment: dict[str, Any]):
     if not (
         segment.get("fixed_dataset_sample_horizon")
@@ -136,6 +151,19 @@ def _run_segment(segment: dict[str, Any], *, env: dict[str, str], cwd: str | Non
                 ("checkpoint.exit_on_missing_checkpoint", "true"),
             ):
                 cmd = _replace_extra_override(cmd, key, value)
+            # New branch/segment plans use these validation flags so the
+            # wrapper selects the immutable iter_* directory.  Keep them in
+            # sync with a verified partial checkpoint after interruption.
+            if "--resume-checkpoint-root" in cmd:
+                cmd = _replace_cli_option(
+                    cmd, "--resume-checkpoint-root", str(output_dir / "checkpoints")
+                )
+                cmd = _replace_cli_option(cmd, "--resume-checkpoint-step", str(latest_step))
+                cmd = _replace_cli_option(
+                    cmd,
+                    "--resume-checkpoint-consumed-samples",
+                    str(int(partial.consumed_train_samples or 0)),
+                )
 
     started = time.time()
     with log_path.open("a", encoding="utf-8") as handle:

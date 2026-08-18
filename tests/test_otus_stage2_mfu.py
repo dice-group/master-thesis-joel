@@ -81,6 +81,8 @@ class OtusStage2MfuTests(unittest.TestCase):
         self.assertEqual(command[0], "/usr/bin/ssh")
         self.assertIn("gpu1001", command)
         self.assertIn("nvidia-smi", command[-1])
+        self.assertIn("name", command[-1])
+        self.assertIn("power.limit", command[-1])
         self.assertNotIn("srun", " ".join(command))
 
     def test_extern_launcher_uses_two_adopted_ssh_node_leaders_without_srun(self) -> None:

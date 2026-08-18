@@ -72,8 +72,8 @@
     "logical_6n_mfu_formula": "6 * active_parameters * aggregate_tokens_per_second / (8 * 989.5e12) * 100",
     "mfu_20": {
       "logical_6n_mfu_pct": 20.0,
-      "minimum_aggregate_tokens_per_second": 231659.475,
-      "maximum_median_step_ms": 1131.605
+      "minimum_aggregate_tokens_per_second": 231343.385,
+      "maximum_median_step_ms": 1133.138
     },
     "compute_reference_tokens": 69182466520,
     "primary_budget": "500 productive H100 GPU-hours after loss-blind calibration"

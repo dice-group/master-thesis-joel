@@ -1102,6 +1102,7 @@ def _run_pipeline(
     dry_run: bool,
     force: bool,
     submit_only: bool,
+    afterok_job: str = "",
 ) -> int:
     cmd = [
         sys.executable,
@@ -1120,6 +1121,8 @@ def _run_pipeline(
     ]
     if submit_only:
         cmd.append("--submit-chain")
+    if afterok_job:
+        cmd.extend(["--afterok-job", afterok_job])
     if dry_run:
         cmd.append("--dry-run")
     if force:
@@ -1417,18 +1420,13 @@ def _slurm_exit_code(row_root: Path) -> int | None:
 def _classify_failure(row_root: Path, exit_code: int, metrics: dict[str, str]) -> str:
     if metrics.get("submission_mode") == "submit_only" and exit_code == 0:
         return "submitted"
-    text_parts: list[str] = []
-    for path in row_root.glob("**/*.log"):
+    latest_log = _latest_slurm_log(row_root)
+    text = ""
+    if latest_log is not None:
         try:
-            text_parts.append(path.read_text(encoding="utf-8", errors="replace")[-20000:])
+            text = latest_log.read_text(encoding="utf-8", errors="replace")[-20000:]
         except OSError:
             pass
-    for path in row_root.glob("**/*.jsonl"):
-        try:
-            text_parts.append(path.read_text(encoding="utf-8", errors="replace")[-20000:])
-        except OSError:
-            pass
-    text = "\n".join(text_parts)
     for label, pattern in FAILURE_PATTERNS:
         if pattern.search(text):
             return label
@@ -2506,6 +2504,11 @@ def main() -> int:
         help="Submit generated row jobs with pipeline.run --submit-chain and do not poll for completion.",
     )
     parser.add_argument(
+        "--afterok-job",
+        default="",
+        help="External Slurm job ID that must complete successfully before this submitted row starts.",
+    )
+    parser.add_argument(
         "--collect-only",
         action="store_true",
         help="Do not launch jobs; resummarize existing row logs and rewrite probe_result.json/analysis.",
@@ -2665,6 +2668,7 @@ def main() -> int:
             dry_run=args.dry_run,
             force=args.force,
             submit_only=args.submit_only,
+            afterok_job=str(args.afterok_job).strip(),
         )
         if args.dry_run:
             result = {

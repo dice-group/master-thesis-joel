@@ -1,0 +1,134 @@
+{
+  "extends_profile": "otus_2438755_8gpu_preproduction_v1.json",
+  "replace_sections": ["phases", "confirmation_groups"],
+  "campaign_id": "otus_qwen3_l33_2438755_8gpu_expert_overlap_gate_v1",
+  "campaign_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_8gpu_expert_overlap_gate_v1",
+  "campaign_state": "user_directed_bounded_eight_gpu_ep4_dp2_telemetry_on_plain_overlap_gate_pending_not_production",
+  "max_active_gpu_hours": 8.0,
+  "hardware_gate0": {
+    "source_receipt": "docs/qwen3_moe_gate0_receipt_2026-08-15.md",
+    "nodes": ["gpu1013", "gpu1018"],
+    "gpu_identity": "H100 SXM5 94GB, 700 W; each node is a four-GPU NV6 domain",
+    "topology_decision": "Keep EP4 and NUM_OF_HYBRID_EP_RANKS_PER_NVLINK_DOMAIN=4. The full-model test uses the already-passing LOC DP2 transport policy and does not retry EP8."
+  },
+  "targets": {
+    "logical_6n_mfu_formula": "6 * active_parameters * aggregate_tokens_per_second / (8 * 989.5e12) * 100",
+    "mfu_20_eight_gpu_reference": {
+      "logical_6n_mfu_pct": 20.0,
+      "minimum_aggregate_tokens_per_second": 231343.384639,
+      "status": "stretch reference only; this bounded gate establishes a full-model measurement, not a production run."
+    },
+    "evidence_scope": "Eight-GPU EP4/DP2 full-model systems gate only. A single control/candidate pair cannot authorize production or replace the required sustained confirmations."
+  },
+  "acceptance": {
+    "min_improvement_pct": 2.0,
+    "plateau_window_steps": 32,
+    "plateau_window_count": 2,
+    "plateau_max_spread_pct": 3.0,
+    "accepted_window_steps": 64,
+    "min_memory_headroom_gib": 8.0
+  },
+  "launch_control": {
+    "authorization": "user_directed_two_node_throughput_optimization_2026_08_15_after_one_node_abab_overlap_result",
+    "auto_submit": false,
+    "auto_chain_phases": false,
+    "full_model_phase_authorization": {
+      "state": "authorized",
+      "scope": "bounded eight-GPU EP4/DP2 startup, telemetry-on SM20 control160, and one plain-EP-overlap candidate160 on holder 2438755 only; this authorization excludes production training and all EP8 work.",
+      "promotion_rule": "A valid pair is scale-out evidence only. Production remains blocked until repeated sustained two-node controls/candidates, native-data confirmation, and an explicit production-launch authorization."
+    },
+    "first_phase": "ep4_dp2_expert_startup16",
+    "later_phase_gate": "Run the 160-step candidate only after a clean startup and direct-telemetry control. Do not start a 512-step confirmation on this expiring holder. Stop if a new user training step appears."
+  },
+  "measurement_protocol": {
+    "baseline_phase": "ep4_dp2_expert_telemetry_control160",
+    "candidate_phases": ["ep4_dp2_expert_overlap160"],
+    "frozen_semantics": "Eight GPUs across gpu1013 and gpu1018; BF16; Qwen L33; MBS2, GBS64, sequence length 4096; TP1/PP1/CP1/EP4/ETP1/DP2; Top-8 dropless routing; ElasticCompat DeepEP SM20; LOC DP2 transport; no graphs, delayed WGRAD, or shared-expert overlap.",
+    "candidate_variation": "model.overlap_moe_expert_parallel_comm: false to true only",
+    "measurement": "Unprofiled 160 steps, accepted iterations 100--160, direct zero-drop telemetry on both sides.",
+    "promotion_rule": "Treat a valid >=2-percent pair as a promising two-node candidate only. It requires a fresh repeated pair and two 512-step confirmations before production readiness."
+  },
+  "confirmation_groups": {
+    "ep4_dp2_plain_ep_overlap_preliminary": {
+      "baseline_phase": "ep4_dp2_expert_telemetry_control160",
+      "candidate_phases": ["ep4_dp2_expert_overlap160"],
+      "minimum_improvement_pct": 2.0,
+      "maximum_repeat_spread_pct": 3.0,
+      "scope": "preliminary_eight_gpu_gate_not_production"
+    }
+  },
+  "phases": {
+    "ep4_dp2_expert_startup16": {
+      "extends_phase": "qwen_deepep_train",
+      "role": "user_directed_eight_gpu_ep4_dp2_telemetry_on_startup_gate",
+      "semantic_class": "throughput_first",
+      "token_drop_policy": "zero",
+      "throughput_evidence": false,
+      "requires_stable_plateau": false,
+      "timeout_seconds": 900,
+      "expected_runtime_minutes": "5_to_15",
+      "master_port": 50551,
+      "train_iters": 16,
+      "warmup_iters": 0,
+      "log_interval": 1,
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "1",
+        "NCCL_DEBUG": "WARN",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_8gpu_expert_startup",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_8gpu_expert_overlap_gate_v1/ep4_dp2_expert_startup16/nccl_%h_%p.log"
+      }
+    },
+    "ep4_dp2_expert_telemetry_control160": {
+      "extends_phase": "qwen_deepep_train",
+      "role": "matched_eight_gpu_ep4_dp2_telemetry_on_sm20_control",
+      "depends_on": "ep4_dp2_expert_startup16",
+      "requires_dependency_stable_plateau": false,
+      "semantic_class": "throughput_first",
+      "token_drop_policy": "zero",
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "timeout_seconds": 1200,
+      "expected_runtime_minutes": "10_to_18",
+      "master_port": 50552,
+      "train_iters": 160,
+      "warmup_iters": 96,
+      "log_interval": 4,
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "1",
+        "NCCL_DEBUG": "WARN",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_8gpu_expert_control",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_8gpu_expert_overlap_gate_v1/ep4_dp2_expert_telemetry_control160/nccl_%h_%p.log"
+      }
+    },
+    "ep4_dp2_expert_overlap160": {
+      "extends_phase": "qwen_deepep_train",
+      "role": "matched_eight_gpu_ep4_dp2_plain_ep_overlap_candidate",
+      "depends_on": "ep4_dp2_expert_telemetry_control160",
+      "requires_dependency_stable_plateau": true,
+      "semantic_class": "throughput_first",
+      "declared_variations": ["model.overlap_moe_expert_parallel_comm"],
+      "token_drop_policy": "zero",
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "timeout_seconds": 1200,
+      "expected_runtime_minutes": "10_to_18",
+      "master_port": 50553,
+      "train_iters": 160,
+      "warmup_iters": 96,
+      "log_interval": 4,
+      "overrides": {
+        "model.overlap_moe_expert_parallel_comm": "true"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "1",
+        "NCCL_DEBUG": "WARN",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_8gpu_expert_overlap",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_8gpu_expert_overlap_gate_v1/ep4_dp2_expert_overlap160/nccl_%h_%p.log"
+      }
+    }
+  }
+}

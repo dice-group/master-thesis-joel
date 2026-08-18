@@ -29,7 +29,9 @@ deepep_root="${repo_root}/outputs/pipeline_runs/h100_stage2_baseline_allocation_
 scale_gate_receipt="${campaign_root}/production/four_node_scale_gate_receipt.json"
 lr_receipt="${campaign_root}/production/lr_calibration_selection.json"
 
-gbs="${QWEN_GBS:-256}"
+# GBS64 is the frozen-comparison default.  GBS256 remains an explicit,
+# separately quality-gated opt-in rather than the accidental launcher default.
+gbs="${QWEN_GBS:-64}"
 mbs="${QWEN_MBS:-2}"
 deepep_sms="${QWEN_DEEPEP_SMS:-20}"
 case "${gbs}" in
@@ -160,6 +162,7 @@ wrapped="$(printf '%s\n' \
   "export PYTHONPATH=${deepep_root}/source/build/lib.linux-x86_64-cpython-312:${deepep_root}/nccl_site:${repo_root}/external/Megatron-Bridge/3rdparty/Megatron-LM:${repo_root}/src:${repo_root}:${repo_root}/external/Megatron-Bridge/src" \
   "export LD_LIBRARY_PATH=/opt/software/pc2/EB-SW/software/CUDA/12.9.1/lib64:${deepep_root}/nccl_site/nvidia/nccl/lib:${runtime_env}/lib" \
   "export LD_PRELOAD=/opt/software/pc2/EB-SW/software/CUDA/12.9.1/lib64/libcudart.so.12:${deepep_root}/nccl_site/nvidia/nccl/lib/libnccl.so.2" \
+  'unset NCCL_CROSS_NIC NCCL_NET_GDR_LEVEL NCCL_IB_HCA' \
   'export BRIDGE_LOG_THROUGHPUT=1 BRIDGE_MOE_TOKEN_DROP_METRICS=1 BRIDGE_THROUGHPUT_WINDOW_SIZE=1' \
   'export PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS=1 PROOF_REQUIRE_REAL_MODELOPT=1 PROOF_REQUIRE_TE_GROUPED_MLP_FUSED=1 PROOF_ISOLATE_TRITON_CACHE=1' \
   'export PROOF_BIND_LOCAL_RANK_CPUS=socket PROOF_DATASET_BUILDER_THREADS=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True' \

@@ -175,17 +175,19 @@ def _expand_phase_templates(profile: dict[str, Any]) -> dict[str, Any]:
     return profile
 
 
-def load_profile(path: Path) -> dict[str, Any]:
+def _load_profile_mapping(path: Path, *, stack: tuple[Path, ...] = ()) -> dict[str, Any]:
+    """Resolve focused profile inheritance before template expansion and validation."""
+
+    path = path.resolve()
+    if path in stack:
+        chain = " -> ".join(str(item) for item in (*stack, path))
+        raise ValueError(f"cyclic profile inheritance: {chain}")
     raw = json.loads(path.read_text(encoding="utf-8"))
     base_reference = raw.pop("extends_profile", None)
     replace_sections = set(raw.pop("replace_sections", []))
     if base_reference:
         base_path = (path.parent / str(base_reference)).resolve()
-        if base_path == path.resolve():
-            raise ValueError("profile cannot extend itself")
-        base = json.loads(base_path.read_text(encoding="utf-8"))
-        if base.get("extends_profile"):
-            raise ValueError("nested profile inheritance is not supported")
+        base = _load_profile_mapping(base_path, stack=(*stack, path))
         for section in replace_sections:
             base.pop(section, None)
         profile = _merge_profile_mapping(base, raw)
@@ -194,6 +196,11 @@ def load_profile(path: Path) -> dict[str, Any]:
         if replace_sections:
             raise ValueError("replace_sections requires extends_profile")
         profile = raw
+    return profile
+
+
+def load_profile(path: Path) -> dict[str, Any]:
+    profile = _load_profile_mapping(path)
     profile = _expand_phase_templates(profile)
     profile["_profile_path"] = str(path.resolve())
     validate_profile(profile)
@@ -259,8 +266,15 @@ def validate_profile(profile: dict[str, Any]) -> None:
     if profile.get("schema_version") != 2:
         raise ValueError("profile schema_version must be 2")
     slurm = profile["slurm"]
-    if slurm.get("reservation") not in {None, "", "(null)"}:
-        raise ValueError("the holder profile must not contain a reservation")
+    reservation = slurm.get("reservation")
+    holder_reservation = profile.get("holder", {}).get("reservation")
+    if reservation not in {None, "", "(null)"}:
+        if not isinstance(reservation, str) or not reservation.strip():
+            raise ValueError("holder reservation must be a non-empty exact name")
+        if holder_reservation != reservation:
+            raise ValueError("holder reservation must match slurm.reservation exactly")
+    elif holder_reservation not in {None, "", "(null)"}:
+        raise ValueError("holder reservation requires an exact slurm.reservation")
     if slurm.get("partition") != "gpu_h100" or slurm.get("account") != "hpc-prf-merlin":
         raise ValueError("unexpected Otus partition or account")
     expected_total_gpus = int(profile.get("required_total_gpus", 8))
@@ -332,8 +346,30 @@ def validate_profile(profile: dict[str, Any]) -> None:
         raise ValueError(f"flexible search must freeze architecture geometry: {missing}")
 
     for phase_name, phase in profile["phases"].items():
-        if phase["kind"] not in {"train", "profile", "deepep_subgroup_preflight"}:
+        if phase["kind"] not in {
+            "train",
+            "profile",
+            "deepep_subgroup_preflight",
+            "ep4_dp2_topology_preflight",
+            "dp2_collective_bandwidth_preflight",
+        }:
             raise ValueError(f"unsupported phase kind in {phase_name}")
+        model_authorization = phase.get("requires_explicit_full_model_authorization", False)
+        if not isinstance(model_authorization, bool):
+            raise ValueError(
+                f"phase {phase_name} requires_explicit_full_model_authorization must be boolean"
+            )
+        if model_authorization and phase["kind"] not in {"train", "profile"}:
+            raise ValueError(
+                f"only train/profile phases may require explicit full-model authorization: {phase_name}"
+            )
+        unset_env = phase.get("unset_env", [])
+        if not isinstance(unset_env, list) or any(
+            not isinstance(key, str)
+            or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) is None
+            for key in unset_env
+        ):
+            raise ValueError(f"phase {phase_name} has an invalid unset_env declaration")
         launch_mode = phase.get("launch_mode", "srun")
         if launch_mode not in {
             "srun",
@@ -363,6 +399,35 @@ def validate_profile(profile: dict[str, Any]) -> None:
             if required_nccl is not None and required_nccl != "2.30.7":
                 raise ValueError(
                     f"extern phase {phase_name} has an unsupported required NCCL version"
+                )
+        node_subset = phase.get("node_subset")
+        if node_subset is not None:
+            if (
+                not isinstance(node_subset, list)
+                or not node_subset
+                or not all(isinstance(node, str) and node for node in node_subset)
+                or len(node_subset) != len(set(node_subset))
+            ):
+                raise ValueError(f"phase {phase_name} has an invalid node_subset")
+            if len(node_subset) >= int(slurm["nodes"]):
+                raise ValueError(
+                    f"phase {phase_name} node_subset must be a strict subset of the holder"
+                )
+            if launch_mode != "srun" or phase["kind"] not in {"train", "profile"}:
+                raise ValueError(
+                    f"phase {phase_name} node_subset is only supported for srun train/profile phases"
+                )
+            if phase.get("measurement_scope") != "one_node_diagnostic":
+                raise ValueError(
+                    f"phase {phase_name} node_subset requires measurement_scope=one_node_diagnostic"
+                )
+            if int(phase.get("ntasks", len(node_subset))) != len(node_subset):
+                raise ValueError(
+                    f"phase {phase_name} node_subset must use exactly one task per selected node"
+                )
+            if int(phase.get("ntasks_per_node", 1)) != 1:
+                raise ValueError(
+                    f"phase {phase_name} node_subset must use one task per node"
                 )
         for key in frozen_keys:
             expected_value = frozen_values.get(key, template_values.get(key))
@@ -399,13 +464,39 @@ def validate_profile(profile: dict[str, Any]) -> None:
                 )
         if phase["kind"] == "profile" and not phase.get("throughput_evidence") is False:
             raise ValueError(f"profile phase {phase_name} must be marked throughput_evidence=false")
+        token_drop_policy = str(
+            phase.get(
+                "token_drop_policy",
+                "zero" if phase.get("requires_drop_evidence") else "not_required",
+            )
+        )
+        if token_drop_policy not in {"zero", "allow_measured", "not_required", "reference_zero"}:
+            raise ValueError(
+                f"phase {phase_name} has unsupported token_drop_policy: {token_drop_policy}"
+            )
+        if token_drop_policy == "reference_zero":
+            reference_phase = phase.get("token_drop_reference_phase")
+            if (
+                phase["kind"] not in {"train", "profile"}
+                or not isinstance(reference_phase, str)
+                or not reference_phase
+                or reference_phase == phase_name
+                or reference_phase not in profile["phases"]
+            ):
+                raise ValueError(
+                    f"phase {phase_name} reference_zero token-drop policy needs another phase"
+                )
         if phase.get("requires_p2p_batch_sync_disabled_evidence") and phase.get(
             "overrides", {}
         ).get("model.batch_p2p_sync") != "false":
             raise ValueError(
                 f"phase {phase_name} requires a false model.batch_p2p_sync override"
             )
-        if phase.get("srun_overlap") and phase["kind"] != "deepep_subgroup_preflight":
+        if phase.get("srun_overlap") and phase["kind"] not in {
+            "deepep_subgroup_preflight",
+            "ep4_dp2_topology_preflight",
+            "dp2_collective_bandwidth_preflight",
+        }:
             orphan_ids = phase.get("proven_orphan_step_ids", [])
             expected_prefix = f"{slurm['job_id']}."
             if not orphan_ids or len(orphan_ids) != len(set(orphan_ids)) or any(
@@ -414,7 +505,11 @@ def validate_profile(profile: dict[str, Any]) -> None:
                 raise ValueError(
                     f"overlap phase {phase_name} requires exact proven orphan step IDs"
                 )
-        if phase["kind"] == "deepep_subgroup_preflight":
+        if phase["kind"] in {
+            "deepep_subgroup_preflight",
+            "ep4_dp2_topology_preflight",
+            "dp2_collective_bandwidth_preflight",
+        }:
             if phase.get("throughput_evidence") is not False:
                 raise ValueError(
                     f"DeepEP preflight {phase_name} must be marked throughput_evidence=false"
@@ -426,16 +521,128 @@ def validate_profile(profile: dict[str, Any]) -> None:
                 raise ValueError(f"DeepEP preflight {phase_name} must force EP_REUSE_NCCL_COMM=0")
             if int(phase.get("ntasks", 0)) != 8 or int(phase.get("ntasks_per_node", 0)) != 4:
                 raise ValueError(f"DeepEP preflight {phase_name} requires eight ranks across two nodes")
-            orphan_ids = phase.get("proven_orphan_step_ids", [])
-            if phase.get("srun_overlap") is not True or not orphan_ids:
-                raise ValueError(
-                    f"DeepEP preflight {phase_name} requires an explicit orphan allowlist for overlap"
+            if phase["kind"] == "ep4_dp2_topology_preflight":
+                if phase.get("script") not in {
+                    "scripts/qwen3_deepep_ep4_dp2_topology_preflight.py",
+                    "scripts/qwen3_deepep_ep4_dp2_topology_preflight_v2.py",
+                    "scripts/qwen3_deepep_ep4_dp2_topology_preflight_sm24_v3.py",
+                }:
+                    raise ValueError(
+                        f"EP4/DP2 topology preflight {phase_name} must use the bounded topology script"
+                    )
+                if phase.get("env", {}).get("DEEPEP_USE_ELASTIC_COMPAT") != "1":
+                    raise ValueError(
+                        f"EP4/DP2 topology preflight {phase_name} must retain ElasticCompat"
+                    )
+                if phase.get("env", {}).get("NCCL_NET_GDR_LEVEL") != "LOC":
+                    raise ValueError(
+                        f"EP4/DP2 topology preflight {phase_name} must use the already passing LOC NCCL path"
+                    )
+                if phase.get("role") != "diagnostic_only_no_model_local_ep4_crossnode_dp2_topology_gate":
+                    raise ValueError(
+                        f"EP4/DP2 topology preflight {phase_name} must remain diagnostic-only"
+                    )
+                expected_deepep_num_sms = int(phase.get("expected_deepep_num_sms", 20))
+                if expected_deepep_num_sms not in {20, 24}:
+                    raise ValueError(
+                        f"EP4/DP2 topology preflight {phase_name} has an unsupported DeepEP SM count"
+                    )
+                if phase.get("script").endswith("_sm24_v3.py") and (
+                    expected_deepep_num_sms != 24
+                    or phase.get("env", {}).get("QWEN_DEEPEP_NUM_SMS") != "24"
+                ):
+                    raise ValueError(
+                        f"EP4/DP2 topology preflight {phase_name} must self-check DeepEP SM24"
+                    )
+                max_forward_abs_error = float(phase.get("max_forward_abs_error", 0.0))
+                if not 0.0 <= max_forward_abs_error <= 0.03125:
+                    raise ValueError(
+                        f"EP4/DP2 topology preflight {phase_name} has an unsafe forward-error bound"
+                    )
+            elif phase["kind"] == "dp2_collective_bandwidth_preflight":
+                expected_gdr_level = str(
+                    phase.get("expected_nccl_net_gdr_level", "LOC")
                 )
-            expected_prefix = f"{slurm['job_id']}."
-            if len(orphan_ids) != len(set(orphan_ids)) or any(
-                not str(item).startswith(expected_prefix) for item in orphan_ids
-            ):
-                raise ValueError(f"invalid proven orphan step IDs in {phase_name}")
+                expected_cross_nic = phase.get("expected_nccl_cross_nic")
+                transport_variants = {
+                    ("LOC", None): (
+                        "diagnostic_only_no_model_mcore_distopt_dp2_collective_gate",
+                        "scripts/qwen3_dp2_collective_bandwidth_preflight.py",
+                    ),
+                    ("PXB", None): (
+                        "diagnostic_only_no_model_mcore_distopt_dp2_collective_gdr_pxb_comparison",
+                        "scripts/qwen3_dp2_collective_bandwidth_preflight_v2.py",
+                    ),
+                    ("PIX", None): (
+                        "diagnostic_only_no_model_mcore_distopt_dp2_collective_gdr_pix_comparison",
+                        "scripts/qwen3_dp2_collective_bandwidth_preflight_v2.py",
+                    ),
+                    ("LOC", "0"): (
+                        "diagnostic_only_no_model_mcore_distopt_dp2_collective_loc_crossnic0_comparison",
+                        "scripts/qwen3_dp2_collective_bandwidth_preflight_v2.py",
+                    ),
+                }
+                variant = (expected_gdr_level, expected_cross_nic)
+                if variant not in transport_variants:
+                    raise ValueError(
+                        f"DP2 collective preflight {phase_name} has an unsupported transport variant"
+                    )
+                expected_role, expected_script = transport_variants[variant]
+                if phase.get("script") != expected_script:
+                    raise ValueError(
+                        f"DP2 collective preflight {phase_name} must use the bounded collective script"
+                    )
+                if phase.get("env", {}).get("DEEPEP_USE_ELASTIC_COMPAT") != "1":
+                    raise ValueError(
+                        f"DP2 collective preflight {phase_name} must retain the validated runtime layer"
+                    )
+                if phase.get("env", {}).get("NCCL_NET_GDR_LEVEL") != expected_gdr_level:
+                    raise ValueError(
+                        f"DP2 collective preflight {phase_name} must use its declared NCCL GDR path"
+                    )
+                if (
+                    phase.get("env", {}).get("QWEN_EXPECTED_NCCL_NET_GDR_LEVEL")
+                    != expected_gdr_level
+                ):
+                    raise ValueError(
+                        f"DP2 collective preflight {phase_name} must self-check its declared GDR path"
+                    )
+                if expected_cross_nic is not None and (
+                    phase.get("env", {}).get("NCCL_CROSS_NIC") != expected_cross_nic
+                    or phase.get("env", {}).get("QWEN_EXPECTED_NCCL_CROSS_NIC")
+                    != expected_cross_nic
+                ):
+                    raise ValueError(
+                        f"DP2 collective preflight {phase_name} must self-check its declared NCCL cross-NIC setting"
+                    )
+                if phase.get("role") != expected_role:
+                    raise ValueError(
+                        f"DP2 collective preflight {phase_name} must remain diagnostic-only"
+                    )
+                if int(phase.get("expected_bucket_parameters", 0)) != 40_000_000:
+                    raise ValueError(
+                        f"DP2 collective preflight {phase_name} must use MCore's 40M-parameter bucket"
+                    )
+            orphan_ids = phase.get("proven_orphan_step_ids", [])
+            if phase.get("srun_overlap") is True:
+                if not orphan_ids:
+                    raise ValueError(
+                        f"DeepEP preflight {phase_name} requires an explicit orphan allowlist for overlap"
+                    )
+                expected_prefix = f"{slurm['job_id']}."
+                if len(orphan_ids) != len(set(orphan_ids)) or any(
+                    not str(item).startswith(expected_prefix) for item in orphan_ids
+                ):
+                    raise ValueError(f"invalid proven orphan step IDs in {phase_name}")
+            elif phase.get("requires_clean_holder") is not True:
+                raise ValueError(
+                    f"DeepEP preflight {phase_name} must either use overlap with proven orphan "
+                    "steps or require an empty holder"
+                )
+            elif orphan_ids:
+                raise ValueError(
+                    f"clean-holder DeepEP preflight {phase_name} must not allowlist orphan steps"
+                )
 
 
 def run_checked(command: Sequence[str], *, cwd: Path | None = None) -> str:
@@ -523,7 +730,7 @@ def gpu_status_command(profile: dict[str, Any], node: str) -> list[str]:
         "-o",
         "ConnectTimeout=5",
         node,
-        "nvidia-smi --query-gpu=index,uuid,utilization.gpu,memory.used,memory.total,power.draw "
+        "nvidia-smi --query-gpu=name,pci.bus_id,index,uuid,utilization.gpu,memory.used,memory.total,power.draw,power.limit "
         "--format=csv,noheader,nounits",
     ]
 
@@ -768,8 +975,16 @@ def inventory(
     alloc = fields.get("AllocTRES", "")
     if f"gres/gpu:h100={expected_gpus}" not in alloc:
         raise RuntimeError(f"holder GPU mismatch: {alloc}")
-    if fields.get("Reservation", "(null)") not in {"(null)", ""}:
-        raise RuntimeError(f"unexpected holder reservation: {fields.get('Reservation')}")
+    expected_reservation = slurm.get("reservation")
+    actual_reservation = fields.get("Reservation", "(null)")
+    if expected_reservation in {None, "", "(null)"}:
+        if actual_reservation not in {"(null)", ""}:
+            raise RuntimeError(f"unexpected holder reservation: {actual_reservation}")
+    elif actual_reservation != expected_reservation:
+        raise RuntimeError(
+            "holder reservation mismatch: "
+            f"expected {expected_reservation!r}, got {actual_reservation!r}"
+        )
 
     nodes = run_checked([slurm["scontrol_bin"], "show", "hostnames", fields["NodeList"]]).split()
     step_query = [slurm["squeue_bin"], "--steps", "-j", job_id, "-h", "-o", "%i|%M|%N"]
@@ -856,6 +1071,8 @@ def setup_shell(profile: dict[str, Any], phase: dict[str, Any], worker_args: Seq
         f"source {shlex.quote(runtime['conda_base'] + '/etc/profile.d/conda.sh')}",
         f"conda activate {shlex.quote(env_path)}",
     ]
+    for key in phase.get("unset_env", []):
+        commands.append(f"unset {key}")
     for key, value in sorted(merged_environment(profile, phase).items()):
         commands.append(f"export {key}={shlex.quote(value)}")
     module_path = Path(__file__).resolve()
@@ -867,6 +1084,43 @@ def phase_root(profile: dict[str, Any], phase_name: str) -> Path:
     return Path(profile["campaign_root"]) / phase_name
 
 
+def execution_node_count(profile: dict[str, Any], phase: Mapping[str, Any]) -> int:
+    """Return the explicit node count used by one bounded phase."""
+
+    subset = phase.get("node_subset")
+    return len(subset) if subset is not None else int(profile["slurm"]["nodes"])
+
+
+def execution_gpu_count(profile: dict[str, Any], phase: Mapping[str, Any]) -> int:
+    """Return the GPU denominator and budget footprint for one phase."""
+
+    return execution_node_count(profile, phase) * int(profile["slurm"]["gpus_per_node"])
+
+
+def execution_nodes(
+    profile: dict[str, Any], phase: Mapping[str, Any], inv: Mapping[str, Any]
+) -> list[str]:
+    """Resolve a validated diagnostic subset against the live holder inventory."""
+
+    subset = phase.get("node_subset")
+    if subset is None:
+        # A full-holder command needs only its validated master address and
+        # configured node count.  Keeping this empty for synthetic/unit-test
+        # inventories avoids fabricating hostnames; live inventory always
+        # supplies the concrete list before an actual launch.
+        return [str(node) for node in inv.get("nodes", [])]
+    available = [str(node) for node in inv.get("nodes", [])]
+    if not available:
+        raise RuntimeError("node_subset requires the verified holder node inventory")
+    selected = [str(node) for node in subset]
+    unknown = [node for node in selected if node not in available]
+    if unknown:
+        raise RuntimeError(
+            "phase node_subset is not allocated by the verified holder: " + ", ".join(unknown)
+        )
+    return selected
+
+
 def step_command(
     profile: dict[str, Any],
     phase_name: str,
@@ -874,6 +1128,11 @@ def step_command(
     inv: dict[str, Any],
 ) -> list[str]:
     slurm = profile["slurm"]
+    nodes = execution_nodes(profile, phase, inv)
+    master_addr = nodes[0] if nodes else str(inv.get("master_addr", ""))
+    if not master_addr:
+        raise RuntimeError("step command requires a validated master address")
+    node_count = len(nodes) if phase.get("node_subset") is not None else execution_node_count(profile, phase)
     logs = phase_root(profile, phase_name) / "logs"
     worker_args = [
         "_worker",
@@ -882,14 +1141,14 @@ def step_command(
         "--phase",
         phase_name,
         "--master-addr",
-        inv["master_addr"],
+        master_addr,
     ]
     shell = setup_shell(profile, phase, worker_args)
-    ntasks = int(phase.get("ntasks", slurm["nodes"]))
+    ntasks = int(phase.get("ntasks", len(nodes)))
     ntasks_per_node = int(phase.get("ntasks_per_node", 1))
     cpus_per_task = int(phase.get("cpus_per_task", slurm["cpus_per_node"]))
     step_isolation = "--overlap" if phase.get("srun_overlap") else "--exclusive"
-    return [
+    command = [
         "/usr/bin/timeout",
         "--signal=TERM",
         "--kill-after=2m",
@@ -897,8 +1156,13 @@ def step_command(
         slurm["srun_bin"],
         f"--jobid={slurm['job_id']}",
         step_isolation,
-        f"--nodes={slurm['nodes']}",
-        f"--ntasks={ntasks}",
+        f"--nodes={node_count}",
+    ]
+    if phase.get("node_subset") is not None:
+        command.append(f"--nodelist={','.join(nodes)}")
+    command.extend(
+        [
+            f"--ntasks={ntasks}",
         f"--ntasks-per-node={ntasks_per_node}",
         f"--cpus-per-task={cpus_per_task}",
         f"--gpus-per-node={slurm['gpus_per_node']}",
@@ -907,7 +1171,9 @@ def step_command(
         "/bin/bash",
         "-lc",
         shell,
-    ]
+        ]
+    )
+    return command
 
 
 def replace_keyed_arguments(command: Sequence[str], overrides: dict[str, str]) -> list[str]:
@@ -962,6 +1228,7 @@ def training_command(
     }
     command = replace_keyed_arguments(command, key_overrides)
     positional = {
+        "--nnodes": str(execution_node_count(profile, phase)),
         "--master_addr": master_addr,
         "--master_port": str(phase["master_port"]),
         "--node_rank": node_rank,
@@ -1013,7 +1280,11 @@ def nsys_command(profile: dict[str, Any], phase_name: str, command: Sequence[str
 
 def worker(profile: dict[str, Any], phase_name: str, master_addr: str) -> int:
     phase = profile["phases"][phase_name]
-    if phase["kind"] == "deepep_subgroup_preflight":
+    if phase["kind"] in {
+        "deepep_subgroup_preflight",
+        "ep4_dp2_topology_preflight",
+        "dp2_collective_bandwidth_preflight",
+    }:
         rank = os.environ["SLURM_PROCID"]
         local_rank = os.environ["SLURM_LOCALID"]
         os.environ.update(
@@ -1185,8 +1456,7 @@ def summarize_records(profile: dict[str, Any], phase: dict[str, Any], records: S
     tokens_per_second = total_tokens / (median_ms / 1000.0)
     logical_flops = 6.0 * int(profile["frozen_contract"]["active_parameters"]) * tokens_per_second
     denominator = (
-        int(profile["slurm"]["nodes"])
-        * int(profile["slurm"]["gpus_per_node"])
+        execution_gpu_count(profile, phase)
         * float(profile["peak_tflops_per_gpu"])
         * 1e12
     )
@@ -1201,6 +1471,7 @@ def summarize_records(profile: dict[str, Any], phase: dict[str, Any], records: S
         "step_time_cv_pct": statistics.pstdev(elapsed) / mean_ms * 100 if len(elapsed) > 1 else 0.0,
         "aggregate_tokens_per_second": tokens_per_second,
         "logical_6n_mfu_pct": logical_flops / denominator * 100,
+        "effective_gpu_count": execution_gpu_count(profile, phase),
         "reported_tflops_per_gpu_median": statistics.median(
             item["reported_tflops_per_gpu"] for item in records
         ),
@@ -1211,6 +1482,213 @@ def summarize_phase(profile: dict[str, Any], phase_name: str) -> dict[str, Any]:
     phase = profile["phases"][phase_name]
     logs = sorted((phase_root(profile, phase_name) / "logs").glob("*.log"))
     text = "\n".join(path.read_text(encoding="utf-8", errors="replace") for path in logs)
+    if phase["kind"] == "dp2_collective_bandwidth_preflight":
+        records = []
+        for line in text.splitlines():
+            if "QWEN_DP2_COLLECTIVE_" not in line:
+                continue
+            try:
+                payload = json.loads(line[line.index("{") :])
+            except (ValueError, json.JSONDecodeError):
+                continue
+            if payload.get("event") in {
+                "QWEN_DP2_COLLECTIVE_PASS",
+                "QWEN_DP2_COLLECTIVE_FAIL",
+            }:
+                records.append(payload)
+        by_rank = {int(item["rank"]): item for item in records if "rank" in item}
+        expected_ranks = int(phase["ntasks"])
+        expected_rank_set = set(range(expected_ranks))
+        expected_bucket_parameters = int(phase["expected_bucket_parameters"])
+        expected_gdr_level = str(phase.get("expected_nccl_net_gdr_level", "LOC"))
+        expected_cross_nic = phase.get("expected_nccl_cross_nic")
+        expected_results = {
+            ("reduce_scatter_tensor", "bfloat16"),
+            ("all_gather_into_tensor", "bfloat16"),
+            ("reduce_scatter_tensor", "float32"),
+            ("all_gather_into_tensor", "float32"),
+        }
+        expected_payload_bytes = {
+            "bfloat16": expected_bucket_parameters * 2,
+            "float32": expected_bucket_parameters * 4,
+        }
+        error_markers = [marker for marker in ERROR_MARKERS if marker in text.lower()]
+
+        def result_is_valid(item: dict[str, Any]) -> bool:
+            try:
+                dtype = str(item["dtype"])
+                return (
+                    (str(item["collective"]), dtype) in expected_results
+                    and int(item["bucket_parameters"]) == expected_bucket_parameters
+                    and int(item["bucket_payload_bytes"]) == expected_payload_bytes[dtype]
+                    and int(item["iterations"]) == 8
+                    and item["value_check"] is True
+                    and math.isfinite(float(item["median_ms"]))
+                    and math.isfinite(float(item["p90_ms"]))
+                    and math.isfinite(float(item["algorithmic_gbps"]))
+                    and float(item["median_ms"]) > 0.0
+                    and float(item["p90_ms"]) > 0.0
+                    and float(item["algorithmic_gbps"]) > 0.0
+                )
+            except (KeyError, TypeError, ValueError):
+                return False
+
+        per_record_ok = all(
+            item.get("event") == "QWEN_DP2_COLLECTIVE_PASS"
+            and int(item.get("bucket_parameters", 0)) == expected_bucket_parameters
+            and int(item.get("warmup_iters", 0)) == 2
+            and int(item.get("measure_iters", 0)) == 8
+            and item.get("backend") == "nccl"
+            # The immutable LOC v1 receipt predates the explicit marker; its
+            # script hard-coded LOC.  Every newer comparison must emit its
+            # declared marker, so a missing value cannot validate PXB.
+            and item.get("nccl_net_gdr_level", "LOC") == expected_gdr_level
+            and (
+                expected_cross_nic is None
+                or item.get("nccl_cross_nic") == expected_cross_nic
+            )
+            and item.get("dp_group_is_world") is False
+            and int(item.get("dp_group_size", 0)) == 2
+            and int(item.get("dp_group_rank", -1)) == rank // 4
+            and item.get("dp_group_ranks") == [rank % 4, rank % 4 + 4]
+            and int(item.get("runtime_nccl_version", 0)) == 23007
+            and len(item.get("results", [])) == len(expected_results)
+            and {
+                (str(result.get("collective")), str(result.get("dtype")))
+                for result in item.get("results", [])
+            }
+            == expected_results
+            and all(result_is_valid(result) for result in item.get("results", []))
+            for rank, item in by_rank.items()
+        )
+        valid = (
+            len(records) == expected_ranks
+            and set(by_rank) == expected_rank_set
+            and per_record_ok
+            and not error_markers
+        )
+        collective_summary = {}
+        for collective, dtype in sorted(expected_results):
+            matching = [
+                result
+                for record in by_rank.values()
+                for result in record.get("results", [])
+                if (result.get("collective"), result.get("dtype")) == (collective, dtype)
+            ]
+            if len(matching) == expected_ranks:
+                collective_summary[f"{collective}:{dtype}"] = {
+                    "median_of_rank_median_ms": statistics.median(
+                        float(result["median_ms"]) for result in matching
+                    ),
+                    "max_rank_p90_ms": max(float(result["p90_ms"]) for result in matching),
+                    "median_algorithmic_gbps": statistics.median(
+                        float(result["algorithmic_gbps"]) for result in matching
+                    ),
+                }
+        result = {
+            "valid": valid,
+            "throughput_evidence": False,
+            "passing_ranks": sum(
+                item.get("event") == "QWEN_DP2_COLLECTIVE_PASS" for item in records
+            ),
+            "expected_ranks": expected_ranks,
+            "unique_ranks": sorted(by_rank),
+            "cross_node_dp2_groups": [[0, 4], [1, 5], [2, 6], [3, 7]],
+            "expected_bucket_parameters": expected_bucket_parameters,
+            "expected_nccl_net_gdr_level": expected_gdr_level,
+            "expected_nccl_cross_nic": expected_cross_nic,
+            "collective_summary": collective_summary,
+            "runtime_error_markers": error_markers,
+            "records": records,
+            "log_files": [str(path) for path in logs],
+        }
+        json_dump(phase_root(profile, phase_name) / "metrics.json", result)
+        return result
+    if phase["kind"] == "ep4_dp2_topology_preflight":
+        records = []
+        for line in text.splitlines():
+            if "DEEPEP_EP4_DP2_TOPOLOGY_" not in line:
+                continue
+            try:
+                payload = json.loads(line[line.index("{") :])
+            except (ValueError, json.JSONDecodeError):
+                continue
+            if payload.get("event") in {
+                "DEEPEP_EP4_DP2_TOPOLOGY_PASS",
+                "DEEPEP_EP4_DP2_TOPOLOGY_FAIL",
+            }:
+                records.append(payload)
+        by_rank = {int(item["rank"]): item for item in records}
+        expected_ranks = int(phase["ntasks"])
+        expected_rank_set = set(range(expected_ranks))
+        expected_tokens_per_expert_sum = int(
+            phase.get("expected_tokens_per_expert_sum", 128)
+        )
+        expected_deepep_num_sms = int(phase.get("expected_deepep_num_sms", 20))
+        max_forward_abs_error = float(phase.get("max_forward_abs_error", 0.0))
+        error_markers = [marker for marker in ERROR_MARKERS if marker in text.lower()]
+        expected_topology = {
+            "num_rdma_ranks": 1,
+            "num_nvlink_ranks": 4,
+            "num_scaleout_ranks": 1,
+            "num_scaleup_ranks": 4,
+        }
+        per_record_ok = all(
+            item.get("event") == "DEEPEP_EP4_DP2_TOPOLOGY_PASS"
+            and item.get("ep_group_is_world") is False
+            and int(item.get("ep_group_size", 0)) == 4
+            and int(item.get("ep_group_rank", -1)) == rank % 4
+            and item.get("ep_group_ranks")
+            == list(range((rank // 4) * 4, (rank // 4 + 1) * 4))
+            and item.get("dp_group_is_world") is False
+            and int(item.get("dp_group_size", 0)) == 2
+            and int(item.get("dp_group_rank", -1)) == rank // 4
+            and item.get("dp_group_ranks") == [rank % 4, rank % 4 + 4]
+            and item.get("ep_reuse_nccl_comm") == "0"
+            and item.get("deepep_comm_managed") is True
+            and item.get("buffer_class") == "ElasticCompatBuffer"
+            and int(item.get("runtime_nccl_version", 0)) == 23007
+            and int(item.get("deepep_num_sms", 0)) == expected_deepep_num_sms
+            and all(
+                int(item.get(key, 0)) == value
+                for key, value in expected_topology.items()
+            )
+            and math.isfinite(float(item.get("forward_max_abs_error", math.inf)))
+            and float(item.get("forward_max_abs_error", math.inf)) <= max_forward_abs_error
+            and item.get("x_grad_finite") is True
+            and item.get("router_grad_finite") is True
+            and item.get("dp_all_reduce_ok") is True
+            and item.get("probe_implementation")
+            == phase.get("expected_probe_implementation", item.get("probe_implementation"))
+            and int(item.get("tokens_per_expert_sum", 0))
+            == expected_tokens_per_expert_sum
+            for rank, item in by_rank.items()
+        )
+        valid = (
+            len(records) == expected_ranks
+            and set(by_rank) == expected_rank_set
+            and per_record_ok
+            and not error_markers
+        )
+        result = {
+            "valid": valid,
+            "throughput_evidence": False,
+            "passing_ranks": sum(
+                item.get("event") == "DEEPEP_EP4_DP2_TOPOLOGY_PASS" for item in records
+            ),
+            "expected_ranks": expected_ranks,
+            "unique_ranks": sorted(by_rank),
+            "local_ep4_groups": [[0, 1, 2, 3], [4, 5, 6, 7]],
+            "cross_node_dp2_groups": [[0, 4], [1, 5], [2, 6], [3, 7]],
+            "expected_tokens_per_expert_sum": expected_tokens_per_expert_sum,
+            "expected_deepep_num_sms": expected_deepep_num_sms,
+            "max_forward_abs_error": max_forward_abs_error,
+            "runtime_error_markers": error_markers,
+            "records": records,
+            "log_files": [str(path) for path in logs],
+        }
+        json_dump(phase_root(profile, phase_name) / "metrics.json", result)
+        return result
     if phase["kind"] == "deepep_subgroup_preflight":
         records = []
         for line in text.splitlines():
@@ -1229,6 +1707,9 @@ def summarize_phase(profile: dict[str, Any], phase_name: str) -> dict[str, Any]:
         expected_ranks = int(phase["ntasks"])
         expected_rank_set = set(range(expected_ranks))
         error_markers = [marker for marker in ERROR_MARKERS if marker in text.lower()]
+        expected_tokens_per_expert_sum = int(
+            phase.get("expected_tokens_per_expert_sum", 128)
+        )
         per_record_ok = all(
             item.get("event") == "DEEPEP_MCORE_SUBGROUP_PASS"
             and item.get("group_is_world") is False
@@ -1245,7 +1726,8 @@ def summarize_phase(profile: dict[str, Any], phase_name: str) -> dict[str, Any]:
             and float(item.get("forward_max_abs_error", 1.0)) == 0.0
             and item.get("x_grad_finite") is True
             and item.get("router_grad_finite") is True
-            and int(item.get("tokens_per_expert_sum", 0)) == 128
+            and int(item.get("tokens_per_expert_sum", 0))
+            == expected_tokens_per_expert_sum
             for rank, item in by_rank.items()
         )
         valid = (
@@ -1266,6 +1748,7 @@ def summarize_phase(profile: dict[str, Any], phase_name: str) -> dict[str, Any]:
             and all(item.get("group_is_world") is False for item in records),
             "managed_deepep_communicator": bool(records)
             and all(item.get("deepep_comm_managed") is True for item in records),
+            "expected_tokens_per_expert_sum": expected_tokens_per_expert_sum,
             "runtime_error_markers": error_markers,
             "records": records,
             "log_files": [str(path) for path in logs],
@@ -1331,6 +1814,7 @@ def summarize_phase(profile: dict[str, Any], phase_name: str) -> dict[str, Any]:
             "zero" if phase.get("requires_drop_evidence") else "not_required",
         )
     )
+    drop_reference: dict[str, Any] | None = None
     if drop_policy == "zero":
         drop_ok = (
             bool(drop_records)
@@ -1344,6 +1828,44 @@ def summarize_phase(profile: dict[str, Any], phase_name: str) -> dict[str, Any]:
             and drop_health["max_dropped_assignment_rate"] is not None
             and drop_health["max_dropped_assignment_rate"] <= max_rate
             and drop_health["max_tokens_with_zero_kept_experts"] == 0.0
+        )
+    elif drop_policy == "reference_zero":
+        reference_phase = str(phase.get("token_drop_reference_phase", ""))
+        reference_path = phase_root(profile, reference_phase) / "metrics.json"
+        reference_metrics: dict[str, Any] | None = None
+        if reference_path.is_file():
+            try:
+                reference_metrics = json.loads(reference_path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                reference_metrics = None
+        reference_health = (
+            reference_metrics.get("token_drop_health", {}) if reference_metrics else {}
+        )
+        drop_reference = {
+            "phase": reference_phase,
+            "metrics_path": str(reference_path),
+            "available": reference_metrics is not None,
+            "valid": bool(reference_metrics and reference_metrics.get("valid")),
+            "token_drop_policy": (
+                reference_metrics.get("token_drop_policy") if reference_metrics else None
+            ),
+            "token_drop_gate_passed": bool(
+                reference_metrics and reference_metrics.get("token_drop_gate_passed")
+            ),
+            "records": reference_health.get("records"),
+            "max_dropped_assignment_rate": reference_health.get("max_dropped_assignment_rate"),
+            "max_tokens_with_zero_kept_experts": reference_health.get(
+                "max_tokens_with_zero_kept_experts"
+            ),
+        }
+        drop_ok = (
+            drop_reference["available"]
+            and drop_reference["valid"]
+            and drop_reference["token_drop_policy"] == "zero"
+            and drop_reference["token_drop_gate_passed"]
+            and int(drop_reference["records"] or 0) > 0
+            and drop_reference["max_dropped_assignment_rate"] == 0.0
+            and drop_reference["max_tokens_with_zero_kept_experts"] == 0.0
         )
     elif drop_policy == "not_required":
         drop_ok = True
@@ -1441,6 +1963,7 @@ def summarize_phase(profile: dict[str, Any], phase_name: str) -> dict[str, Any]:
         "token_drop_health": drop_health,
         "token_drop_policy": drop_policy,
         "token_drop_gate_passed": drop_ok,
+        "token_drop_reference": drop_reference,
         "runtime_nccl_versions": nccl_versions,
         "runtime_nccl_record_count": nccl_record_count,
         "required_runtime_nccl_version": required_nccl_version,
@@ -1510,6 +2033,22 @@ def dependency_gate(profile: dict[str, Any], phase_name: str) -> None:
         raise RuntimeError(
             f"phase {phase_name} blocked because {dependency} throughput "
             f"{dependency_tps} is below {minimum_dependency_tps}"
+        )
+
+
+def full_model_authorization_gate(profile: dict[str, Any], phase_name: str) -> None:
+    """Keep a prepared full-model phase fail-closed until expressly enabled."""
+
+    phase = profile["phases"][phase_name]
+    if not phase.get("requires_explicit_full_model_authorization", False):
+        return
+    authorization = profile.get("launch_control", {}).get(
+        "full_model_phase_authorization", {}
+    )
+    if not isinstance(authorization, Mapping) or authorization.get("state") != "authorized":
+        raise RuntimeError(
+            f"phase {phase_name} requires explicit full-model authorization; "
+            "holder-only systems authorization is insufficient"
         )
 
 
@@ -2251,6 +2790,7 @@ def run_phase(profile: dict[str, Any], phase_name: str, *, dry_run: bool = False
     phase = profile["phases"][phase_name]
     launch_mode = phase.get("launch_mode", "srun")
     if not dry_run:
+        full_model_authorization_gate(profile, phase_name)
         dependency_gate(profile, phase_name)
         condition = phase_run_condition(profile, phase_name)
         if not condition["run"]:
@@ -2304,11 +2844,9 @@ def run_phase(profile: dict[str, Any], phase_name: str, *, dry_run: bool = False
             )
         command = [item["ssh_command"] for item in leader_plan]
         command_shell = [item["ssh_command_shell"] for item in leader_plan]
+    active_gpu_count = execution_gpu_count(profile, phase)
     planned_gpu_hours = (
-        int(profile["slurm"]["nodes"])
-        * int(profile["slurm"]["gpus_per_node"])
-        * int(phase["timeout_seconds"])
-        / 3600.0
+        active_gpu_count * int(phase["timeout_seconds"]) / 3600.0
     )
     if used_gpu_hours(profile) + planned_gpu_hours > float(profile["max_active_gpu_hours"]):
         raise RuntimeError("phase would exceed the approved active GPU-hour envelope")
@@ -2321,6 +2859,9 @@ def run_phase(profile: dict[str, Any], phase_name: str, *, dry_run: bool = False
         "command_shell": command_shell,
         "extern_leader_plan": leader_plan,
         "planned_gpu_hours": planned_gpu_hours,
+        "effective_gpu_count": active_gpu_count,
+        "node_subset": phase.get("node_subset"),
+        "measurement_scope": phase.get("measurement_scope", "full_holder"),
         "throughput_evidence": bool(phase.get("throughput_evidence", phase["kind"] == "train")),
         "dry_run": dry_run,
         "inventory": inv,
@@ -2389,8 +2930,7 @@ def run_phase(profile: dict[str, Any], phase_name: str, *, dry_run: bool = False
                         if launch_mode
                         in {"ssh_extern_detached", "ssh_extern_gateway_detached"}
                         else elapsed
-                        * int(profile["slurm"]["nodes"])
-                        * int(profile["slurm"]["gpus_per_node"])
+                        * active_gpu_count
                         / 3600.0
                     ),
                     "exit_code": outcome["exit_code"],
@@ -2424,8 +2964,7 @@ def run_phase(profile: dict[str, Any], phase_name: str, *, dry_run: bool = False
                 "ended_at": now(),
                 "elapsed_seconds": elapsed,
                 "active_gpu_hours": elapsed
-                * int(profile["slurm"]["nodes"])
-                * int(profile["slurm"]["gpus_per_node"])
+                * active_gpu_count
                 / 3600.0,
                 "exit_code": result.returncode,
                 "stdout_tail": result.stdout[-8000:],

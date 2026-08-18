@@ -1,0 +1,87 @@
+{
+  "extends_profile": "otus_2438755_8gpu_expert_overlap_gate_v1.json",
+  "replace_sections": ["phases", "confirmation_groups"],
+  "campaign_id": "otus_qwen3_l33_2438755_8gpu_expert_overlap_repeat_v1",
+  "campaign_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_8gpu_expert_overlap_repeat_v1",
+  "campaign_state": "user_directed_bounded_eight_gpu_ep4_dp2_plain_overlap_repeat_pending_not_production",
+  "max_active_gpu_hours": 6.0,
+  "launch_control": {
+    "authorization": "user_directed_two_node_throughput_optimization_2026_08_15_repeat_after_clean_preliminary_pair",
+    "auto_submit": false,
+    "auto_chain_phases": false,
+    "full_model_phase_authorization": {
+      "state": "authorized",
+      "scope": "bounded fresh eight-GPU EP4/DP2 160-step telemetry-on control/candidate repeat on holder 2438755 only; this authorization excludes production training, 512-step confirmation, and all EP8 work.",
+      "promotion_rule": "A clean repeat can promote plain EP overlap to a production-candidate systems setting only. Production remains blocked until sustained 512-step confirmations, native-data confirmation, and an explicit production-launch authorization."
+    },
+    "first_phase": "ep4_dp2_expert_telemetry_control160_b",
+    "later_phase_gate": "Run the repeat candidate only after a clean direct-telemetry repeat control. Stop if a new user training step appears."
+  },
+  "measurement_protocol": {
+    "baseline_phase": "ep4_dp2_expert_telemetry_control160_b",
+    "candidate_phases": ["ep4_dp2_expert_overlap160_b"],
+    "measurement": "Fresh unprofiled 160-step A/B repeat, accepted iterations 100--160, direct zero-drop telemetry on both sides; all semantics remain frozen from the preliminary pair.",
+    "promotion_rule": "Promote only if this repeat is valid, stable, and again clears the 2-percent improvement gate. This establishes a production-candidate systems configuration, not production readiness."
+  },
+  "confirmation_groups": {
+    "ep4_dp2_plain_ep_overlap_repeat": {
+      "baseline_phase": "ep4_dp2_expert_telemetry_control160_b",
+      "candidate_phases": ["ep4_dp2_expert_overlap160_b"],
+      "minimum_improvement_pct": 2.0,
+      "maximum_repeat_spread_pct": 3.0,
+      "scope": "fresh_eight_gpu_repeat_gate_not_production"
+    }
+  },
+  "phases": {
+    "ep4_dp2_expert_telemetry_control160_b": {
+      "extends_phase": "qwen_deepep_train",
+      "role": "fresh_matched_eight_gpu_ep4_dp2_telemetry_on_sm20_control_repeat",
+      "semantic_class": "throughput_first",
+      "token_drop_policy": "zero",
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "timeout_seconds": 1200,
+      "expected_runtime_minutes": "10_to_18",
+      "master_port": 50554,
+      "train_iters": 160,
+      "warmup_iters": 96,
+      "log_interval": 4,
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "1",
+        "NCCL_DEBUG": "WARN",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_8gpu_expert_control_b",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_8gpu_expert_overlap_repeat_v1/ep4_dp2_expert_telemetry_control160_b/nccl_%h_%p.log"
+      }
+    },
+    "ep4_dp2_expert_overlap160_b": {
+      "extends_phase": "qwen_deepep_train",
+      "role": "fresh_matched_eight_gpu_ep4_dp2_plain_ep_overlap_candidate_repeat",
+      "depends_on": "ep4_dp2_expert_telemetry_control160_b",
+      "requires_dependency_stable_plateau": true,
+      "semantic_class": "throughput_first",
+      "declared_variations": ["model.overlap_moe_expert_parallel_comm"],
+      "token_drop_policy": "zero",
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "timeout_seconds": 1200,
+      "expected_runtime_minutes": "10_to_18",
+      "master_port": 50555,
+      "train_iters": 160,
+      "warmup_iters": 96,
+      "log_interval": 4,
+      "overrides": {
+        "model.overlap_moe_expert_parallel_comm": "true"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "1",
+        "NCCL_DEBUG": "WARN",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_8gpu_expert_overlap_b",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_8gpu_expert_overlap_repeat_v1/ep4_dp2_expert_overlap160_b/nccl_%h_%p.log"
+      }
+    }
+  }
+}

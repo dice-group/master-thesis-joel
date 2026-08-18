@@ -558,6 +558,12 @@ class TrainingPipelineTest(unittest.TestCase):
         self.assertIn("checkpoint.ckpt_step=13734", overrides)
         self.assertIn("checkpoint.load_optim=true", overrides)
         self.assertIn("checkpoint.load_rng=true", overrides)
+        self.assertEqual(
+            cmd[cmd.index("--resume-checkpoint-root") + 1],
+            str((root / "trunk" / "checkpoints").resolve()),
+        )
+        self.assertEqual(cmd[cmd.index("--resume-checkpoint-step") + 1], "13734")
+        self.assertEqual(cmd[cmd.index("--resume-checkpoint-consumed-samples") + 1], "781312")
 
     def test_joint_moe_v2_branch_saves_readout_without_creating_another_branch(self) -> None:
         from multilingual_megatron.pipeline.stages.training.batch_policy import JOINT_MOE_FULL_STATE_WSD_V2

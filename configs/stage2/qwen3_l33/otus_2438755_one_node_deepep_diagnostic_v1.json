@@ -1,0 +1,1117 @@
+{
+  "extends_profile": "otus_2438755_8gpu_preproduction_v1.json",
+  "replace_sections": ["phase_templates", "phases", "confirmation_groups"],
+  "campaign_id": "otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1",
+  "campaign_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1",
+  "campaign_state": "eight_gpu_deepep_transport_gate_failed; one_node_diagnostic_only",
+  "max_active_gpu_hours": 8.0,
+  "one_node_diagnostic": {
+    "holder_nodes": ["gpu1013", "gpu1018"],
+    "selected_node": "gpu1013",
+    "selected_gpus": 4,
+    "purpose": "Measure node-local DeepEP health and compute efficiency after the two-node DeepEP transport gate failed. Results must not be used as eight-GPU production, scaling, or 20-percent-MFU evidence.",
+    "eight_gpu_blocker": "Actual DeepEP dispatch failed on all eight ranks under both NCCL_NET_GDR_LEVEL=LOC and PIX; do not launch EP4/DP2 or EP8/DP1 training on this holder.",
+    "selection_reason": "The selected node is the verified holder leader and avoids cross-node transport while preserving the frozen Qwen L33, BF16, MBS2, GBS64, EP4, and DeepEP configuration."
+  },
+  "targets": {
+    "logical_6n_mfu_formula": "6 * active_parameters * aggregate_tokens_per_second / (effective_gpu_count * provisional_peak_tflops_per_gpu * 1e12) * 100; effective_gpu_count is recorded per phase.",
+    "mfu_20_one_node_reference": {
+      "logical_6n_mfu_pct": 20.0,
+      "minimum_aggregate_tokens_per_second": 115671.692,
+      "status": "stretch reference only; exact H100 SKU is still unconfirmed"
+    },
+    "evidence_scope": "One-node systems diagnostic only; no two-node throughput projection is authorized from this campaign."
+  },
+  "acceptance": {
+    "plateau_window_steps": 32,
+    "plateau_window_count": 2,
+    "plateau_max_spread_pct": 3.0,
+    "accepted_window_steps": 64
+  },
+  "launch_control": {
+    "authorization": "user_authorized_continuous_optimization_on_live_holder_2438755_2026_08_15",
+    "auto_submit": false,
+    "auto_chain_phases": false,
+    "first_phase": "one_node_deepep_startup16",
+    "later_phase_gate": "The baseline profile found exposed DeepEP combine. The SM16, SM24, and SM32 Elastic-DeepEP candidates and the NVIDIA-aligned log8 cadence missed their individual 2-percent promotion gates. Native one-node DeepEP health was valid but slower, CUDA_DEVICE_MAX_CONNECTIONS=1 missed its matched gate, and the Bridge-aligned CUDA_DEVICE_MAX_CONNECTIONS=32 health was slower, so all are rejected without confirmations. The final bounded candidate holds the validated Elastic-DeepEP/SM24/telemetry-off bundle fixed and changes NCCL_DEBUG from INFO to WARN, eliminating verified per-collective INFO logging while retaining warnings/errors; run its second confirmation only if its first measurement improves at least 2 percent over the original control. Preserve separate receipts and do not claim eight-GPU validity."
+  },
+  "measurement_protocol": {
+    "control": "one_node_deepep_control160",
+    "profile": "one_node_deepep_profile8",
+    "frozen_semantics": "BF16, L33 Qwen MoE geometry, sequence length 4096, GBS64, MBS2, Top-8 routing, zero token dropping, tokenizer, and optimizer contract",
+    "scope": "Same-node EP4/DP1 DeepEP diagnostic; it intentionally excludes the failed cross-node path.",
+    "promotion_rule": "A later one-node candidate must be healthy, have zero skips/NaNs/token drops, retain at least 8 GiB headroom, and improve matched unprofiled aggregate tokens/s by at least 2%; it still cannot promote an eight-GPU production configuration."
+  },
+  "phase_templates": {
+    "one_node_deepep_train": {
+      "kind": "train",
+      "launch_mode": "srun",
+      "measurement_scope": "one_node_diagnostic",
+      "node_subset": ["gpu1013"],
+      "ntasks": 1,
+      "ntasks_per_node": 1,
+      "requires_drop_evidence": true,
+      "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-h100-hybridep-cu126",
+      "modules": ["toolchain/foss/2024a", "system/CUDA/12.9.1"],
+      "pythonpath_prepend": [
+        "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_stage2_baseline_allocation_2349063_v1/runtime_layers/deepep_v2_723716f_nccl230/source/build/lib.linux-x86_64-cpython-312",
+        "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_stage2_baseline_allocation_2349063_v1/runtime_layers/deepep_v2_723716f_nccl230/nccl_site",
+        "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/external/Megatron-Bridge/3rdparty/Megatron-LM"
+      ],
+      "ld_library_path_prepend": [
+        "/opt/software/pc2/EB-SW/software/CUDA/12.9.1/lib64",
+        "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_stage2_baseline_allocation_2349063_v1/runtime_layers/deepep_v2_723716f_nccl230/nccl_site/nvidia/nccl/lib"
+      ],
+      "env": {
+        "PROOF_REQUIRE_TE_GROUPED_MLP_FUSED": "1",
+        "CUDA_HOME": "/opt/software/pc2/EB-SW/software/CUDA/12.9.1",
+        "LD_PRELOAD": "/opt/software/pc2/EB-SW/software/CUDA/12.9.1/lib64/libcudart.so.12:/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_stage2_baseline_allocation_2349063_v1/runtime_layers/deepep_v2_723716f_nccl230/nccl_site/nvidia/nccl/lib/libnccl.so.2",
+        "DEEPEP_USE_ELASTIC_COMPAT": "1",
+        "DEEPEP_ELASTIC_SL": "0",
+        "EP_REUSE_NCCL_COMM": "0",
+        "NUM_OF_HYBRID_EP_RANKS_PER_NVLINK_DOMAIN": "4",
+        "NCCL_DEBUG": "INFO",
+        "NCCL_DEBUG_SUBSYS": "INIT,NET,GRAPH,TUNING"
+      },
+      "overrides": {
+        "train.micro_batch_size": "2",
+        "train.global_batch_size": "64",
+        "model.tensor_model_parallel_size": "1",
+        "model.pipeline_model_parallel_size": "1",
+        "model.context_parallel_size": "1",
+        "model.expert_model_parallel_size": "4",
+        "model.expert_tensor_parallel_size": "1",
+        "model.sequence_parallel": "false",
+        "model.moe_token_dispatcher_type": "flex",
+        "model.moe_flex_dispatcher_backend": "deepep",
+        "model.moe_deepep_num_sms": "20",
+        "model.moe_grouped_gemm": "true",
+        "model.moe_permute_fusion": "true",
+        "model.moe_router_fusion": "true",
+        "model.use_transformer_engine_op_fuser": "true",
+        "model.use_te_activation_func": "true",
+        "model.moe_shared_expert_overlap": "false",
+        "model.overlap_moe_expert_parallel_comm": "false",
+        "model.delay_wgrad_compute": "false",
+        "model.cuda_graph_impl": "none"
+      }
+    }
+  },
+  "phases": {
+    "one_node_deepep_startup16": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "node_local_deepep_health_gate_after_eight_gpu_transport_failure",
+      "throughput_evidence": false,
+      "requires_stable_plateau": false,
+      "timeout_seconds": 900,
+      "expected_runtime_minutes": "3_to_10",
+      "master_port": 50401,
+      "train_iters": 16,
+      "warmup_iters": 0,
+      "log_interval": 1,
+      "env": {
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_startup",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_startup16/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_control160": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "matched_unprofiled_one_node_deepep_control",
+      "depends_on": "one_node_deepep_startup16",
+      "requires_dependency_stable_plateau": false,
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "timeout_seconds": 1200,
+      "expected_runtime_minutes": "10_to_14",
+      "master_port": 50402,
+      "train_iters": 160,
+      "warmup_iters": 96,
+      "log_interval": 4,
+      "env": {
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_control",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_control160/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_profile8": {
+      "extends_phase": "one_node_deepep_train",
+      "kind": "profile",
+      "role": "diagnostic_only_profile_of_valid_one_node_deepep_control",
+      "depends_on": "one_node_deepep_control160",
+      "requires_dependency_stable_plateau": true,
+      "throughput_evidence": false,
+      "requires_stable_plateau": false,
+      "timeout_seconds": 900,
+      "expected_runtime_minutes": "3_to_10",
+      "master_port": 50403,
+      "train_iters": 8,
+      "warmup_iters": 0,
+      "log_interval": 1,
+      "nsys_capture_range": "cudaProfilerApi",
+      "nsys_local_output_prefix": "/tmp/otus_qwen3_2438755_one_node_nsys/profile_%h",
+      "overrides": {
+        "logger.timing_log_level": "2",
+        "logger.timing_log_option": "minmax",
+        "profiling.use_nsys_profiler": "true",
+        "profiling.profile_step_start": "4",
+        "profiling.profile_step_end": "8",
+        "profiling.profile_ranks": "[0]"
+      },
+      "env": {
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_profile",
+        "TMPDIR": "/tmp/otus_qwen3_2438755_one_node_nsys",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_profile8/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_sm16_startup16": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "health_gate_for_profiler_led_deepep_sm16_candidate",
+      "depends_on": "one_node_deepep_profile8",
+      "requires_dependency_stable_plateau": false,
+      "throughput_evidence": false,
+      "requires_stable_plateau": false,
+      "timeout_seconds": 900,
+      "expected_runtime_minutes": "3_to_10",
+      "master_port": 50404,
+      "train_iters": 16,
+      "warmup_iters": 0,
+      "log_interval": 1,
+      "overrides": {
+        "model.moe_deepep_num_sms": "16"
+      },
+      "env": {
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_sm16_startup",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_sm16_startup16/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_sm16_measure160_a": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "first_unprofiled_profiler_led_deepep_sm16_candidate",
+      "depends_on": "one_node_deepep_sm16_startup16",
+      "requires_dependency_stable_plateau": false,
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "timeout_seconds": 1200,
+      "expected_runtime_minutes": "10_to_14",
+      "master_port": 50405,
+      "train_iters": 160,
+      "warmup_iters": 96,
+      "log_interval": 4,
+      "overrides": {
+        "model.moe_deepep_num_sms": "16"
+      },
+      "env": {
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_sm16_a",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_sm16_measure160_a/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_sm16_measure160_b": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "second_unprofiled_confirmation_for_profiler_led_deepep_sm16_candidate",
+      "depends_on": "one_node_deepep_sm16_measure160_a",
+      "requires_dependency_stable_plateau": true,
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "timeout_seconds": 1200,
+      "expected_runtime_minutes": "10_to_14",
+      "master_port": 50406,
+      "train_iters": 160,
+      "warmup_iters": 96,
+      "log_interval": 4,
+      "run_condition": {
+        "baseline_phase": "one_node_deepep_control160",
+        "candidate_phase": "one_node_deepep_sm16_measure160_a",
+        "operator": "candidate_at_least",
+        "threshold_pct": 2.0
+      },
+      "overrides": {
+        "model.moe_deepep_num_sms": "16"
+      },
+      "env": {
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_sm16_b",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_sm16_measure160_b/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_telemetry_off_startup16": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "health_gate_for_production_path_without_opt_in_routing_telemetry",
+      "depends_on": "one_node_deepep_control160",
+      "requires_dependency_stable_plateau": true,
+      "semantic_class": "throughput_first",
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": false,
+      "requires_stable_plateau": false,
+      "timeout_seconds": 900,
+      "expected_runtime_minutes": "3_to_10",
+      "master_port": 50407,
+      "train_iters": 16,
+      "warmup_iters": 0,
+      "log_interval": 1,
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_telemetry_off_startup",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_telemetry_off_startup16/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_telemetry_off_measure160_a": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "first_matched_production_path_measurement_without_opt_in_routing_telemetry",
+      "depends_on": "one_node_deepep_telemetry_off_startup16",
+      "requires_dependency_stable_plateau": false,
+      "semantic_class": "throughput_first",
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "timeout_seconds": 1200,
+      "expected_runtime_minutes": "10_to_14",
+      "master_port": 50408,
+      "train_iters": 160,
+      "warmup_iters": 96,
+      "log_interval": 4,
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_telemetry_off_a",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_telemetry_off_measure160_a/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_telemetry_off_measure160_b": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "second_confirmation_for_production_path_without_opt_in_routing_telemetry",
+      "depends_on": "one_node_deepep_telemetry_off_measure160_a",
+      "requires_dependency_stable_plateau": true,
+      "semantic_class": "throughput_first",
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "timeout_seconds": 1200,
+      "expected_runtime_minutes": "10_to_14",
+      "master_port": 50409,
+      "train_iters": 160,
+      "warmup_iters": 96,
+      "log_interval": 4,
+      "run_condition": {
+        "baseline_phase": "one_node_deepep_control160",
+        "candidate_phase": "one_node_deepep_telemetry_off_measure160_a",
+        "operator": "candidate_at_least",
+        "threshold_pct": 2.0
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_telemetry_off_b",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_telemetry_off_measure160_b/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_telemetry_off_profile8": {
+      "extends_phase": "one_node_deepep_train",
+      "kind": "profile",
+      "role": "diagnostic_profile_of_valid_production_path_without_opt_in_routing_telemetry",
+      "depends_on": "one_node_deepep_telemetry_off_measure160_a",
+      "requires_dependency_stable_plateau": true,
+      "semantic_class": "throughput_first",
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": false,
+      "requires_stable_plateau": false,
+      "timeout_seconds": 900,
+      "expected_runtime_minutes": "3_to_10",
+      "master_port": 50410,
+      "train_iters": 8,
+      "warmup_iters": 0,
+      "log_interval": 1,
+      "nsys_capture_range": "cudaProfilerApi",
+      "nsys_local_output_prefix": "/tmp/otus_qwen3_2438755_one_node_telemetry_off_nsys/profile_%h",
+      "overrides": {
+        "logger.timing_log_level": "2",
+        "logger.timing_log_option": "minmax",
+        "profiling.use_nsys_profiler": "true",
+        "profiling.profile_step_start": "4",
+        "profiling.profile_step_end": "8",
+        "profiling.profile_ranks": "[0]"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_telemetry_off_profile",
+        "TMPDIR": "/tmp/otus_qwen3_2438755_one_node_telemetry_off_nsys",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_telemetry_off_profile8/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_telemetry_off_sm24_startup16": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "health_gate_for_profiler_led_high_side_deepep_sm_candidate",
+      "depends_on": "one_node_deepep_telemetry_off_profile8",
+      "requires_dependency_stable_plateau": false,
+      "semantic_class": "throughput_first",
+      "declared_variations": [
+        "model.moe_deepep_num_sms"
+      ],
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": false,
+      "requires_stable_plateau": false,
+      "timeout_seconds": 900,
+      "expected_runtime_minutes": "3_to_10",
+      "master_port": 50411,
+      "train_iters": 16,
+      "warmup_iters": 0,
+      "log_interval": 1,
+      "overrides": {
+        "model.moe_deepep_num_sms": "24"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_telemetry_off_sm24_startup",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_telemetry_off_sm24_startup16/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_telemetry_off_sm24_measure160_a": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "first_matched_high_side_deepep_sm_measurement_after_combine_profile",
+      "depends_on": "one_node_deepep_telemetry_off_sm24_startup16",
+      "requires_dependency_stable_plateau": false,
+      "semantic_class": "throughput_first",
+      "declared_variations": [
+        "model.moe_deepep_num_sms"
+      ],
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "timeout_seconds": 1200,
+      "expected_runtime_minutes": "10_to_14",
+      "master_port": 50412,
+      "train_iters": 160,
+      "warmup_iters": 96,
+      "log_interval": 4,
+      "overrides": {
+        "model.moe_deepep_num_sms": "24"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_telemetry_off_sm24_a",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_telemetry_off_sm24_measure160_a/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_telemetry_off_sm24_measure160_b": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "second_confirmation_for_high_side_deepep_sm_candidate",
+      "depends_on": "one_node_deepep_telemetry_off_sm24_measure160_a",
+      "requires_dependency_stable_plateau": true,
+      "semantic_class": "throughput_first",
+      "declared_variations": [
+        "model.moe_deepep_num_sms"
+      ],
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "timeout_seconds": 1200,
+      "expected_runtime_minutes": "10_to_14",
+      "master_port": 50413,
+      "train_iters": 160,
+      "warmup_iters": 96,
+      "log_interval": 4,
+      "run_condition": {
+        "baseline_phase": "one_node_deepep_telemetry_off_measure160_a",
+        "candidate_phase": "one_node_deepep_telemetry_off_sm24_measure160_a",
+        "operator": "candidate_at_least",
+        "threshold_pct": 2.0
+      },
+      "overrides": {
+        "model.moe_deepep_num_sms": "24"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_telemetry_off_sm24_b",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_telemetry_off_sm24_measure160_b/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_telemetry_off_sm24_log8_startup16": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "health_gate_for_nvidia_aligned_less_frequent_runtime_logging",
+      "depends_on": "one_node_deepep_telemetry_off_sm24_measure160_a",
+      "requires_dependency_stable_plateau": true,
+      "semantic_class": "throughput_first",
+      "declared_variations": [
+        "model.moe_deepep_num_sms"
+      ],
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": false,
+      "requires_stable_plateau": false,
+      "timeout_seconds": 900,
+      "expected_runtime_minutes": "3_to_10",
+      "master_port": 50414,
+      "train_iters": 16,
+      "warmup_iters": 0,
+      "log_interval": 8,
+      "overrides": {
+        "model.moe_deepep_num_sms": "24"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_telemetry_off_sm24_log8_startup",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_telemetry_off_sm24_log8_startup16/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_telemetry_off_sm24_log8_measure160_a": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "first_matched_nvidia_aligned_log_cadence_measurement",
+      "depends_on": "one_node_deepep_telemetry_off_sm24_log8_startup16",
+      "requires_dependency_stable_plateau": false,
+      "semantic_class": "throughput_first",
+      "declared_variations": [
+        "model.moe_deepep_num_sms"
+      ],
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "timeout_seconds": 1200,
+      "expected_runtime_minutes": "10_to_14",
+      "master_port": 50415,
+      "train_iters": 160,
+      "warmup_iters": 96,
+      "log_interval": 8,
+      "overrides": {
+        "model.moe_deepep_num_sms": "24"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_telemetry_off_sm24_log8_a",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_telemetry_off_sm24_log8_measure160_a/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_telemetry_off_sm24_log8_measure160_b": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "second_confirmation_for_complete_nvidia_aligned_runtime_bundle",
+      "depends_on": "one_node_deepep_telemetry_off_sm24_log8_measure160_a",
+      "requires_dependency_stable_plateau": true,
+      "semantic_class": "throughput_first",
+      "declared_variations": [
+        "model.moe_deepep_num_sms"
+      ],
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "timeout_seconds": 1200,
+      "expected_runtime_minutes": "10_to_14",
+      "master_port": 50416,
+      "train_iters": 160,
+      "warmup_iters": 96,
+      "log_interval": 8,
+      "run_condition": {
+        "baseline_phase": "one_node_deepep_control160",
+        "candidate_phase": "one_node_deepep_telemetry_off_sm24_log8_measure160_a",
+        "operator": "candidate_at_least",
+        "threshold_pct": 2.0
+      },
+      "overrides": {
+        "model.moe_deepep_num_sms": "24"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_telemetry_off_sm24_log8_b",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_telemetry_off_sm24_log8_measure160_b/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_telemetry_off_sm32_startup16": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "health_gate_for_elastic_deepep_higher_even_sm_probe",
+      "depends_on": "one_node_deepep_telemetry_off_sm24_log8_measure160_a",
+      "requires_dependency_stable_plateau": true,
+      "semantic_class": "throughput_first",
+      "declared_variations": [
+        "model.moe_deepep_num_sms"
+      ],
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": false,
+      "requires_stable_plateau": false,
+      "timeout_seconds": 900,
+      "expected_runtime_minutes": "3_to_10",
+      "master_port": 50417,
+      "train_iters": 16,
+      "warmup_iters": 0,
+      "log_interval": 1,
+      "overrides": {
+        "model.moe_deepep_num_sms": "32"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_telemetry_off_sm32_startup",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_telemetry_off_sm32_startup16/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_telemetry_off_sm32_measure160_a": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "first_matched_elastic_deepep_higher_even_sm_measurement",
+      "depends_on": "one_node_deepep_telemetry_off_sm32_startup16",
+      "requires_dependency_stable_plateau": false,
+      "semantic_class": "throughput_first",
+      "declared_variations": [
+        "model.moe_deepep_num_sms"
+      ],
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "timeout_seconds": 1200,
+      "expected_runtime_minutes": "10_to_14",
+      "master_port": 50418,
+      "train_iters": 160,
+      "warmup_iters": 96,
+      "log_interval": 4,
+      "overrides": {
+        "model.moe_deepep_num_sms": "32"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_telemetry_off_sm32_a",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_telemetry_off_sm32_measure160_a/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_telemetry_off_sm32_measure160_b": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "second_confirmation_for_elastic_deepep_higher_even_sm_bundle",
+      "depends_on": "one_node_deepep_telemetry_off_sm32_measure160_a",
+      "requires_dependency_stable_plateau": true,
+      "semantic_class": "throughput_first",
+      "declared_variations": [
+        "model.moe_deepep_num_sms"
+      ],
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "timeout_seconds": 1200,
+      "expected_runtime_minutes": "10_to_14",
+      "master_port": 50419,
+      "train_iters": 160,
+      "warmup_iters": 96,
+      "log_interval": 4,
+      "run_condition": {
+        "baseline_phase": "one_node_deepep_control160",
+        "candidate_phase": "one_node_deepep_telemetry_off_sm32_measure160_a",
+        "operator": "candidate_at_least",
+        "threshold_pct": 2.0
+      },
+      "overrides": {
+        "model.moe_deepep_num_sms": "32"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_telemetry_off_sm32_b",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_telemetry_off_sm32_measure160_b/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_native_sm24_health4": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "bounded_health_gate_for_native_deepep_intranode_backend",
+      "depends_on": "one_node_deepep_telemetry_off_sm32_measure160_a",
+      "requires_dependency_stable_plateau": true,
+      "semantic_class": "throughput_first",
+      "declared_variations": [
+        "model.moe_deepep_num_sms"
+      ],
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": false,
+      "requires_stable_plateau": false,
+      "timeout_seconds": 360,
+      "expected_runtime_minutes": "less_than_6",
+      "master_port": 50420,
+      "train_iters": 4,
+      "warmup_iters": 0,
+      "log_interval": 1,
+      "overrides": {
+        "model.moe_deepep_num_sms": "24"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "DEEPEP_USE_ELASTIC_COMPAT": "0",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_native_sm24_health",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_native_sm24_health4/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_native_sm24_measure160_a": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "first_matched_native_deepep_intranode_measurement",
+      "depends_on": "one_node_deepep_native_sm24_health4",
+      "requires_dependency_stable_plateau": false,
+      "semantic_class": "throughput_first",
+      "declared_variations": [
+        "model.moe_deepep_num_sms"
+      ],
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "timeout_seconds": 1200,
+      "expected_runtime_minutes": "10_to_14",
+      "master_port": 50421,
+      "train_iters": 160,
+      "warmup_iters": 96,
+      "log_interval": 4,
+      "overrides": {
+        "model.moe_deepep_num_sms": "24"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "DEEPEP_USE_ELASTIC_COMPAT": "0",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_native_sm24_a",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_native_sm24_measure160_a/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_native_sm24_measure160_b": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "second_confirmation_for_native_deepep_intranode_bundle",
+      "depends_on": "one_node_deepep_native_sm24_measure160_a",
+      "requires_dependency_stable_plateau": true,
+      "semantic_class": "throughput_first",
+      "declared_variations": [
+        "model.moe_deepep_num_sms"
+      ],
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "timeout_seconds": 1200,
+      "expected_runtime_minutes": "10_to_14",
+      "master_port": 50422,
+      "train_iters": 160,
+      "warmup_iters": 96,
+      "log_interval": 4,
+      "run_condition": {
+        "baseline_phase": "one_node_deepep_control160",
+        "candidate_phase": "one_node_deepep_native_sm24_measure160_a",
+        "operator": "candidate_at_least",
+        "threshold_pct": 2.0
+      },
+      "overrides": {
+        "model.moe_deepep_num_sms": "24"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "DEEPEP_USE_ELASTIC_COMPAT": "0",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_native_sm24_b",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_native_sm24_measure160_b/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_telemetry_off_sm24_cdmconn1_health16": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "bounded_health_gate_for_cuda_device_max_connections_one",
+      "depends_on": "one_node_deepep_native_sm24_health4",
+      "requires_dependency_stable_plateau": false,
+      "semantic_class": "throughput_first",
+      "declared_variations": [
+        "model.moe_deepep_num_sms"
+      ],
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": false,
+      "requires_stable_plateau": false,
+      "timeout_seconds": 900,
+      "expected_runtime_minutes": "less_than_8",
+      "master_port": 50423,
+      "train_iters": 16,
+      "warmup_iters": 0,
+      "log_interval": 1,
+      "overrides": {
+        "model.moe_deepep_num_sms": "24"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "DEEPEP_USE_ELASTIC_COMPAT": "1",
+        "CUDA_DEVICE_MAX_CONNECTIONS": "1",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_telemetry_off_sm24_cdmconn1_health",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_telemetry_off_sm24_cdmconn1_health16/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_telemetry_off_sm24_cdmconn1_measure160_a": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "first_matched_cuda_device_max_connections_one_measurement",
+      "depends_on": "one_node_deepep_telemetry_off_sm24_cdmconn1_health16",
+      "requires_dependency_stable_plateau": false,
+      "semantic_class": "throughput_first",
+      "declared_variations": [
+        "model.moe_deepep_num_sms"
+      ],
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "timeout_seconds": 1200,
+      "expected_runtime_minutes": "10_to_14",
+      "master_port": 50424,
+      "train_iters": 160,
+      "warmup_iters": 96,
+      "log_interval": 4,
+      "overrides": {
+        "model.moe_deepep_num_sms": "24"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "DEEPEP_USE_ELASTIC_COMPAT": "1",
+        "CUDA_DEVICE_MAX_CONNECTIONS": "1",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_telemetry_off_sm24_cdmconn1_a",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_telemetry_off_sm24_cdmconn1_measure160_a/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_telemetry_off_sm24_cdmconn1_measure160_b": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "second_confirmation_for_cuda_device_max_connections_one_bundle",
+      "depends_on": "one_node_deepep_telemetry_off_sm24_cdmconn1_measure160_a",
+      "requires_dependency_stable_plateau": true,
+      "semantic_class": "throughput_first",
+      "declared_variations": [
+        "model.moe_deepep_num_sms"
+      ],
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "timeout_seconds": 1200,
+      "expected_runtime_minutes": "10_to_14",
+      "master_port": 50425,
+      "train_iters": 160,
+      "warmup_iters": 96,
+      "log_interval": 4,
+      "run_condition": {
+        "baseline_phase": "one_node_deepep_control160",
+        "candidate_phase": "one_node_deepep_telemetry_off_sm24_cdmconn1_measure160_a",
+        "operator": "candidate_at_least",
+        "threshold_pct": 2.0
+      },
+      "overrides": {
+        "model.moe_deepep_num_sms": "24"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "DEEPEP_USE_ELASTIC_COMPAT": "1",
+        "CUDA_DEVICE_MAX_CONNECTIONS": "1",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_telemetry_off_sm24_cdmconn1_b",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_telemetry_off_sm24_cdmconn1_measure160_b/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_telemetry_off_sm24_cdmconn32_health16": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "bounded_health_gate_for_bridge_deepep_cuda_device_max_connections_32",
+      "depends_on": "one_node_deepep_telemetry_off_sm24_cdmconn1_measure160_a",
+      "requires_dependency_stable_plateau": true,
+      "semantic_class": "throughput_first",
+      "declared_variations": [
+        "model.moe_deepep_num_sms"
+      ],
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": false,
+      "requires_stable_plateau": false,
+      "timeout_seconds": 900,
+      "expected_runtime_minutes": "less_than_8",
+      "master_port": 50426,
+      "train_iters": 16,
+      "warmup_iters": 0,
+      "log_interval": 1,
+      "overrides": {
+        "model.moe_deepep_num_sms": "24"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "DEEPEP_USE_ELASTIC_COMPAT": "1",
+        "CUDA_DEVICE_MAX_CONNECTIONS": "32",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_telemetry_off_sm24_cdmconn32_health",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_telemetry_off_sm24_cdmconn32_health16/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_telemetry_off_sm24_cdmconn32_measure160_a": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "first_matched_bridge_deepep_cuda_device_max_connections_32_measurement",
+      "depends_on": "one_node_deepep_telemetry_off_sm24_cdmconn32_health16",
+      "requires_dependency_stable_plateau": false,
+      "semantic_class": "throughput_first",
+      "declared_variations": [
+        "model.moe_deepep_num_sms"
+      ],
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "timeout_seconds": 1200,
+      "expected_runtime_minutes": "10_to_14",
+      "master_port": 50427,
+      "train_iters": 160,
+      "warmup_iters": 96,
+      "log_interval": 4,
+      "overrides": {
+        "model.moe_deepep_num_sms": "24"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "DEEPEP_USE_ELASTIC_COMPAT": "1",
+        "CUDA_DEVICE_MAX_CONNECTIONS": "32",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_telemetry_off_sm24_cdmconn32_a",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_telemetry_off_sm24_cdmconn32_measure160_a/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_telemetry_off_sm24_cdmconn32_measure160_b": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "second_confirmation_for_bridge_deepep_cuda_device_max_connections_32_bundle",
+      "depends_on": "one_node_deepep_telemetry_off_sm24_cdmconn32_measure160_a",
+      "requires_dependency_stable_plateau": true,
+      "semantic_class": "throughput_first",
+      "declared_variations": [
+        "model.moe_deepep_num_sms"
+      ],
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "timeout_seconds": 1200,
+      "expected_runtime_minutes": "10_to_14",
+      "master_port": 50428,
+      "train_iters": 160,
+      "warmup_iters": 96,
+      "log_interval": 4,
+      "run_condition": {
+        "baseline_phase": "one_node_deepep_control160",
+        "candidate_phase": "one_node_deepep_telemetry_off_sm24_cdmconn32_measure160_a",
+        "operator": "candidate_at_least",
+        "threshold_pct": 2.0
+      },
+      "overrides": {
+        "model.moe_deepep_num_sms": "24"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "DEEPEP_USE_ELASTIC_COMPAT": "1",
+        "CUDA_DEVICE_MAX_CONNECTIONS": "32",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_telemetry_off_sm24_cdmconn32_b",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_telemetry_off_sm24_cdmconn32_measure160_b/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_telemetry_off_sm24_ncclwarn_health16": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "bounded_health_gate_for_production_nccl_warn_logging",
+      "depends_on": "one_node_deepep_telemetry_off_sm24_cdmconn32_health16",
+      "requires_dependency_stable_plateau": false,
+      "semantic_class": "throughput_first",
+      "declared_variations": [
+        "model.moe_deepep_num_sms"
+      ],
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": false,
+      "requires_stable_plateau": false,
+      "timeout_seconds": 900,
+      "expected_runtime_minutes": "less_than_8",
+      "master_port": 50429,
+      "train_iters": 16,
+      "warmup_iters": 0,
+      "log_interval": 1,
+      "overrides": {
+        "model.moe_deepep_num_sms": "24"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "DEEPEP_USE_ELASTIC_COMPAT": "1",
+        "NCCL_DEBUG": "WARN",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_telemetry_off_sm24_ncclwarn_health",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_telemetry_off_sm24_ncclwarn_health16/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_telemetry_off_sm24_ncclwarn_measure160_a": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "first_matched_production_nccl_warn_logging_measurement",
+      "depends_on": "one_node_deepep_telemetry_off_sm24_ncclwarn_health16",
+      "requires_dependency_stable_plateau": false,
+      "semantic_class": "throughput_first",
+      "declared_variations": [
+        "model.moe_deepep_num_sms"
+      ],
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "timeout_seconds": 1200,
+      "expected_runtime_minutes": "10_to_14",
+      "master_port": 50430,
+      "train_iters": 160,
+      "warmup_iters": 96,
+      "log_interval": 4,
+      "overrides": {
+        "model.moe_deepep_num_sms": "24"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "DEEPEP_USE_ELASTIC_COMPAT": "1",
+        "NCCL_DEBUG": "WARN",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_telemetry_off_sm24_ncclwarn_a",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_telemetry_off_sm24_ncclwarn_measure160_a/nccl_%h_%p.log"
+      }
+    },
+    "one_node_deepep_telemetry_off_sm24_ncclwarn_measure160_b": {
+      "extends_phase": "one_node_deepep_train",
+      "role": "second_confirmation_for_production_nccl_warn_logging_bundle",
+      "depends_on": "one_node_deepep_telemetry_off_sm24_ncclwarn_measure160_a",
+      "requires_dependency_stable_plateau": true,
+      "semantic_class": "throughput_first",
+      "declared_variations": [
+        "model.moe_deepep_num_sms"
+      ],
+      "token_drop_policy": "reference_zero",
+      "token_drop_reference_phase": "one_node_deepep_control160",
+      "throughput_evidence": true,
+      "requires_stable_plateau": true,
+      "requires_runtime_nccl_version": "2.30.7",
+      "required_runtime_nccl_records": 1,
+      "timeout_seconds": 1200,
+      "expected_runtime_minutes": "10_to_14",
+      "master_port": 50431,
+      "train_iters": 160,
+      "warmup_iters": 96,
+      "log_interval": 4,
+      "run_condition": {
+        "baseline_phase": "one_node_deepep_control160",
+        "candidate_phase": "one_node_deepep_telemetry_off_sm24_ncclwarn_measure160_a",
+        "operator": "candidate_at_least",
+        "threshold_pct": 2.0
+      },
+      "overrides": {
+        "model.moe_deepep_num_sms": "24"
+      },
+      "env": {
+        "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+        "DEEPEP_USE_ELASTIC_COMPAT": "1",
+        "NCCL_DEBUG": "WARN",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_2438755_one_node_telemetry_off_sm24_ncclwarn_b",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_telemetry_off_sm24_ncclwarn_measure160_b/nccl_%h_%p.log"
+      }
+    }
+  },
+  "confirmation_groups": {
+    "one_node_sm16_over_sm20": {
+      "baseline_phase": "one_node_deepep_control160",
+      "candidate_phases": ["one_node_deepep_sm16_measure160_a", "one_node_deepep_sm16_measure160_b"],
+      "minimum_improvement_pct": 2.0,
+      "maximum_repeat_spread_pct": 3.0,
+      "scope": "one_node_diagnostic_only"
+    },
+    "one_node_telemetry_off": {
+      "baseline_phase": "one_node_deepep_control160",
+      "candidate_phases": [
+        "one_node_deepep_telemetry_off_measure160_a",
+        "one_node_deepep_telemetry_off_measure160_b"
+      ],
+      "minimum_improvement_pct": 2.0,
+      "maximum_repeat_spread_pct": 3.0
+    },
+    "one_node_telemetry_off_sm24": {
+      "baseline_phase": "one_node_deepep_telemetry_off_measure160_a",
+      "candidate_phases": [
+        "one_node_deepep_telemetry_off_sm24_measure160_a",
+        "one_node_deepep_telemetry_off_sm24_measure160_b"
+      ],
+      "minimum_improvement_pct": 2.0,
+      "maximum_repeat_spread_pct": 3.0
+    },
+    "one_node_telemetry_off_sm24_log8": {
+      "baseline_phase": "one_node_deepep_control160",
+      "candidate_phases": [
+        "one_node_deepep_telemetry_off_sm24_log8_measure160_a",
+        "one_node_deepep_telemetry_off_sm24_log8_measure160_b"
+      ],
+      "minimum_improvement_pct": 2.0,
+      "maximum_repeat_spread_pct": 3.0,
+      "scope": "one_node_diagnostic_only"
+    },
+    "one_node_telemetry_off_sm32": {
+      "baseline_phase": "one_node_deepep_control160",
+      "candidate_phases": [
+        "one_node_deepep_telemetry_off_sm32_measure160_a",
+        "one_node_deepep_telemetry_off_sm32_measure160_b"
+      ],
+      "minimum_improvement_pct": 2.0,
+      "maximum_repeat_spread_pct": 3.0,
+      "scope": "one_node_diagnostic_only"
+    },
+    "one_node_native_deepep_sm24": {
+      "baseline_phase": "one_node_deepep_control160",
+      "candidate_phases": [
+        "one_node_deepep_native_sm24_measure160_a",
+        "one_node_deepep_native_sm24_measure160_b"
+      ],
+      "minimum_improvement_pct": 2.0,
+      "maximum_repeat_spread_pct": 3.0,
+      "scope": "one_node_diagnostic_only"
+    },
+    "one_node_telemetry_off_sm24_cdmconn1": {
+      "baseline_phase": "one_node_deepep_control160",
+      "candidate_phases": [
+        "one_node_deepep_telemetry_off_sm24_cdmconn1_measure160_a",
+        "one_node_deepep_telemetry_off_sm24_cdmconn1_measure160_b"
+      ],
+      "minimum_improvement_pct": 2.0,
+      "maximum_repeat_spread_pct": 3.0,
+      "scope": "one_node_diagnostic_only"
+    },
+    "one_node_telemetry_off_sm24_cdmconn32": {
+      "baseline_phase": "one_node_deepep_control160",
+      "candidate_phases": [
+        "one_node_deepep_telemetry_off_sm24_cdmconn32_measure160_a",
+        "one_node_deepep_telemetry_off_sm24_cdmconn32_measure160_b"
+      ],
+      "minimum_improvement_pct": 2.0,
+      "maximum_repeat_spread_pct": 3.0,
+      "scope": "one_node_diagnostic_only"
+    },
+    "one_node_telemetry_off_sm24_ncclwarn": {
+      "baseline_phase": "one_node_deepep_control160",
+      "candidate_phases": [
+        "one_node_deepep_telemetry_off_sm24_ncclwarn_measure160_a",
+        "one_node_deepep_telemetry_off_sm24_ncclwarn_measure160_b"
+      ],
+      "minimum_improvement_pct": 2.0,
+      "maximum_repeat_spread_pct": 3.0,
+      "scope": "one_node_diagnostic_only"
+    }
+  }
+}

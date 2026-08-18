@@ -48,9 +48,10 @@
     "minimum_memory_headroom_gib": 8.0
   },
   "batch_candidates": {
+    "launcher_default_global_batch_size": 64,
     "frozen_comparison_gbs64": {"global_batch_size": 64, "steps_to_70b": 267029},
     "throughput_candidate_gbs256": {"global_batch_size": 256, "steps_to_70b": 66758},
-    "selection": "Use GBS64 for the frozen comparison unless the separately quality-gated GBS256 and LR calibration are explicitly promoted."
+    "selection": "Use GBS64 for the frozen comparison unless the separately quality-gated GBS256 and LR calibration are explicitly promoted. The launcher defaults to GBS64; GBS256 requires an explicit QWEN_GBS override."
   },
   "learning_rate": {
     "candidates": [0.0000578, 0.00015, 0.0002, 0.0003],
@@ -88,6 +89,24 @@
       "required_speedup_for_576_gpu_hours_with_5pct_derate": 2.594222841,
       "evidence": "current_candidate_fails_portfolio_budget_even_at_ideal_linear_scale"
     }
+  },
+  "current_preproduction_system_receipt": {
+    "state": "one_node_systems_only_not_a_four_node_promotion",
+    "source_receipt": "outputs/pipeline_runs/otus_qwen3_l33_2438755_one_node_deepep_diagnostic_v1/one_node_deepep_telemetry_off_sm24_measure160_a/metrics.json",
+    "aggregate_tokens_per_second_on_4_h100": 76578.639869,
+    "logical_6n_mfu_pct_on_4_h100": 13.240688,
+    "ideal_linear_tokens_per_second_on_16_h100": 306314.559476,
+    "ideal_linear_shortfall_vs_570k_gate_pct": 86.083221,
+    "logical_6n_mfu_20pct_reference_tokens_per_second_on_16_h100": 462686.769278,
+    "logical_6n_mfu_required_for_570k_gate_pct_on_16_h100": 24.638699,
+    "interpretation": "Even a hypothetical 20% logical-MFU result on 16 H100s cannot clear the 570k tokens/s production gate. Treat the one-node result and all linear calculations as systems planning only; a four-node scale receipt remains mandatory."
+  },
+  "transport_policy": {
+    "state": "allocation_specific_not_promoted_to_four_node_production",
+    "two_node_holder_receipt_profile": "configs/stage2/qwen3_l33/otus_2438755_8gpu_preproduction_v1.json",
+    "two_node_result": "NCCL_NET_GDR_LEVEL=LOC with NCCL_CROSS_NIC unset was selected on gpu1013/gpu1018; PXB failed. The INFO trace showed the default already elected crossNic 0 and mapped DP2 pairs over four 200-Gb/s IB HCAs, while 25-Gb/s RoCE mlx5_1 was unused; explicit NCCL_CROSS_NIC=0 was therefore non-promoted. The valid PIX comparison was also non-promoted because BF16/FP32 all-gather medians regressed 2.67%/3.53% versus LOC.",
+    "four_node_requirement": "Do not transfer the holder-specific NCCL transport result to gpu1001/gpu1004/gpu1006/gpu1202. The four-node scale gate must record and validate its own effective transport environment before any long-run promotion.",
+    "launcher_behavior": "Clear inherited user NCCL transport overrides so the scale gate starts from the allocation's NCCL default policy rather than a rejected holder-specific setting."
   },
   "runtime": {
     "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-h100-hybridep-cu126",

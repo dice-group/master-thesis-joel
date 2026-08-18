@@ -212,10 +212,17 @@ def _run_language_preprocess(
     if all(Path(prefix + ".bin").exists() and Path(prefix + ".idx").exists() for prefix in final_prefixes):
         return language, final_prefixes
 
+    # Invoke the orchestration-owned shim rather than Megatron's entrypoint
+    # directly.  Some cluster environments expose nvidia_resiliency_ext as a
+    # namespace package without its version marker; the shim supplies that
+    # compatibility marker before Megatron-Core imports it.  This keeps the
+    # workaround outside the vendored Megatron-LM tree.
+    preprocess_runner = Path(__file__).with_name("run_megatron_preprocess.py")
     if launcher == "uv":
-        cmd = ["uv", "run", "--no-sync", "python", str(preprocess)]
+        cmd = ["uv", "run", "--no-sync", "python", str(preprocess_runner)]
     else:
-        cmd = [python_executable, str(preprocess)]
+        cmd = [python_executable, str(preprocess_runner)]
+    cmd.extend(["--script", str(preprocess)])
     cmd.extend(
         [
             "--input",
@@ -275,6 +282,13 @@ def main() -> int:
     bridge_root = Path(args.bridge_root).resolve()
     shard_root = Path(args.shard_dir).resolve()
     output_dir = Path(args.output_dir).resolve()
+    # Each worker invokes Megatron from ``bridge_root``.  Preserve Hugging Face
+    # repository identifiers, but canonicalize a local tokenizer directory
+    # before that cwd change so ``AutoTokenizer.from_pretrained`` sees a local
+    # path instead of interpreting it as a malformed Hub identifier.
+    tokenizer_candidate = Path(args.tokenizer_model).expanduser()
+    if tokenizer_candidate.exists():
+        args.tokenizer_model = str(tokenizer_candidate.resolve())
     preprocess = bridge_root / "3rdparty" / "Megatron-LM" / "tools" / "preprocess_data.py"
     if not preprocess.exists():
         raise SystemExit(f"Missing Megatron preprocess script: {preprocess}")
@@ -361,6 +375,7 @@ def main() -> int:
         "tokenizer_type": args.tokenizer_type,
         "tokenizer_model": args.tokenizer_model,
         "trust_remote_code": bool(args.trust_remote_code),
+        "append_eod": bool(args.append_eod),
         "blend_weight_policy": args.blend_weight_policy,
         "languages": languages,
         "prefixes": prefixes,

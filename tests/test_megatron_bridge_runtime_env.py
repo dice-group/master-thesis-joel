@@ -177,6 +177,26 @@ class MegatronBridgeRuntimeEnvTest(unittest.TestCase):
             'export PATH="/usr/local/bin:/usr/bin:/bin"', inherited_script
         )
 
+    def test_slurm_nil_export_preserves_profile_slurm_client(self) -> None:
+        from multilingual_megatron.pipeline.executor import SlurmExecutor
+
+        executor = SlurmExecutor(
+            conda_base="none",
+            conda_env="none",
+            modules=[],
+            extra_sbatch_flags=["--export=NIL"],
+        )
+        script = executor._build_job_script(
+            ["/bin/true"],
+            {"PROOF_SLURM_BIN_DIR": "/opt/software/slurm/25.11.5-1/bin"},
+            "slurm-path-test",
+            "slurm-path-test.log",
+        )
+        self.assertIn(
+            'export PATH="/opt/software/slurm/25.11.5-1/bin:/usr/local/bin:/usr/bin:/bin"',
+            script,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

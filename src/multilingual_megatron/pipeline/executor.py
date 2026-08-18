@@ -335,6 +335,7 @@ class SlurmExecutor:
         script_root.mkdir(parents=True, exist_ok=True)
         script_path = script_root / log_path.with_suffix(".sbatch.sh").name
         script_path.write_text(script, encoding="utf-8")
+        script_path.chmod(0o600)
 
         LOGGER.info("[SBATCH] Submitting %s", script_path)
         try:
@@ -497,10 +498,15 @@ class SlurmExecutor:
         script_lines: list[str] = ["#!/bin/bash", *sbatch_lines, "", "set -euo pipefail", ""]
         if "--export=NIL" in extra_sbatch_flags:
             # A clean Slurm export intentionally removes the submit shell's
-            # PATH.  Establish only the system bootstrap tools here; Lmod and
-            # conda prepend their own exact toolchain paths below.
+            # PATH. Keep the site Slurm client supplied by the profile so
+            # Bridge's CUDA preflight and multi-node training can invoke srun;
+            # Lmod and conda prepend their own exact toolchain paths below.
+            bootstrap_paths = ["/usr/local/bin", "/usr/bin", "/bin"]
+            slurm_bin_dir = str(env.get("PROOF_SLURM_BIN_DIR", "")).strip()
+            if slurm_bin_dir:
+                bootstrap_paths.insert(0, slurm_bin_dir)
             script_lines.extend(
-                ['export PATH="/usr/local/bin:/usr/bin:/bin"', ""]
+                [f'export PATH="{":".join(bootstrap_paths)}"', ""]
             )
 
         if module_lines:

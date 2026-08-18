@@ -14,15 +14,38 @@ if str(SRC_ROOT) not in sys.path:
 
 
 from multilingual_megatron.pipeline.stages.training.checkpoint_state import (  # noqa: E402
+    checkpoint_path_for_step,
     inspect_full_state_checkpoint,
 )
+from multilingual_megatron.pipeline.backends.megatron_bridge.run_megatron_bridge_training import (  # noqa: E402
+    _normalize_checkpoint_save_override,
+)
 from multilingual_megatron.pipeline.stages.training.segment_runner import (  # noqa: E402
+    _replace_cli_option,
     _replace_extra_override,
     _run_segment,
 )
 
 
 class CheckpointStateTest(unittest.TestCase):
+    def test_checkpoint_path_accepts_the_zero_padded_runtime_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            expected = root / "iter_0002048"
+            expected.mkdir()
+            self.assertEqual(checkpoint_path_for_step(root, 2048), expected)
+
+    def test_checkpoint_save_override_is_made_absolute_before_bridge_cwd_changes(self) -> None:
+        class Args:
+            extra_override = ["checkpoint.save=relative/checkpoints"]
+
+        args = Args()
+        _normalize_checkpoint_save_override(args, Path("outputs/test"))
+        self.assertEqual(
+            args.extra_override,
+            [f"checkpoint.save={Path('relative/checkpoints').resolve()}"],
+        )
+
     def _checkpoint(
         self,
         root: Path,
@@ -99,6 +122,38 @@ class CheckpointStateTest(unittest.TestCase):
         self.assertTrue(result.has_optimizer_state)
 
     @patch(
+        "multilingual_megatron.pipeline.stages.training.checkpoint_state._load_distributed_common_state",
+        return_value={
+            "optimizer": {0: {"param_state_sharding_type": "dp_reshardable"}},
+            "opt_param_scheduler": {"num_steps": 384, "lr_decay_style": "WSD"},
+        },
+    )
+    @patch(
+        "multilingual_megatron.pipeline.stages.training.checkpoint_state._distributed_metadata_keys",
+        return_value={
+            "embedding.word_embeddings.weight",
+            "chained_0.optimizer.distributed.dp_group_idx_0.bucket_idx_0.exp_avg",
+            "rng_state/shard_0.0_1.1",
+            "common_state/shard_0_1",
+        },
+    )
+    def test_monolithic_torch_dist_common_state_passes(
+        self, _metadata, _common_state
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            checkpoint_root = self._checkpoint(Path(tmp))
+            (checkpoint_root / "iter_0000012" / "common.pt").unlink()
+            result = inspect_full_state_checkpoint(
+                checkpoint_root=checkpoint_root,
+                expected_step=12,
+                expected_consumed_samples=384,
+            )
+        self.assertTrue(result.valid_full_state)
+        self.assertTrue(result.has_optimizer_state)
+        self.assertTrue(result.has_scheduler_state)
+        self.assertEqual(result.scheduler_num_steps, 384)
+
+    @patch(
         "multilingual_megatron.pipeline.stages.training.checkpoint_state._distributed_metadata_keys",
         return_value={
             "embedding.word_embeddings.weight",
@@ -162,6 +217,32 @@ class CheckpointStateTest(unittest.TestCase):
         self.assertTrue(any(error.startswith("latest_step_mismatch") for error in result.errors))
         self.assertTrue(any(error.startswith("consumed_train_samples_mismatch") for error in result.errors))
 
+    @patch(
+        "multilingual_megatron.pipeline.stages.training.checkpoint_state._distributed_metadata_keys",
+        return_value={
+            "embedding.word_embeddings.weight",
+            "optimizer.state.exp_avg.embedding.word_embeddings.weight",
+            "rng_state/shard_0.0_1.1",
+        },
+    )
+    def test_explicit_selected_checkpoint_can_precede_root_latest(self, _metadata) -> None:
+        """A continuation branch point remains auditable after its parent advances."""
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkpoint_root = self._checkpoint(root, step=12, samples=384)
+            self._checkpoint(root, step=13, samples=416)
+            result = inspect_full_state_checkpoint(
+                checkpoint_root=checkpoint_root,
+                checkpoint_step=12,
+                expected_step=12,
+                expected_consumed_samples=384,
+            )
+        self.assertTrue(result.valid_full_state)
+        self.assertEqual(result.latest_step, 13)
+        self.assertEqual(result.selected_step, 12)
+        self.assertEqual(result.train_state_step, 12)
+
     def test_resume_override_replaces_stale_parent_checkpoint(self) -> None:
         cmd = [
             "python",
@@ -175,6 +256,19 @@ class CheckpointStateTest(unittest.TestCase):
         self.assertNotIn("checkpoint.load=/old", updated)
         self.assertIn("checkpoint.load=/new", updated)
         self.assertIn("checkpoint.load_rng=true", updated)
+
+    def test_resume_cli_option_replaces_stale_parent_value(self) -> None:
+        cmd = [
+            "python",
+            "train.py",
+            "--resume-checkpoint-root",
+            "/old",
+            "--resume-checkpoint-step",
+            "12",
+        ]
+        updated = _replace_cli_option(cmd, "--resume-checkpoint-root", "/new")
+        self.assertEqual(updated.count("--resume-checkpoint-root"), 1)
+        self.assertEqual(updated[updated.index("--resume-checkpoint-root") + 1], "/new")
 
     @patch(
         "multilingual_megatron.pipeline.stages.training.checkpoint_state._distributed_metadata_keys",

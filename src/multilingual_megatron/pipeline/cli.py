@@ -4,6 +4,7 @@ import datetime as dt
 import json
 import logging
 import os
+import re
 import sys
 import time
 from dataclasses import replace
@@ -235,6 +236,12 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--stop-after", choices=STAGES, default="summary")
     parser.add_argument("--run-id", action="append", default=[], help="Run only selected training run ids")
     parser.add_argument("--submit-chain", action="store_true", help="Submit stage-wise Slurm jobs with dependencies.")
+    parser.add_argument(
+        "--afterok-job",
+        action="append",
+        default=[],
+        help="External Slurm job ID(s) that must complete successfully before the submitted chain starts.",
+    )
     parser.add_argument("--attempt-id", default="", help="Optional human-readable log attempt id. Defaults to timestamp plus process id.")
     parser.add_argument(
         "--group-by-tokenizer",
@@ -544,6 +551,15 @@ def _submit_chain(args: argparse.Namespace) -> int:
     }
 
     dependency_ids: list[str] = []
+    for raw in getattr(args, "afterok_job", []):
+        for job_id in str(raw).split(","):
+            job_id = job_id.strip()
+            if not job_id:
+                continue
+            if not re.fullmatch(r"[0-9]+(?:_[0-9]+)?", job_id):
+                raise SystemExit(f"invalid --afterok-job Slurm ID: {job_id!r}")
+            if job_id not in dependency_ids:
+                dependency_ids.append(job_id)
     submitted: list[str] = []
     last_stage_job_ids_by_run: dict[str, str] = {}
     stage_job_ids_by_stage: dict[str, list[str]] = {}

@@ -1,0 +1,93 @@
+{
+  "extends_profile": "otus_2381739_8gpu_preproduction_v1.json",
+  "campaign_id": "otus_qwen3_l33_merlin_phase2_8gpu_preproduction_v1",
+  "campaign_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_merlin_phase2_8gpu_preproduction_v1",
+  "campaign_state": "preflight_v1_rejected_for_synthetic_noncontiguous_router_gradient_v2_pending",
+  "holder": {
+    "job_id": 2437504,
+    "allocation_gpu_hours": 48.0,
+    "controller_gpu_work_cap": 40.0,
+    "mode": "isolated_two_node_merlin_phase2_salloc_holder_only",
+    "reservation": "merlin_phase2",
+    "live_inventory_requirement": "The controller must derive MASTER_ADDR and verify the exact RUNNING merlin_phase2 holder before every phase; it rejects active experiment steps."
+  },
+  "slurm": {
+    "job_id": 2437504,
+    "reservation": "merlin_phase2"
+  },
+  "launch_control": {
+    "authorization": "user_authorized_reservation_preproduction_test_2026_08_14; bind the granted two-node salloc job ID before GPU execution",
+    "auto_submit": false,
+    "auto_chain_phases": false,
+    "first_phase": "deepep_ep8_qwen_subgroup_preflight_v2",
+    "later_phase_gate": "Run one phase at a time. Preserve all receipts. Profile or try MBS4 only after the EP8 candidate has two valid unprofiled confirmations against the matched EP4/DP2 control."
+  },
+  "phases": {
+    "deepep_ep8_qwen_subgroup_preflight": {
+      "env": {
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_merlin_phase2_ep8_preflight",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_merlin_phase2_8gpu_preproduction_v1/deepep_ep8_qwen_subgroup_preflight/nccl_%h_%p.log"
+      }
+    },
+    "deepep_ep8_qwen_subgroup_preflight_v2": {
+      "kind": "deepep_subgroup_preflight",
+      "role": "all_rank_distinct_ep8_subgroup_and_hardware_identity_gate_with_materialized_router_gradient",
+      "throughput_evidence": false,
+      "requires_clean_holder": true,
+      "srun_overlap": false,
+      "timeout_seconds": 120,
+      "expected_runtime_minutes": "less_than_2",
+      "master_port": 50311,
+      "ntasks": 8,
+      "ntasks_per_node": 4,
+      "cpus_per_task": 32,
+      "expected_tokens_per_expert_sum": 1024,
+      "script": "scripts/qwen3_deepep_ep8_subgroup_preflight.py",
+      "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-h100-hybridep-cu126",
+      "modules": ["toolchain/foss/2024a", "system/CUDA/12.9.1"],
+      "pythonpath_prepend": [
+        "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_stage2_baseline_allocation_2349063_v1/runtime_layers/deepep_v2_723716f_nccl230/source/build/lib.linux-x86_64-cpython-312",
+        "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_stage2_baseline_allocation_2349063_v1/runtime_layers/deepep_v2_723716f_nccl230/nccl_site",
+        "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/external/Megatron-Bridge/3rdparty/Megatron-LM"
+      ],
+      "ld_library_path_prepend": [
+        "/opt/software/pc2/EB-SW/software/CUDA/12.9.1/lib64",
+        "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_stage2_baseline_allocation_2349063_v1/runtime_layers/deepep_v2_723716f_nccl230/nccl_site/nvidia/nccl/lib"
+      ],
+      "env": {
+        "CUDA_HOME": "/opt/software/pc2/EB-SW/software/CUDA/12.9.1",
+        "LD_PRELOAD": "/opt/software/pc2/EB-SW/software/CUDA/12.9.1/lib64/libcudart.so.12:/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_stage2_baseline_allocation_2349063_v1/runtime_layers/deepep_v2_723716f_nccl230/nccl_site/nvidia/nccl/lib/libnccl.so.2",
+        "DEEPEP_USE_ELASTIC_COMPAT": "1",
+        "DEEPEP_ELASTIC_SL": "0",
+        "EP_REUSE_NCCL_COMM": "0",
+        "NUM_OF_HYBRID_EP_RANKS_PER_NVLINK_DOMAIN": "4",
+        "EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_merlin_phase2_ep8_preflight_v2",
+        "NCCL_DEBUG": "INFO",
+        "NCCL_DEBUG_SUBSYS": "INIT,NET,GRAPH,TUNING",
+        "NCCL_DEBUG_FILE": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_l33_merlin_phase2_8gpu_preproduction_v1/deepep_ep8_qwen_subgroup_preflight_v2/nccl_%h_%p.log"
+      }
+    },
+    "ep4_dp2_startup16": {
+      "depends_on": "deepep_ep8_qwen_subgroup_preflight_v2",
+      "env": {"EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_merlin_phase2_ep4_startup"}
+    },
+    "ep4_dp2_control512": {
+      "env": {"EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_merlin_phase2_ep4_control"}
+    },
+    "ep8_dp1_startup16": {
+      "env": {"EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_merlin_phase2_ep8_startup"}
+    },
+    "ep8_dp1_candidate512_a": {
+      "env": {"EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_merlin_phase2_ep8_candidate_a"}
+    },
+    "ep8_dp1_candidate512_b": {
+      "env": {"EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_merlin_phase2_ep8_candidate_b"}
+    },
+    "ep8_dp1_profile8_if_confirmed": {
+      "env": {"EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_merlin_phase2_ep8_profile"}
+    },
+    "ep8_dp1_mbs4_capacity8_if_confirmed": {
+      "env": {"EP_JIT_CACHE_DIR": "/tmp/deepep_qwen3_merlin_phase2_ep8_mbs4"}
+    }
+  }
+}

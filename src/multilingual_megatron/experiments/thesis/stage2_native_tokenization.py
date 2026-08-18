@@ -236,7 +236,14 @@ def prepare(config_path: Path) -> dict[str, Any]:
             _write_new(script, content)
             scripts[tokenizer_id][kind] = str(script)
     seal_script = control / "seal.sbatch"
-    seal_command = [python, "-m", __name__, "seal", "--config", str(config_path.resolve())]
+    seal_command = [
+        python,
+        "-m",
+        "multilingual_megatron.experiments.thesis.stage2_native_tokenization",
+        "seal",
+        "--config",
+        str(config_path.resolve()),
+    ]
     _write_new(
         seal_script,
         "\n".join(

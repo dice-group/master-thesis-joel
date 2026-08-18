@@ -450,6 +450,25 @@ class TokenizerTrainingPipelineTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "native_bpe configuration mismatch"):
             resolve_tokenizer_training_config(broken, tokenize_cfg={})
 
+    def test_stage2_native_tokenization_seal_script_uses_module_path(self) -> None:
+        from multilingual_megatron.experiments.thesis import stage2_native_tokenization
+
+        profile_path = REPO_ROOT / "configs/pipeline/profiles/stage2_native_k200_tokenization.json"
+        resolved = stage2_native_tokenization._validated(profile_path)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            resolved["paths"] = {**resolved["paths"], "output_root": root / "output"}
+            with patch.object(stage2_native_tokenization, "_validated", return_value=resolved):
+                contract = stage2_native_tokenization.prepare(profile_path)
+            seal_script = Path(contract["seal_script"]).read_text(encoding="utf-8")
+
+        self.assertIn(
+            "-m multilingual_megatron.experiments.thesis.stage2_native_tokenization seal",
+            seal_script,
+        )
+        self.assertNotIn("-m __main__", seal_script)
+
     def test_native_bpe_command_uses_only_frozen_corpus_and_authority(self) -> None:
         from multilingual_megatron.pipeline.stages.tokenizer_training.config import (
             resolve_tokenizer_training_config,
