@@ -75,6 +75,7 @@ class WorkflowPolicy:
     fixed_lr_schedule_probe_cells: tuple[tuple[str, int, int], ...]
     required_training_env_keys: frozenset[str]
     spec_validator: SpecValidator
+    prescribed_lr_schedule_probe_cells: tuple[tuple[str, int, int], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

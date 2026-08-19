@@ -19,7 +19,6 @@ from .common import (
     JOINTMOE_PAPER_LR_EXPERT_COEFFICIENT,
     JOINTMOE_PAPER_LR_INTERCEPT,
     LANGUAGE_COUNTS,
-    PRESCRIBED_LR_SCHEDULE_PROBE_CELLS,
     PRESCRIBED_LR_SCHEDULE_PROBE_TOKENS,
     PRESCRIBED_LR_SCHEDULE_WARMUP_STEPS,
     PRESCRIBED_LR_SCHEDULE_WARMUP_TOKENS,
@@ -365,7 +364,10 @@ def _prescribed_lr_verification_jobs(
     runtime: Mapping[str, Any],
 ) -> str:
     probe_jobs: list[str] = []
-    for ladder, experts, k in PRESCRIBED_LR_SCHEDULE_PROBE_CELLS:
+    probe_cells = active_policy().prescribed_lr_schedule_probe_cells
+    if not probe_cells:
+        raise WorkflowError("prescribed-LR workflow has no schedule-probe cells")
+    for ladder, experts, k in probe_cells:
         probe_id = f"prescribed_lr_schedule_probe_{ladder.lower()}_e{experts}_k{k:03d}"
         micro_batch_size, data_parallel_size, gradient_accumulation_steps = _batch_layout(
             runtime,

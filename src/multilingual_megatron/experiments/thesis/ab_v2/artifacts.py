@@ -305,6 +305,8 @@ def _run_storage_preflight(
     required = int(estimate["required_available_bytes_at_preflight"])
     minimum_data_reserve = int(runtime["storage"]["non_checkpoint_peak_reserve_bytes"])
     errors: list[str] = []
+    warnings: list[str] = []
+    soft_limit = runtime["storage"].get("enforcement") == "informational_soft_limit"
     fresh_data_paths = (
         paths.bootstrap,
         paths.sentence_root,
@@ -399,11 +401,16 @@ def _run_storage_preflight(
     if minimum_data_reserve < 3 * 1024**4:
         errors.append("retained data reserve is below 3 TiB")
     if available < required:
-        errors.append(f"available bytes {available} are below required {required}")
+        message = f"available bytes {available} are below required {required}"
+        (warnings if soft_limit else errors).append(message)
     report = {
         "schema_version": 1,
         "status": "failed" if errors else "ok",
         "errors": errors,
+        "warnings": warnings,
+        "storage_enforcement": (
+            "informational_soft_limit" if soft_limit else "hard_available_bytes_gate"
+        ),
         "filesystem_path": str(paths.root.resolve()),
         "filesystem_total_bytes": total,
         "filesystem_available_bytes": available,

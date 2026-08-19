@@ -16,7 +16,6 @@ from .common import (
     FIXED_PEAK_LEARNING_RATE,
     LANGUAGE_COUNTS,
     MANIFEST_NAME,
-    PRESCRIBED_LR_SCHEDULE_PROBE_CELLS,
     PRIMARY_TRAINING_SEED,
     Paths,
     REPLICATION_TRAINING_SEEDS,
@@ -52,13 +51,8 @@ from .estimates import (
     _validate_training_throughput_schedule,
     _verify_training_throughput_evidence,
 )
-from .jobs import (
-    _fixed_lr_verification_jobs,
-    _lr_diagnostic_jobs,
-    _prescribed_lr_verification_jobs,
-    _production_jobs,
-    _sentinel_jobs,
-)
+from . import jobs as job_builders
+from . import lr_confirmation
 from .job_data import _data_jobs
 from .job_validation import _validate_dag, _validate_lr_contract
 from .variant import active_policy, active_variant
@@ -205,17 +199,11 @@ def build_manifest(
     if tuple(runtime["training"]["language_counts"]) != LANGUAGE_COUNTS:
         raise WorkflowError("runtime language axis differs from the frozen study")
     diagnostics = runtime["training"].get("learning_rate_diagnostics")
-    if legacy_fixed_lr and diagnostics is not None:
-        raise WorkflowError("historical fixed-LR runtime must not add LR diagnostics")
-    if not legacy_fixed_lr and diagnostics != {
-        "horizon_tokens": 2_000_000_000,
-        "corner_experts": [1, 32],
-        "corner_language_counts": [1, 200],
-        "neighbor_ladders": ["B"],
-        "neighbor_multipliers": [0.5, 2.0],
-        "systematic_block_count": 3,
-    }:
-        raise WorkflowError("runtime LR-diagnostic contract drifted")
+    is_lr_confirmation = lr_confirmation._validate_lr_diagnostic_mode(
+        diagnostics,
+        legacy_fixed_lr=legacy_fixed_lr,
+        variant_identifier=variant.identifier,
+    )
     if runtime["training"].get("micro_batch_size") != policy.expected_micro_batch_size:
         raise WorkflowError(
             "runtime MBS map must be A/E*=64, B/E1,E4,E16=64, and B/E32=32"
@@ -327,7 +315,7 @@ def build_manifest(
     )
     jobs: list[dict[str, Any]] = []
     data_gate = _data_jobs(jobs, paths, runtime)
-    sentinel_gate = _sentinel_jobs(
+    sentinel_gate = job_builders._sentinel_jobs(
         jobs,
         data_gate=data_gate,
         runtime=runtime,
@@ -335,34 +323,44 @@ def build_manifest(
         lr_prescription=lr_prescription,
     )
     if legacy_fixed_lr:
-        production_gate = _fixed_lr_verification_jobs(
+        production_gate = job_builders._fixed_lr_verification_jobs(
             jobs,
             sentinel_gate=sentinel_gate,
             paths=paths,
             runtime=runtime,
         )
     else:
-        lr_verification_gate = _prescribed_lr_verification_jobs(
+        lr_verification_gate = job_builders._prescribed_lr_verification_jobs(
             jobs,
             sentinel_gate=sentinel_gate,
             paths=paths,
             lr_prescription=lr_prescription,
             runtime=runtime,
         )
-        production_gate = _lr_diagnostic_jobs(
+        if is_lr_confirmation:
+            production_gate = lr_confirmation._lr_confirmation_jobs(
+                jobs,
+                verification_gate=lr_verification_gate,
+                paths=paths,
+                lr_prescription=lr_prescription,
+                runtime=runtime,
+            )
+        else:
+            production_gate = job_builders._lr_diagnostic_jobs(
+                jobs,
+                verification_gate=lr_verification_gate,
+                paths=paths,
+                lr_prescription=lr_prescription,
+                runtime=runtime,
+            )
+    if not is_lr_confirmation:
+        job_builders._production_jobs(
             jobs,
-            verification_gate=lr_verification_gate,
-            paths=paths,
+            diagnostic_gate=production_gate,
             lr_prescription=lr_prescription,
             runtime=runtime,
+            paths=paths,
         )
-    _production_jobs(
-        jobs,
-        diagnostic_gate=production_gate,
-        lr_prescription=lr_prescription,
-        runtime=runtime,
-        paths=paths,
-    )
     _validate_lr_contract(jobs, prescription=lr_prescription)
     _validate_dag(jobs)
     undefined_resources = sorted(
@@ -374,13 +372,15 @@ def build_manifest(
             + ", ".join(undefined_resources)
         )
     counts = Counter(str(row["stage"]) for row in jobs)
-    expected_trunks = len(policy.ladders) * len(EXPERTS) * len(LANGUAGE_COUNTS)
+    expected_trunks = (
+        0 if is_lr_confirmation else len(policy.ladders) * len(EXPERTS) * len(LANGUAGE_COUNTS)
+    )
     expected_branches = sum(
         len(runtime["training"]["checkpoint_horizons_tokens"][ladder])
         * len(EXPERTS)
         * len(LANGUAGE_COUNTS)
         for ladder in policy.ladders
-    )
+    ) if not is_lr_confirmation else 0
     production_role_counts = {
         "production_trunks": expected_trunks,
         "production_branches": expected_branches,
@@ -397,6 +397,11 @@ def build_manifest(
             "fixed_lr_schedule_probes": len(policy.fixed_lr_schedule_probe_cells),
             **production_role_counts,
         }
+    elif is_lr_confirmation:
+        role_counts, expected_role_counts = lr_confirmation._lr_confirmation_role_counts(
+            jobs,
+            prescribed_probe_count=len(policy.prescribed_lr_schedule_probe_cells),
+        )
     else:
         role_counts = {
             "prescribed_lr_schedule_probes": sum(
@@ -420,7 +425,9 @@ def build_manifest(
             **production_role_counts,
         }
         expected_role_counts = {
-            "prescribed_lr_schedule_probes": len(PRESCRIBED_LR_SCHEDULE_PROBE_CELLS),
+            "prescribed_lr_schedule_probes": len(
+                policy.prescribed_lr_schedule_probe_cells
+            ),
             "lr_diagnostic_trajectories": 32,
             "lr_diagnostic_seed_trajectories": 24,
             "lr_diagnostic_neighbor_trajectories": 8,
@@ -492,7 +499,7 @@ def build_manifest(
             "phase_submit_slots": phase_slots,
             "max_submit_slots_per_invocation": submit_limit,
             "array_elements_count_individually": True,
-            "prior_phase_completion_required": True,
+            "prior_phase_completion_required": not is_lr_confirmation,
         },
         "batch_ramp_micro_batch_and_gradient_accumulation": _batch_ramp_accounting(
             runtime
@@ -532,6 +539,10 @@ def build_manifest(
         },
         "jobs": jobs,
     }
+    if is_lr_confirmation:
+        manifest["lr_confirmation_campaign"] = (
+            lr_confirmation._lr_confirmation_campaign_descriptor()
+        )
     estimate = _gpu_estimate(jobs, runtime, paths)
     manifest["gpu_hour_estimate"] = estimate
     walltime_contract = _apply_conservative_job_time_limits(jobs, runtime, estimate)
@@ -637,6 +648,45 @@ def validate_manifest(
     if walltime_contract is not None:
         if not isinstance(walltime_contract, Mapping):
             raise WorkflowError("manifest walltime contract must be an object")
+        if walltime_contract.get("mode") == "ordinary_queue_forecast":
+            multiplier = float(walltime_contract["predicted_time_multiplier"])
+            additive = float(walltime_contract["additive_safety_hours"])
+            minimum_hours = float(walltime_contract["minimum_job_hours"])
+            maximum_hours = float(walltime_contract["maximum_job_hours"])
+            quantum = int(walltime_contract["walltime_rounding_minutes"]) * 60
+            assigned = 0
+            requested_gpu_hours = 0.0
+            for job in jobs:
+                if "predicted_wall_hours" not in job:
+                    continue
+                assigned += 1
+                predicted = float(job["predicted_wall_hours"])
+                expected_hours = max(
+                    minimum_hours,
+                    min(maximum_hours, predicted * multiplier + additive),
+                )
+                expected_seconds = math.ceil(expected_hours * 3600 / quantum) * quantum
+                requested = _parse_slurm_duration(job.get("slurm_time_limit"))
+                minimum = _parse_slurm_duration(job.get("slurm_time_min"))
+                if requested != expected_seconds or minimum != requested:
+                    raise WorkflowError(
+                        f"{job['job_id']} ordinary-queue walltime contract drifted"
+                    )
+                requested_gpu_hours += requested / 3600.0 * _resource_gpu_count(
+                    _load_object(Path(str(payload["runtime_path"]))),
+                    str(job["resource"]),
+                )
+            if assigned != int(walltime_contract.get("assigned_gpu_jobs", -1)):
+                raise WorkflowError("ordinary-queue assigned-job count mismatch")
+            if not math.isclose(
+                requested_gpu_hours,
+                float(walltime_contract["maximum_initial_requested_gpu_hours"]),
+                rel_tol=0.0,
+                abs_tol=1e-9,
+            ):
+                raise WorkflowError("ordinary-queue requested GPU-hour envelope drifted")
+            walltime_contract = None
+    if walltime_contract is not None:
         margin = float(walltime_contract["desired_walltime_safety_margin_hours"])
         training_minimum_margin = float(
             walltime_contract["training_time_min_safety_margin_hours"]

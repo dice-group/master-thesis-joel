@@ -12,7 +12,6 @@ from .common import (
     FIXED_LR_SCHEDULE_WARMUP_STEPS,
     FIXED_LR_SCHEDULE_WARMUP_TOKENS,
     FIXED_PEAK_LEARNING_RATE,
-    PRESCRIBED_LR_SCHEDULE_PROBE_CELLS,
     PRESCRIBED_LR_SCHEDULE_PROBE_TOKENS,
     PRESCRIBED_LR_SCHEDULE_WARMUP_STEPS,
     PRESCRIBED_LR_SCHEDULE_WARMUP_TOKENS,
@@ -54,7 +53,7 @@ def _run_lr_schedule_gate(
 
     runtime = _load_object(Path(str(manifest["runtime_path"])))
     expected_cells = set(
-        PRESCRIBED_LR_SCHEDULE_PROBE_CELLS
+        active_policy().prescribed_lr_schedule_probe_cells
         if prescribed
         else active_policy().fixed_lr_schedule_probe_cells
     )

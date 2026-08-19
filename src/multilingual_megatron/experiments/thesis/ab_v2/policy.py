@@ -11,6 +11,7 @@ from .common import (
     EXPECTED_MICRO_BATCH_SIZE,
     FIXED_LR_SCHEDULE_PROBE_CELLS,
     LADDERS,
+    PRESCRIBED_LR_SCHEDULE_PROBE_CELLS,
     REQUIRED_SENTINEL_PROBES,
     REQUIRED_TRAINING_ENV_KEYS,
 )
@@ -27,6 +28,7 @@ AB_POLICY = WorkflowPolicy(
     fixed_lr_schedule_probe_cells=FIXED_LR_SCHEDULE_PROBE_CELLS,
     required_training_env_keys=frozenset(REQUIRED_TRAINING_ENV_KEYS),
     spec_validator=validate_ab_v2_spec,
+    prescribed_lr_schedule_probe_cells=PRESCRIBED_LR_SCHEDULE_PROBE_CELLS,
 )
 
 AB_VARIANT = WorkflowVariant(

@@ -336,6 +336,12 @@ def _validate_training_throughput_schedule(runtime: Mapping[str, Any]) -> None:
 def _verify_training_throughput_evidence(runtime: Mapping[str, Any]) -> None:
     """Bind the frozen schedule-rate matrix to complete long-run artifacts."""
 
+    active_cells = {
+        (ladder, experts)
+        for ladder in active_policy().ladders
+        for experts in EXPERTS
+    }
+
     evidence = _performance_budget(runtime).get("training_throughput_evidence")
     if not isinstance(evidence, Mapping):
         raise WorkflowError("performance budget lacks training throughput evidence")
@@ -392,14 +398,11 @@ def _verify_training_throughput_evidence(runtime: Mapping[str, Any]) -> None:
                     raise WorkflowError("long-throughput report contains an invalid cell") from exc
                 if row.get("status") != "complete" or not math.isfinite(value) or value <= 0:
                     raise WorkflowError("long-throughput report contains a non-complete cell")
-                values[key] = value
+                if key in active_cells:
+                    values[key] = value
             return values
 
-        expected_cells = {
-            (ladder, experts)
-            for ladder in active_policy().ladders
-            for experts in EXPERTS
-        }
+        expected_cells = active_cells
         reports = {
             32: direct_rows_by_cell(gbs32_report, global_batch_size=32),
             64: direct_rows_by_cell(gbs64_report, global_batch_size=64),
@@ -443,17 +446,14 @@ def _verify_training_throughput_evidence(runtime: Mapping[str, Any]) -> None:
                 raise WorkflowError("long-throughput report contains an invalid cell") from exc
             if row.get("status") != "complete" or not math.isfinite(value) or value <= 0:
                 raise WorkflowError("long-throughput report contains a non-complete cell")
-            values[key] = value
+            if key in active_cells:
+                values[key] = value
         return values
 
     gbs32_cells = rows_by_cell(gbs32_report, global_batch_size=32)
     gbs128_cells = rows_by_cell(gbs128_report, global_batch_size=128)
     gbs64_cells = rows_by_cell(gbs128_report, global_batch_size=64)
-    expected_cells = {
-        (ladder, experts)
-        for ladder in active_policy().ladders
-        for experts in EXPERTS
-    }
+    expected_cells = active_cells
     if set(gbs32_cells) != expected_cells or set(gbs128_cells) != expected_cells:
         raise WorkflowError("long-throughput reports do not cover all production cells")
     if set(gbs64_cells) != {("B", 32)}:

@@ -24,6 +24,7 @@ from .estimates import _expected_wsd_branch_endpoint
 from .gate_evaluation import (
     _cohort_metric_from_eval,
     _metric_from_eval,
+    _secondary_metric_from_eval,
     _validate_full_evaluation_artifacts,
 )
 from .training_health import _training_health_for_segment_plan
@@ -217,6 +218,152 @@ def _analyze_lr_diagnostic_rows(
     }
 
 
+def _analyze_lr_confirmation_rows(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    tie_absolute_tolerance: float,
+    minimum_x1_cell_wins_or_ties: int,
+) -> dict[str, Any]:
+    """Apply the preregistered robust x1 decision rule to the 9x6 panel."""
+
+    if not math.isfinite(tie_absolute_tolerance) or tie_absolute_tolerance < 0:
+        raise WorkflowError("LR-confirmation tie tolerance is invalid")
+    candidates = ("x025", "x050", "x100", "x200", "x400", "fixed2e4")
+    expected = {
+        (experts, k, candidate)
+        for experts in (1, 16, 32)
+        for k in (1, 12, 200)
+        for candidate in candidates
+    }
+    by_identity: dict[tuple[int, int, str], Mapping[str, Any]] = {}
+    for row in rows:
+        if (
+            row.get("diagnostic_protocol")
+            != "stage1_jointmoe_lr_confirmation_v1"
+            or str(row.get("ladder")) != "B"
+            or int(row.get("model_seed", 0)) != PRIMARY_TRAINING_SEED
+        ):
+            raise WorkflowError("LR-confirmation row lineage drifted")
+        identity = (
+            int(row["experts"]),
+            int(row["K"]),
+            str(row["lr_candidate_id"]),
+        )
+        if identity in by_identity:
+            raise WorkflowError(f"duplicate LR-confirmation identity: {identity}")
+        by_identity[identity] = row
+    if set(by_identity) != expected:
+        raise WorkflowError("LR-confirmation identities differ from the frozen 9x6 panel")
+
+    cells: dict[str, Any] = {}
+    regrets_by_candidate: dict[str, list[float]] = {candidate: [] for candidate in candidates}
+    losses_by_candidate: dict[str, list[float]] = {candidate: [] for candidate in candidates}
+    wins_or_ties = {candidate: 0 for candidate in candidates}
+    boundary_cells: list[str] = []
+    for experts in (1, 16, 32):
+        for k in (1, 12, 200):
+            cell_name = f"B/E{experts}/K{k}"
+            losses = {
+                candidate: float(by_identity[(experts, k, candidate)][PRIMARY_METRIC])
+                for candidate in candidates
+            }
+            raw_nll = {
+                candidate: float(by_identity[(experts, k, candidate)]["raw_nll"])
+                for candidate in candidates
+            }
+            best_loss = min(losses.values())
+            best_or_tied = sorted(
+                candidate
+                for candidate, loss in losses.items()
+                if math.isclose(
+                    loss,
+                    best_loss,
+                    rel_tol=0.0,
+                    abs_tol=tie_absolute_tolerance,
+                )
+            )
+            ranks = {
+                candidate: 1
+                + sum(
+                    other_loss < loss - tie_absolute_tolerance
+                    for other_loss in losses.values()
+                )
+                for candidate, loss in losses.items()
+            }
+            regrets = {
+                candidate: loss - best_loss for candidate, loss in losses.items()
+            }
+            for candidate in candidates:
+                losses_by_candidate[candidate].append(losses[candidate])
+                regrets_by_candidate[candidate].append(regrets[candidate])
+                wins_or_ties[candidate] += int(candidate in best_or_tied)
+            if "x025" in best_or_tied or "x400" in best_or_tied:
+                boundary_cells.append(cell_name)
+            cells[cell_name] = {
+                "primary_loss": losses,
+                "raw_nll": raw_nll,
+                "regret": regrets,
+                "rank": ranks,
+                "best_or_tied_candidates": best_or_tied,
+            }
+
+    aggregates: dict[str, Any] = {}
+    for candidate in candidates:
+        candidate_regrets = regrets_by_candidate[candidate]
+        aggregates[candidate] = {
+            "equal_cell_mean_primary_loss": statistics.fmean(
+                losses_by_candidate[candidate]
+            ),
+            "equal_cell_mean_regret": statistics.fmean(candidate_regrets),
+            "median_regret": statistics.median(candidate_regrets),
+            "maximum_regret": max(candidate_regrets),
+            "wins_or_ties": wins_or_ties[candidate],
+        }
+    x1_mean_regret = float(aggregates["x100"]["equal_cell_mean_regret"])
+    x1_strictly_lowest_mean_regret = all(
+        x1_mean_regret + tie_absolute_tolerance
+        < float(aggregates[candidate]["equal_cell_mean_regret"])
+        for candidate in candidates
+        if candidate != "x100"
+    )
+    x1_beats_fixed = (
+        float(aggregates["x100"]["equal_cell_mean_primary_loss"])
+        + tie_absolute_tolerance
+        < float(aggregates["fixed2e4"]["equal_cell_mean_primary_loss"])
+    )
+    x1_has_required_cell_support = (
+        wins_or_ties["x100"] >= minimum_x1_cell_wins_or_ties
+    )
+    checks = {
+        "x1_strictly_lowest_equal_cell_mean_regret": x1_strictly_lowest_mean_regret,
+        "x1_wins_or_ties_at_least_required_cells": x1_has_required_cell_support,
+        "x1_beats_fixed_2e4_in_equal_cell_mean_primary_loss": x1_beats_fixed,
+        "no_outer_boundary_candidate_is_best_or_tied": not boundary_cells,
+    }
+    if boundary_cells:
+        decision = "inconclusive_boundary"
+    elif all(checks.values()):
+        decision = "confirmed"
+    else:
+        decision = "not_confirmed"
+    return {
+        "protocol": "stage1_jointmoe_lr_confirmation_v1",
+        "decision": decision,
+        "primary_metric": PRIMARY_METRIC,
+        "lower_is_better": True,
+        "negative_primary_values_are_valid": True,
+        "tie_absolute_tolerance": tie_absolute_tolerance,
+        "minimum_x1_cell_wins_or_ties": minimum_x1_cell_wins_or_ties,
+        "checks": checks,
+        "boundary_cells": boundary_cells,
+        "candidate_aggregates": aggregates,
+        "cells": cells,
+        "automatic_learning_rate_mutation": False,
+        "manual_production_authorization_required": True,
+        "production_decision": "manual_stop",
+    }
+
+
 def _run_lr_diagnostic_gate(
     manifest: Mapping[str, Any],
     job: Mapping[str, Any],
@@ -247,6 +394,7 @@ def _run_lr_diagnostic_gate(
             )
             artifacts = _validate_full_evaluation_artifacts(eval_path)
             primary = _metric_from_eval(eval_path)
+            raw_nll = _secondary_metric_from_eval(eval_path)
             english = _cohort_metric_from_eval(eval_path, "english")
             result = _load_object(result_path)
             if (
@@ -334,6 +482,11 @@ def _run_lr_diagnostic_gate(
                 "base_peak_lr",
                 "lr_multiplier",
                 "peak_lr",
+                "diagnostic_protocol",
+                "lr_candidate_id",
+                "lr_candidate_kind",
+                "jointmoe_factor",
+                "fixed_control_peak_lr",
             ):
                 if args.get(key) != training_args.get(key):
                     raise WorkflowError(f"evaluation/training {key} lineage differs")
@@ -351,10 +504,16 @@ def _run_lr_diagnostic_gate(
                 "base_peak_lr": float(args["base_peak_lr"]),
                 "lr_multiplier": float(args["lr_multiplier"]),
                 "peak_lr": float(args["peak_lr"]),
+                "diagnostic_protocol": args.get("diagnostic_protocol"),
+                "lr_candidate_id": args.get("lr_candidate_id"),
+                "lr_candidate_kind": args.get("lr_candidate_kind"),
+                "jointmoe_factor": args.get("jointmoe_factor"),
+                "fixed_control_peak_lr": args.get("fixed_control_peak_lr"),
                 "nominal_horizon_tokens": nominal_horizon,
                 "actual_end_tokens": expected_endpoint["actual_end_tokens"],
                 "token_overshoot": expected_endpoint["actual_end_tokens"] - nominal_horizon,
                 PRIMARY_METRIC: primary,
+                "raw_nll": raw_nll,
                 "english_common_cohort_loss": english,
                 "evaluation_artifacts": artifacts,
                 "training_health_sha256": _payload_sha256(reparsed_health),
@@ -367,20 +526,49 @@ def _run_lr_diagnostic_gate(
     analysis: dict[str, Any] = {}
     if not errors:
         try:
-            analysis = _analyze_lr_diagnostic_rows(
-                rows,
-                systematic_block_count=int(
-                    job["arguments"]["systematic_block_count"]
-                ),
-            )
+            if (
+                job["arguments"].get("analysis_protocol")
+                == "stage1_jointmoe_lr_confirmation_v1"
+            ):
+                analysis = _analyze_lr_confirmation_rows(
+                    rows,
+                    tie_absolute_tolerance=float(
+                        job["arguments"]["tie_absolute_tolerance"]
+                    ),
+                    minimum_x1_cell_wins_or_ties=int(
+                        job["arguments"]["minimum_x1_cell_wins_or_ties"]
+                    ),
+                )
+            else:
+                analysis = _analyze_lr_diagnostic_rows(
+                    rows,
+                    systematic_block_count=int(
+                        job["arguments"]["systematic_block_count"]
+                    ),
+                )
         except (KeyError, TypeError, ValueError, WorkflowError) as exc:
             errors.append(f"diagnostic analysis: {exc}")
+    confirmation_protocol = (
+        job["arguments"].get("analysis_protocol")
+        == "stage1_jointmoe_lr_confirmation_v1"
+    )
     blocked = analysis.get("production_decision") == "block"
+    report_status = (
+        "failed"
+        if errors
+        else (
+            str(analysis.get("decision"))
+            if confirmation_protocol
+            else ("blocked" if blocked else "ready")
+        )
+    )
     report = {
         "schema_version": 1,
-        "status": "failed" if errors else ("blocked" if blocked else "ready"),
+        "status": report_status,
         "errors": errors,
-        "expected_trajectories": 32,
+        "expected_trajectories": int(
+            job["arguments"].get("expected_trajectories", 32)
+        ),
         "observed_trajectories": len(rows),
         "token_endpoint_contract": {
             "interpretation": (
@@ -401,10 +589,15 @@ def _run_lr_diagnostic_gate(
         "automatic_learning_rate_mutation": False,
     }
     report["gate_sha256"] = _payload_sha256(report)
-    _atomic_json(paths.control / "lr_diagnostic_gate.json", report)
+    gate_path = (
+        paths.control / "lr_confirmation_gate.json"
+        if confirmation_protocol
+        else paths.control / "lr_diagnostic_gate.json"
+    )
+    _atomic_json(gate_path, report)
     if errors:
         raise WorkflowError("LR diagnostic gate failed: " + "; ".join(errors))
-    if blocked:
+    if blocked and not confirmation_protocol:
         directions = analysis["learning_rate_transfer"]["blocked_directions"]
         raise WorkflowError(
             f"LR transfer gate blocked production for supervisor review: {directions}"

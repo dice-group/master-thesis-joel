@@ -299,7 +299,12 @@ def submit_workflow(
     ]
     jobs_by_id = {str(job["job_id"]): job for job in manifest["jobs"]}
     invalid_retry_receipts: set[str] = set()
-    if through_stage is not None and target_index > 0:
+    prior_completion_required = bool(
+        manifest.get("staged_submission", {}).get(
+            "prior_phase_completion_required", True
+        )
+    )
+    if through_stage is not None and target_index > 0 and prior_completion_required:
         incomplete_prior = [
             str(job["job_id"])
             for job in manifest["jobs"]

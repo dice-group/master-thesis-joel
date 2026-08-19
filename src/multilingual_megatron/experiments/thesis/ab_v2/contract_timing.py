@@ -49,6 +49,60 @@ def _apply_conservative_job_time_limits(
         return None
     if not isinstance(policy, Mapping):
         raise WorkflowError("runtime scheduling policy must be an object")
+    if policy.get("mode") == "ordinary_queue_forecast":
+        multiplier = float(policy["predicted_time_multiplier"])
+        additive_hours = float(policy["additive_safety_hours"])
+        minimum_hours = float(policy["minimum_job_hours"])
+        maximum_hours = float(policy["maximum_job_hours"])
+        quantum_seconds = int(policy["walltime_rounding_minutes"]) * 60
+        if (
+            multiplier < 1.0
+            or additive_hours < 0.0
+            or minimum_hours <= 0.0
+            or maximum_hours < minimum_hours
+            or maximum_hours > 72.0
+            or quantum_seconds <= 0
+        ):
+            raise WorkflowError("ordinary-queue walltime policy is invalid")
+        estimates = {
+            str(row["job_id"]): row
+            for row in estimate.get("job_estimates", [])
+            if isinstance(row, Mapping) and row.get("job_id")
+        }
+        assigned = 0
+        requested_gpu_hours = 0.0
+        for job in jobs:
+            if not _is_h100_resource(job.get("resource")):
+                continue
+            row = estimates.get(str(job["job_id"]))
+            if row is None:
+                continue
+            gpu_count = int(row["gpu_count"])
+            predicted_hours = float(row["predicted_gpu_hours"]) / gpu_count
+            requested_hours = max(
+                minimum_hours,
+                min(maximum_hours, predicted_hours * multiplier + additive_hours),
+            )
+            requested_seconds = math.ceil(
+                requested_hours * 3600 / quantum_seconds
+            ) * quantum_seconds
+            job["predicted_wall_hours"] = predicted_hours
+            job["slurm_time_limit"] = _format_slurm_duration(requested_seconds)
+            job["slurm_time_min"] = _format_slurm_duration(requested_seconds)
+            assigned += 1
+            requested_gpu_hours += requested_seconds / 3600.0 * gpu_count
+        return {
+            "mode": "ordinary_queue_forecast",
+            "policy": "two_times_prediction_plus_one_hour_bounded_per_job",
+            "predicted_time_multiplier": multiplier,
+            "additive_safety_hours": additive_hours,
+            "minimum_job_hours": minimum_hours,
+            "maximum_job_hours": maximum_hours,
+            "walltime_rounding_minutes": quantum_seconds // 60,
+            "assigned_gpu_jobs": assigned,
+            "maximum_initial_requested_gpu_hours": requested_gpu_hours,
+            "automatic_retries": False,
+        }
     safety_hours = float(policy.get("desired_walltime_safety_margin_hours", 96.0))
     if safety_hours <= 72.0:
         raise WorkflowError("desired walltime safety margin must be greater than 72 hours")

@@ -267,7 +267,9 @@ def _learning_rate_prescription(spec: Mapping[str, Any]) -> dict[str, Any]:
             count = int(row["N_act_nonembed"])
         except (KeyError, TypeError, ValueError) as exc:
             raise WorkflowError(f"{ladder or 'unknown'} lacks N_act_nonembed") from exc
-        if ladder not in policy.ladders or count <= 0 or ladder in counts:
+        if ladder not in policy.ladders:
+            continue
+        if count <= 0 or ladder in counts:
             raise WorkflowError(f"invalid JointMoE parameter-count row: {row}")
         counts[ladder] = count
     if set(counts) != set(policy.ladders):

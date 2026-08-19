@@ -270,10 +270,57 @@ def _validate_lr_contract(
                 f"training job {row.get('job_id')} violates the prescribed LR law"
             )
         diagnostic = arguments.get("purpose") == "lr_diagnostic"
-        allowed_multipliers = {0.5, 1.0, 2.0} if diagnostic else {1.0}
-        allowed_seeds = set(REPLICATION_TRAINING_SEEDS) if diagnostic else {
-            PRIMARY_TRAINING_SEED
-        }
+        confirmation = (
+            diagnostic
+            and arguments.get("diagnostic_protocol")
+            == "stage1_jointmoe_lr_confirmation_v1"
+        )
+        if confirmation:
+            candidate_id = str(arguments.get("lr_candidate_id", ""))
+            candidate_kind = str(arguments.get("lr_candidate_kind", ""))
+            factor = arguments.get("jointmoe_factor")
+            expected_candidates = {
+                "x025": 0.25,
+                "x050": 0.5,
+                "x100": 1.0,
+                "x200": 2.0,
+                "x400": 4.0,
+            }
+            if candidate_id in expected_candidates:
+                expected_multiplier = expected_candidates[candidate_id]
+                if (
+                    candidate_kind != "jointmoe_factor"
+                    or factor != expected_multiplier
+                    or not math.isclose(
+                        multiplier,
+                        expected_multiplier,
+                        rel_tol=0.0,
+                        abs_tol=0.0,
+                    )
+                ):
+                    raise WorkflowError(
+                        f"training job {row.get('job_id')} has invalid factor lineage"
+                    )
+            elif candidate_id == "fixed2e4":
+                if (
+                    candidate_kind != "historical_fixed_control"
+                    or factor is not None
+                    or not math.isclose(job_lr, 2e-4, rel_tol=0.0, abs_tol=0.0)
+                ):
+                    raise WorkflowError(
+                        f"training job {row.get('job_id')} has invalid fixed-control lineage"
+                    )
+            else:
+                raise WorkflowError(
+                    f"training job {row.get('job_id')} has unknown LR-confirmation candidate"
+                )
+            allowed_multipliers = {multiplier}
+            allowed_seeds = {PRIMARY_TRAINING_SEED}
+        else:
+            allowed_multipliers = {0.5, 1.0, 2.0} if diagnostic else {1.0}
+            allowed_seeds = set(REPLICATION_TRAINING_SEEDS) if diagnostic else {
+                PRIMARY_TRAINING_SEED
+            }
         if multiplier not in allowed_multipliers:
             raise WorkflowError(
                 f"training job {row.get('job_id')} has an unauthorized LR multiplier"
