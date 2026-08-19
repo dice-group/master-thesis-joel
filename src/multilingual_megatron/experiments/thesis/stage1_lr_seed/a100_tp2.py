@@ -225,7 +225,7 @@ def _tp4_runtime_contract(
         "module_init": "/usr/share/lmod/lmod/init/bash",
         "conda_base": "/pc2/users/j/joeldag/miniconda3",
         "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-stage1-lr-a100",
-        "time": "02:00:00",
+        "time": "08:00:00",
     }
     drift = {
         key: {"expected": expected, "observed": resource.get(key)}
@@ -263,8 +263,8 @@ def _tp4_runtime_contract(
     }
     if campaign.get("probe_contract") != expected_probe:
         raise WorkflowError("TP=4 x EP=2 A100 preflight probe contract drifted from the frozen plan")
-    if int(campaign.get("array_concurrency", 0)) != 1:
-        raise WorkflowError("TP=4 x EP=2 screen array concurrency must remain one task")
+    if int(campaign.get("array_concurrency", 0)) != 15:
+        raise WorkflowError("TP=4 x EP=2 screen array concurrency must remain 15 tasks")
     if int(campaign.get("preflight_array_concurrency", 0)) != 1:
         raise WorkflowError("TP=4 x EP=2 bounded preflight must remain serial")
     if not 1.0 <= float(campaign.get("walltime_safety_factor", 0.0)) <= 2.0:
