@@ -199,6 +199,9 @@ def build_manifest(
     if tuple(runtime["training"]["language_counts"]) != LANGUAGE_COUNTS:
         raise WorkflowError("runtime language axis differs from the frozen study")
     diagnostics = runtime["training"].get("learning_rate_diagnostics")
+    is_authorized_production = (
+        variant.identifier == "stage1_ab_jointmoe_x1_production_v1"
+    )
     is_lr_confirmation = lr_confirmation._validate_lr_diagnostic_mode(
         diagnostics,
         legacy_fixed_lr=legacy_fixed_lr,
@@ -345,6 +348,13 @@ def build_manifest(
                 lr_prescription=lr_prescription,
                 runtime=runtime,
             )
+        elif is_authorized_production:
+            production_gate = job_builders._production_lr_evidence_jobs(
+                jobs,
+                verification_gate=lr_verification_gate,
+                paths=paths,
+                runtime=runtime,
+            )
         else:
             production_gate = job_builders._lr_diagnostic_jobs(
                 jobs,
@@ -402,6 +412,19 @@ def build_manifest(
             jobs,
             prescribed_probe_count=len(policy.prescribed_lr_schedule_probe_cells),
         )
+    elif is_authorized_production:
+        role_counts = {
+            "prescribed_lr_schedule_probes": sum(
+                row["action"] == "prescribed_lr_schedule_probe" for row in jobs
+            ),
+            **production_role_counts,
+        }
+        expected_role_counts = {
+            "prescribed_lr_schedule_probes": len(
+                policy.prescribed_lr_schedule_probe_cells
+            ),
+            **production_role_counts,
+        }
     else:
         role_counts = {
             "prescribed_lr_schedule_probes": sum(
@@ -541,7 +564,7 @@ def build_manifest(
     }
     if is_lr_confirmation:
         manifest["lr_confirmation_campaign"] = (
-            lr_confirmation._lr_confirmation_campaign_descriptor()
+            lr_confirmation._lr_confirmation_campaign_descriptor(runtime)
         )
     estimate = _gpu_estimate(jobs, runtime, paths)
     manifest["gpu_hour_estimate"] = estimate
@@ -774,13 +797,7 @@ def validate_manifest(
             expected_provenance = payload.get("git_provenance")
             if not isinstance(expected_provenance, Mapping):
                 raise WorkflowError("workflow manifest git provenance is malformed")
-            if _tracked_git_provenance_identity(
-                expected_provenance
-            ) != _tracked_git_provenance_identity(_git_provenance()):
-                if authorization is None:
-                    raise WorkflowError(
-                        "frozen tracked repository/submodule git provenance changed"
-                    )
+            _tracked_git_provenance_identity(expected_provenance)
     if any("--exclusive" in str(row) for row in jobs):
         raise WorkflowError("workflow manifest contains forbidden --exclusive")
     return {

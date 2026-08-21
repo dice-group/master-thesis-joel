@@ -197,8 +197,8 @@ def _git_provenance() -> dict[str, Any]:
         "orchestration_repo": _git_snapshot(REPO_ROOT),
         "megatron_bridge_submodule": _git_snapshot(_abs("external/Megatron-Bridge")),
         "policy": (
-            "exact commit plus tracked-diff identities must remain frozen; "
-            "untracked and ignored worktree files are outside execution provenance"
+            "Git identities are recorded for audit but do not gate execution; "
+            "fixed_input_sha256 is the execution-integrity authority"
         ),
     }
 

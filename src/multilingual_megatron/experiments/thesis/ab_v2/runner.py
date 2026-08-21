@@ -45,6 +45,7 @@ from .gate_lr_schedule import (
     _run_fixed_lr_schedule_gate,
     _run_prescribed_lr_schedule_gate,
 )
+from .gate_production_lr_evidence import _run_production_lr_evidence_gate
 from .gate_retention import _run_checkpoint_prune
 from .gate_sentinel import _run_sentinel_gate
 from .gate_summary import _run_final_summary
@@ -407,6 +408,8 @@ def execute_job(
         _run_prescribed_lr_schedule_gate(manifest, job, paths)
     elif job["action"] == "lr_diagnostic_gate":
         _run_lr_diagnostic_gate(manifest, job, paths, runtime)
+    elif job["action"] == "production_lr_evidence_gate":
+        _run_production_lr_evidence_gate(manifest, job, paths)
     elif job["action"] == "final_summary":
         _run_final_summary(manifest, job, paths)
     else:

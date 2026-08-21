@@ -41,10 +41,21 @@ def _validate_lr_diagnostic_mode(
     if legacy_fixed_lr and diagnostics is not None:
         raise WorkflowError("historical fixed-LR runtime must not add LR diagnostics")
     if not legacy_fixed_lr:
-        expected = EXPECTED_DIAGNOSTICS if confirmation else BASE_DIAGNOSTICS
+        ladder = str(diagnostics.get("ladder", "")) if confirmation else ""
+        expected_confirmation = dict(EXPECTED_DIAGNOSTICS)
+        if ladder == "A":
+            expected_confirmation.update({"ladder": "A"})
+        expected = expected_confirmation if confirmation else BASE_DIAGNOSTICS
+        authorized_confirmation_variants = {
+            "stage1_lr_confirmation_v1",
+            "stage1_lr_confirmation_a_h100_v1",
+        }
+        authorized_production_variants = {"stage1_ab_jointmoe_x1_production_v1"}
+        if variant_identifier in authorized_production_variants and diagnostics is None:
+            return False
         if diagnostics != expected:
             raise WorkflowError("runtime LR-diagnostic contract drifted")
-        if confirmation != (variant_identifier == "stage1_lr_confirmation_v1"):
+        if confirmation != (variant_identifier in authorized_confirmation_variants):
             raise WorkflowError(
                 "LR-confirmation runtime must use its dedicated workflow variant"
             )
@@ -59,7 +70,7 @@ def _lr_confirmation_jobs(
     lr_prescription: Mapping[str, Any],
     runtime: Mapping[str, Any],
 ) -> str:
-    """Build the preregistered B-only 54-trajectory H100 confirmation DAG."""
+    """Build a preregistered ladder-specific 54-trajectory H100 confirmation DAG."""
 
     config = runtime["training"]["learning_rate_diagnostics"]
     horizon = int(config["horizon_tokens"])
@@ -98,7 +109,7 @@ def _lr_confirmation_jobs(
                     training_seed=seed,
                     lr_multiplier=effective_multiplier,
                 )
-                suffix = f"b_e{experts}_k{k:03d}_s{seed}_{candidate_id}"
+                suffix = f"{ladder.lower()}_e{experts}_k{k:03d}_s{seed}_{candidate_id}"
                 trajectory_id = f"lrconfirm_{suffix}"
                 endpoint = _expected_wsd_branch_endpoint(
                     runtime,
@@ -167,27 +178,28 @@ def _lr_confirmation_jobs(
                     outputs=(paths.jobs / eval_id / "evaluation_manifest.json",),
                 )
                 evaluation_jobs.append(eval_id)
-                _add_job(
-                    jobs,
-                    job_id=f"retention_prune_{trajectory_id}",
-                    stage="lr_diagnostics",
-                    action="checkpoint_prune",
-                    resource="cpu",
-                    dependencies=(eval_id,),
-                    arguments={
-                        "source_jobs": [trunk_id],
-                        "retained_jobs": [branch_id],
-                        "evidence_jobs": [eval_id],
-                        "retention_scope": (
-                            "prune_1p6b_trunk_after_hash_valid_eval_retain_2b_final"
+                if not bool(runtime.get("storage", {}).get("retain_all_checkpoints", False)):
+                    _add_job(
+                        jobs,
+                        job_id=f"retention_prune_{trajectory_id}",
+                        stage="lr_diagnostics",
+                        action="checkpoint_prune",
+                        resource="cpu",
+                        dependencies=(eval_id,),
+                        arguments={
+                            "source_jobs": [trunk_id],
+                            "retained_jobs": [branch_id],
+                            "evidence_jobs": [eval_id],
+                            "retention_scope": (
+                                "prune_1p6b_trunk_after_hash_valid_eval_retain_2b_final"
+                            ),
+                        },
+                        outputs=(
+                            paths.control
+                            / "prune"
+                            / f"retention_prune_{trajectory_id}.json",
                         ),
-                    },
-                    outputs=(
-                        paths.control
-                        / "prune"
-                        / f"retention_prune_{trajectory_id}.json",
-                    ),
-                )
+                    )
 
     expected = len(experts_axis) * len(k_axis) * len(candidates)
     if len(evaluation_jobs) != expected:
@@ -204,6 +216,7 @@ def _lr_confirmation_jobs(
             "horizon_tokens": horizon,
             "expected_trajectories": expected,
             "analysis_protocol": protocol,
+            "ladder": ladder,
             "endpoint_contract": "nominal horizon plus exact batch-aligned endpoint",
             "allowed_nominal_token_undershoot": 0,
             "automatic_learning_rate_mutation": False,
@@ -250,13 +263,18 @@ def _lr_confirmation_role_counts(
     return counts, expected
 
 
-def _lr_confirmation_campaign_descriptor() -> dict[str, Any]:
+def _lr_confirmation_campaign_descriptor(runtime: Mapping[str, Any]) -> dict[str, Any]:
+    config = runtime["training"]["learning_rate_diagnostics"]
+    retain_all = bool(runtime.get("storage", {}).get("retain_all_checkpoints", False))
     return {
         "protocol": PROTOCOL,
+        "ladder": str(config["ladder"]),
         "trajectory_count": 54,
         "production_jobs_present": False,
         "manual_production_authorization_required": True,
         "checkpoint_retention": (
-            "retain all final 2B checkpoints through manual scientific review"
+            "retain every trunk and final 2B checkpoint through manual scientific review"
+            if retain_all
+            else "retain all final 2B checkpoints through manual scientific review"
         ),
     }

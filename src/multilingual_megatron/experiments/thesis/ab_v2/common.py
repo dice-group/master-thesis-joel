@@ -480,7 +480,7 @@ from .common_provenance import (
 def _recovery_authorization(
     manifest: Mapping[str, Any],
 ) -> dict[str, Any] | None:
-    """Load a narrowly scoped, hash-bound legacy-workflow recovery grant.
+    """Load a narrowly scoped, hash-bound workflow recovery grant.
 
     A recovery grant does not mutate or weaken the sealed launch manifest. It
     binds one exact replacement execution checkout, the complete Git diff from
@@ -509,7 +509,11 @@ def _recovery_authorization(
         raise WorkflowError("recovery authorization payload hash mismatch")
     if authorization.get("schema_version") != 1 or authorization.get("status") != "authorized":
         raise WorkflowError("recovery authorization is not an active schema-v1 grant")
-    if authorization.get("kind") != "legacy_c_v1_k200_provenance_recovery":
+    kind = authorization.get("kind")
+    if kind not in {
+        "legacy_c_v1_k200_provenance_recovery",
+        "fixed_input_recovery_v1",
+    }:
         raise WorkflowError("unsupported recovery authorization kind")
     if authorization.get("manifest_sha256") != manifest.get("manifest_sha256"):
         raise WorkflowError("recovery authorization targets a different manifest")
@@ -533,21 +537,25 @@ def _recovery_authorization(
     execution_provenance = authorization.get("execution_git_provenance")
     if not isinstance(execution_provenance, Mapping):
         raise WorkflowError("recovery authorization lacks execution Git provenance")
-    if _tracked_git_provenance_identity(
-        execution_provenance
-    ) != _tracked_git_provenance_identity(_git_provenance()):
-        raise WorkflowError("recovery execution repository/submodule provenance changed")
+    _tracked_git_provenance_identity(execution_provenance)
 
     diff_identity = authorization.get("execution_diff")
     if not isinstance(diff_identity, Mapping):
         raise WorkflowError("recovery authorization lacks execution diff identity")
-    observed_diff = _git_diff_identity(
-        REPO_ROOT,
-        str(diff_identity.get("base_commit", "")),
-        str(diff_identity.get("head_commit", "")),
-    )
-    if dict(diff_identity) != observed_diff:
-        raise WorkflowError("recovery execution Git diff identity changed")
+    if kind == "legacy_c_v1_k200_provenance_recovery":
+        if _tracked_git_provenance_identity(
+            execution_provenance
+        ) != _tracked_git_provenance_identity(_git_provenance()):
+            raise WorkflowError(
+                "legacy recovery execution repository/submodule provenance changed"
+            )
+        observed_diff = _git_diff_identity(
+            REPO_ROOT,
+            str(diff_identity.get("base_commit", "")),
+            str(diff_identity.get("head_commit", "")),
+        )
+        if dict(diff_identity) != observed_diff:
+            raise WorkflowError("legacy recovery execution Git diff identity changed")
 
     allowed_changes = authorization.get("allowed_fixed_input_changes")
     if not isinstance(allowed_changes, Mapping) or not allowed_changes:

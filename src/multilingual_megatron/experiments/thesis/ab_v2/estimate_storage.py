@@ -127,8 +127,11 @@ def _storage_estimate(
         for row in jobs
         if str(row.get("job_id", "")).startswith("lrconfirm_branch_")
     )
-    checkpoint_peak = max(
-        sentinel_peak, lr_verification_peak, lr_diagnostics_peak, production_peak
+    retain_all = bool(policy.get("retain_all_checkpoints", False))
+    checkpoint_peak = (
+        sentinel_peak + lr_verification_peak + lr_diagnostics_peak + production_peak
+        if retain_all
+        else max(sentinel_peak, lr_verification_peak, lr_diagnostics_peak, production_peak)
     )
     required_free = checkpoint_peak + non_checkpoint + free_headroom
     return {
@@ -150,7 +153,11 @@ def _storage_estimate(
         "production_storage_schedule": (
             "sequential_ladder_expert_waves"
             if production_wave_ids
-            else "historical_all_cells_before_summary"
+            else (
+                "all_trunks_concurrently_eligible_retain_all"
+                if retain_all and production_training_jobs
+                else "historical_all_cells_before_summary"
+            )
         ),
         "production_wave_peak_bytes": production_wave_peaks,
         "retained_largest_d_checkpoint_bytes": retained_final_bytes,
@@ -177,6 +184,9 @@ def _storage_estimate(
         "required_available_bytes_at_preflight": required_free,
         "data_retention_policy": "retain all raw/final/tokenized data through result validation",
         "checkpoint_retention_policy": (
+            "retain every sentinel, LR probe, trunk, branch, and final checkpoint"
+            if retain_all
+            else (
             "after each prospective (ladder, E) wave, prune trunks and smaller-D "
             "branches; retain only the largest-D final branch for each cell"
             if production_wave_ids
@@ -185,6 +195,7 @@ def _storage_estimate(
                 "2B LR-confirmation final checkpoint through manual review"
                 if policy.get("retain_confirmation_final_checkpoints")
                 else "retain only the largest-D final branch for each cell after summary"
+            )
             )
         ),
         "go_no_go": "requires_live_statvfs_preflight",

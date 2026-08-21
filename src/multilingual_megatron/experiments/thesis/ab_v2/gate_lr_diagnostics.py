@@ -223,6 +223,7 @@ def _analyze_lr_confirmation_rows(
     *,
     tie_absolute_tolerance: float,
     minimum_x1_cell_wins_or_ties: int,
+    expected_ladder: str = "B",
 ) -> dict[str, Any]:
     """Apply the preregistered robust x1 decision rule to the 9x6 panel."""
 
@@ -240,7 +241,7 @@ def _analyze_lr_confirmation_rows(
         if (
             row.get("diagnostic_protocol")
             != "stage1_jointmoe_lr_confirmation_v1"
-            or str(row.get("ladder")) != "B"
+            or str(row.get("ladder")) != expected_ladder
             or int(row.get("model_seed", 0)) != PRIMARY_TRAINING_SEED
         ):
             raise WorkflowError("LR-confirmation row lineage drifted")
@@ -262,7 +263,7 @@ def _analyze_lr_confirmation_rows(
     boundary_cells: list[str] = []
     for experts in (1, 16, 32):
         for k in (1, 12, 200):
-            cell_name = f"B/E{experts}/K{k}"
+            cell_name = f"{expected_ladder}/E{experts}/K{k}"
             losses = {
                 candidate: float(by_identity[(experts, k, candidate)][PRIMARY_METRIC])
                 for candidate in candidates
@@ -348,6 +349,7 @@ def _analyze_lr_confirmation_rows(
         decision = "not_confirmed"
     return {
         "protocol": "stage1_jointmoe_lr_confirmation_v1",
+        "ladder": expected_ladder,
         "decision": decision,
         "primary_metric": PRIMARY_METRIC,
         "lower_is_better": True,
@@ -362,6 +364,69 @@ def _analyze_lr_confirmation_rows(
         "manual_production_authorization_required": True,
         "production_decision": "manual_stop",
     }
+
+
+def _segment_plan_matches_nominal_endpoint(
+    plan_payload: Mapping[str, Any],
+    *,
+    nominal_horizon: int,
+    expected_endpoint: Mapping[str, int],
+) -> bool:
+    """Validate either a branch execution plan or the legacy combined plan.
+
+    LR-confirmation results point at the branch-owned execution plan.  That
+    plan records its exact endpoint in top-level fields plus ``segments``;
+    combined trajectory plans instead record the same endpoint in
+    ``dataset_horizon_tokens`` plus ``branches``.  Both representations are
+    deterministic descriptions of the same nominal-horizon contract.
+    """
+
+    if plan_payload.get("plan_role") == "branch":
+        segments = plan_payload.get("segments", [])
+        if not isinstance(segments, list) or not segments:
+            return False
+        final_segment = segments[-1]
+        if not isinstance(final_segment, Mapping):
+            return False
+        return (
+            int(plan_payload.get("target_token_budget_tokens", 0))
+            == nominal_horizon
+            and int(plan_payload.get("branch_target_tokens", 0))
+            == nominal_horizon
+            and int(plan_payload.get("expected_tokens", 0))
+            == int(expected_endpoint["actual_end_tokens"])
+            and int(plan_payload.get("expected_consumed_samples", 0))
+            == int(expected_endpoint["expected_consumed_samples"])
+            and int(plan_payload.get("expected_end_step", 0))
+            == int(expected_endpoint["expected_end_step"])
+            and int(plan_payload.get("final_cumulative_step", 0))
+            == int(expected_endpoint["expected_end_step"])
+            and int(final_segment.get("target_end_tokens", 0))
+            == nominal_horizon
+            and int(final_segment.get("actual_end_tokens", 0))
+            == int(expected_endpoint["actual_end_tokens"])
+            and int(final_segment.get("expected_consumed_samples", 0))
+            == int(expected_endpoint["expected_consumed_samples"])
+            and int(final_segment.get("expected_end_step", 0))
+            == int(expected_endpoint["expected_end_step"])
+        )
+
+    branches = [
+        row
+        for row in plan_payload.get("branches", [])
+        if isinstance(row, Mapping)
+        and int(row.get("target_tokens", 0)) == nominal_horizon
+    ]
+    return (
+        int(plan_payload.get("dataset_horizon_tokens", 0)) == nominal_horizon
+        and len(branches) == 1
+        and int(branches[0].get("actual_end_tokens", 0))
+        == int(expected_endpoint["actual_end_tokens"])
+        and int(branches[0].get("expected_consumed_samples", 0))
+        == int(expected_endpoint["expected_consumed_samples"])
+        and int(branches[0].get("expected_end_step", 0))
+        == int(expected_endpoint["expected_end_step"])
+    )
 
 
 def _run_lr_diagnostic_gate(
@@ -440,21 +505,10 @@ def _run_lr_diagnostic_gate(
                     "training result differs from its exact batch-aligned endpoint"
                 )
             plan_payload = _load_object(segment_plan)
-            branches = [
-                row
-                for row in plan_payload.get("branches", [])
-                if int(row.get("target_tokens", 0)) == nominal_horizon
-            ]
-            if (
-                int(plan_payload.get("dataset_horizon_tokens", 0))
-                != nominal_horizon
-                or len(branches) != 1
-                or int(branches[0].get("actual_end_tokens", 0))
-                != expected_endpoint["actual_end_tokens"]
-                or int(branches[0].get("expected_consumed_samples", 0))
-                != expected_endpoint["expected_consumed_samples"]
-                or int(branches[0].get("expected_end_step", 0))
-                != expected_endpoint["expected_end_step"]
+            if not _segment_plan_matches_nominal_endpoint(
+                plan_payload,
+                nominal_horizon=nominal_horizon,
+                expected_endpoint=expected_endpoint,
             ):
                 raise WorkflowError("segment plan differs from the nominal-2B contract")
             reparsed_health = _training_health_for_segment_plan(
@@ -538,6 +592,7 @@ def _run_lr_diagnostic_gate(
                     minimum_x1_cell_wins_or_ties=int(
                         job["arguments"]["minimum_x1_cell_wins_or_ties"]
                     ),
+                    expected_ladder=str(job["arguments"].get("ladder", "B")),
                 )
             else:
                 analysis = _analyze_lr_diagnostic_rows(
@@ -588,6 +643,27 @@ def _run_lr_diagnostic_gate(
         "verified_dependency_evidence": evidence,
         "automatic_learning_rate_mutation": False,
     }
+    if confirmation_protocol and not errors:
+        decision = str(analysis.get("decision"))
+        report["operational_response"] = {
+            "automatic_slurm_hold_or_cancel": False,
+            "boundary_extension_submitted": False,
+            "additional_seeds_submitted": False,
+            "alert_severity": (
+                "none"
+                if decision == "confirmed"
+                else ("warning" if decision == "inconclusive_boundary" else "blocking")
+            ),
+            "message": {
+                "confirmed": "x1 confirmation criteria passed; report the bounded 2B evidence",
+                "inconclusive_boundary": (
+                    "outer-boundary winner observed; disclose and review manually without extension"
+                ),
+                "not_confirmed": (
+                    "x1 confirmation criteria failed; manually pause any new LR-dependent decision"
+                ),
+            }.get(decision, "unexpected confirmation decision; review manually"),
+        }
     report["gate_sha256"] = _payload_sha256(report)
     gate_path = (
         paths.control / "lr_confirmation_gate.json"

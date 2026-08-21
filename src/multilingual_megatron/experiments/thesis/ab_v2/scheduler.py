@@ -281,6 +281,20 @@ def submit_workflow(
             f"worst_case={estimate.get('worst_case_estimated_gpu_hours')} limit={estimate.get('gpu_hour_limit')}"
         )
     runtime = _load_object(Path(str(manifest["runtime_path"])))
+    retry_policy = runtime.get("scheduling", {}).get("retry_policy")
+    maximum_infrastructure_retries: int | None = None
+    if retry_policy is not None:
+        if (
+            not isinstance(retry_policy, Mapping)
+            or retry_policy.get("manual_only") is not True
+            or retry_policy.get("scientific_or_contract_failures_retryable") is not False
+        ):
+            raise WorkflowError("runtime retry policy drifted")
+        maximum_infrastructure_retries = int(
+            retry_policy.get("maximum_infrastructure_retries", 0)
+        )
+        if maximum_infrastructure_retries != 2:
+            raise WorkflowError("runtime must cap infrastructure retries at two")
     output_root = Path(str(manifest["output_root"]))
     state_path = output_root / "control" / STATE_NAME
     state = _load_state(state_path, manifest)
@@ -446,6 +460,15 @@ def submit_workflow(
         quarantined: list[str] = []
         history = list(prior.get("submission_history", []))
         if retrying and retry_failed:
+            if maximum_infrastructure_retries is not None:
+                if prior_state == "COMPLETED":
+                    raise WorkflowError(
+                        f"{job_id} has invalid completed evidence; contract failures are not retryable"
+                    )
+                if len(history) >= maximum_infrastructure_retries:
+                    raise WorkflowError(
+                        f"{job_id} exhausted its two manually authorized infrastructure retries"
+                    )
             if not dry_run:
                 quarantined = _quarantine_job_receipts(manifest, job)
             reason = (

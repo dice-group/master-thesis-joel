@@ -141,6 +141,7 @@ def validate_manifest(payload, *, verify_inputs: bool = True):
     campaign = payload.get("lr_confirmation_campaign")
     if campaign != {
         "protocol": PROTOCOL,
+        "ladder": "B",
         "trajectory_count": 54,
         "production_jobs_present": False,
         "manual_production_authorization_required": True,

@@ -107,6 +107,31 @@ def _validate_production_checkpoint_waves(
         for job_id, row in by_id.items()
         if row.get("arguments", {}).get("production_wave") is not None
     )
+    if not observed_wave_ids:
+        trunk_jobs = {
+            job_id: row
+            for job_id, row in by_id.items()
+            if job_id.startswith("prod_trunk_")
+        }
+        evaluation_ids = [
+            str(row["job_id"])
+            for row in jobs
+            if str(row["job_id"]).startswith("prod_eval_")
+        ]
+        if not trunk_jobs or any(
+            row.get("dependencies") != ["production_lr_evidence_gate"]
+            for row in trunk_jobs.values()
+        ):
+            raise WorkflowError("retain-all production trunks are not concurrently gated")
+        if any(row.get("action") == "checkpoint_prune" for row in jobs):
+            raise WorkflowError("retain-all production workflow contains a prune job")
+        summary = by_id.get("final_summary", {})
+        if (
+            summary.get("dependencies") != evaluation_ids
+            or summary.get("arguments", {}).get("evaluation_jobs") != evaluation_ids
+        ):
+            raise WorkflowError("retain-all production summary dependency drifted")
+        return
     if sorted(expected_wave_ids) != observed_wave_ids:
         raise WorkflowError("prospective production checkpoint waves drifted")
 

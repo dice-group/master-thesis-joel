@@ -265,6 +265,23 @@ class AbV2WorkflowTest(unittest.TestCase):
                 with self.assertRaisesRegex(Exception, "frozen workflow input changed"):
                     validate_manifest(manifest)
 
+    def test_fixed_input_recovery_does_not_gate_on_git_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest, path, _expected = self._legacy_recovery_fixture(Path(tmp))
+            authorization = json.loads(path.read_text(encoding="utf-8"))
+            authorization["kind"] = "fixed_input_recovery_v1"
+            authorization.pop("authorization_sha256")
+            authorization["authorization_sha256"] = _payload_sha256(authorization)
+            path.write_text(
+                json.dumps(authorization, sort_keys=True) + "\n", encoding="utf-8"
+            )
+            env = {
+                RECOVERY_AUTHORIZATION_ENV: str(path),
+                RECOVERY_AUTHORIZATION_SHA256_ENV: _sha(path),
+            }
+            with patch.dict(os.environ, env, clear=False):
+                self.assertGreater(validate_manifest(manifest)["jobs"], 0)
+
     def test_recovery_receipt_records_both_execution_identities(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             manifest, path, expected = self._legacy_recovery_fixture(Path(tmp))
@@ -2812,7 +2829,9 @@ class AbV2WorkflowTest(unittest.TestCase):
 
             self.assertGreater(validate_manifest(manifest)["jobs"], 0)
 
-    def test_manifest_git_provenance_still_rejects_tracked_drift(self) -> None:
+    def test_manifest_git_provenance_records_but_does_not_block_tracked_drift(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             manifest = build_manifest(
                 spec_path=REPO_ROOT / DEFAULT_SPEC,
@@ -2826,8 +2845,7 @@ class AbV2WorkflowTest(unittest.TestCase):
             candidate.pop("manifest_sha256")
             manifest["manifest_sha256"] = _payload_sha256(candidate)
 
-            with self.assertRaisesRegex(Exception, "frozen tracked repository"):
-                validate_manifest(manifest)
+            self.assertGreater(validate_manifest(manifest)["jobs"], 0)
 
     def test_staged_submit_rejects_completed_array_with_missing_task_receipt(
         self,

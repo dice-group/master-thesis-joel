@@ -8,6 +8,7 @@ from pathlib import Path
 from multilingual_megatron.experiments.thesis.ab_v2.common import PRIMARY_METRIC
 from multilingual_megatron.experiments.thesis.ab_v2.gate_lr_diagnostics import (
     _analyze_lr_confirmation_rows,
+    _segment_plan_matches_nominal_endpoint,
 )
 from multilingual_megatron.experiments.thesis.stage1_lr_confirmation_workflow import (
     DEFAULT_RUNTIME,
@@ -195,6 +196,68 @@ class Stage1LrConfirmationDecisionTest(unittest.TestCase):
         result = self.analyze("boundary")
         self.assertEqual(result["decision"], "inconclusive_boundary")
         self.assertEqual(result["boundary_cells"], ["B/E1/K1"])
+
+
+class Stage1LrConfirmationSegmentPlanTest(unittest.TestCase):
+    endpoint = {
+        "actual_end_tokens": 2_000_158_720,
+        "expected_consumed_samples": 976_640,
+        "expected_end_step": 15_260,
+    }
+
+    def test_branch_execution_plan_matches_nominal_endpoint(self) -> None:
+        plan = {
+            "plan_role": "branch",
+            "target_token_budget_tokens": 2_000_000_000,
+            "branch_target_tokens": 2_000_000_000,
+            "expected_tokens": 2_000_158_720,
+            "expected_consumed_samples": 976_640,
+            "expected_end_step": 15_260,
+            "final_cumulative_step": 15_260,
+            "segments": [
+                {
+                    "target_end_tokens": 2_000_000_000,
+                    "actual_end_tokens": 2_000_158_720,
+                    "expected_consumed_samples": 976_640,
+                    "expected_end_step": 15_260,
+                }
+            ],
+        }
+        self.assertTrue(
+            _segment_plan_matches_nominal_endpoint(
+                plan,
+                nominal_horizon=2_000_000_000,
+                expected_endpoint=self.endpoint,
+            )
+        )
+        plan["segments"][0]["actual_end_tokens"] = 2_000_000_000
+        self.assertFalse(
+            _segment_plan_matches_nominal_endpoint(
+                plan,
+                nominal_horizon=2_000_000_000,
+                expected_endpoint=self.endpoint,
+            )
+        )
+
+    def test_legacy_combined_plan_matches_nominal_endpoint(self) -> None:
+        plan = {
+            "dataset_horizon_tokens": 2_000_000_000,
+            "branches": [
+                {
+                    "target_tokens": 2_000_000_000,
+                    "actual_end_tokens": 2_000_158_720,
+                    "expected_consumed_samples": 976_640,
+                    "expected_end_step": 15_260,
+                }
+            ],
+        }
+        self.assertTrue(
+            _segment_plan_matches_nominal_endpoint(
+                plan,
+                nominal_horizon=2_000_000_000,
+                expected_endpoint=self.endpoint,
+            )
+        )
 
 
 if __name__ == "__main__":

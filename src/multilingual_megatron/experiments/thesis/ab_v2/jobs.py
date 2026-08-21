@@ -246,6 +246,8 @@ def _sentinel_jobs(
         },
         outputs=(paths.control / "sentinel_gate.json",),
     )
+    if bool(runtime.get("storage", {}).get("retain_all_checkpoints", False)):
+        return gate_id
     return _add_job(
         jobs,
         job_id="retention_prune_sentinels",
@@ -428,6 +430,8 @@ def _prescribed_lr_verification_jobs(
         },
         outputs=(paths.control / "prescribed_lr_schedule_gate.json",),
     )
+    if bool(runtime.get("storage", {}).get("retain_all_checkpoints", False)):
+        return verification_gate
     return _add_job(
         jobs,
         job_id="retention_prune_prescribed_lr_schedule_probes",
@@ -453,6 +457,51 @@ def _diagnostic_multiplier_id(multiplier: float) -> str:
     if not math.isclose(float(multiplier), value / 100.0, rel_tol=0.0, abs_tol=0.0):
         raise WorkflowError(f"diagnostic LR multiplier cannot be named exactly: {multiplier}")
     return f"m{value:03d}"
+
+
+def _production_lr_evidence_jobs(
+    jobs: list[dict[str, Any]],
+    *,
+    verification_gate: str,
+    paths: Paths,
+    runtime: Mapping[str, Any],
+) -> str:
+    """Bind production to a reviewed, immutable LR-confirmation result."""
+
+    evidence = runtime["training"].get("production_lr_evidence")
+    if not isinstance(evidence, Mapping):
+        raise WorkflowError("production runtime lacks training.production_lr_evidence")
+    required = {
+        "source_gate_path",
+        "source_gate_file_sha256",
+        "source_gate_payload_sha256",
+        "source_recovery_path",
+        "source_recovery_file_sha256",
+        "source_manifest_sha256",
+        "observed_decision",
+        "authorization_decision",
+        "selected_rule",
+        "deferred_boundary_cell",
+    }
+    if set(evidence) != required:
+        raise WorkflowError("production LR-evidence contract keys drifted")
+    if (
+        evidence["observed_decision"] != "inconclusive_boundary"
+        or evidence["authorization_decision"] != "authorized_with_disclosed_boundary"
+        or evidence["selected_rule"] != "jointmoe_x1_aggregate_a_priori"
+        or evidence["deferred_boundary_cell"] != "B/E1/K1:x4"
+    ):
+        raise WorkflowError("production LR-evidence scientific decision drifted")
+    return _add_job(
+        jobs,
+        job_id="production_lr_evidence_gate",
+        stage="lr_diagnostics",
+        action="production_lr_evidence_gate",
+        resource="cpu",
+        dependencies=(verification_gate,),
+        arguments=dict(evidence),
+        outputs=(paths.control / "production_lr_evidence_gate.json",),
+    )
 
 
 def _lr_diagnostic_jobs(
@@ -624,7 +673,8 @@ def _production_jobs(
     prune_sources: list[str] = []
     retained_jobs: list[str] = []
     horizons = runtime["training"]["checkpoint_horizons_tokens"]
-    storage_waves = lr_prescription is not None
+    retain_all = bool(runtime.get("storage", {}).get("retain_all_checkpoints", False))
+    storage_waves = lr_prescription is not None and not retain_all
     previous_wave_gate = diagnostic_gate
     for wave_index, (ladder, experts) in enumerate(
         ((ladder, experts) for ladder in policy.ladders for experts in EXPERTS),
@@ -757,6 +807,8 @@ def _production_jobs(
         outputs=(paths.control / "final_summary.json",),
     )
     if storage_waves:
+        return summary_id
+    if retain_all:
         return summary_id
     return _add_job(
         jobs,
