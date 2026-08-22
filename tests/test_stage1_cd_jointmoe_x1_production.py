@@ -9,7 +9,6 @@ from types import SimpleNamespace
 from unittest import mock
 
 from multilingual_megatron.experiments.thesis.ab_v2.common import (
-    WorkflowError,
     _load_object,
 )
 from multilingual_megatron.experiments.thesis.ab_v2 import api as workflow_api
@@ -81,6 +80,18 @@ class Stage1CDJointMoeX1ProductionTest(unittest.TestCase):
             self.assertEqual(
                 manifest["storage_estimate"]["checkpoint_retention_policy"],
                 "retain every sentinel, LR probe, trunk, branch, and final checkpoint",
+            )
+            self.assertIn(
+                "filesystem bytes and inode headroom as advisory-only observations",
+                manifest["synchronous_preflight_contract"]["checks"],
+            )
+            self.assertEqual(
+                manifest["storage_estimate"]["go_no_go"],
+                "informational_advisory_never_blocks_submission",
+            )
+            self.assertEqual(
+                manifest["storage_estimate"]["capacity_enforcement"],
+                "advisory_only",
             )
 
     def test_exact_jointmoe_rates_are_k_invariant(self) -> None:
@@ -213,7 +224,7 @@ class Stage1CDJointMoeX1ProductionTest(unittest.TestCase):
         self.assertEqual(report["status"], "ok")
         self.assertTrue(report["worktree"]["dirty"])
 
-    def test_capacity_failure_is_synchronous_and_non_destructive(self) -> None:
+    def test_capacity_shortfall_is_advisory_and_non_destructive(self) -> None:
         fake = SimpleNamespace(
             f_bavail=1,
             f_frsize=4096,
@@ -221,8 +232,24 @@ class Stage1CDJointMoeX1ProductionTest(unittest.TestCase):
             f_favail=10,
         )
         with mock.patch("os.statvfs", return_value=fake):
-            with self.assertRaisesRegex(WorkflowError, "without deleting anything"):
-                _capacity_preflight(self.c, self.d)
+            report = _capacity_preflight(self.c, self.d)
+        self.assertEqual(report["status"], "advisory_warning")
+        self.assertTrue(report["submission_allowed"])
+        self.assertFalse(report["launch_blocking"])
+        self.assertFalse(report["automatic_cleanup_allowed"])
+        self.assertEqual(report["observed_free_bytes"], 4096)
+        self.assertEqual(report["observed_free_inodes"], 10)
+        self.assertEqual(len(report["warnings"]), 2)
+
+    def test_capacity_probe_failure_is_advisory(self) -> None:
+        with mock.patch("os.statvfs", side_effect=OSError("probe unavailable")):
+            report = _capacity_preflight(self.c, self.d)
+        self.assertEqual(report["status"], "advisory_unavailable")
+        self.assertTrue(report["submission_allowed"])
+        self.assertFalse(report["launch_blocking"])
+        self.assertIsNone(report["observed_free_bytes"])
+        self.assertIsNone(report["observed_free_inodes"])
+        self.assertEqual(len(report["warnings"]), 1)
 
     def test_coordinator_calls_all_cohorts_in_frozen_order(self) -> None:
         root = Path(self.tempdir.name)

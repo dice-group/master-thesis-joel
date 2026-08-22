@@ -149,8 +149,8 @@
     }
   },
   "storage": {
-    "enforcement": "synchronous_physical_capacity_preflight",
+    "enforcement": "informational_soft_limit",
     "retain_all_checkpoints": true,
-    "production_launch_policy": "all_16_trunks_concurrently_eligible_after_synchronous_preflight"
+    "production_launch_policy": "all_16_trunks_concurrently_eligible_after_advisory_capacity_observation"
   }
 }

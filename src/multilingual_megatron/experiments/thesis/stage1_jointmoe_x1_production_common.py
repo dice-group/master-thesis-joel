@@ -236,7 +236,7 @@ def adopt_synchronous_preflight(
             "sealed corpus and tokenizer evidence",
             "B-ladder LR evidence and disclosed boundary",
             "C/D systems-evidence files",
-            "filesystem bytes and inode headroom",
+            "filesystem bytes and inode headroom as advisory-only observations",
             "Slurm partition, account, and command availability",
         ],
         "production_trunk_dependencies": [],
@@ -265,6 +265,10 @@ def adopt_synchronous_preflight(
         fixed[_rel_or_abs(resolved)] = _file_sha256(resolved)
     manifest["fixed_input_sha256"] = dict(sorted(fixed.items()))
     _refresh_manifest(manifest, runtime)
+    manifest["storage_estimate"]["go_no_go"] = (
+        "informational_advisory_never_blocks_submission"
+    )
+    manifest["storage_estimate"]["capacity_enforcement"] = "advisory_only"
     manifest["manifest_sha256"] = _payload_sha256(_manifest_without_hash(manifest))
 
 
@@ -313,6 +317,13 @@ def validate_clean_production_manifest(
     preflight = payload.get("synchronous_preflight_contract")
     if not isinstance(preflight, Mapping) or preflight.get("status") != "required_before_first_sbatch":
         raise WorkflowError(f"clean {ladder} synchronous preflight contract is missing")
+    storage_estimate = payload.get("storage_estimate", {})
+    if (
+        storage_estimate.get("go_no_go")
+        != "informational_advisory_never_blocks_submission"
+        or storage_estimate.get("capacity_enforcement") != "advisory_only"
+    ):
+        raise WorkflowError(f"clean {ladder} storage capacity must be advisory-only")
     if payload.get("checkpoint_resume_policy", {}).get(
         "maximum_planned_segment_walltime_hours"
     ) != 168:
@@ -378,6 +389,9 @@ def validate_lr_only_runtime(
         raise WorkflowError("JointMoE C/D runtime must not schedule new sentinel probes")
     if "learning_rate_diagnostics" in new_training:
         raise WorkflowError("JointMoE C/D runtime must not schedule LR diagnostics")
+    storage = runtime.get("storage", {})
+    if storage.get("enforcement") != "informational_soft_limit":
+        raise WorkflowError("JointMoE C/D storage capacity must never gate submission")
     new_seeds = runtime.get("seeds", {})
     old_seeds = historical.get("seeds", {})
     if (

@@ -249,6 +249,15 @@ def validate_combined(
 def _capacity_preflight(
     c_manifest: Mapping[str, Any], d_manifest: Mapping[str, Any]
 ) -> dict[str, Any]:
+    """Record live capacity without making storage a submission gate.
+
+    PC2PFS reports soft quota limits, and the manifest parameter-based checkpoint
+    estimator is intentionally conservative.  Capacity therefore remains visible
+    in the immutable launch receipt, but neither a low reading nor a failed
+    statvfs probe may prevent the already validated Slurm DAG from being released.
+    This function never deletes or prunes artifacts.
+    """
+
     manifests = [c_manifest, d_manifest]
     active_ab_path = _abs(ACTIVE_AB_MANIFEST)
     if active_ab_path.is_file():
@@ -267,35 +276,61 @@ def _capacity_preflight(
     )
     required_free_bytes = math.ceil(checkpoint_bytes * 1.10) + noncheckpoint_reserve
     output_parent = Path(str(c_manifest["output_root"])).resolve().parent
-    stats = os.statvfs(output_parent)
-    free_bytes = int(stats.f_bavail * stats.f_frsize)
-    total_inodes = int(stats.f_files)
-    free_inodes = int(stats.f_favail)
-    required_free_inodes = max(100_000, math.ceil(total_inodes * 0.10))
     report = {
-        "status": (
-            "ok"
-            if free_bytes >= required_free_bytes
-            and free_inodes >= required_free_inodes
-            else "insufficient"
-        ),
+        "status": "advisory_unavailable",
+        "submission_allowed": True,
+        "launch_blocking": False,
+        "policy": "capacity_is_observed_and_reported_but_never_a_submission_gate",
         "filesystem_path": str(output_parent),
         "campaigns_included": [str(manifest["study_id"]) for manifest in manifests],
         "projected_checkpoint_bytes": checkpoint_bytes,
         "ten_percent_checkpoint_headroom_bytes": math.ceil(checkpoint_bytes * 0.10),
         "shared_noncheckpoint_reserve_bytes": noncheckpoint_reserve,
         "required_free_bytes": required_free_bytes,
-        "observed_free_bytes": free_bytes,
-        "required_free_inodes": required_free_inodes,
-        "observed_free_inodes": free_inodes,
+        "required_free_bytes_semantics": "conservative_advisory_reference_only",
+        "observed_free_bytes": None,
+        "required_free_inodes": None,
+        "required_free_inodes_semantics": "no_inode_threshold_is_enforced",
+        "observed_free_inodes": None,
+        "warnings": [],
         "automatic_cleanup_allowed": False,
     }
-    if report["status"] != "ok":
-        raise WorkflowError(
-            "physical capacity preflight failed without deleting anything: "
-            f"free={free_bytes} required={required_free_bytes}; "
-            f"free_inodes={free_inodes} required_inodes={required_free_inodes}"
+    try:
+        stats = os.statvfs(output_parent)
+    except OSError as exc:
+        report["warnings"] = [
+            "live statvfs capacity observation failed; submission remains allowed: "
+            f"{type(exc).__name__}: {exc}"
+        ]
+        return report
+
+    free_bytes = int(stats.f_bavail * stats.f_frsize)
+    total_inodes = int(stats.f_files)
+    free_inodes = int(stats.f_favail)
+    advisory_free_inodes = max(100_000, math.ceil(total_inodes * 0.10))
+    warnings: list[str] = []
+    if free_bytes < required_free_bytes:
+        warnings.append(
+            "observed free bytes are below the conservative manifest-based "
+            "projection; this is advisory and does not block submission"
         )
+    if free_inodes < advisory_free_inodes:
+        warnings.append(
+            "observed free inodes are below the former ten-percent reference; "
+            "this is advisory and does not block submission"
+        )
+    report.update(
+        {
+            "status": "advisory_warning" if warnings else "advisory_ok",
+            "observed_free_bytes": free_bytes,
+            "required_free_inodes": advisory_free_inodes,
+            "required_free_inodes_semantics": (
+                "former_ten_percent_reference_only_not_enforced"
+            ),
+            "observed_free_inodes": free_inodes,
+            "warnings": warnings,
+        }
+    )
     return report
 
 

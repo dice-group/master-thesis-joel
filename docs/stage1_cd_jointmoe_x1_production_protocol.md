@@ -43,12 +43,17 @@ The production DAG intentionally contains no storage, data, sentinel, LR-probe, 
 - current committed HEAD matches the manifest launch commit;
 - the sealed corpus/tokenizer and B-ladder LR evidence;
 - adopted C/D systems evidence;
-- physical free bytes and inodes, including active A+B and 10% checkpoint headroom;
+- physical free bytes and inodes as advisory observations, including active A+B
+  and the conservative 10% checkpoint-headroom reference;
 - Slurm commands, `gpu_h100`, and account `hpc-prf-merlin`.
 
 Worktree cleanliness is recorded but never gates planning, execution, or recovery. Unrelated tracked or untracked changes therefore cannot fail jobs. A changed manifest-bound input remains a scientific contract error and is rejected synchronously before submission.
 
-No storage is deleted automatically. The old 8TB figure is a soft project limit, but physical filesystem capacity and inode exhaustion remain hard launch constraints.
+No storage is deleted automatically. PC2PFS volume and file-count limits are
+soft for this campaign, so storage observations and estimator shortfalls are
+recorded in the launch receipt but never block submission. Actual filesystem
+exhaustion can still cause an external write failure and must be monitored; it
+does not authorize automatic pruning, deletion, or checkpoint recomputation.
 
 ## Review-to-launch sequence
 
