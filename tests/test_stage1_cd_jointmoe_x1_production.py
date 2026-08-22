@@ -9,9 +9,16 @@ from types import SimpleNamespace
 from unittest import mock
 
 from multilingual_megatron.experiments.thesis.ab_v2.common import (
+    Paths,
     _load_object,
+    _workflow_profile_name,
 )
 from multilingual_megatron.experiments.thesis.ab_v2 import api as workflow_api
+from multilingual_megatron.experiments.thesis.ab_v2.scheduler import _job_env
+from multilingual_megatron.experiments.thesis.ab_v2.training_profile import (
+    _profile_payload,
+)
+from multilingual_megatron.experiments.thesis.ab_v2.variant import variant_scope
 from multilingual_megatron.experiments.thesis.stage1_c_jointmoe_x1_production_workflow import (
     C_JOINTMOE_VARIANT,
     DEFAULT_RUNTIME as C_RUNTIME,
@@ -30,6 +37,7 @@ from multilingual_megatron.experiments.thesis.stage1_cd_jointmoe_x1_launch impor
 from multilingual_megatron.experiments.thesis.stage1_d_jointmoe_x1_production_workflow import (
     DEFAULT_RUNTIME as D_RUNTIME,
     DEFAULT_SPEC as D_SPEC,
+    D_JOINTMOE_VARIANT,
     build_manifest as build_d_manifest,
     validate_manifest as validate_d_manifest,
 )
@@ -167,6 +175,58 @@ class Stage1CDJointMoeX1ProductionTest(unittest.TestCase):
             self.assertEqual(
                 manifest["walltime_contract"]["maximum_job_hours"], 168.0
             )
+
+    def test_multi_gpu_profiles_match_the_scheduler_runtime_environment(self) -> None:
+        cases = (
+            (self.c, C_RUNTIME, C_JOINTMOE_VARIANT, "C", 32),
+            (self.d, D_RUNTIME, D_JOINTMOE_VARIANT, "D", 16),
+            (self.d, D_RUNTIME, D_JOINTMOE_VARIANT, "D", 32),
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            paths = Paths(root)
+            tier = paths.tokenized / "tiers" / "K200"
+            tier.mkdir(parents=True)
+            (tier / "megatron_data_manifest.json").write_text(
+                "{}\n", encoding="utf-8"
+            )
+            for manifest, runtime_path, variant, ladder, experts in cases:
+                runtime = _load_object(REPO_ROOT / runtime_path)
+                job = next(
+                    row
+                    for row in manifest["jobs"]
+                    if row["job_id"] == f"prod_trunk_{ladder.lower()}_e{experts}_k200"
+                )
+                arguments = job["arguments"]
+                with variant_scope(variant):
+                    payload, _ = _profile_payload(
+                        base={},
+                        runtime=runtime,
+                        paths=paths,
+                        job_root=root / job["job_id"],
+                        ladder=ladder,
+                        experts=experts,
+                        k=200,
+                        horizons=[500_000_000, 32_000_000_000],
+                        role="trunk",
+                        d_tokens=int(arguments["D"]),
+                        peak_lr=float(arguments["peak_lr"]),
+                        parent_checkpoint_root=None,
+                        model_seed=int(arguments["model_seed"]),
+                        dataset_random_seed=int(arguments["dataset_random_seed"]),
+                    )
+                    scheduler_env = _job_env(manifest, job, runtime)
+                profile_env = payload["profiles"][_workflow_profile_name(runtime)][
+                    "runtime"
+                ]["env"]
+                expected_profile_env = dict(runtime["training"]["runtime_env"])
+                expected_profile_env.update(
+                    variant.job_environment_transform(manifest, job, runtime)
+                )
+                self.assertEqual(profile_env, expected_profile_env)
+                self.assertTrue(
+                    all(scheduler_env[key] == value for key, value in profile_env.items())
+                )
 
     def test_heavy_first_order_covers_every_gpu_job_once(self) -> None:
         result = validate_combined(self.c, self.d)

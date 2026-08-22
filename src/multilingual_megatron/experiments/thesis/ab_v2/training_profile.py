@@ -401,7 +401,32 @@ def _profile_payload(
     )
     if not isinstance(profile, dict):
         raise WorkflowError("workflow variant returned an invalid training profile")
-    _assert_clean_training_profile(profile, experts=experts, runtime=runtime)
+    variant_runtime_env = active_variant().job_environment_transform(
+        {},
+        {
+            "arguments": {
+                "ladder": ladder,
+                "experts": experts,
+                "K": k,
+                "role": role,
+                "D": d_tokens,
+            }
+        },
+        runtime,
+    )
+    if not isinstance(variant_runtime_env, Mapping) or any(
+        not isinstance(key, str) or not isinstance(value, str)
+        for key, value in variant_runtime_env.items()
+    ):
+        raise WorkflowError("workflow variant returned an invalid job environment")
+    expected_runtime_env = dict(runtime["training"]["runtime_env"])
+    expected_runtime_env.update(variant_runtime_env)
+    _assert_clean_training_profile(
+        profile,
+        experts=experts,
+        runtime=runtime,
+        expected_runtime_env=expected_runtime_env,
+    )
     defaults = {
         **profile,
         "sample": {
@@ -427,7 +452,11 @@ def _profile_payload(
 
 
 def _assert_clean_training_profile(
-    profile: Mapping[str, Any], *, experts: int, runtime: Mapping[str, Any]
+    profile: Mapping[str, Any],
+    *,
+    experts: int,
+    runtime: Mapping[str, Any],
+    expected_runtime_env: Mapping[str, str] | None = None,
 ) -> None:
     forbidden_keys = {"sample", "tokenizer_training", "stage_executors", "audit"}
     leaked = sorted(forbidden_keys.intersection(profile))
@@ -436,9 +465,15 @@ def _assert_clean_training_profile(
             f"resolved A/B-v2 profile contains legacy sections: {leaked}"
         )
     runtime_env = profile.get("runtime", {}).get("env")
-    if runtime_env != runtime["training"]["runtime_env"]:
+    expected_env = (
+        dict(expected_runtime_env)
+        if expected_runtime_env is not None
+        else runtime["training"]["runtime_env"]
+    )
+    if runtime_env != expected_env:
         raise WorkflowError(
-            "resolved A/B-v2 runtime environment differs from the frozen clean env"
+            "resolved A/B-v2 runtime environment differs from the frozen clean "
+            "env plus the variant-owned execution env"
         )
     serialized = json.dumps(profile, sort_keys=True)
     for forbidden in (
