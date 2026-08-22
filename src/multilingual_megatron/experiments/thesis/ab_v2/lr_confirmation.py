@@ -33,7 +33,11 @@ BASE_DIAGNOSTICS = {
 
 
 def _validate_lr_diagnostic_mode(
-    diagnostics: object, *, legacy_fixed_lr: bool, variant_identifier: str
+    diagnostics: object,
+    *,
+    legacy_fixed_lr: bool,
+    variant_identifier: str,
+    authorized_production: bool = False,
 ) -> bool:
     confirmation = (
         isinstance(diagnostics, Mapping) and diagnostics.get("protocol") == PROTOCOL
@@ -50,8 +54,7 @@ def _validate_lr_diagnostic_mode(
             "stage1_lr_confirmation_v1",
             "stage1_lr_confirmation_a_h100_v1",
         }
-        authorized_production_variants = {"stage1_ab_jointmoe_x1_production_v1"}
-        if variant_identifier in authorized_production_variants and diagnostics is None:
+        if authorized_production and diagnostics is None:
             return False
         if diagnostics != expected:
             raise WorkflowError("runtime LR-diagnostic contract drifted")

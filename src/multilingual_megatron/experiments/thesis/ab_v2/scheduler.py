@@ -44,7 +44,7 @@ from .contract import (
     validate_manifest,
 )
 from .gate_evaluation import _validation_report_from_eval
-from .job_validation import _topological
+from .scheduler_selection import _ordered_submission_candidates
 from .variant import active_policy, active_variant
 
 
@@ -270,6 +270,7 @@ def submit_workflow(
     retry_failed: bool = False,
     dry_run: bool = False,
     through_stage: str | None = None,
+    selected_job_ids: Iterable[str] | None = None,
     validate_manifest_fn: Callable[..., dict[str, Any]] = validate_manifest,
 ) -> dict[str, Any]:
     manifest = _load_object(manifest_path)
@@ -306,12 +307,14 @@ def submit_workflow(
         if through_stage is not None
         else len(SUBMISSION_PHASES) - 1
     )
+    ordered_candidates, jobs_by_id = _ordered_submission_candidates(
+        manifest, selected_job_ids
+    )
     eligible = [
         job
-        for job in _topological(manifest["jobs"])
+        for job in ordered_candidates
         if SUBMISSION_PHASES.index(_submission_phase(job)) <= target_index
     ]
-    jobs_by_id = {str(job["job_id"]): job for job in manifest["jobs"]}
     invalid_retry_receipts: set[str] = set()
     prior_completion_required = bool(
         manifest.get("staged_submission", {}).get(
@@ -557,6 +560,9 @@ def submit_workflow(
         "submit_slots": submit_slots,
         "array_elements_count_individually": True,
         "ready_only": ready_only,
+        "selected_job_count": (
+            len(eligible) if selected_job_ids is not None else None
+        ),
     }
     if not dry_run:
         _atomic_json(state_path, state)

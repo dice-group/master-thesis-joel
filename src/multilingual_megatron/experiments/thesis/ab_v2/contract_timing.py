@@ -60,7 +60,7 @@ def _apply_conservative_job_time_limits(
             or additive_hours < 0.0
             or minimum_hours <= 0.0
             or maximum_hours < minimum_hours
-            or maximum_hours > 72.0
+            or maximum_hours > 168.0
             or quantum_seconds <= 0
         ):
             raise WorkflowError("ordinary-queue walltime policy is invalid")
@@ -93,7 +93,7 @@ def _apply_conservative_job_time_limits(
             requested_gpu_hours += requested_seconds / 3600.0 * gpu_count
         return {
             "mode": "ordinary_queue_forecast",
-            "policy": "two_times_prediction_plus_one_hour_bounded_per_job",
+            "policy": "multiplied_prediction_plus_additive_margin_bounded_per_job",
             "predicted_time_multiplier": multiplier,
             "additive_safety_hours": additive_hours,
             "minimum_job_hours": minimum_hours,

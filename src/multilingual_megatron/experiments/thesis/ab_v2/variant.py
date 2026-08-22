@@ -102,6 +102,7 @@ class WorkflowVariant:
     throughput_evidence_required: ThroughputEvidenceRequired = (
         _throughput_evidence_required
     )
+    authorized_production: bool = False
     provenance_files: tuple[Path, ...] = ()
 
     def manifest_descriptor(self) -> dict[str, Any]:

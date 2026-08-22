@@ -58,6 +58,7 @@ VARIANT = WorkflowVariant(
     identifier="stage1_ab_jointmoe_x1_production_v1",
     worker_module=WORKFLOW_MODULE,
     policy=POLICY,
+    authorized_production=True,
     provenance_files=(Path(__file__),),
 )
 

@@ -16,10 +16,9 @@ from .common import (
 )
 
 
-def _run_production_lr_evidence_gate(
-    manifest: Mapping[str, Any], job: Mapping[str, Any], paths: Paths
-) -> None:
-    args = job["arguments"]
+def validate_production_lr_evidence(args: Mapping[str, Any]) -> dict[str, Any]:
+    """Validate the frozen B-ladder evidence without creating a Slurm gate."""
+
     gate_path = _abs(str(args["source_gate_path"]))
     recovery_path = _abs(str(args["source_recovery_path"]))
     if _file_sha256(gate_path) != args["source_gate_file_sha256"]:
@@ -47,7 +46,7 @@ def _run_production_lr_evidence_gate(
         )
     ):
         raise WorkflowError("external LR-confirmation evidence content drifted")
-    report = {
+    return {
         "schema_version": 1,
         "status": "authorized_with_disclosed_boundary",
         "selected_rule": args["selected_rule"],
@@ -61,5 +60,11 @@ def _run_production_lr_evidence_gate(
             "the B/E1/K1 x4 boundary observation remains disclosed and deferred."
         ),
     }
+
+
+def _run_production_lr_evidence_gate(
+    manifest: Mapping[str, Any], job: Mapping[str, Any], paths: Paths
+) -> None:
+    report = validate_production_lr_evidence(job["arguments"])
     report["gate_sha256"] = _payload_sha256(report)
     _atomic_json(paths.control / "production_lr_evidence_gate.json", report)

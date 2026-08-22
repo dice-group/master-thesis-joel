@@ -118,8 +118,14 @@ def _validate_production_checkpoint_waves(
             for row in jobs
             if str(row["job_id"]).startswith("prod_eval_")
         ]
+        if "production_lr_evidence_gate" in by_id:
+            expected_entry_dependencies = ["production_lr_evidence_gate"]
+        elif "data_megatron_reader_smoke" in by_id:
+            expected_entry_dependencies = ["data_megatron_reader_smoke"]
+        else:
+            expected_entry_dependencies = []
         if not trunk_jobs or any(
-            row.get("dependencies") != ["production_lr_evidence_gate"]
+            row.get("dependencies") != expected_entry_dependencies
             for row in trunk_jobs.values()
         ):
             raise WorkflowError("retain-all production trunks are not concurrently gated")

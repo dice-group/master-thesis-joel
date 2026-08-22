@@ -1,0 +1,290 @@
+from __future__ import annotations
+
+import math
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from multilingual_megatron.experiments.thesis.ab_v2.common import (
+    WorkflowError,
+    _load_object,
+)
+from multilingual_megatron.experiments.thesis.ab_v2 import api as workflow_api
+from multilingual_megatron.experiments.thesis.stage1_c_jointmoe_x1_production_workflow import (
+    C_JOINTMOE_VARIANT,
+    DEFAULT_RUNTIME as C_RUNTIME,
+    DEFAULT_SPEC as C_SPEC,
+    build_manifest as build_c_manifest,
+    validate_manifest as validate_c_manifest,
+)
+from multilingual_megatron.experiments.thesis.stage1_cd_jointmoe_x1_launch import (
+    COHORTS,
+    _capacity_preflight,
+    preflight,
+    submission_batches,
+    submit_heavy_first,
+    validate_combined,
+)
+from multilingual_megatron.experiments.thesis.stage1_d_jointmoe_x1_production_workflow import (
+    DEFAULT_RUNTIME as D_RUNTIME,
+    DEFAULT_SPEC as D_SPEC,
+    build_manifest as build_d_manifest,
+    validate_manifest as validate_d_manifest,
+)
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+class Stage1CDJointMoeX1ProductionTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tempdir = tempfile.TemporaryDirectory()
+        root = Path(cls.tempdir.name)
+        cls.c = build_c_manifest(
+            spec_path=REPO_ROOT / C_SPEC,
+            runtime_path=REPO_ROOT / C_RUNTIME,
+            output_root=root / "c",
+        )
+        cls.d = build_d_manifest(
+            spec_path=REPO_ROOT / D_SPEC,
+            runtime_path=REPO_ROOT / D_RUNTIME,
+            output_root=root / "d",
+        )
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.tempdir.cleanup()
+
+    def test_both_manifests_are_clean_retain_all_production(self) -> None:
+        self.assertEqual(validate_c_manifest(self.c)["jobs"], 241)
+        self.assertEqual(validate_d_manifest(self.d)["jobs"], 241)
+        for manifest in (self.c, self.d):
+            jobs = manifest["jobs"]
+            self.assertEqual(
+                manifest["role_counts"],
+                {
+                    "prescribed_lr_schedule_probes": 0,
+                    "production_trunks": 16,
+                    "production_branches": 112,
+                    "production_evaluations": 112,
+                },
+            )
+            self.assertFalse(any(row["action"] == "checkpoint_prune" for row in jobs))
+            self.assertFalse(any(row["stage"] in {"storage", "data", "sentinel", "lr_verification", "lr_diagnostics"} for row in jobs))
+            trunks = [row for row in jobs if row["job_id"].startswith("prod_trunk_")]
+            self.assertEqual(len(trunks), 16)
+            self.assertTrue(all(row["dependencies"] == [] for row in trunks))
+            self.assertEqual(
+                manifest["storage_estimate"]["checkpoint_retention_policy"],
+                "retain every sentinel, LR probe, trunk, branch, and final checkpoint",
+            )
+
+    def test_exact_jointmoe_rates_are_k_invariant(self) -> None:
+        expected = {
+            "C": {
+                1: 0.0007751994788785905,
+                4: 0.0005481488082873291,
+                16: 0.00038759973943929525,
+                32: 0.000325931231447777,
+            },
+            "D": {
+                1: 0.0004507358901944238,
+                4: 0.00031871840448063237,
+                16: 0.00022536794509721186,
+                32: 0.0001895110971453413,
+            },
+        }
+        for ladder, manifest in (("C", self.c), ("D", self.d)):
+            rates = manifest["learning_rate_prescription"][
+                "base_peak_learning_rate_by_ladder_and_experts"
+            ][ladder]
+            for experts, value in expected[ladder].items():
+                self.assertTrue(
+                    math.isclose(float(rates[str(experts)]), value, rel_tol=0.0, abs_tol=0.0)
+                )
+                observed = {
+                    row["arguments"]["peak_lr"]
+                    for row in manifest["jobs"]
+                    if row["action"] == "production_train"
+                    and int(row["arguments"]["experts"]) == experts
+                }
+                self.assertEqual(observed, {value})
+
+    def test_only_lr_and_execution_provenance_change_scientific_contract(self) -> None:
+        cases = (
+            ("C", C_SPEC, Path("configs/scaling_law/multilingual_moe_c_v1/study_spec.json")),
+            ("D", D_SPEC, Path("configs/scaling_law/multilingual_moe_d_v1/study_spec_launched_20260723.json")),
+        )
+        for ladder, new_path, old_path in cases:
+            new = _load_object(REPO_ROOT / new_path)
+            old = _load_object(REPO_ROOT / old_path)
+            for key in ("axes", "execution_policy", "run_validity_policy", "validation_policy"):
+                self.assertEqual(new.get(key), old.get(key), f"{ladder} changed {key}")
+            for key in ("warmup_tokens", "schedule", "checkpoint_horizons_tokens"):
+                self.assertEqual(
+                    new["training_policy"].get(key),
+                    old["training_policy"].get(key),
+                    f"{ladder} changed training_policy.{key}",
+                )
+            self.assertNotIn("peak_learning_rate", new["training_policy"])
+            self.assertEqual(
+                new["production_lr_decision"]["target_ladder"], ladder
+            )
+
+    def test_topology_and_generous_monolithic_walltimes_are_frozen(self) -> None:
+        expected_resources = {
+            "C": {1: "h100", 4: "h100", 16: "h100", 32: "h100_2"},
+            "D": {1: "h100", 4: "h100", 16: "h100_2", 32: "h100_4"},
+        }
+        for ladder, manifest in (("C", self.c), ("D", self.d)):
+            for row in manifest["jobs"]:
+                if not row["resource"].startswith("h100"):
+                    continue
+                experts = int(row["arguments"]["experts"])
+                self.assertEqual(row["resource"], expected_resources[ladder][experts])
+                self.assertEqual(row["slurm_time_limit"], row["slurm_time_min"])
+                self.assertLessEqual(
+                    row["slurm_time_limit"], "7-00:00:00"
+                )
+            self.assertEqual(
+                manifest["walltime_contract"]["additive_safety_hours"], 12.0
+            )
+            self.assertEqual(
+                manifest["walltime_contract"]["maximum_job_hours"], 168.0
+            )
+
+    def test_heavy_first_order_covers_every_gpu_job_once(self) -> None:
+        result = validate_combined(self.c, self.d)
+        self.assertEqual(result["gpu_jobs"], 480)
+        self.assertEqual(result["summary_jobs"], 2)
+        batches = submission_batches(self.c, self.d)
+        self.assertEqual(
+            [(row["ladder"], row["experts"], row["gpus"]) for row in batches[:8]],
+            list(COHORTS),
+        )
+        first = batches[0]["job_ids"]
+        self.assertEqual(
+            first[:4],
+            [
+                "prod_trunk_d_e32_k200",
+                "prod_trunk_d_e32_k050",
+                "prod_trunk_d_e32_k012",
+                "prod_trunk_d_e32_k001",
+            ],
+        )
+        self.assertTrue(first[4].endswith("k200_d32000000000"))
+        self.assertTrue(first[32].startswith("prod_eval_d_e32_"))
+
+    def test_dirty_worktree_is_recorded_but_never_a_gate(self) -> None:
+        with (
+            mock.patch(
+                "multilingual_megatron.experiments.thesis.stage1_cd_jointmoe_x1_launch._capacity_preflight",
+                return_value={"status": "ok"},
+            ),
+            mock.patch(
+                "multilingual_megatron.experiments.thesis.stage1_cd_jointmoe_x1_launch._slurm_preflight",
+                return_value={"status": "ok"},
+            ),
+            mock.patch(
+                "multilingual_megatron.experiments.thesis.stage1_cd_jointmoe_x1_launch._worktree_observation",
+                return_value={
+                    "dirty": True,
+                    "porcelain_row_count": 17,
+                    "porcelain_sha256": "f" * 64,
+                    "policy": "informational_only_never_a_launch_gate",
+                },
+            ),
+            mock.patch(
+                "multilingual_megatron.experiments.thesis.stage1_cd_jointmoe_x1_launch._launch_controller_identity",
+                return_value={
+                    "path": "controller.py",
+                    "sha256": "e" * 64,
+                    "commit": self.c["git_provenance"]["orchestration_repo"]["commit"],
+                },
+            ),
+        ):
+            report = preflight(
+                self.c, self.d, require_capacity=True, require_slurm=True
+            )
+        self.assertEqual(report["status"], "ok")
+        self.assertTrue(report["worktree"]["dirty"])
+
+    def test_capacity_failure_is_synchronous_and_non_destructive(self) -> None:
+        fake = SimpleNamespace(
+            f_bavail=1,
+            f_frsize=4096,
+            f_files=10_000_000,
+            f_favail=10,
+        )
+        with mock.patch("os.statvfs", return_value=fake):
+            with self.assertRaisesRegex(WorkflowError, "without deleting anything"):
+                _capacity_preflight(self.c, self.d)
+
+    def test_coordinator_calls_all_cohorts_in_frozen_order(self) -> None:
+        root = Path(self.tempdir.name)
+        c_path = root / "c_manifest.json"
+        d_path = root / "d_manifest.json"
+        c_path.write_text(json.dumps(self.c), encoding="utf-8")
+        d_path.write_text(json.dumps(self.d), encoding="utf-8")
+        calls: list[tuple[str, ...]] = []
+
+        def fake_submit(**kwargs):
+            calls.append(tuple(kwargs["selected_job_ids"]))
+            return {}
+
+        states = {
+            "jobs": {
+                row["job_id"]: {"slurm_job_id": f"fake-{index}"}
+                for index, row in enumerate(self.c["jobs"] + self.d["jobs"])
+            }
+        }
+        with (
+            mock.patch(
+                "multilingual_megatron.experiments.thesis.stage1_cd_jointmoe_x1_launch.preflight",
+                return_value={"status": "ok"},
+            ),
+            mock.patch(
+                "multilingual_megatron.experiments.thesis.stage1_cd_jointmoe_x1_launch._api.submit_workflow",
+                side_effect=fake_submit,
+            ),
+            mock.patch(
+                "multilingual_megatron.experiments.thesis.stage1_cd_jointmoe_x1_launch._manifest_state",
+                return_value=states,
+            ),
+            mock.patch(
+                "multilingual_megatron.experiments.thesis.stage1_cd_jointmoe_x1_launch._atomic_json"
+            ),
+        ):
+            receipt = submit_heavy_first(
+                c_manifest_path=c_path,
+                d_manifest_path=d_path,
+                dry_run=False,
+                retry_failed=False,
+            )
+        self.assertEqual(receipt["status"], "submitted")
+        self.assertEqual(len(calls), 10)
+        self.assertTrue(calls[0][0].startswith("prod_trunk_d_e32_"))
+        self.assertEqual(calls[-2:], [("final_summary",), ("final_summary",)])
+
+    def test_scheduler_preserves_explicit_selected_order(self) -> None:
+        root = Path(self.tempdir.name)
+        c_path = root / "ordered_c_manifest.json"
+        c_path.write_text(json.dumps(self.c), encoding="utf-8")
+        selected = submission_batches(self.c, self.d)[2]["job_ids"]
+        state = workflow_api.submit_workflow(
+            manifest_path=c_path,
+            dry_run=True,
+            selected_job_ids=selected,
+            variant=C_JOINTMOE_VARIANT,
+            validate_manifest_fn=validate_c_manifest,
+        )
+        self.assertEqual(list(state["jobs"]), selected)
+        self.assertEqual(state["last_submission"]["selected_job_count"], 60)
+
+
+if __name__ == "__main__":
+    unittest.main()
