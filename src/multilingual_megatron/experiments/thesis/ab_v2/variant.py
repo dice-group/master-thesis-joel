@@ -24,6 +24,7 @@ ProfileTransform = Callable[..., dict[str, Any]]
 EvaluationSpecTransform = Callable[..., dict[str, Any]]
 ProcessCount = Callable[[int], int]
 ThroughputEvidenceRequired = Callable[[Mapping[str, Any]], bool]
+ProductionTopologyValidator = Callable[[Sequence[Mapping[str, Any]]], None]
 
 
 def _identity_resource(resource: str, _arguments: Mapping[str, Any]) -> str:
@@ -102,6 +103,8 @@ class WorkflowVariant:
     throughput_evidence_required: ThroughputEvidenceRequired = (
         _throughput_evidence_required
     )
+    production_training_seeds: tuple[int, ...] | None = None
+    production_topology_validator: ProductionTopologyValidator | None = None
     authorized_production: bool = False
     provenance_files: tuple[Path, ...] = ()
 

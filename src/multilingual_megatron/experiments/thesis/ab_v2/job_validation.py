@@ -19,7 +19,7 @@ from .common import (
     _prescribed_peak_learning_rate,
 )
 from .jobs import _production_wave_id
-from .variant import active_policy
+from .variant import active_policy, active_variant
 
 
 def _validate_dag(jobs: Sequence[Mapping[str, Any]]) -> None:
@@ -267,7 +267,11 @@ def _validate_lr_contract(
         and row.get("arguments", {}).get("purpose") != "lr_diagnostic"
         for row in jobs
     ):
-        _validate_production_checkpoint_waves(jobs)
+        topology_validator = active_variant().production_topology_validator
+        if topology_validator is None:
+            _validate_production_checkpoint_waves(jobs)
+        else:
+            topology_validator(jobs)
     for row in jobs:
         action = str(row.get("action", ""))
         if action in forbidden_actions:
@@ -349,9 +353,15 @@ def _validate_lr_contract(
             allowed_seeds = {PRIMARY_TRAINING_SEED}
         else:
             allowed_multipliers = {0.5, 1.0, 2.0} if diagnostic else {1.0}
-            allowed_seeds = set(REPLICATION_TRAINING_SEEDS) if diagnostic else {
-                PRIMARY_TRAINING_SEED
-            }
+            if diagnostic:
+                allowed_seeds = set(REPLICATION_TRAINING_SEEDS)
+            else:
+                configured = active_variant().production_training_seeds
+                allowed_seeds = (
+                    {PRIMARY_TRAINING_SEED}
+                    if configured is None
+                    else {int(seed) for seed in configured}
+                )
         if multiplier not in allowed_multipliers:
             raise WorkflowError(
                 f"training job {row.get('job_id')} has an unauthorized LR multiplier"
