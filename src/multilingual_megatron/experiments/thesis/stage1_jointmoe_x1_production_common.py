@@ -241,7 +241,8 @@ def adopt_synchronous_preflight(
         ],
         "production_trunk_dependencies": [],
         "git_policy": (
-            "aggregate worktree cleanliness never gates execution; exact fixed-input hashes do"
+            "Git cleanliness and source-code hash drift are recorded advisories and never "
+            "gate execution; non-code scientific fixed-input hashes remain fail-closed"
         ),
         "lr_evidence": evidence_report,
     }

@@ -81,8 +81,9 @@ def validate_manifest(
             walltime_contract = None
     if walltime_contract is not None:
         _validate_reservation_walltimes(jobs, walltime_contract)
+    source_drift_advisories: list[dict[str, str]] = []
     if verify_inputs:
-        _validate_fixed_inputs(payload, authorization)
+        source_drift_advisories = _validate_fixed_inputs(payload, authorization)
     if any("--exclusive" in str(row) for row in jobs):
         raise WorkflowError("workflow manifest contains forbidden --exclusive")
     return {
@@ -91,6 +92,8 @@ def validate_manifest(
         "jobs": len(jobs),
         "role_counts": payload.get("role_counts", {}),
         "go_no_go": payload.get("gpu_hour_estimate", {}).get("go_no_go"),
+        "source_drift_policy": "record_and_continue_never_blocks_execution",
+        "source_drift_advisories": source_drift_advisories,
     }
 
 
@@ -186,7 +189,7 @@ def _validate_reservation_walltimes(
 
 def _validate_fixed_inputs(
     payload: Mapping[str, Any], authorization: Mapping[str, Any] | None
-) -> None:
+) -> list[dict[str, str]]:
     fixed_inputs = payload.get("fixed_input_sha256", {})
     if not isinstance(fixed_inputs, Mapping):
         raise WorkflowError("workflow manifest fixed inputs must be an object")
@@ -203,6 +206,7 @@ def _validate_fixed_inputs(
         else {}
     )
     observed_changes: set[str] = set()
+    source_drift_advisories: list[dict[str, str]] = []
     for raw_path, digest in fixed_inputs.items():
         path = _abs(str(raw_path))
         if not path.is_file():
@@ -210,16 +214,34 @@ def _validate_fixed_inputs(
         actual_digest = _file_sha256(path)
         if actual_digest != digest:
             grant = authorized_changes.get(str(raw_path))
-            if (
-                not isinstance(grant, Mapping)
-                or grant.get("launch_sha256") != digest
-                or grant.get("execution_sha256") != actual_digest
-            ):
+            authorized = (
+                isinstance(grant, Mapping)
+                and grant.get("launch_sha256") == digest
+                and grant.get("execution_sha256") == actual_digest
+            )
+            is_source_code = (
+                str(raw_path) in required_sources
+                or path.suffix in {".py", ".pyi", ".sh"}
+            )
+            if authorized:
+                observed_changes.add(str(raw_path))
+            elif not is_source_code:
                 raise WorkflowError(
                     f"frozen workflow input changed: {path}; expected {digest}, "
                     f"got {actual_digest}"
                 )
-            observed_changes.add(str(raw_path))
+            if is_source_code:
+                source_drift_advisories.append(
+                    {
+                        "classification": "source_code_drift",
+                        "path": str(raw_path),
+                        "launch_sha256": str(digest),
+                        "execution_sha256": actual_digest,
+                        "authorization": (
+                            "fixed_input_recovery" if authorized else "advisory_only"
+                        ),
+                    }
+                )
     if authorization is not None and observed_changes != set(authorized_changes):
         raise WorkflowError(
             "recovery fixed-input changes differ from the authorization: "
@@ -231,3 +253,4 @@ def _validate_fixed_inputs(
         if not isinstance(expected_provenance, Mapping):
             raise WorkflowError("workflow manifest git provenance is malformed")
         _tracked_git_provenance_identity(expected_provenance)
+    return sorted(source_drift_advisories, key=lambda row: row["path"])

@@ -11,6 +11,7 @@ from .artifacts import (
     _declared_output_hashes,
     _has_completed_job_evidence,
     _quarantine_retry_owned_outputs,
+    _record_source_drift_advisory,
     _receipt_path,
     _run_storage_preflight,
     _verified_receipt_evidence,
@@ -336,7 +337,8 @@ def execute_job(
     validate_manifest_fn: Callable[..., dict[str, Any]] = validate_manifest,
 ) -> None:
     manifest = _load_object(manifest_path)
-    validate_manifest_fn(manifest)
+    validation = validate_manifest_fn(manifest)
+    _record_source_drift_advisory(manifest, validation, job_id=job_id)
     _validate_recovery_job_authorization(manifest, job_id)
     job = _job(manifest, job_id)
     task = os.getenv("SLURM_ARRAY_TASK_ID") if job.get("array") else None
@@ -419,7 +421,7 @@ def execute_job(
         # Close the preflight-to-use window before any successful H100 receipt
         # can become dependency evidence for a downstream job.
         _verify_workflow_data(manifest, paths)
-    output_hashes = _declared_output_hashes(job)
+    output_hashes = _declared_output_hashes(manifest, job)
     output_hashes.update(_array_task_output_hashes(job, paths, task))
     _write_receipt(
         manifest=manifest, job=job, status="complete", output_hashes=output_hashes

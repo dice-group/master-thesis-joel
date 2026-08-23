@@ -19,6 +19,7 @@ from .common import (
     _array_indices,
     _atomic_json,
     _file_sha256,
+    _git_provenance,
     _job,
     _language_map,
     _load_object,
@@ -27,6 +28,59 @@ from .common import (
     _rel_or_abs,
     _run,
 )
+
+
+def _record_source_drift_advisory(
+    manifest: Mapping[str, Any],
+    validation: Mapping[str, Any],
+    *,
+    job_id: str,
+) -> Path | None:
+    """Persist code drift as provenance without making it an execution gate."""
+
+    raw_rows = validation.get("source_drift_advisories", [])
+    if not isinstance(raw_rows, list) or not raw_rows:
+        return None
+    rows = [dict(row) for row in raw_rows if isinstance(row, Mapping)]
+    if not rows:
+        return None
+    try:
+        execution_git_provenance: Mapping[str, Any] = _git_provenance()
+    except (OSError, WorkflowError) as exc:
+        execution_git_provenance = {
+            "status": "unavailable_advisory_only",
+            "error": str(exc),
+        }
+    payload: dict[str, Any] = {
+        "schema_version": 1,
+        "kind": "source_drift_advisory_v1",
+        "policy": "record_and_continue_never_blocks_execution",
+        "manifest_sha256": manifest.get("manifest_sha256"),
+        "launch_git_provenance": manifest.get("git_provenance"),
+        "execution_git_provenance": execution_git_provenance,
+        "source_drift": rows,
+    }
+    payload["receipt_sha256"] = _payload_sha256(payload)
+    path = (
+        Path(str(manifest["output_root"]))
+        / "control"
+        / "source_drift"
+        / f"{payload['receipt_sha256']}.json"
+    )
+    try:
+        _atomic_json(path, payload)
+        receipt = str(path)
+    except OSError as exc:
+        # Provenance documentation must never strand production compute. The
+        # controller log still records every hash pair and the write failure.
+        receipt = f"write_failed:{exc}"
+        path = None
+    print(
+        "[SOURCE_DRIFT_ADVISORY] "
+        f"job={job_id} policy=record_and_continue count={len(rows)} "
+        f"receipt={receipt} rows={rows}"
+    )
+    return path
 
 
 def _receipt_path(
@@ -221,15 +275,32 @@ def _write_receipt(
     _atomic_json(_receipt_path(manifest, str(job["job_id"]), task), payload)
 
 
-def _declared_output_hashes(job: Mapping[str, Any]) -> dict[str, str]:
+def _declared_output_hashes(
+    manifest: Mapping[str, Any], job: Mapping[str, Any]
+) -> dict[str, str]:
+    launch_repo_root = Path(str(manifest.get("repo_root", REPO_ROOT))).resolve()
+    output_root = Path(str(manifest["output_root"])).resolve()
     hashes: dict[str, str] = {}
     for raw in job.get("outputs", []):
-        path = _abs(str(raw))
-        if not path.is_file():
+        value = Path(str(raw))
+        path = (
+            value.resolve()
+            if value.is_absolute()
+            else (launch_repo_root / value).resolve()
+        )
+        if (
+            not path.is_file()
+            or path.is_symlink()
+            or not _under_root(path, output_root)
+        ):
             raise WorkflowError(
                 f"job {job['job_id']} did not produce declared output: {path}"
             )
-        hashes[_rel_or_abs(path)] = _file_sha256(path)
+        try:
+            output_key = str(path.relative_to(launch_repo_root))
+        except ValueError:
+            output_key = str(path)
+        hashes[output_key] = _file_sha256(path)
     return hashes
 
 

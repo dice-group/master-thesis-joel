@@ -9,7 +9,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from multilingual_megatron.experiments.thesis.ab_v2.artifacts import (
+    _declared_output_hashes,
     _quarantine_retry_owned_outputs,
+    _record_source_drift_advisory,
     _run_storage_preflight,
     _verified_receipt_evidence,
     _write_receipt,
@@ -148,6 +150,50 @@ def _write_test_receipt(
 
 
 class AbV2WorkflowTest(unittest.TestCase):
+    def test_source_code_drift_is_recorded_but_does_not_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = build_manifest(
+                spec_path=REPO_ROOT / DEFAULT_SPEC,
+                runtime_path=REPO_ROOT / DEFAULT_RUNTIME,
+                output_root=root / "workflow",
+            )
+            source_path = next(
+                path
+                for path in manifest["fixed_input_sha256"]
+                if path.endswith("/ab_v2/artifacts.py")
+            )
+            manifest["fixed_input_sha256"][source_path] = "7" * 64
+            candidate = dict(manifest)
+            candidate.pop("manifest_sha256")
+            manifest["manifest_sha256"] = _payload_sha256(candidate)
+
+            validation = validate_manifest(manifest)
+
+            self.assertEqual(
+                validation["source_drift_policy"],
+                "record_and_continue_never_blocks_execution",
+            )
+            self.assertEqual(len(validation["source_drift_advisories"]), 1)
+            self.assertEqual(
+                validation["source_drift_advisories"][0]["path"], source_path
+            )
+            with patch(
+                "multilingual_megatron.experiments.thesis.ab_v2.artifacts._git_provenance",
+                return_value={"status": "test"},
+            ):
+                receipt = _record_source_drift_advisory(
+                    manifest,
+                    validation,
+                    job_id="test_source_drift",
+                )
+            self.assertIsNotNone(receipt)
+            payload = json.loads(receipt.read_text(encoding="utf-8"))
+            self.assertEqual(
+                payload["policy"], "record_and_continue_never_blocks_execution"
+            )
+            self.assertEqual(payload["source_drift"][0]["path"], source_path)
+
     def _legacy_recovery_fixture(
         self, root: Path
     ) -> tuple[dict[str, object], Path, dict[str, object]]:
@@ -865,6 +911,25 @@ class AbV2WorkflowTest(unittest.TestCase):
             )
             evidence = _verified_receipt_evidence(manifest, "scalar")
             self.assertEqual(evidence["status"], "complete")
+
+    def test_declared_output_hashing_uses_manifest_launch_repo_root(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            launch_repo = Path(tmp) / "launch"
+            root = launch_repo / "outputs" / "run"
+            relative_output = "outputs/run/jobs/scalar/result.json"
+            output = launch_repo / relative_output
+            output.parent.mkdir(parents=True)
+            output.write_text("{}\n", encoding="utf-8")
+            manifest = {
+                "repo_root": str(launch_repo),
+                "output_root": str(root),
+            }
+            job = {"job_id": "scalar", "outputs": [relative_output]}
+
+            self.assertEqual(
+                _declared_output_hashes(manifest, job),
+                {relative_output: _sha(output)},
+            )
 
     def test_h100_rechecks_data_seal_after_success_before_receipt(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
