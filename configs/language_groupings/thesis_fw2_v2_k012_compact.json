@@ -1,0 +1,31 @@
+{
+  "0": {
+    "group": "k012_compact_v1",
+    "languages": [
+      "cat_Latn",
+      "deu_Latn",
+      "eng_Latn",
+      "spa_Latn",
+      "fra_Latn",
+      "ita_Latn",
+      "jpn_Jpan",
+      "nld_Latn",
+      "por_Latn",
+      "ron_Latn",
+      "rus_Cyrl",
+      "cmn_Hani"
+    ],
+    "selection_policy": {
+      "definition": "Exact resource-matched lexicographic compact K12 from ATLAS 50v0",
+      "method_id": "atlas_k50_balanced_mpd_lexicographic_v1",
+      "ordering": "frozen ATLAS 50v0 language order",
+      "required_language": "eng_Latn",
+      "selection_identity_sha256": "3aeab19d5f39de1967e5d2b47285232dd431bad532f73f610ba629739bff41a9",
+      "selection_manifest": "result_analysis/language_composition_selection_v1/selection_manifest.json",
+      "unresolved_mapping_policy": "fail validation; never substitute another language"
+    }
+  },
+  "language_set_id": "multilingual_moe_ab_v2_K12_compact_v1",
+  "language_set_sha256": "5903710f6c5976e28019f4bdb6c55597c2891175ce3979318e01b28aac47cde6",
+  "schema_version": 2
+}

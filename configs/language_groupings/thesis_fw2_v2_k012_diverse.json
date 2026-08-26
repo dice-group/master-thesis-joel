@@ -1,0 +1,31 @@
+{
+  "0": {
+    "group": "k012_diverse_v1",
+    "languages": [
+      "arb_Arab",
+      "eng_Latn",
+      "spa_Latn",
+      "fra_Latn",
+      "jpn_Jpan",
+      "kor_Hang",
+      "nld_Latn",
+      "pol_Latn",
+      "rus_Cyrl",
+      "tha_Thai",
+      "vie_Latn",
+      "cmn_Hani"
+    ],
+    "selection_policy": {
+      "definition": "Exact resource-matched lexicographic diverse K12 from ATLAS 50v0",
+      "method_id": "atlas_k50_balanced_mpd_lexicographic_v1",
+      "ordering": "frozen ATLAS 50v0 language order",
+      "required_language": "eng_Latn",
+      "selection_identity_sha256": "3aeab19d5f39de1967e5d2b47285232dd431bad532f73f610ba629739bff41a9",
+      "selection_manifest": "result_analysis/language_composition_selection_v1/selection_manifest.json",
+      "unresolved_mapping_policy": "fail validation; never substitute another language"
+    }
+  },
+  "language_set_id": "multilingual_moe_ab_v2_K12_diverse_v1",
+  "language_set_sha256": "2b1f86918a744337f0dd86f3911c2f6efaeb562b17da2d53cdea3302feda17f7",
+  "schema_version": 2
+}
