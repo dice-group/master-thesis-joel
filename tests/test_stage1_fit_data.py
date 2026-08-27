@@ -10,7 +10,10 @@ SRC_ROOT = REPO_ROOT / 'src'
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 from multilingual_megatron.experiments.thesis.stage1_fit.data import EXPECTED_RELEASE_MANIFEST_FILE_SHA256, EXPECTED_RELEASE_MANIFEST_INTEGRITY_SHA256, FitRow, fit_rows_content_sha256, sha256_file
-from multilingual_megatron.experiments.thesis.stage1_fit.data import DEFAULT_ARCHIVED_MANIFEST_PATH, DEFAULT_RELEASE_ROOT, Stage1FitDataError, assemble_fit_frame, load_canonical_fit_data, write_fit_data_snapshot
+from multilingual_megatron.experiments.thesis.stage1_fit.data import (DEFAULT_ARCHIVED_MANIFEST_PATH,
+    DEFAULT_RELEASE_ROOT, Stage1FitDataError, assemble_fit_frame, build_release_contract,
+    load_canonical_fit_data, load_release_contract, write_fit_data_snapshot,
+    write_release_contract)
 
 def _tiny_tables() -> dict[str, pd.DataFrame]:
     trajectories = pd.DataFrame([{'trajectory_id': 't1', 'ladder': 'A', 'experts': 1, 'language_count': 1, 'model_config_id': 'm1', 'model_seed': 7, 'status': 'observed_complete', 'provenance_class': 'configured'}, {'trajectory_id': 't2', 'ladder': 'B', 'experts': 4, 'language_count': 1, 'model_config_id': 'm2', 'model_seed': 7, 'status': 'observed_complete', 'provenance_class': 'configured'}])
@@ -81,3 +84,20 @@ class Stage1FitDataTest(unittest.TestCase):
         self.assertEqual(manifest_before, manifest_after)
         self.assertEqual(len(data.source_tables), 5)
         self.assertTrue(all((item.sha256 == item.manifest_sha256 for item in data.source_tables)))
+
+    def test_explicit_release_contract_round_trip_and_tamper_rejection(self) -> None:
+        contract = build_release_contract(DEFAULT_RELEASE_ROOT, DEFAULT_ARCHIVED_MANIFEST_PATH)
+        with tempfile.TemporaryDirectory() as temporary:
+            path = write_release_contract(contract, Path(temporary) / 'release_contract.json')
+            self.assertEqual(load_release_contract(path), contract)
+            prepared = load_canonical_fit_data(
+                DEFAULT_RELEASE_ROOT,
+                archive_manifest_path=DEFAULT_ARCHIVED_MANIFEST_PATH,
+                release_contract_path=path,
+            )
+            self.assertEqual(prepared.release_contract_sha256, contract.contract_sha256)
+            payload = json.loads(path.read_text(encoding='utf-8'))
+            payload['release_id'] = 'tampered'
+            path.write_text(json.dumps(payload), encoding='utf-8')
+            with self.assertRaisesRegex(Stage1FitDataError, 'integrity mismatch'):
+                load_release_contract(path)

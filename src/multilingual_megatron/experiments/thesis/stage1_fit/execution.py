@@ -135,12 +135,12 @@ def source_sha256_at_commit(commit: str) -> str:
 
 
 def validate_recorded_provenance(provenance: object) -> None:
-    """Validate a historical clean-commit source binding without equating it to the current runtime."""
+    """Validate the fitter source binding without treating unrelated dirt as fatal."""
     if not isinstance(provenance, Mapping):
         raise ExecutionError("recorded provenance is malformed")
     commit = provenance.get("git_commit"); source = provenance.get("source_sha256")
-    if provenance.get("git_dirty") is not False or not isinstance(source, str):
-        raise ExecutionError("historical definitive work must bind a clean commit and source hash")
+    if not isinstance(source, str):
+        raise ExecutionError("historical definitive work must bind a source hash")
     if source_sha256_at_commit(str(commit)) != source:
         raise ExecutionError("recorded source hash does not match its Git commit")
 
@@ -167,9 +167,21 @@ def runtime_provenance() -> dict[str, Any]:
         "platform": platform.platform(), "float_dtype": "float64", "git_commit": commit, "git_dirty": dirty}
 
 def require_clean_definitive_provenance(provenance: object, *, review_only: bool) -> None:
-    """Reject definitive work that cannot remain valid after the checkout changes."""
-    if not review_only and (not isinstance(provenance, Mapping) or provenance.get("git_dirty") is not False):
-        raise ExecutionError("definitive work requires a clean committed Git checkout")
+    """Require committed fitter bytes; record but never gate on unrelated dirt."""
+    if review_only:
+        return
+    try:
+        validate_recorded_provenance(provenance)
+    except ExecutionError as error:
+        raise ExecutionError(
+            "definitive work requires fitter source bytes bound to the recorded commit"
+        ) from error
+
+def _current_provenance_matches(recorded: Mapping[str, Any]) -> bool:
+    """Compare runtime identity while allowing unrelated Git state to advance."""
+    current = runtime_provenance()
+    required = set(current) - {"git_commit", "git_dirty"}
+    return all(recorded.get(field) == current.get(field) for field in required)
 
 def build_manifest(*, output_root: Path, fit_rows_path: Path, fit_rows_content_sha256: str,
     phase: str, model: str, fold_id: str, objective: str, chunk_size: int,
@@ -282,7 +294,8 @@ def validate_manifest(manifest: Mapping[str, Any], *, verify_files: bool = True,
     require_clean_definitive_provenance(manifest.get("provenance"),
         review_only=bool(manifest.get("review_only")))
     if require_current_provenance:
-        if manifest.get("provenance") != runtime_provenance():
+        provenance = manifest.get("provenance")
+        if not isinstance(provenance, Mapping) or not _current_provenance_matches(provenance):
             raise ExecutionError("numerical environment or repository provenance changed")
     else:
         validate_recorded_provenance(manifest.get("provenance"))

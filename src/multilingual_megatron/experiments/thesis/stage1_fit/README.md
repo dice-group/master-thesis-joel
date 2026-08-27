@@ -1,8 +1,9 @@
 # Stage 1 scaling-law fitter
 
 This experiment-layer package implements the frozen D1--D16 Stage 1 contract in
-eight reviewable modules. It reads the sealed `stage1_abcd_v1` release and writes
-only to a separate output root. D17 literature-form comparisons are executable;
+eight reviewable modules. It reads either the sealed historical
+`stage1_abcd_v1` release or an explicitly hash-bound `--release-contract`, and
+writes only to a separate output root. D17 literature-form comparisons are executable;
 the remaining analysis-choice sensitivities stay explicitly pending.
 
 ## Ownership
@@ -32,6 +33,7 @@ non-finite results, writes a completeness receipt, and then writes the selected
 result. Serial mode uses the same task and reducer functions as the array mode.
 
 ```bash
+conda run -n bridge-train env PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.cli freeze-release --release-root RELEASE --archive-manifest RELEASE/release_manifest.json --output RELEASE_CONTRACT.json --dry-run
 conda run -n bridge-train env PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.cli prepare-data --dry-run
 conda run -n bridge-train env PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.cli plan-candidate --profile profile.json --input-receipt ROOT/input/input_receipt.json --holdouts ROOT/input/holdouts.json
 conda run -n bridge-train env PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.cli run-task --manifest MANIFEST.json
@@ -122,10 +124,12 @@ arrays.  The one-hour limit leaves margin above the measured approximately
 30-minute worst-model chunks; tasks still finish as soon as their chunk is
 complete.
 
-Definitive manifest and amendment planning fail before writing unless the
-entire repository is a clean committed checkout. Use a dedicated worktree if
-unrelated development changes must remain present elsewhere.
-Every manifest freezes the Git commit, dirty flag, source hash, numerical
+Definitive manifest and amendment planning require the fitter source bytes to
+match their recorded Git commit. Unrelated dirty files are recorded but never
+block planning or queued workers. Once a manifest exists, an unrelated later
+commit also cannot block its workers: they revalidate the recorded commit and
+the exact current fitter bytes, not the ambient branch tip.
+Every manifest freezes the Git commit, informational dirty flag, source hash, numerical
 library versions, input hash, and execution profile.  Planning is intentionally
 stagewise: M0--OLS determines the Huber scale, and later audits may emit bound or
 basin follow-ups, so downstream manifests cannot be created truthfully before
