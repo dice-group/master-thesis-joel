@@ -49,6 +49,9 @@ result_analysis/stage1_scaling_fit_jointmoe_x1_v1/
 result_analysis/stage1_jointmoe_x1_interaction_diagnostics_v1/
 result_analysis/stage1_m2_k_interaction_v1/
 
+# Regenerable root-level Slurm stdout from local analysis arrays.
+/slurm-*.out
+
 # Regenerable binary mirrors and smoke-test outputs; keep their CSV/JSON
 # manifests and validation receipts as the durable Git records.
 result_analysis/stage1_checkpoint_registry_20260730/*.parquet

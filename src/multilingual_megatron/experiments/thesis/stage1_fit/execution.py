@@ -102,8 +102,14 @@ def _verify_seal(payload: Mapping[str, Any], field: str) -> str:
         raise ExecutionError(f"invalid {field}")
     return digest
 
-SOURCE_FILES = ("data.py", "fit.py", "selection.py", "execution.py", "campaign.py", "amendment.py", "report.py", "cli.py", "interaction.py")
-OPTIONAL_HISTORICAL_SOURCE_FILES = {"amendment.py", "interaction.py"}
+SOURCE_FILES = (
+    "data.py", "fit.py", "selection.py", "execution.py", "campaign.py",
+    "amendment.py", "report.py", "cli.py", "interaction.py",
+    "interaction_nested.py",
+)
+OPTIONAL_HISTORICAL_SOURCE_FILES = {
+    "amendment.py", "interaction.py", "interaction_nested.py",
+}
 
 
 def source_sha256() -> str:
