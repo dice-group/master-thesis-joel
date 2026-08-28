@@ -102,7 +102,8 @@ def _verify_seal(payload: Mapping[str, Any], field: str) -> str:
         raise ExecutionError(f"invalid {field}")
     return digest
 
-SOURCE_FILES = ("data.py", "fit.py", "selection.py", "execution.py", "campaign.py", "amendment.py", "report.py", "cli.py")
+SOURCE_FILES = ("data.py", "fit.py", "selection.py", "execution.py", "campaign.py", "amendment.py", "report.py", "cli.py", "interaction.py")
+OPTIONAL_HISTORICAL_SOURCE_FILES = {"amendment.py", "interaction.py"}
 
 
 def source_sha256() -> str:
@@ -127,7 +128,7 @@ def source_sha256_at_commit(commit: str) -> str:
             content = subprocess.run(["git", "show", f"{commit}:{prefix}/{name}"], cwd=repository,
                 check=True, capture_output=True).stdout
         except (OSError, subprocess.CalledProcessError):
-            if name == "amendment.py":
+            if name in OPTIONAL_HISTORICAL_SOURCE_FILES:
                 continue
             raise ExecutionError(f"cannot recover recorded fitter source {name} at {commit}")
         digest.update(name.encode()); digest.update(len(content).to_bytes(8, "big")); digest.update(content)

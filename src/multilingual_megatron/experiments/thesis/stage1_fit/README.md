@@ -113,6 +113,27 @@ The generic `plan` command is intentionally review-only and requires
 `--review-only`; a shortened grid can therefore never become a candidate, final,
 or D16 report input.
 
+## Exploratory M2 K-interaction sidecar
+
+`interaction.py` owns the bounded post-hoc M2-KN/M2-KD/M2-KND screen.  It uses
+the frozen primary memberships and audited M2 results, but every successor
+manifest is permanently `review_only` and cannot enter the registered
+candidate report.  The Otus profile is
+`configs/stage1_fit/slurm_cpu_otus_m2_k_interaction_v1.json`; smoke and screen
+workloads are fixed at 45 and 360 starts respectively, with chunk size 12.
+
+```bash
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.interaction plan-wave --wave smoke --profile PROFILE --input-receipt RECEIPT --holdouts HOLDOUTS --candidate-report REPORT
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.interaction emit-slurm --index SMOKE_INDEX
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.interaction status --index SMOKE_INDEX
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.interaction reduce-index --index SMOKE_INDEX
+```
+
+The CLI emits or records scheduler artifacts but never calls `sbatch`.  Submit
+each wave without dependency chains, then reduce and gate it before planning
+the next wave.  The resulting same-grid comparison is model-development
+evidence only; M2 remains the authoritative selected form.
+
 ## Otus production profile
 
 `configs/stage1_fit/slurm_cpu_otus.json` is the definitive CPU execution

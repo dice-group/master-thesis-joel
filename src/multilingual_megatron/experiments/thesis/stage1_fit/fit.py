@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import math
 from typing import Any, Hashable, Iterator, Literal, Mapping, Sequence
 import numpy as np
-ModelName = Literal['C0', 'J0', 'JH', 'M0', 'M1', 'M2']
+ModelName = Literal['C0', 'J0', 'JH', 'M0', 'M1', 'M2', 'M2-KN', 'M2-KD', 'M2-KND']
 N_SCALE = 100000000.0
 D_SCALE = 1000000000.0
 E_MIN = 1.0
@@ -12,6 +12,7 @@ E_MAX = 32.0
 LOG_E_SPAN = math.log(E_MAX / E_MIN)
 PRIMARY_MODELS: tuple[ModelName, ...] = ('M0', 'M1', 'M2')
 LITERATURE_MODELS: tuple[ModelName, ...] = ('C0', 'J0', 'JH')
+EXPLORATORY_INTERACTION_MODELS: tuple[ModelName, ...] = ('M2-KN', 'M2-KD', 'M2-KND')
 JOINT_MOE_E_START = 2.0732
 JOINT_MOE_E_MAX = 290.4521
 D16_ADAPTIVE_PROTOCOL = 'stage1_fit_d16_adaptive_starts/v1'
@@ -22,8 +23,11 @@ OUTER_PARAMETER_NAMES: dict[ModelName, tuple[str, ...]] = {
     'JH': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega'),
     'M0': ('alpha_e1', 'beta_e1', 'phi_e1', 'psi_e1'),
     'M1': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega', 'phi_e1', 'psi_e1'),
-    'M2': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega', 'phi_e1', 'phi_e32', 'psi_e1', 'psi_e32')}
-PARAMETER_KINDS: dict[str, Literal['positive', 'signed']] = {'alpha_e1': 'positive', 'alpha_e32': 'positive', 'beta_e1': 'positive', 'beta_e32': 'positive', 'delta': 'signed', 'omega': 'signed', 'phi_e1': 'signed', 'phi_e32': 'signed', 'psi_e1': 'signed', 'psi_e32': 'signed'}
+    'M2': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega', 'phi_e1', 'phi_e32', 'psi_e1', 'psi_e32'),
+    'M2-KN': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega', 'phi_e1', 'phi_e32', 'psi_e1', 'psi_e32', 'gamma_n'),
+    'M2-KD': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega', 'phi_e1', 'phi_e32', 'psi_e1', 'psi_e32', 'gamma_d'),
+    'M2-KND': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega', 'phi_e1', 'phi_e32', 'psi_e1', 'psi_e32', 'gamma_n', 'gamma_d')}
+PARAMETER_KINDS: dict[str, Literal['positive', 'signed']] = {'alpha_e1': 'positive', 'alpha_e32': 'positive', 'beta_e1': 'positive', 'beta_e32': 'positive', 'delta': 'signed', 'omega': 'signed', 'phi_e1': 'signed', 'phi_e32': 'signed', 'psi_e1': 'signed', 'psi_e32': 'signed', 'gamma_n': 'signed', 'gamma_d': 'signed'}
 
 @dataclass(frozen=True)
 class SharedParameters:
@@ -38,9 +42,11 @@ class SharedParameters:
     phi_1: float = 0.0
     psi_0: float = 0.0
     psi_1: float = 0.0
+    gamma_n: float = 0.0
+    gamma_d: float = 0.0
 
     def as_dict(self) -> dict[str, float]:
-        return {name: float(getattr(self, name)) for name in ('alpha_0', 'alpha_1', 'beta_0', 'beta_1', 'delta', 'omega', 'phi_0', 'phi_1', 'psi_0', 'psi_1')}
+        return {name: float(getattr(self, name)) for name in ('alpha_0', 'alpha_1', 'beta_0', 'beta_1', 'delta', 'omega', 'phi_0', 'phi_1', 'psi_0', 'psi_1', 'gamma_n', 'gamma_d')}
 
 def _validate_model(model: str) -> ModelName:
     if model not in OUTER_PARAMETER_NAMES:
@@ -101,7 +107,7 @@ def shared_from_outer(model: str, values: Mapping[str, float] | Sequence[float] 
     psi_e32 = p.get('psi_e32', psi_e1)
     phi_0, phi_1 = line_from_endpoints(phi_e1, phi_e32)
     psi_0, psi_1 = line_from_endpoints(psi_e1, psi_e32)
-    return SharedParameters(alpha_0=alpha_0, alpha_1=alpha_1, beta_0=beta_0, beta_1=beta_1, delta=float(p.get('delta', 0.0)), omega=float(p.get('omega', 0.0)), phi_0=phi_0, phi_1=phi_1, psi_0=psi_0, psi_1=psi_1)
+    return SharedParameters(alpha_0=alpha_0, alpha_1=alpha_1, beta_0=beta_0, beta_1=beta_1, delta=float(p.get('delta', 0.0)), omega=float(p.get('omega', 0.0)), phi_0=phi_0, phi_1=phi_1, psi_0=psi_0, psi_1=psi_1, gamma_n=float(p.get('gamma_n', 0.0)), gamma_d=float(p.get('gamma_d', 0.0)))
 
 def outer_from_shared(model: str, parameters: SharedParameters) -> np.ndarray:
     """Return endpoint coordinates for a nested warm start or round-trip test."""
@@ -110,7 +116,7 @@ def outer_from_shared(model: str, parameters: SharedParameters) -> np.ndarray:
     beta_e1, beta_e32 = endpoints_from_line(parameters.beta_0, parameters.beta_1)
     phi_e1, phi_e32 = endpoints_from_line(parameters.phi_0, parameters.phi_1)
     psi_e1, psi_e32 = endpoints_from_line(parameters.psi_0, parameters.psi_1)
-    lookup = {'alpha_e1': alpha_e1, 'alpha_e32': alpha_e32, 'beta_e1': beta_e1, 'beta_e32': beta_e32, 'delta': parameters.delta, 'omega': parameters.omega, 'phi_e1': phi_e1, 'phi_e32': phi_e32, 'psi_e1': psi_e1, 'psi_e32': psi_e32}
+    lookup = {'alpha_e1': alpha_e1, 'alpha_e32': alpha_e32, 'beta_e1': beta_e1, 'beta_e32': beta_e32, 'delta': parameters.delta, 'omega': parameters.omega, 'phi_e1': phi_e1, 'phi_e32': phi_e32, 'psi_e1': psi_e1, 'psi_e32': psi_e32, 'gamma_n': parameters.gamma_n, 'gamma_d': parameters.gamma_d}
     return np.asarray([lookup[name] for name in outer_parameter_names(checked_model)], dtype=np.float64)
 
 def data_column(model: str) -> Literal['D_t', 'D_total']:
@@ -141,10 +147,32 @@ def expert_log_coordinate(model: str, experts: Any) -> np.ndarray:
     upper = math.log(float(transformed_experts(np.asarray(E_MAX))))
     return np.asarray((log_hat - lower) * LOG_E_SPAN / (upper - lower), dtype=np.float64)
 
-def effective_exponents(parameters: SharedParameters, experts: Any, *, model: str='M2') -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Return ``alpha(E), beta(E), phi(E), psi(E)`` as float64 arrays."""
+def multilingual_k_coordinate(language_counts: Any) -> np.ndarray:
+    """Return the exploratory K12-anchored multilingual interaction coordinate.
+
+    K1 is an English-only control and K12 is the multilingual reference, so
+    neither informs the new slope.  K50 lies between zero and the K200 endpoint.
+    """
+    k = np.asarray(language_counts, dtype=np.float64)
+    if not np.isfinite(k).all() or np.any(k <= 0.0):
+        raise ValueError('language counts must be finite and strictly positive')
+    coordinate = np.where(k <= 12.0, 0.0, np.log(k / 12.0) / math.log(200.0 / 12.0))
+    return np.asarray(coordinate, dtype=np.float64)
+
+def effective_exponents(parameters: SharedParameters, experts: Any, language_counts: Any | None=None, *, model: str='M2') -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Return ``alpha(E,K), beta(E,K), phi(E), psi(E)`` as float64 arrays."""
     log_e = expert_log_coordinate(model, experts)
-    return (np.asarray(parameters.alpha_0 + parameters.alpha_1 * log_e, dtype=np.float64), np.asarray(parameters.beta_0 + parameters.beta_1 * log_e, dtype=np.float64), np.asarray(parameters.phi_0 + parameters.phi_1 * log_e, dtype=np.float64), np.asarray(parameters.psi_0 + parameters.psi_1 * log_e, dtype=np.float64))
+    alpha = np.asarray(parameters.alpha_0 + parameters.alpha_1 * log_e, dtype=np.float64)
+    beta = np.asarray(parameters.beta_0 + parameters.beta_1 * log_e, dtype=np.float64)
+    if model in EXPLORATORY_INTERACTION_MODELS:
+        if language_counts is None:
+            raise ValueError('exploratory interaction exponents require language counts')
+        coordinate = multilingual_k_coordinate(language_counts)
+        alpha = np.asarray(alpha + parameters.gamma_n * coordinate, dtype=np.float64)
+        beta = np.asarray(beta + parameters.gamma_d * coordinate, dtype=np.float64)
+        if np.any(alpha <= 0.0) or np.any(beta <= 0.0):
+            raise FloatingPointError('exploratory effective decay exponent is non-positive')
+    return (alpha, beta, np.asarray(parameters.phi_0 + parameters.phi_1 * log_e, dtype=np.float64), np.asarray(parameters.psi_0 + parameters.psi_1 * log_e, dtype=np.float64))
 
 def _predictor_arrays(N: Any, D: Any, E: Any, K: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     arrays = tuple((np.asarray(value, dtype=np.float64) for value in (N, D, E, K)))
@@ -172,7 +200,7 @@ def predictor_terms(model: str, parameters: SharedParameters, N: Any, D: Any, E:
     log_d = np.log(d / np.float64(d_scale))
     log_e = expert_log_coordinate(checked_model, e)
     log_k = np.log(k)
-    alpha, beta, phi, psi = effective_exponents(parameters, e, model=checked_model)
+    alpha, beta, phi, psi = effective_exponents(parameters, e, k, model=checked_model)
     log_capacity = parameters.delta * log_e + phi * log_k - alpha * log_n
     log_data = parameters.omega * log_e + psi * log_k - beta * log_d
     capacity = np.asarray(np.exp(log_capacity), dtype=np.float64)
@@ -219,6 +247,10 @@ def predictor_terms_and_jacobian(model: str, values: Mapping[str, float] | Seque
             data_log_jac[:, column] = flat_k if 'psi_e32' not in names else one_minus_q * flat_k
         elif name == 'psi_e32':
             data_log_jac[:, column] = q * flat_k
+        elif name == 'gamma_n':
+            capacity_log_jac[:, column] = -multilingual_k_coordinate(k).reshape(-1) * flat_n
+        elif name == 'gamma_d':
+            data_log_jac[:, column] = -multilingual_k_coordinate(k).reshape(-1) * flat_d
         else:
             raise AssertionError(f'unhandled outer parameter {name}')
     capacity_jac = capacity.reshape(-1, 1) * capacity_log_jac
