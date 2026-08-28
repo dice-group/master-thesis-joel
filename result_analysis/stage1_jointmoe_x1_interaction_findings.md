@@ -104,6 +104,119 @@ tasks. Every retained fit was interior, all effective exponents remained
 positive, all basin checks found three equivalent starts, and all direct-fit
 equivalence checks resolved.
 
+## Paper-table handoff
+
+This section is the table-ready source for a later paper-writing agent. Values
+below are copied from the sealed JSON reports, not transcribed from notebook
+display output. The metric is trajectory-balanced held-out RMSE of adjusted
+language loss; lower is better.
+
+### Registered model-selection context
+
+| Model | Shared structural parameters | Equal-fold RMSE | Selected by frozen rule |
+|---|---:|---:|---|
+| M0 | 4 | 0.09538144 | No |
+| M1 | 8 | 0.05236211 | No |
+| M2 | 10 | **0.05066808** | **Yes** |
+
+M1 allows the model-size and data exponents `alpha(E)` and `beta(E)` to vary
+with expert count, but keeps the language-count exponents `phi` and `psi`
+constant across expert counts. M2 adds `phi(E)` and `psi(E)`, introducing the
+E-by-K interaction. This registered M0/M1/M2 comparison preceded the
+exploratory K-dependent extensions.
+
+### Exploratory interaction screen
+
+| Model | Additional effect relative to M2 | Shared parameters | Equal-fold RMSE | Delta vs M2 | Relative delta | One-SE eligible |
+|---|---|---:|---:|---:|---:|---|
+| M2 | Registered baseline | 10 | 0.05066808 | 0.00000000 | 0.000% | No |
+| M2-KN | K-dependent `alpha` | 11 | **0.05012777** | **-0.00054031** | **-1.066%** | **Yes** |
+| M2-KD | K-dependent `beta` | 11 | 0.05184395 | +0.00117587 | +2.321% | No |
+| M2-KND | K-dependent `alpha` and `beta` | 12 | 0.05055301 | -0.00011507 | -0.227% | No |
+
+The screen aggregated the three frozen primary holdouts equally:
+`largest_N_act`, `E32`, and `K200_common_languages`. All four models, including
+all three new candidates, were fitted and compared in the screen. M2-KN was the
+only model retained by the paired 10,000-replicate one-standard-error rule.
+
+### Leakage-controlled nested selection
+
+| Untouched outer ladder | Inner observed-best model | Inner selected model | Inner M2 RMSE | Inner M2-KN RMSE |
+|---|---|---|---:|---:|
+| A | M2-KN | M2 | 0.04108310 | 0.04092069 |
+| B | M2-KN | M2 | 0.05135420 | 0.05129894 |
+| C | M2-KN | M2-KN | 0.07273714 | 0.07208616 |
+| D | M2-KN | M2-KN | 0.05069604 | 0.04989313 |
+
+For A and B, M2-KN had the lowest observed inner RMSE but M2 remained within
+the paired one-standard-error set, so the simpler registered M2 was selected.
+No outer-ladder score was accessed before making these choices. M2-KD and
+M2-KND were included in every inner comparison but were never selected for an
+outer fit.
+
+### Untouched outer evaluation
+
+| Outer ladder | Inner-selected model | M2 RMSE | Selected-procedure RMSE | Absolute delta | Relative delta |
+|---|---|---:|---:|---:|---:|
+| A | M2 | 0.09557885 | 0.09557885 | 0.00000000 | 0.000% |
+| B | M2 | 0.03359930 | 0.03359930 | 0.00000000 | 0.000% |
+| C | M2-KN | 0.02911734 | **0.02897240** | **-0.00014494** | **-0.498%** |
+| D | M2-KN | 0.05859403 | **0.05734623** | **-0.00124780** | **-2.130%** |
+| Aggregate, 64 trajectories | Nested-selected procedure | 0.06030197 | **0.05998379** | **-0.00031818** | **-0.528%** |
+
+The paired whole-trajectory bootstrap used 10,000 replicates with seed
+`20260828`. For procedure-minus-M2 RMSE, its percentiles were:
+
+| Percentile | 2.5% | 10% | 50% | 90% | 97.5% |
+|---|---:|---:|---:|---:|---:|
+| RMSE difference | -0.00060529 | -0.00050382 | -0.00032095 | -0.00013932 | -0.00003008 |
+
+The empirical bootstrap probability that the nested-selected procedure had
+lower RMSE was `0.9857`. This is an uncertainty analysis over the 64 outer-held
+out trajectories, not evidence from independent training replications.
+
+### Decision and permitted wording
+
+The frozen promotion rule required all three conditions: M2-KN selected in at
+least three of four inner loops, a lower observed aggregate outer RMSE, and a
+paired 10th-to-90th percentile interval wholly below zero. The latter two
+conditions passed, but selection frequency was only two of four. The recorded
+decision is therefore **retain registered M2**.
+
+Recommended paper wording:
+
+> A post-hoc, leakage-controlled nested-resampling sensitivity analysis found
+> that the one-parameter M2-KN extension reduced aggregate held-out RMSE by
+> 0.53% relative to M2. The paired trajectory bootstrap interval excluded zero,
+> but M2-KN was selected in only two of four inner loops and therefore failed
+> the prespecified promotion criterion. We retain M2 as the registered model
+> and treat M2-KN as a candidate for prospective validation.
+
+Do not write that M2-KN is the confirmed, compute-optimal, or significantly
+superior law. The candidate family was motivated after inspecting this dataset,
+and trajectories share corpus, language, and recipe structure. The bootstrap
+supports an exploratory within-grid difference, not prospective model-law
+validation.
+
+### Optimization and numerical scope
+
+M2-KN was not fitted with the naive 177,147-start Cartesian grid. Each decisive
+fit used 24 targeted starts: eight retained M2 basins crossed with three
+`gamma_n` seeds. All 24 starts converged for the outer C and D fits. Each fit
+was interior, three independent basin starts reproduced the optimum, and a
+direct joint fit agreed with the retained objective to at most `4.8e-10`
+relative difference. Maximum prediction disagreement was below `4.8e-6` for
+M2-KN. Thus the present limitation is independent identification and selection
+stability, not evidence of optimizer failure. A full Cartesian rerun is not a
+prerequisite for reporting the exploratory result.
+
+Canonical artifact seals:
+
+- Screen report: `2b9f8dd0ee9c4deb5e58d809d29eaf67efae579287d6d8b65d0802dad508ffd8`
+- Nested inner selection: `d801056f66d84876d822bac3dcde380d5ca2a1688d3db0a63eeff5dfaa176d29`
+- Nested outer numerical audit: `bbb3704f2625c6eca2ad74de89e17d22afe7c068c5215f804dcf854743bdb286`
+- Nested final report: `822fbd3ef3dc3d4e035cd4b811d93661e84cc8ebf92bc1a60341adda63f41b9b`
+
 ## Evidence
 
 - Full generated report:
