@@ -4,7 +4,10 @@ from dataclasses import dataclass
 import math
 from typing import Any, Hashable, Iterator, Literal, Mapping, Sequence
 import numpy as np
-ModelName = Literal['C0', 'J0', 'JH', 'M0', 'M1', 'M2', 'M2-KN', 'M2-KD', 'M2-KND']
+ModelName = Literal[
+    'C0', 'J0', 'JH', 'M0', 'M1', 'M1-PhiE', 'M1-PsiE', 'M2',
+    'M2-KN', 'M2-KD', 'M2-KND',
+]
 N_SCALE = 100000000.0
 D_SCALE = 1000000000.0
 E_MIN = 1.0
@@ -13,6 +16,7 @@ LOG_E_SPAN = math.log(E_MAX / E_MIN)
 PRIMARY_MODELS: tuple[ModelName, ...] = ('M0', 'M1', 'M2')
 LITERATURE_MODELS: tuple[ModelName, ...] = ('C0', 'J0', 'JH')
 EXPLORATORY_INTERACTION_MODELS: tuple[ModelName, ...] = ('M2-KN', 'M2-KD', 'M2-KND')
+EXPLORATORY_M1_ABLATION_MODELS: tuple[ModelName, ...] = ('M1-PhiE', 'M1-PsiE')
 JOINT_MOE_E_START = 2.0732
 JOINT_MOE_E_MAX = 290.4521
 D16_ADAPTIVE_PROTOCOL = 'stage1_fit_d16_adaptive_starts/v1'
@@ -23,6 +27,8 @@ OUTER_PARAMETER_NAMES: dict[ModelName, tuple[str, ...]] = {
     'JH': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega'),
     'M0': ('alpha_e1', 'beta_e1', 'phi_e1', 'psi_e1'),
     'M1': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega', 'phi_e1', 'psi_e1'),
+    'M1-PhiE': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega', 'phi_e1', 'phi_e32', 'psi_e1'),
+    'M1-PsiE': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega', 'phi_e1', 'psi_e1', 'psi_e32'),
     'M2': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega', 'phi_e1', 'phi_e32', 'psi_e1', 'psi_e32'),
     'M2-KN': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega', 'phi_e1', 'phi_e32', 'psi_e1', 'psi_e32', 'gamma_n'),
     'M2-KD': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega', 'phi_e1', 'phi_e32', 'psi_e1', 'psi_e32', 'gamma_d'),

@@ -134,6 +134,24 @@ each wave without dependency chains, then reduce and gate it before planning
 the next wave.  The resulting same-grid comparison is model-development
 evidence only; M2 remains the authoritative selected form.
 
+## Post-hoc M2 interaction decomposition
+
+`interaction_ablation.py` fits the two exact nine-parameter laws between M1
+and M2: `M1-PhiE` makes only the capacity-side language term expert-dependent,
+and `M1-PsiE` makes only the data-side language term expert-dependent. The
+screen uses 24 deterministic starts per model/fold drawn from the retained M1
+and M2 basins, followed by three-start basin and projected/direct audits. It
+reuses the three frozen primary memberships and paired whole-trajectory one-SE
+scoring. All outputs are permanently review-only and cannot replace the
+registered M2 result.
+
+```bash
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.interaction_ablation plan --profile PROFILE --input-receipt RECEIPT --holdouts HOLDOUTS --candidate-report REPORT
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.interaction_ablation emit-slurm --index SCREEN_INDEX
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.interaction_ablation status --index SCREEN_INDEX
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.interaction_ablation reduce-index --index SCREEN_INDEX
+```
+
 ## Otus production profile
 
 `configs/stage1_fit/slurm_cpu_otus.json` is the definitive CPU execution

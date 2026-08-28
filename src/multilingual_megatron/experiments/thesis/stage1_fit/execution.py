@@ -105,10 +105,11 @@ def _verify_seal(payload: Mapping[str, Any], field: str) -> str:
 SOURCE_FILES = (
     "data.py", "fit.py", "selection.py", "execution.py", "campaign.py",
     "amendment.py", "report.py", "cli.py", "interaction.py",
-    "interaction_nested.py",
+    "interaction_nested.py", "interaction_ablation.py",
 )
 OPTIONAL_HISTORICAL_SOURCE_FILES = {
     "amendment.py", "interaction.py", "interaction_nested.py",
+    "interaction_ablation.py",
 }
 
 
