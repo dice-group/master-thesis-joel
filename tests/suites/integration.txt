@@ -1,0 +1,6 @@
+tests.test_h100_ab_efficiency_workflow
+tests.test_h100_moe_phase01_check
+tests.test_throughput_attempt_logs
+tests.test_throughput_calibration
+tests.test_megatron_bridge_recipe_overrides
+tests.test_stage2_deepseek_v3_recipe

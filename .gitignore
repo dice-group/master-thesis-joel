@@ -11,6 +11,7 @@ _temp_eval_script.py
 configs/generated/
 .idea/
 lm_eval
+dist/
 
 # Local experiment dry-runs and generated calibration artifacts.
 tmp/

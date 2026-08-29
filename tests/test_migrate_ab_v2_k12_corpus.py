@@ -10,6 +10,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from multilingual_megatron.experiments.thesis import migrate_ab_v2_k12_corpus as migration
+from multilingual_megatron.experiments.thesis.k12_migration import (
+    planning as migration_planning,
+)
 from multilingual_megatron.pipeline.stages.sampling.tools import (
     bootstrap_fineweb_v2 as bootstrap,
 )
@@ -712,9 +715,9 @@ class MigrateABV2K12CorpusTest(unittest.TestCase):
             }
             output = successor / "corpus/k12_migration/prepared"
             with patch.object(
-                migration, "build_plan_artifact", return_value=fixture.new_plan
+                migration_planning, "build_plan_artifact", return_value=fixture.new_plan
             ) as builder, patch.object(
-                migration, "_verify_completed_adoption", return_value=adoption
+                migration_planning, "_verify_completed_adoption", return_value=adoption
             ):
                 receipt = migration.prepare_migration(
                     predecessor_plan_path=fixture.old_plan_path,

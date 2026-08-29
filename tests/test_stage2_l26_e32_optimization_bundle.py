@@ -20,7 +20,8 @@ PRESERVED_SHA256 = {
     RUNTIME: "886cc9acd50c56e738eb07ab865392761dff9f145d4dc83184f11401b82107e1",
     OPTIMIZATION_BASE: "71a1f7028f76c103a641d48b0ab7efd0ba058208217af6441621a07c6ed3ffd7",
     WINNER: "e4a10ea2202d7be7e4c6236f366232295c46a18509b366ac3cf3a8e278f895ea",
-    PRODUCTION: "f8ce5f987bd7d56d77d6d9ba5c228bf016bdb0952c4ee6e235a1f093780fcca6",
+    # Commit 775b6ec intentionally removed the obsolete reservation_plan field.
+    PRODUCTION: "9e5ce3166d1ee43a41eb69769dd13ecbaaf5ccc30b47abe9e808d629119cba4f",
 }
 
 

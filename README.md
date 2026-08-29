@@ -26,6 +26,7 @@ For a fresh clone, follow the concise
 external/Megatron-Bridge/          # submodule: training framework
 external/lm-evaluation-harness/
 external/research/research-vault/  # submodule: durable research notes
+external/research/master_thesis/stage1_paper/ # canonical Stage 1 manuscript
 configs/pipeline/                  # pipeline defaults and profiles
 src/multilingual_megatron/pipeline/ # stage implementations, tokenization, and registry
 outputs/sample_data/fixtures/      # tiny multilingual smoke data
@@ -143,6 +144,13 @@ mms-pipeline --config configs/pipeline --profile bridge_smoke_local --dry-run
 ```
 
 ## Current Status
+
+The canonical publication manuscript is
+[`external/research/master_thesis/stage1_paper/`](external/research/master_thesis/stage1_paper/README.md).
+The alternative scaling-law narrative and the legacy NAACL snapshot are
+noncanonical and retained only as documented in the
+[publication-readiness contract](docs/publication_readiness.md). Stage 2 is
+excluded from the Stage 1 paper and reviewer bundle.
 
 The central Stage 2 status and production handoff index is
 [`docs/stage2_status.md`](docs/stage2_status.md). It links the track-specific
