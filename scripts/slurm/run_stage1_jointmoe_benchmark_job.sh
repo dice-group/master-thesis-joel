@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+model_id="${1:-}"
+profile_arg="${2:-configs/benchmarks/stage1_d_jointmoe_final_32b_a40.json}"
+slurm_arg="${3:-configs/benchmarks/stage1_d_jointmoe_final_32b_a40_slurm.json}"
+[[ -n "${model_id}" ]] || {
+  echo "usage: $0 MODEL_ID [profile] [slurm-config]" >&2
+  exit 2
+}
+[[ -n "${SLURM_JOB_ID:-}" ]] || {
+  echo "runner requires a Slurm allocation" >&2
+  exit 2
+}
+
+if [[ -n "${SLURM_SUBMIT_DIR:-}" && -d "${SLURM_SUBMIT_DIR}/src" ]]; then
+  repo_root="$(cd "${SLURM_SUBMIT_DIR}" && pwd)"
+else
+  repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+fi
+cd "${repo_root}"
+jq_bin=/usr/bin/jq
+profile="$(realpath -m "${repo_root}/${profile_arg}")"
+slurm_config="$(realpath -m "${repo_root}/${slurm_arg}")"
+profile_dir="$(dirname "${profile}")"
+
+model_json="$(${jq_bin} -cer --arg model_id "${model_id}" \
+  '.models[] | select(.id == $model_id)' "${profile}")" || {
+  echo "model is absent from campaign profile: ${model_id}" >&2
+  exit 3
+}
+experts="$(printf '%s' "${model_json}" | ${jq_bin} -er '.experts')"
+languages="$(printf '%s' "${model_json}" | ${jq_bin} -er '.languages')"
+if [[ "${languages}" == "1" ]]; then
+  request_set=english
+else
+  request_set=multilingual
+fi
+
+output_root="$(realpath -m "${profile_dir}/$(${jq_bin} -er '.output_root' "${profile}")")"
+bridge_root="$(realpath -m "${profile_dir}/$(${jq_bin} -er '.bridge_root' "${profile}")")"
+harness_root="$(realpath -m "${profile_dir}/$(${jq_bin} -er '.harness_root' "${profile}")")"
+bridge_python="$(${jq_bin} -er '.bridge_python' "${profile}")"
+lm_eval_python="$(${jq_bin} -er '.lm_eval_python' "${profile}")"
+hf_home="$(${jq_bin} -er '.hf_home' "${profile}")"
+spec="${output_root}/specs/${request_set}/${model_id}.score_spec.json"
+slurm_bin="$(${jq_bin} -er '.environment.slurm_bin' "${slurm_config}")"
+module_init="$(${jq_bin} -er '.environment.module_init' "${slurm_config}")"
+expected_nodes="$(${jq_bin} -er --arg experts "${experts}" '.job_classes[$experts].nodes' "${slurm_config}")"
+gpus_per_node="$(${jq_bin} -er --arg experts "${experts}" '.job_classes[$experts].gpus_per_node' "${slurm_config}")"
+
+for required in "${profile}" "${slurm_config}" "${spec}"; do
+  [[ -f "${required}" ]] || {
+    echo "missing sealed input: ${required}" >&2
+    exit 3
+  }
+done
+"${jq_bin}" -e '.schema == "stage1_jointmoe_benchmark_slurm/v2"' \
+  "${slurm_config}" >/dev/null
+request_manifest="$(${jq_bin} -er '.request_manifest.path' "${spec}")"
+training_manifest="$(${jq_bin} -er '.source_training_manifest.path' "${spec}")"
+for required in "${request_manifest}" "${training_manifest}"; do
+  [[ -f "${required}" ]] || {
+    echo "missing sealed source: ${required}" >&2
+    exit 3
+  }
+done
+[[ "$(git -C "${bridge_root}" rev-parse HEAD)" == "$(${jq_bin} -er '.bridge_commit' "${profile}")" ]] || {
+  echo "Megatron-Bridge commit drift" >&2
+  exit 3
+}
+expected_world_size="$(${jq_bin} -er '.evaluation.expected_world_size' "${spec}")"
+profile_nodes="$(${jq_bin} -er --arg experts "${experts}" '.evaluation_topology_by_experts[$experts].nodes' "${profile}")"
+profile_gpus_per_node="$(${jq_bin} -er --arg experts "${experts}" '.evaluation_topology_by_experts[$experts].gpus_per_node' "${profile}")"
+[[ "${expected_nodes}" == "${profile_nodes}" && "${gpus_per_node}" == "${profile_gpus_per_node}" ]] || {
+  echo "Slurm topology differs from campaign profile for E=${experts}" >&2
+  exit 3
+}
+[[ "$((expected_nodes * gpus_per_node))" == "${expected_world_size}" ]] || {
+  echo "Slurm topology differs from score-spec world size" >&2
+  exit 3
+}
+[[ "${SLURM_NNODES:-0}" == "${expected_nodes}" ]] || {
+  echo "allocated nodes ${SLURM_NNODES:-0} != expected ${expected_nodes}" >&2
+  exit 3
+}
+profile_sha="$(sha256sum "${profile}" | awk '{print $1}')"
+request_sha="$(sha256sum "${request_manifest}" | awk '{print $1}')"
+training_sha="$(sha256sum "${training_manifest}" | awk '{print $1}')"
+[[ "${profile_sha}" == "$(${jq_bin} -er '.profile.sha256' "${spec}")" ]] || {
+  echo "score-spec profile hash drift" >&2
+  exit 3
+}
+[[ "${request_sha}" == "$(${jq_bin} -er '.request_manifest.sha256' "${spec}")" ]] || {
+  echo "score-spec request-manifest hash drift" >&2
+  exit 3
+}
+[[ "${training_sha}" == "$(${jq_bin} -er '.source_training_manifest.sha256' "${spec}")" ]] || {
+  echo "score-spec training-manifest hash drift" >&2
+  exit 3
+}
+
+record_dir="${output_root}/slurm/jobs/${SLURM_JOB_ID}-${model_id}"
+mkdir -p "${record_dir}"
+"${slurm_bin}/scontrol" show job "${SLURM_JOB_ID}" -o > "${record_dir}/scontrol_job.txt"
+"${slurm_bin}/scontrol" show hostnames "${SLURM_JOB_NODELIST}" > "${record_dir}/selected_nodes.txt"
+git rev-parse HEAD > "${record_dir}/repo_head.txt"
+git -C "${bridge_root}" rev-parse HEAD > "${record_dir}/bridge_head.txt"
+sha256sum \
+  "${profile}" "${slurm_config}" "${spec}" "${request_manifest}" "${training_manifest}" \
+  "${repo_root}/scripts/slurm/run_stage1_jointmoe_benchmark_job.sh" \
+  "${repo_root}/src/multilingual_megatron/experiments/thesis/stage1_jointmoe_benchmark.py" \
+  "${repo_root}/src/multilingual_megatron/experiments/thesis/stage1_benchmark.py" \
+  "${repo_root}/src/multilingual_megatron/pipeline/backends/megatron_bridge/run_megatron_bridge_native_benchmark.py" \
+  "${repo_root}/src/multilingual_megatron/pipeline/stages/benchmarking/native_megatron_lm_eval.py" \
+  > "${record_dir}/input_sha256.txt"
+"${jq_bin}" -n \
+  --arg job_id "${SLURM_JOB_ID}" \
+  --arg model_id "${model_id}" \
+  --arg request_set "${request_set}" \
+  --arg nodes "${SLURM_JOB_NODELIST}" \
+  --argjson experts "${experts}" \
+  --argjson languages "${languages}" \
+  --argjson expected_nodes "${expected_nodes}" \
+  --argjson gpus_per_node "${gpus_per_node}" \
+  --argjson world_size "${expected_world_size}" \
+  --arg started_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  '{schema:"stage1_jointmoe_benchmark_scheduler_context/v1",holder_job_id:$job_id,model_id:$model_id,experts:$experts,languages:$languages,request_set:$request_set,allocated_nodes:$nodes,node_subset:$nodes,expected_nodes:$expected_nodes,gpus_per_node:$gpus_per_node,world_size:$world_size,started_at:$started_at}' \
+  > "${record_dir}/scheduler_context.json"
+
+set +u
+source "${module_init}"
+set -u
+module purge
+mapfile -t gpu_modules < <("${jq_bin}" -er '.environment.gpu_modules[]' "${slurm_config}")
+module load "${gpu_modules[@]}"
+export PATH="${slurm_bin}:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
+export HF_HOME="${hf_home}"
+export HF_DATASETS_CACHE="${hf_home}/datasets"
+export HF_HUB_OFFLINE=1
+export HF_DATASETS_OFFLINE=1
+export TRANSFORMERS_OFFLINE=1
+export TOKENIZERS_PARALLELISM=false
+export WANDB_MODE=disabled
+export OMP_NUM_THREADS=1
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+export NVTE_FLASH_ATTN=0
+export NVTE_FUSED_ATTN=0
+export NVTE_UNFUSED_ATTN=1
+export BRIDGE_PREFER_VENV_CUDA_LIBS=0
+export PROOF_PREFER_PYTHON_ENV_CUDA_LIBS=1
+export PROOF_ENABLE_PYBIND11_SHIM=1
+export PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS=1
+export PROOF_REQUIRE_REAL_MODELOPT=1
+export PROOF_DATASET_BUILDER_THREADS=1
+export CUDA_DEVICE_MAX_CONNECTIONS=1
+export MASTER_PORT="$((20000 + SLURM_JOB_ID % 30000))"
+unset MASTER_ADDR
+export CONDA_PREFIX="$(dirname "$(dirname "${bridge_python}")")"
+export CONDA_DEFAULT_ENV="$(basename "${CONDA_PREFIX}")"
+export SLURM_EXPORT_ENV=ALL
+export PYTHONPATH="${repo_root}/src:${repo_root}:${bridge_root}/src:${bridge_root}/3rdparty/Megatron-LM"
+export TMPDIR=/scratch/hpc-prf-merlin/shared_cache/tmp
+export TMP="${TMPDIR}"
+export TEMP="${TMPDIR}"
+export TRITON_CACHE_DIR="${output_root}/runtime_cache/triton/${SLURM_JOB_ID}"
+export TRITON_HOME="${output_root}/runtime_cache/triton_home/${SLURM_JOB_ID}"
+mkdir -p "${TRITON_CACHE_DIR}" "${TRITON_HOME}"
+
+actual_local_gpus="$(${bridge_python} -c 'import torch; print(torch.cuda.device_count())')"
+[[ "${actual_local_gpus}" == "${gpus_per_node}" ]] || {
+  echo "visible local GPU count ${actual_local_gpus} != expected ${gpus_per_node}" >&2
+  exit 4
+}
+mapfile -t srun_args < <("${jq_bin}" -er --arg experts "${experts}" '.job_classes[$experts].srun_args[]' "${slurm_config}")
+"${slurm_bin}/srun" --nodes="${expected_nodes}" --ntasks="${expected_nodes}" \
+  --ntasks-per-node=1 "${srun_args[@]}" --label /usr/bin/hostname \
+  > "${record_dir}/task_hosts.txt"
+"${slurm_bin}/srun" --nodes="${expected_nodes}" --ntasks="${expected_nodes}" \
+  --ntasks-per-node=1 "${srun_args[@]}" --label /bin/bash -c \
+  'nvidia-smi --query-gpu=index,name,uuid,memory.total,driver_version --format=csv,noheader' \
+  > "${record_dir}/gpu_inventory.csv"
+
+launcher_srun_args=()
+for value in "${srun_args[@]}"; do
+  launcher_srun_args+=("--srun-arg=${value}")
+done
+"${bridge_python}" \
+  -m multilingual_megatron.pipeline.backends.megatron_bridge.run_megatron_bridge_native_benchmark \
+  --bridge-root "${bridge_root}" \
+  --spec "${spec}" \
+  --nnodes "${expected_nodes}" \
+  --nproc-per-node "${gpus_per_node}" \
+  --python-executable "${bridge_python}" \
+  "${launcher_srun_args[@]}" \
+  --preflight-cuda
+"${jq_bin}" -e \
+  '.schema == "megatron_bridge_native_benchmark_launcher_result/v1" and .status == "complete" and .return_code == 0' \
+  "${output_root}/scores/${model_id}/launcher_result.json" >/dev/null
+"${jq_bin}" -e \
+  '.schema == "stage1_native_megatron_benchmark_scores/v1" and .status == "complete"' \
+  "${output_root}/scores/${model_id}/scores.json" >/dev/null
+printf 'ok\n' > "${record_dir}/.score_complete"
+
+export PYTHONPATH="${repo_root}/src:${harness_root}:${repo_root}"
+"${lm_eval_python}" \
+  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  --profile "${profile}" aggregate --model-id "${model_id}"
+"${jq_bin}" -e \
+  '.schema == "stage1_lm_eval_benchmark_metrics/v1" and .status == "complete"' \
+  "${output_root}/metrics/${model_id}/metrics.json" >/dev/null
+printf 'ok\n' > "${record_dir}/.aggregate_complete"
+printf 'ok\n' > "${record_dir}/.job_complete"

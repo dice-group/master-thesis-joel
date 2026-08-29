@@ -403,15 +403,8 @@ def _parse_args() -> tuple[argparse.Namespace, list[str]]:
     parser.add_argument("--peft_scheme", default=None)
     parser.add_argument("--packed_sequence", action="store_true", default=False)
     parser.add_argument("--overrides-json", action="append", default=[])
-    parser.add_argument(
-        "--per-language-validation-spec",
-        default="",
-        help=(
-            "Run the load-once A/B-v2 per-language checkpoint evaluator instead "
-            "of training. The JSON spec freezes checkpoint, language coverage, "
-            "validation prefixes, tokenizer, and unigram references."
-        ),
-    )
+    parser.add_argument("--per-language-validation-spec", default="", help="Evaluate checkpoints per language from a JSON spec.")
+    parser.add_argument("--native-benchmark-score-spec", default="", help="Score lm-eval requests with a native Megatron checkpoint.")
     args, cli_overrides = parser.parse_known_args()
     return args, cli_overrides
 
@@ -613,6 +606,11 @@ def _load_recipe(
 
 def main() -> None:
     args, cli_overrides = _parse_args()
+    if args.per_language_validation_spec and args.native_benchmark_score_spec:
+        raise ValueError(
+            "--per-language-validation-spec and --native-benchmark-score-spec "
+            "are mutually exclusive"
+        )
     if args.per_language_validation_spec:
         from multilingual_megatron.pipeline.stages.final_loss.per_language_checkpoint_eval import (
             load_evaluation_spec,
@@ -628,6 +626,24 @@ def main() -> None:
             raise ValueError(
                 "evaluation CLI overrides must exactly match model_recipe.overrides "
                 "in the frozen spec"
+            )
+    if args.native_benchmark_score_spec:
+        from multilingual_megatron.pipeline.stages.benchmarking.native_megatron_lm_eval import (
+            load_native_benchmark_score_spec,
+        )
+
+        benchmark_spec = load_native_benchmark_score_spec(
+            Path(args.native_benchmark_score_spec)
+        )
+        if args.recipe != benchmark_spec.recipe_name:
+            raise ValueError(
+                f"benchmark recipe {args.recipe!r} does not match frozen spec "
+                f"{benchmark_spec.recipe_name!r}"
+            )
+        if tuple(cli_overrides) != benchmark_spec.recipe_overrides:
+            raise ValueError(
+                "benchmark CLI overrides must exactly match model_recipe.overrides "
+                "in the frozen score spec"
             )
     config = _load_recipe(
         args.recipe,
@@ -664,6 +680,15 @@ def main() -> None:
             config=config,
             forward_step_func=STEP_FUNCTIONS[args.step_func],
             spec_path=Path(args.per_language_validation_spec),
+        )
+    elif args.native_benchmark_score_spec:
+        from multilingual_megatron.pipeline.stages.benchmarking.native_megatron_lm_eval import (
+            run_native_benchmark_scoring,
+        )
+
+        run_native_benchmark_scoring(
+            config=config,
+            spec_path=Path(args.native_benchmark_score_spec),
         )
     else:
         pretrain(config=config, forward_step_func=STEP_FUNCTIONS[args.step_func])
