@@ -23,6 +23,7 @@ def canonical_json_sha256(payload: Any) -> str:
 
     encoded = json.dumps(
         payload,
+        allow_nan=False,
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),

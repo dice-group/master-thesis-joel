@@ -1,0 +1,642 @@
+{
+  "schema": "stage1_jointmoe_benchmark_profile/v2",
+  "campaign_id": "stage1_d_jointmoe_final_32b_a40_v3",
+  "repo_root": "../..",
+  "harness_root": "../../external/lm-evaluation-harness",
+  "harness_commit": "a5e45891a17dbd0d460090f25266b0e616bfad41",
+  "bridge_root": "../../external/Megatron-Bridge",
+  "bridge_commit": "f79fe71e2093e65db3917d9e2ebed66456d4a3f2",
+  "bridge_python": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-a40-cu126/bin/python",
+  "lm_eval_python": "/scratch/hpc-prf-merlin/joel/conda/envs/lm_eval/bin/python",
+  "hf_home": "/scratch/hpc-prf-merlin/shared_cache/tmp/stage1_benchmark_hf_cache",
+  "output_root": "../../outputs/stage1_benchmark_jointmoe/stage1_d_jointmoe_final_32b_a40_v3",
+  "source": {
+    "release_name": "stage1_abcd_jointmoe_x1_v1",
+    "release_status": "analysis_ready",
+    "release_manifest": "../../result_analysis/stage1_abcd_jointmoe_x1_v1/release_manifest.json",
+    "release_manifest_sha256": "807b2476ff15c71f1164b92b4c8c12136c7ca9f610ce85acc24ea4a99723e806",
+    "readouts_table": "../../result_analysis/stage1_abcd_jointmoe_x1_v1/tables/readouts.parquet",
+    "readouts_table_sha256": "4dbd5d4ad7fcbbc1fc25cf165f1e2f79f2c293c878e150a5a182d6707cc38553",
+    "training_jobs_table": "../../result_analysis/stage1_abcd_jointmoe_x1_v1/tables/training_jobs.parquet",
+    "training_jobs_table_sha256": "d8dbabf99643045244f9c0a8b4e2e4748350c328ec43fe9c1d58351f2b639a72",
+    "training_root": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1",
+    "training_campaign": "stage1_d_jointmoe_x1_production_v1",
+    "checkpoint_step": 129702,
+    "tokens_seen": 32000442368,
+    "trajectories_table": "../../result_analysis/stage1_abcd_jointmoe_x1_v1/tables/trajectories.csv",
+    "trajectories_table_sha256": "697118f3f184545aa76881ee6782a301eb65c46708c4e8fdac507194abe45dcb"
+  },
+  "learning_rate_contract": {
+    "name": "jointmoe_x1",
+    "formula": "exp(8.39 - 0.81 * ln(N_act_nonembed) - 0.25 * ln(E))",
+    "active_nonembedding_parameters": 425984000,
+    "relative_tolerance": 1e-12,
+    "peak_lr_by_experts": {
+      "1": 0.0004507358901944238,
+      "4": 0.00031871840448063237,
+      "16": 0.00022536794509721186,
+      "32": 0.0001895110971453413
+    }
+  },
+  "tokenizer": {
+    "type": "SentencePieceTokenizer",
+    "model": "../../outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3/corpus/tokenizer/sp_unigram_64k/tokenizer.model",
+    "sha256": "54a25a061df0cfba143ca8af3380e4d6c4caccf2ea1c80d25ff011c407c187e8",
+    "vocab_size": 64000,
+    "context_token_id": 2,
+    "pad_token_id": 3
+  },
+  "request_sets": {
+    "english": {
+      "pilot_id": "stage1_d_jointmoe_final_32b_a40_v3_english",
+      "sampling": {
+        "seed": 20260828,
+        "examples_per_language": 100,
+        "shared_population": 500
+      },
+      "benchmarks": [
+        {
+          "id": "belebele_cloze",
+          "category": "reading_comprehension",
+          "selector": "belebele",
+          "languages_expected": 1,
+          "languages": [
+            "eng_Latn"
+          ],
+          "sampling": "parallel_shared_ids",
+          "shared_population": 500
+        },
+        {
+          "id": "okapi_hellaswag",
+          "category": "commonsense_reasoning",
+          "variant": "original_english",
+          "languages_expected": 1,
+          "languages": [
+            "en"
+          ],
+          "sampling": "parallel_shared_ids",
+          "shared_population": 500
+        },
+        {
+          "id": "xstorycloze",
+          "category": "narrative_reasoning",
+          "selector": "xstorycloze",
+          "languages_expected": 1,
+          "languages": [
+            "en"
+          ],
+          "sampling": "parallel_shared_ids",
+          "shared_population": 500
+        },
+        {
+          "id": "xcopa",
+          "category": "causal_reasoning",
+          "variant": "original_english",
+          "languages_expected": 1,
+          "languages": [
+            "en"
+          ],
+          "sampling": "parallel_shared_ids",
+          "shared_population": 100
+        },
+        {
+          "id": "uhura_arc_easy",
+          "category": "science_qa",
+          "languages_expected": 1,
+          "sampling": "parallel_shared_ids",
+          "shared_population": 300,
+          "dataset_configs": {
+            "en": "en_multiple_choice"
+          }
+        },
+        {
+          "id": "global_mmlu_cloze",
+          "category": "knowledge_qa",
+          "languages_expected": 1,
+          "sampling": "equal_stratified_domains",
+          "languages": [
+            "en"
+          ]
+        }
+      ]
+    },
+    "multilingual": {
+      "pilot_id": "stage1_d_jointmoe_final_32b_a40_v3_multilingual",
+      "sampling": {
+        "seed": 20260828,
+        "examples_per_language": 100,
+        "shared_population": 500
+      },
+      "benchmarks": [
+        {
+          "id": "belebele_cloze",
+          "category": "reading_comprehension",
+          "selector": "belebele",
+          "languages_expected": 122,
+          "sampling": "parallel_shared_ids",
+          "shared_population": 500
+        },
+        {
+          "id": "okapi_hellaswag",
+          "category": "commonsense_reasoning",
+          "languages_expected": 30,
+          "sampling": "parallel_shared_ids",
+          "shared_population": 500,
+          "languages": [
+            "ar",
+            "bn",
+            "ca",
+            "da",
+            "de",
+            "es",
+            "eu",
+            "fr",
+            "gu",
+            "hi",
+            "hr",
+            "hu",
+            "hy",
+            "id",
+            "it",
+            "kn",
+            "ml",
+            "mr",
+            "ne",
+            "nl",
+            "pt",
+            "ro",
+            "ru",
+            "sk",
+            "sr",
+            "sv",
+            "ta",
+            "te",
+            "uk",
+            "vi"
+          ]
+        },
+        {
+          "id": "xstorycloze",
+          "category": "narrative_reasoning",
+          "selector": "xstorycloze",
+          "languages_expected": 11,
+          "sampling": "parallel_shared_ids",
+          "shared_population": 500
+        },
+        {
+          "id": "xcopa",
+          "category": "causal_reasoning",
+          "selector": "xcopa",
+          "languages_expected": 11,
+          "sampling": "parallel_shared_ids",
+          "shared_population": 500
+        },
+        {
+          "id": "uhura_arc_easy",
+          "category": "science_qa",
+          "languages_expected": 7,
+          "sampling": "parallel_shared_ids",
+          "shared_population": 300,
+          "dataset_configs": {
+            "am": "am_multiple_choice",
+            "en": "en_multiple_choice",
+            "ha": "ha_multiple_choice",
+            "nso": "nso_multiple_choice",
+            "sw": "sw_multiple_choice",
+            "yo": "yo_multiple_choice",
+            "zu": "zu_multiple_choice"
+          }
+        },
+        {
+          "id": "global_mmlu_cloze",
+          "category": "knowledge_qa",
+          "languages_expected": 15,
+          "sampling": "equal_stratified_domains",
+          "languages": [
+            "ar",
+            "bn",
+            "de",
+            "en",
+            "es",
+            "fr",
+            "hi",
+            "id",
+            "it",
+            "ja",
+            "ko",
+            "pt",
+            "sw",
+            "yo",
+            "zh"
+          ]
+        }
+      ]
+    }
+  },
+  "evaluation_topology_by_experts": {
+    "1": {
+      "nodes": 1,
+      "gpus_per_node": 1,
+      "micro_batch_size": 16,
+      "max_gpu_hours": 4,
+      "a40_model_overrides": {
+        "attention_backend": "unfused",
+        "masked_softmax_fusion": false
+      }
+    },
+    "4": {
+      "nodes": 1,
+      "gpus_per_node": 1,
+      "micro_batch_size": 16,
+      "max_gpu_hours": 4,
+      "a40_model_overrides": {
+        "attention_backend": "unfused",
+        "masked_softmax_fusion": false,
+        "use_transformer_engine_op_fuser": false
+      }
+    },
+    "16": {
+      "nodes": 1,
+      "gpus_per_node": 2,
+      "micro_batch_size": 8,
+      "max_gpu_hours": 8,
+      "a40_model_overrides": {
+        "attention_backend": "unfused",
+        "delay_wgrad_compute": false,
+        "masked_softmax_fusion": false,
+        "overlap_moe_expert_parallel_comm": false,
+        "use_transformer_engine_op_fuser": false
+      }
+    },
+    "32": {
+      "nodes": 2,
+      "gpus_per_node": 2,
+      "micro_batch_size": 8,
+      "max_gpu_hours": 16,
+      "a40_model_overrides": {
+        "attention_backend": "unfused",
+        "delay_wgrad_compute": false,
+        "masked_softmax_fusion": false,
+        "overlap_moe_expert_parallel_comm": false,
+        "use_transformer_engine_op_fuser": false
+      }
+    }
+  },
+  "models": [
+    {
+      "id": "d_jointmoe_x1_e1_k001_32b",
+      "experts": 1,
+      "languages": 1,
+      "training_manifest_sha256": "eddf440d780c7df138241a99429ae1e4f2b1bdc3939988bc7721ea7811837eeb",
+      "evaluation_spec_sha256": "a1e4f3653bdba90d41bbc13dfd684eaee1d1d481deea624701bd87e09caa96ee",
+      "seed": 1234,
+      "request_set": "english",
+      "active_parameters": 589824000,
+      "active_nonembedding_parameters": 425984000,
+      "checkpoint_step": 129702,
+      "tokens_seen": 32000442368,
+      "run_id": "djm1_branch_d_e1_k001_d32000000000",
+      "training_manifest": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_branch_d_e1_k001_d32000000000/runs/djm1_branch_d_e1_k001_d32000000000/training_run_manifest.json",
+      "evaluation_spec": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_eval_d_e1_k001_d32000000000/evaluation_spec.json",
+      "trajectory_id": "D:E1:K1",
+      "dataset_shuffle_seed": 1234,
+      "configured_total_parameters": 589824000,
+      "peak_lr": 0.0004507358901944238
+    },
+    {
+      "id": "d_jointmoe_x1_e1_k012_32b",
+      "experts": 1,
+      "languages": 12,
+      "training_manifest_sha256": "4fae668c2a95304a6b47e1731b6fc2ea187a716b89065ad2b32fde65134b385c",
+      "evaluation_spec_sha256": "7ac601bddf401b395314bfa7d59b64c9616ebdfd82c6ba88b32850014347d4aa",
+      "seed": 1234,
+      "request_set": "multilingual",
+      "active_parameters": 589824000,
+      "active_nonembedding_parameters": 425984000,
+      "checkpoint_step": 129702,
+      "tokens_seen": 32000442368,
+      "run_id": "djm1_branch_d_e1_k012_d32000000000",
+      "training_manifest": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_branch_d_e1_k012_d32000000000/runs/djm1_branch_d_e1_k012_d32000000000/training_run_manifest.json",
+      "evaluation_spec": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_eval_d_e1_k012_d32000000000/evaluation_spec.json",
+      "trajectory_id": "D:E1:K12",
+      "dataset_shuffle_seed": 1234,
+      "configured_total_parameters": 589824000,
+      "peak_lr": 0.0004507358901944238
+    },
+    {
+      "id": "d_jointmoe_x1_e1_k050_32b",
+      "experts": 1,
+      "languages": 50,
+      "training_manifest_sha256": "4b5b4f20d76a875f2f331ddfffd7994e5024ffcfa8f992481744970d13fad5a6",
+      "evaluation_spec_sha256": "c56e64139991ba57abe1eb8ae0dde64b7b2b45e2fcf988015db7791f15c35342",
+      "seed": 1234,
+      "request_set": "multilingual",
+      "active_parameters": 589824000,
+      "active_nonembedding_parameters": 425984000,
+      "checkpoint_step": 129702,
+      "tokens_seen": 32000442368,
+      "run_id": "djm1_branch_d_e1_k050_d32000000000",
+      "training_manifest": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_branch_d_e1_k050_d32000000000/runs/djm1_branch_d_e1_k050_d32000000000/training_run_manifest.json",
+      "evaluation_spec": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_eval_d_e1_k050_d32000000000/evaluation_spec.json",
+      "trajectory_id": "D:E1:K50",
+      "dataset_shuffle_seed": 1234,
+      "configured_total_parameters": 589824000,
+      "peak_lr": 0.0004507358901944238
+    },
+    {
+      "id": "d_jointmoe_x1_e1_k200_32b",
+      "experts": 1,
+      "languages": 200,
+      "training_manifest_sha256": "b7c78d04f1cbdd88a49d34cc09857d72a8faaa1a1b1c2183bd98ccb986e0af50",
+      "evaluation_spec_sha256": "43890d1ea2acadb375dffdd425fc244b5b218e01cff2c051b9d7d2b652acdfeb",
+      "seed": 1234,
+      "request_set": "multilingual",
+      "active_parameters": 589824000,
+      "active_nonembedding_parameters": 425984000,
+      "checkpoint_step": 129702,
+      "tokens_seen": 32000442368,
+      "run_id": "djm1_branch_d_e1_k200_d32000000000",
+      "training_manifest": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_branch_d_e1_k200_d32000000000/runs/djm1_branch_d_e1_k200_d32000000000/training_run_manifest.json",
+      "evaluation_spec": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_eval_d_e1_k200_d32000000000/evaluation_spec.json",
+      "trajectory_id": "D:E1:K200",
+      "dataset_shuffle_seed": 1234,
+      "configured_total_parameters": 589824000,
+      "peak_lr": 0.0004507358901944238
+    },
+    {
+      "id": "d_jointmoe_x1_e4_k001_32b",
+      "experts": 4,
+      "languages": 1,
+      "training_manifest_sha256": "3f7557a7daf6035236016c3541650be4ab20800b67ebf19c24f5832d4c28ed3e",
+      "evaluation_spec_sha256": "49ec6c7c1f78bace1ab9903698006ef0ed73f35e8b2889d4cc332841df8f9482",
+      "seed": 1234,
+      "request_set": "english",
+      "active_parameters": 589824000,
+      "active_nonembedding_parameters": 425984000,
+      "checkpoint_step": 129702,
+      "tokens_seen": 32000442368,
+      "run_id": "djm1_branch_d_e4_k001_d32000000000",
+      "training_manifest": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_branch_d_e4_k001_d32000000000/runs/djm1_branch_d_e4_k001_d32000000000/training_run_manifest.json",
+      "evaluation_spec": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_eval_d_e4_k001_d32000000000/evaluation_spec.json",
+      "trajectory_id": "D:E4:K1",
+      "dataset_shuffle_seed": 1234,
+      "configured_total_parameters": 1474560000,
+      "peak_lr": 0.00031871840448063237
+    },
+    {
+      "id": "d_jointmoe_x1_e4_k012_32b",
+      "experts": 4,
+      "languages": 12,
+      "training_manifest_sha256": "29eb9d18ac80d692d0ffedb2476cd2240ad4c213cc90521ee0fd505ead8a0e9d",
+      "evaluation_spec_sha256": "77617915b4f601928916ec8eed36bc6870989bd8a4fbd0f6f1daf19ee0231834",
+      "seed": 1234,
+      "request_set": "multilingual",
+      "active_parameters": 589824000,
+      "active_nonembedding_parameters": 425984000,
+      "checkpoint_step": 129702,
+      "tokens_seen": 32000442368,
+      "run_id": "djm1_branch_d_e4_k012_d32000000000",
+      "training_manifest": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_branch_d_e4_k012_d32000000000/runs/djm1_branch_d_e4_k012_d32000000000/training_run_manifest.json",
+      "evaluation_spec": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_eval_d_e4_k012_d32000000000/evaluation_spec.json",
+      "trajectory_id": "D:E4:K12",
+      "dataset_shuffle_seed": 1234,
+      "configured_total_parameters": 1474560000,
+      "peak_lr": 0.00031871840448063237
+    },
+    {
+      "id": "d_jointmoe_x1_e4_k050_32b",
+      "experts": 4,
+      "languages": 50,
+      "training_manifest_sha256": "5cf134ac16f5523fae0e6735245092bdf1d8c7fdedb932dda20c065f6f62b662",
+      "evaluation_spec_sha256": "621ecd76fe39edc0908ce1f71af559a023ef971719c5d7da5c6493f02ce43c9a",
+      "seed": 1234,
+      "request_set": "multilingual",
+      "active_parameters": 589824000,
+      "active_nonembedding_parameters": 425984000,
+      "checkpoint_step": 129702,
+      "tokens_seen": 32000442368,
+      "run_id": "djm1_branch_d_e4_k050_d32000000000",
+      "training_manifest": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_branch_d_e4_k050_d32000000000/runs/djm1_branch_d_e4_k050_d32000000000/training_run_manifest.json",
+      "evaluation_spec": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_eval_d_e4_k050_d32000000000/evaluation_spec.json",
+      "trajectory_id": "D:E4:K50",
+      "dataset_shuffle_seed": 1234,
+      "configured_total_parameters": 1474560000,
+      "peak_lr": 0.00031871840448063237
+    },
+    {
+      "id": "d_jointmoe_x1_e4_k200_32b",
+      "experts": 4,
+      "languages": 200,
+      "training_manifest_sha256": "ac2bb884e6543186ab96eefb303afefd41b8cfa9999b9507532ec08a1a1d649f",
+      "evaluation_spec_sha256": "ac859534bbe2795644e6f48824f1d784183b4ade02aabb6dbdd99f6d6283f72a",
+      "seed": 1234,
+      "request_set": "multilingual",
+      "active_parameters": 589824000,
+      "active_nonembedding_parameters": 425984000,
+      "checkpoint_step": 129702,
+      "tokens_seen": 32000442368,
+      "run_id": "djm1_branch_d_e4_k200_d32000000000",
+      "training_manifest": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_branch_d_e4_k200_d32000000000/runs/djm1_branch_d_e4_k200_d32000000000/training_run_manifest.json",
+      "evaluation_spec": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_eval_d_e4_k200_d32000000000/evaluation_spec.json",
+      "trajectory_id": "D:E4:K200",
+      "dataset_shuffle_seed": 1234,
+      "configured_total_parameters": 1474560000,
+      "peak_lr": 0.00031871840448063237
+    },
+    {
+      "id": "d_jointmoe_x1_e16_k001_32b",
+      "experts": 16,
+      "languages": 1,
+      "training_manifest_sha256": "1aa463547c396a2d54491a26cf2eb3d7c8bfe4bb37c4116a4ddb63779d1914c2",
+      "evaluation_spec_sha256": "be63a6ae5fe0dbd435c85d125e57d4f4307a6416e6e495c7430bcfbaa3433ec8",
+      "seed": 1234,
+      "request_set": "english",
+      "active_parameters": 589824000,
+      "active_nonembedding_parameters": 425984000,
+      "checkpoint_step": 129702,
+      "tokens_seen": 32000442368,
+      "run_id": "djm1_branch_d_e16_k001_d32000000000",
+      "training_manifest": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_branch_d_e16_k001_d32000000000/runs/djm1_branch_d_e16_k001_d32000000000/training_run_manifest.json",
+      "evaluation_spec": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_eval_d_e16_k001_d32000000000/evaluation_spec.json",
+      "trajectory_id": "D:E16:K1",
+      "dataset_shuffle_seed": 1234,
+      "configured_total_parameters": 5013504000,
+      "peak_lr": 0.00022536794509721186
+    },
+    {
+      "id": "d_jointmoe_x1_e16_k012_32b",
+      "experts": 16,
+      "languages": 12,
+      "training_manifest_sha256": "42d69ae1a3f5bfc2a8269ca6aec76f61e9749b1fea582d4dcc0db55bf0f16da4",
+      "evaluation_spec_sha256": "35e7a8d41b80fc41d8762b8a5bc848a80dd5ee4f8673c838fab27e9c625c9b19",
+      "seed": 1234,
+      "request_set": "multilingual",
+      "active_parameters": 589824000,
+      "active_nonembedding_parameters": 425984000,
+      "checkpoint_step": 129702,
+      "tokens_seen": 32000442368,
+      "run_id": "djm1_branch_d_e16_k012_d32000000000",
+      "training_manifest": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_branch_d_e16_k012_d32000000000/runs/djm1_branch_d_e16_k012_d32000000000/training_run_manifest.json",
+      "evaluation_spec": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_eval_d_e16_k012_d32000000000/evaluation_spec.json",
+      "trajectory_id": "D:E16:K12",
+      "dataset_shuffle_seed": 1234,
+      "configured_total_parameters": 5013504000,
+      "peak_lr": 0.00022536794509721186
+    },
+    {
+      "id": "d_jointmoe_x1_e16_k050_32b",
+      "experts": 16,
+      "languages": 50,
+      "training_manifest_sha256": "1c1ee5341515af335594fbf94f9942bba4d85cd72b1588d52386aee150b2fcb6",
+      "evaluation_spec_sha256": "4ebcc67d116ccffbfbc2371781c6f516cacbbc2adbe2e18efbe18cbae54d6643",
+      "seed": 1234,
+      "request_set": "multilingual",
+      "active_parameters": 589824000,
+      "active_nonembedding_parameters": 425984000,
+      "checkpoint_step": 129702,
+      "tokens_seen": 32000442368,
+      "run_id": "djm1_branch_d_e16_k050_d32000000000",
+      "training_manifest": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_branch_d_e16_k050_d32000000000/runs/djm1_branch_d_e16_k050_d32000000000/training_run_manifest.json",
+      "evaluation_spec": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_eval_d_e16_k050_d32000000000/evaluation_spec.json",
+      "trajectory_id": "D:E16:K50",
+      "dataset_shuffle_seed": 1234,
+      "configured_total_parameters": 5013504000,
+      "peak_lr": 0.00022536794509721186
+    },
+    {
+      "id": "d_jointmoe_x1_e16_k200_32b",
+      "experts": 16,
+      "languages": 200,
+      "training_manifest_sha256": "d50231ca310bc751608fb45097252c665573d77283460d8266bbb57189f21b01",
+      "evaluation_spec_sha256": "b2b55395d0d8e046ad3a44940f6765804f0199152a16668d08faeb4f000acd3b",
+      "seed": 1234,
+      "request_set": "multilingual",
+      "active_parameters": 589824000,
+      "active_nonembedding_parameters": 425984000,
+      "checkpoint_step": 129702,
+      "tokens_seen": 32000442368,
+      "run_id": "djm1_branch_d_e16_k200_d32000000000",
+      "training_manifest": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_branch_d_e16_k200_d32000000000/runs/djm1_branch_d_e16_k200_d32000000000/training_run_manifest.json",
+      "evaluation_spec": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_eval_d_e16_k200_d32000000000/evaluation_spec.json",
+      "trajectory_id": "D:E16:K200",
+      "dataset_shuffle_seed": 1234,
+      "configured_total_parameters": 5013504000,
+      "peak_lr": 0.00022536794509721186
+    },
+    {
+      "id": "d_jointmoe_x1_e32_k001_32b",
+      "experts": 32,
+      "languages": 1,
+      "training_manifest_sha256": "c3ab7488fc5ff1f1a817af994360fbd1136a9681f8b5b8e561393edc04b2cdd2",
+      "evaluation_spec_sha256": "21fc03b1093688f3ecc61e07d0270fe87581215b25dc40429b5f45a892fb5ba4",
+      "seed": 1234,
+      "request_set": "english",
+      "active_parameters": 589824000,
+      "active_nonembedding_parameters": 425984000,
+      "checkpoint_step": 129702,
+      "tokens_seen": 32000442368,
+      "run_id": "djm1_branch_d_e32_k001_d32000000000",
+      "training_manifest": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_branch_d_e32_k001_d32000000000/runs/djm1_branch_d_e32_k001_d32000000000/training_run_manifest.json",
+      "evaluation_spec": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_eval_d_e32_k001_d32000000000/evaluation_spec.json",
+      "trajectory_id": "D:E32:K1",
+      "dataset_shuffle_seed": 1234,
+      "configured_total_parameters": 9732096000,
+      "peak_lr": 0.0001895110971453413
+    },
+    {
+      "id": "d_jointmoe_x1_e32_k012_32b",
+      "experts": 32,
+      "languages": 12,
+      "training_manifest_sha256": "b93c62c53dde55e4db4da718e5fbc7db07d922406a8172bf50a9d99b70032251",
+      "evaluation_spec_sha256": "a84e89adbb5891325d3eff9e6ce2bd9163da473826e7665e16909c74110e443f",
+      "seed": 1234,
+      "request_set": "multilingual",
+      "active_parameters": 589824000,
+      "active_nonembedding_parameters": 425984000,
+      "checkpoint_step": 129702,
+      "tokens_seen": 32000442368,
+      "run_id": "djm1_branch_d_e32_k012_d32000000000",
+      "training_manifest": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_branch_d_e32_k012_d32000000000/runs/djm1_branch_d_e32_k012_d32000000000/training_run_manifest.json",
+      "evaluation_spec": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_eval_d_e32_k012_d32000000000/evaluation_spec.json",
+      "trajectory_id": "D:E32:K12",
+      "dataset_shuffle_seed": 1234,
+      "configured_total_parameters": 9732096000,
+      "peak_lr": 0.0001895110971453413
+    },
+    {
+      "id": "d_jointmoe_x1_e32_k050_32b",
+      "experts": 32,
+      "languages": 50,
+      "training_manifest_sha256": "e05e16196952e6f012cd75c67c08f7b655afd81f56c0e17159fb416f3700c1d4",
+      "evaluation_spec_sha256": "d6c0864aeb4eba6289d2c688b3e81f7f4564a1531dd740d03dc77505a6f7ef45",
+      "seed": 1234,
+      "request_set": "multilingual",
+      "active_parameters": 589824000,
+      "active_nonembedding_parameters": 425984000,
+      "checkpoint_step": 129702,
+      "tokens_seen": 32000442368,
+      "run_id": "djm1_branch_d_e32_k050_d32000000000",
+      "training_manifest": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_branch_d_e32_k050_d32000000000/runs/djm1_branch_d_e32_k050_d32000000000/training_run_manifest.json",
+      "evaluation_spec": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_eval_d_e32_k050_d32000000000/evaluation_spec.json",
+      "trajectory_id": "D:E32:K50",
+      "dataset_shuffle_seed": 1234,
+      "configured_total_parameters": 9732096000,
+      "peak_lr": 0.0001895110971453413
+    },
+    {
+      "id": "d_jointmoe_x1_e32_k200_32b",
+      "experts": 32,
+      "languages": 200,
+      "training_manifest_sha256": "260bd539992b9d36337ee88eef2cea7f266c8d809d05a7a82f407293fbb4846b",
+      "evaluation_spec_sha256": "a85540e156187c1f5e94ba573f8de400377923809b5b13e375f5c8866c0fb905",
+      "seed": 1234,
+      "request_set": "multilingual",
+      "active_parameters": 589824000,
+      "active_nonembedding_parameters": 425984000,
+      "checkpoint_step": 129702,
+      "tokens_seen": 32000442368,
+      "run_id": "djm1_branch_d_e32_k200_d32000000000",
+      "training_manifest": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_branch_d_e32_k200_d32000000000/runs/djm1_branch_d_e32_k200_d32000000000/training_run_manifest.json",
+      "evaluation_spec": "../../outputs/pipeline_runs/stage1_d_jointmoe_x1_production_v1/jobs/prod_eval_d_e32_k200_d32000000000/evaluation_spec.json",
+      "trajectory_id": "D:E32:K200",
+      "dataset_shuffle_seed": 1234,
+      "configured_total_parameters": 9732096000,
+      "peak_lr": 0.0001895110971453413
+    }
+  ],
+  "parity": {
+    "requests": 8,
+    "raw_nll_abs_tolerance": 0.000001,
+    "nll_sum_relative_tolerance": 1e-7
+  },
+  "budget": {
+    "hardware": "A40",
+    "max_gpu_hours": 128
+  },
+  "claim_boundary": "Zero-shot final-checkpoint side study over one Stage-1 D JointMoE-x1 trajectory per (E,K) cell. K=1 is evaluated only in English; K in {12,50,200} uses a frozen multilingual suite. Cross-K claims require common-language slices. Benchmark outcomes are secondary and do not establish seed-general, compute-optimal, per-cell-optimal, or universally optimal learning rates.",
+  "design": {
+    "experts": [
+      1,
+      4,
+      16,
+      32
+    ],
+    "languages": [
+      1,
+      12,
+      50,
+      200
+    ],
+    "seeds": [
+      1234
+    ],
+    "require_complete_cartesian_product": true
+  },
+  "validity": {
+    "statistical_unit": "One independently trained trajectory per declared model entry; benchmark tasks, languages, and examples are repeated readouts.",
+    "request_freeze": "English and multilingual requests are regenerated into this new campaign from pinned dataset revisions and one declared sampling seed.",
+    "contamination_assessment": "No benchmark-contamination audit is claimed for the pretraining corpus; report this limitation with benchmark results.",
+    "comparison_policy": "Compare models only on identical frozen requests. Cross-language-count claims require English or explicit common-language slices.",
+    "extension_policy": "Smaller configurations and additional training seeds must be separate model entries with explicit source hashes and seed metadata."
+  }
+}
