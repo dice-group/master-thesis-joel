@@ -65,7 +65,7 @@ authority, tokenizer, and effective-recipe hashes.
 
 Only the definitive 100M-sentence tokenizer manifest is admissible. The
 production config is
-`configs/pipeline/profiles/stage2_native_k200_tokenization.json`. It preserves
+`configs/stage2/tokenization/native_k200_v1.json`. It preserves
 the frozen physical train/validation documents and K200 sampling probabilities;
 the Stage-1 SentencePiece hash remains selection lineage, while each native
 tokenizer produces and seals its own token counts.
@@ -75,7 +75,7 @@ After both definitive tokenizers pass, review without writing outputs:
 ```bash
 conda run -n bridge-train env PYTHONPATH=src:. python -m \
   multilingual_megatron.experiments.thesis.stage2_native_tokenization check \
-  --config configs/pipeline/profiles/stage2_native_k200_tokenization.json
+  --config configs/stage2/tokenization/native_k200_v1.json
 ```
 
 Submission creates two independent `plan -> 200-rank array -> merge` DAGs,
@@ -84,7 +84,7 @@ limited to 32 concurrent ranks per tokenizer (64 total), then one sealing job:
 ```bash
 conda run -n bridge-train env PYTHONPATH=src:. python -m \
   multilingual_megatron.experiments.thesis.stage2_native_tokenization submit \
-  --config configs/pipeline/profiles/stage2_native_k200_tokenization.json
+  --config configs/stage2/tokenization/native_k200_v1.json
 ```
 
 Outputs are create-only. The seal requires 200 train and 200 validation

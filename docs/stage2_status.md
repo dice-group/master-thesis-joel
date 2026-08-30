@@ -1,6 +1,8 @@
 # Stage 2 status
 
-**Last verified:** 2026-08-19
+**Evidence state last verified:** 2026-08-19
+**Publication-boundary review:** 2026-08-29 (documentation only; no fresh
+scheduler audit)
 **Purpose:** central status entry point for the Stage 2 architecture,
 tokenizer/data, systems, and production work. Detailed handoffs remain the
 evidence records; update this page when a track changes state.
@@ -26,6 +28,8 @@ evidence records; update this page when a track changes state.
 - Every production segment must leave a full-state checkpoint audit, health
   receipt, lineage/contract hash, and retention receipt. Failed or zero-token
   launches remain in the accounting ledger and are not silently discarded.
+- Stage 2 is thesis evidence and is excluded from the canonical Stage 1 paper
+  and anonymized Stage 1 reviewer bundle.
 
 ## Track details and evidence
 

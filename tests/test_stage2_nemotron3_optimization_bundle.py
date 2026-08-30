@@ -137,7 +137,9 @@ class Stage2Nemotron3OptimizationBundleTest(unittest.TestCase):
         self.assertIn("27.078% MBS3 result is **not valid evidence**", handoff)
         self.assertIn("512-step unprofiled", handoff)
         self.assertIn("PROOF_ALIGN_DDP_INIT_TO_ACTIVE_STREAM=1", handoff)
-        self.assertIn("There is intentionally no production launcher", handoff)
+        self.assertIn("Production status — completed 2026-08-18", handoff)
+        self.assertIn("No further training steps are pending", handoff)
+        self.assertIn("downstream evaluation, export/benchmarking", handoff)
 
 
 if __name__ == "__main__":

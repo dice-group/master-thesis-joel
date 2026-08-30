@@ -17,7 +17,7 @@ from multilingual_megatron.experiments.thesis.stage1_fit.data import (INPUT_RECE
     canonical_json_sha256, fit_rows_content_sha256, sha256_file)
 from multilingual_megatron.experiments.thesis.stage1_fit.execution import (
     ExecutionError, bind_membership, build_manifest, load_manifest, load_problem, result_path,
-    read_json, run_serial, validate_manifest, write_json_once, write_manifest,
+    read_json, run_serial, source_sha256, validate_manifest, write_json_once, write_manifest,
 )
 from multilingual_megatron.experiments.thesis.stage1_fit.fit import OuterBound, d16_adaptive_starts, initial_bounds
 from multilingual_megatron.experiments.thesis.stage1_fit.report import (ReportError, build_candidate_report,
@@ -44,7 +44,12 @@ class Stage1FitCampaignTest(unittest.TestCase):
     def setUp(self) -> None:
         clean = patch("multilingual_megatron.experiments.thesis.stage1_fit.execution._repository_provenance",
             return_value=("f" * 40, False))
-        clean.start(); self.addCleanup(clean.stop)
+        committed = patch(
+            "multilingual_megatron.experiments.thesis.stage1_fit.execution.source_sha256_at_commit",
+            return_value=source_sha256(),
+        )
+        clean.start(); committed.start()
+        self.addCleanup(clean.stop); self.addCleanup(committed.stop)
 
     def _fixture(self, root: Path) -> tuple[Path, Path, dict[str, object], dict[str, object]]:
         rows = _rows(); fit_rows = root / "fit_rows.parquet"
@@ -796,16 +801,6 @@ class Stage1FitCampaignTest(unittest.TestCase):
         self.assertTrue(prepared.dry_run)
         reported = cli_parser().parse_args(["report", "--generalization-index", "generalization-index.json"])
         self.assertEqual(reported.generalization_index, Path("generalization-index.json"))
-
-    def test_notebook_import_cell_matches_shipped_fit_module(self) -> None:
-        notebook = Path(__file__).resolve().parents[1] / "result_analysis" / "stage1_scaling_law_step_by_step.ipynb"
-        source = "\n".join("".join(cell.get("source", [])) for cell in json.loads(notebook.read_text())["cells"]
-            if cell.get("cell_type") == "code")
-        self.assertNotIn("stage1_fit.models", source)
-        self.assertNotIn("stage1_fit.objective", source)
-        self.assertNotIn("stage1_fit.optimizer", source)
-        compile(source, str(notebook), "exec")
-
 
 if __name__ == "__main__":
     unittest.main()

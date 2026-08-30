@@ -1,8 +1,9 @@
 # Stage 1 scaling-law fitter
 
 This experiment-layer package implements the frozen D1--D16 Stage 1 contract in
-eight reviewable modules. It reads the sealed `stage1_abcd_v1` release and writes
-only to a separate output root. D17 literature-form comparisons are executable;
+eight reviewable modules. It reads either the sealed historical
+`stage1_abcd_v1` release or an explicitly hash-bound `--release-contract`, and
+writes only to a separate output root. D17 literature-form comparisons are executable;
 the remaining analysis-choice sensitivities stay explicitly pending.
 
 ## Ownership
@@ -32,6 +33,7 @@ non-finite results, writes a completeness receipt, and then writes the selected
 result. Serial mode uses the same task and reducer functions as the array mode.
 
 ```bash
+conda run -n bridge-train env PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.cli freeze-release --release-root RELEASE --archive-manifest RELEASE/release_manifest.json --output RELEASE_CONTRACT.json --dry-run
 conda run -n bridge-train env PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.cli prepare-data --dry-run
 conda run -n bridge-train env PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.cli plan-candidate --profile profile.json --input-receipt ROOT/input/input_receipt.json --holdouts ROOT/input/holdouts.json
 conda run -n bridge-train env PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.cli run-task --manifest MANIFEST.json
@@ -111,6 +113,45 @@ The generic `plan` command is intentionally review-only and requires
 `--review-only`; a shortened grid can therefore never become a candidate, final,
 or D16 report input.
 
+## Exploratory M2 K-interaction sidecar
+
+`interaction.py` owns the bounded post-hoc M2-KN/M2-KD/M2-KND screen.  It uses
+the frozen primary memberships and audited M2 results, but every successor
+manifest is permanently `review_only` and cannot enter the registered
+candidate report.  The Otus profile is
+`configs/stage1_fit/slurm_cpu_otus_m2_k_interaction_v1.json`; smoke and screen
+workloads are fixed at 45 and 360 starts respectively, with chunk size 12.
+
+```bash
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.interaction plan-wave --wave smoke --profile PROFILE --input-receipt RECEIPT --holdouts HOLDOUTS --candidate-report REPORT
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.interaction emit-slurm --index SMOKE_INDEX
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.interaction status --index SMOKE_INDEX
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.interaction reduce-index --index SMOKE_INDEX
+```
+
+The CLI emits or records scheduler artifacts but never calls `sbatch`.  Submit
+each wave without dependency chains, then reduce and gate it before planning
+the next wave.  The resulting same-grid comparison is model-development
+evidence only; M2 remains the authoritative selected form.
+
+## Post-hoc M2 interaction decomposition
+
+`interaction_ablation.py` fits the two exact nine-parameter laws between M1
+and M2: `M1-PhiE` makes only the capacity-side language term expert-dependent,
+and `M1-PsiE` makes only the data-side language term expert-dependent. The
+screen uses 24 deterministic starts per model/fold drawn from the retained M1
+and M2 basins, followed by three-start basin and projected/direct audits. It
+reuses the three frozen primary memberships and paired whole-trajectory one-SE
+scoring. All outputs are permanently review-only and cannot replace the
+registered M2 result.
+
+```bash
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.interaction_ablation plan --profile PROFILE --input-receipt RECEIPT --holdouts HOLDOUTS --candidate-report REPORT
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.interaction_ablation emit-slurm --index SCREEN_INDEX
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.interaction_ablation status --index SCREEN_INDEX
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.interaction_ablation reduce-index --index SCREEN_INDEX
+```
+
 ## Otus production profile
 
 `configs/stage1_fit/slurm_cpu_otus.json` is the definitive CPU execution
@@ -122,10 +163,12 @@ arrays.  The one-hour limit leaves margin above the measured approximately
 30-minute worst-model chunks; tasks still finish as soon as their chunk is
 complete.
 
-Definitive manifest and amendment planning fail before writing unless the
-entire repository is a clean committed checkout. Use a dedicated worktree if
-unrelated development changes must remain present elsewhere.
-Every manifest freezes the Git commit, dirty flag, source hash, numerical
+Definitive manifest and amendment planning require the fitter source bytes to
+match their recorded Git commit. Unrelated dirty files are recorded but never
+block planning or queued workers. Once a manifest exists, an unrelated later
+commit also cannot block its workers: they revalidate the recorded commit and
+the exact current fitter bytes, not the ambient branch tip.
+Every manifest freezes the Git commit, informational dirty flag, source hash, numerical
 library versions, input hash, and execution profile.  Planning is intentionally
 stagewise: M0--OLS determines the Huber scale, and later audits may emit bound or
 basin follow-ups, so downstream manifests cannot be created truthfully before

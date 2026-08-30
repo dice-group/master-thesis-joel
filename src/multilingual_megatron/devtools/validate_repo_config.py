@@ -3,10 +3,14 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
+from multilingual_megatron.devtools.experiment_registry import validate_experiment_registry
+from multilingual_megatron.devtools.test_suites import validate_suite_manifests
 from multilingual_megatron.repo import find_repo_root
 
 
@@ -48,16 +52,31 @@ def _validate_pipeline_config(repo_root: Path, errors: list[str]) -> None:
         errors.append(f"pipeline config: {err}")
 
 
-def main() -> int:
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--scope",
+        choices=("portable", "full"),
+        default="full",
+        help="portable checks tracked repo contracts; full also requires submodules.",
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
     repo_root = find_repo_root(Path(__file__))
     errors: list[str] = []
 
-    must_exist = [
+    portable_paths = [
         repo_root / "AGENTS.md",
         repo_root / "README.md",
         repo_root / "docs" / "engineering_contract.md",
         repo_root / "docs" / "multilingual_corpus_strategy.md",
         repo_root / "docs" / "pipeline_smoke_runbook.md",
+        repo_root / "docs" / "publication_readiness.md",
+        repo_root / "docs" / "experiment_lifecycle.md",
+        repo_root / "configs" / "experiments" / "registry.json",
         repo_root / "configs" / "pipeline",
         repo_root / "configs" / "pipeline" / "schema.json",
         repo_root / "configs" / "language_groupings" / "bridge_smoke_4lang.json",
@@ -67,12 +86,14 @@ def main() -> int:
         repo_root / "src" / "multilingual_megatron" / "pipeline",
         repo_root / "src" / "multilingual_megatron" / "pipeline" / "stages",
         repo_root / "src" / "multilingual_megatron" / "pipeline" / "backends" / "megatron_bridge",
+    ]
+    full_paths = [
         repo_root / "external" / "Megatron-Bridge",
         repo_root / "external" / "lm-evaluation-harness",
         repo_root / "external" / "research" / "research-vault",
     ]
 
-    for path in must_exist:
+    for path in [*portable_paths, *(full_paths if args.scope == "full" else [])]:
         _require_path(path, errors)
 
     for tier_file in [
@@ -84,6 +105,8 @@ def main() -> int:
             _require_json_object(tier_file, errors)
 
     _validate_pipeline_config(repo_root, errors)
+    errors.extend(f"experiment registry: {error}" for error in validate_experiment_registry(repo_root))
+    errors.extend(f"test suites: {error}" for error in validate_suite_manifests(repo_root))
 
     if errors:
         print("[FAIL] Repo config validation failed:")
@@ -91,7 +114,7 @@ def main() -> int:
             print(f" - {err}")
         return 1
 
-    print("[OK] Repo config validation passed.")
+    print(f"[OK] Repo config validation passed (scope={args.scope}).")
     return 0
 
 

@@ -7,7 +7,9 @@ import os
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from .data import DEFAULT_ARCHIVED_MANIFEST_PATH, DEFAULT_RELEASE_ROOT, FitRow, load_fit_rows_snapshot, prepare_fit_data, sha256_file
+from .data import (DEFAULT_ARCHIVED_MANIFEST_PATH, DEFAULT_RELEASE_ROOT, FitRow,
+    build_release_contract, load_fit_rows_snapshot, prepare_fit_data, sha256_file,
+    write_release_contract)
 from .execution import (bind_membership, build_manifest, execute_task, load_manifest, read_json, reduce,
     render_slurm, run_serial, write_json_once, write_manifest, write_text_once)
 from .campaign import (audit_grid, plan_candidate_campaign, plan_d16_refits,
@@ -21,9 +23,16 @@ from .report import (build_candidate_report, build_d16_report, build_literature_
 from .selection import build_generalization_holdout_manifest, build_holdout_manifest, build_resampling_manifest
 
 def _print(value: Any) -> None: print(json.dumps(value,sort_keys=True,allow_nan=False))
+def _freeze_release(args: argparse.Namespace) -> dict[str, Any]:
+    contract = build_release_contract(args.release_root, args.archive_manifest)
+    result = {**contract.to_dict(), 'written': False}
+    if not args.dry_run:
+        path = write_release_contract(contract, args.output)
+        result.update({'path': str(path), 'file_sha256': sha256_file(path), 'written': True})
+    return result
 def _prepare(args: argparse.Namespace) -> dict[str,Any]:
     prepared,receipt=prepare_fit_data(args.release_root,archive_manifest_path=args.archive_manifest,
-        output_root=args.output_root,dry_run=args.dry_run)
+        release_contract_path=getattr(args,'release_contract',None),output_root=args.output_root,dry_run=args.dry_run)
     result={"fit_rows":len(prepared.rows),"trajectories":prepared.trajectory_count,
             "readouts":prepared.readout_count,"fit_rows_content_sha256":prepared.content_sha256,"written":receipt is not None}
     if receipt is not None:
@@ -172,7 +181,8 @@ def _report(args: argparse.Namespace) -> dict[str,Any]:
 
 def parser() -> argparse.ArgumentParser:
     root=argparse.ArgumentParser(); commands=root.add_subparsers(dest="command",required=True)
-    prepare=commands.add_parser("prepare-data"); prepare.add_argument("--release-root",type=Path,default=DEFAULT_RELEASE_ROOT); prepare.add_argument("--archive-manifest",type=Path,default=DEFAULT_ARCHIVED_MANIFEST_PATH); prepare.add_argument("--output-root",type=Path); prepare.add_argument("--dry-run",action="store_true")
+    freeze=commands.add_parser("freeze-release"); freeze.add_argument("--release-root",type=Path,required=True); freeze.add_argument("--archive-manifest",type=Path,required=True); freeze.add_argument("--output",type=Path,required=True); freeze.add_argument("--dry-run",action="store_true")
+    prepare=commands.add_parser("prepare-data"); prepare.add_argument("--release-root",type=Path,default=DEFAULT_RELEASE_ROOT); prepare.add_argument("--archive-manifest",type=Path,default=DEFAULT_ARCHIVED_MANIFEST_PATH); prepare.add_argument("--release-contract",type=Path); prepare.add_argument("--output-root",type=Path); prepare.add_argument("--dry-run",action="store_true")
     generalization=commands.add_parser("prepare-generalization"); generalization.add_argument("--input-receipt",type=Path,required=True); generalization.add_argument("--holdouts",type=Path,required=True); generalization.add_argument("--output-root",type=Path,required=True); generalization.add_argument("--dry-run",action="store_true")
     plan=commands.add_parser("plan"); plan.add_argument("--profile",type=Path,required=True); plan.add_argument("--input-receipt",type=Path,required=True); plan.add_argument("--phase",required=True); plan.add_argument("--model",choices=("C0","J0","JH","M0","M1","M2"),required=True); plan.add_argument("--fold",required=True); plan.add_argument("--objective",choices=("ols","huber"),required=True); plan.add_argument("--bounds",type=Path); plan.add_argument("--bound-version",type=int,default=0); plan.add_argument("--replicate",type=int); plan.add_argument("--parent",type=Path); plan.add_argument("--start-count",type=int); plan.add_argument("--review-only",action="store_true"); plan.add_argument("--dry-run",action="store_true")
     for name in ("plan-candidate","plan-all-data","plan-d16","plan-secondary","plan-literature","plan-generalization"):
@@ -194,7 +204,8 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str]|None=None) -> int:
     args=parser().parse_args(argv)
-    if args.command=="prepare-data": result=_prepare(args)
+    if args.command=="freeze-release": result=_freeze_release(args)
+    elif args.command=="prepare-data": result=_prepare(args)
     elif args.command=="prepare-generalization": result=_prepare_generalization(args)
     elif args.command=="plan": result=_plan(args)
     elif args.command in {"plan-candidate","plan-all-data","plan-d16","plan-secondary","plan-literature","plan-generalization"}: result=_campaign(args)

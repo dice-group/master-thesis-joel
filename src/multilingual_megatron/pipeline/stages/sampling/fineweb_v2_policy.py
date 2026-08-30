@@ -10,12 +10,16 @@ they are submitted.
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
+
+from multilingual_megatron.contracts.hashing import (
+    canonical_json_sha256,
+    sha256_file,
+)
 
 
 POLICY_ID = "fineweb_ab_v2_alpha03_rehydrated"
@@ -23,24 +27,6 @@ DEFAULT_ALPHA = 0.3
 DEFAULT_SEED = 42
 DEFAULT_VALIDATION_FRACTION = 0.20
 DEFAULT_VALIDATION_CAP_TOKENS = 20_000_000
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
-def canonical_json_sha256(payload: Any) -> str:
-    encoded = json.dumps(
-        payload,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-    return hashlib.sha256(encoded).hexdigest()
 
 
 def stable_document_id(

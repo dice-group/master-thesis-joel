@@ -14,7 +14,7 @@ pointer; it does not modify or reinterpret the release itself.
 | Frozen A/B model tested on untouched C/D | Complete | `result_analysis/stage1_abcd_analysis_outputs/scaling_fit/frozen_cd_m1_score.json` |
 | A–D thesis-form refit | Complete, exploratory | `result_analysis/stage1_abcd_analysis_outputs/scaling_fit/exploratory_ad_thesis_fit.json` |
 | Structured-holdout hardening | Complete, exploratory | `result_analysis/stage1_abcd_analysis_outputs/scaling_fit/structured_holdout_validation.json` |
-| Mechanism-led deep analysis | Complete | `result_analysis/stage1_abcd_deep_analysis.ipynb`, `result_analysis/stage1_abcd_deep_analysis_report.md`, and `result_analysis/stage1_abcd_deep_analysis_outputs/analysis_manifest.json` |
+| Mechanism-led deep analysis | Complete | `result_analysis/stage1_abcd_deep_analysis_report.md` and `result_analysis/stage1_abcd_deep_analysis_outputs/analysis_manifest.json` |
 | Confirmatory extension runs | Not scheduled | A new versioned and predeclared protocol is required before launch. |
 
 The release README records

@@ -6,6 +6,7 @@ import math
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import numpy as np
@@ -18,6 +19,9 @@ if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
 from multilingual_megatron.experiments.thesis import stage1_deep_analysis as analysis  # noqa: E402
+from multilingual_megatron.experiments.thesis.stage1_analysis import (  # noqa: E402
+    common as analysis_common,
+)
 
 
 class Stage1DeepAnalysisTest(unittest.TestCase):
@@ -661,8 +665,12 @@ class Stage1DeepAnalysisTest(unittest.TestCase):
             digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
             manifest = {
                 "schema_version": analysis.SCHEMA_VERSION,
-                "implementation_sha256": analysis._sha256(
-                    Path(analysis.__file__)
+                "implementation_sha256": analysis._implementation_sha256(),
+                "implementation_digest_algorithm": (
+                    analysis.IMPLEMENTATION_DIGEST_ALGORITHM
+                ),
+                "implementation_files_sha256": (
+                    analysis._implementation_file_sha256()
                 ),
                 "seed": 17,
                 "source_sha256": {},
@@ -679,6 +687,87 @@ class Stage1DeepAnalysisTest(unittest.TestCase):
             result = analysis.validate_analysis_cache(release, output)
             self.assertFalse(result["valid"])
             self.assertIn("artifact hash changed: table.bin", result["errors"])
+
+    def test_composite_implementation_digest_changes_with_helper_module(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            analysis_dir = root / "stage1_analysis"
+            analysis_dir.mkdir()
+            (root / "stage1_deep_analysis.py").write_text(
+                "from .stage1_analysis import helper\n", encoding="utf-8"
+            )
+            (root / "stage1_scaling_fit.py").write_text(
+                "FIT = 1\n", encoding="utf-8"
+            )
+            (root / "stage1_thesis_fit.py").write_text(
+                "THESIS = 1\n", encoding="utf-8"
+            )
+            helper = analysis_dir / "helper.py"
+            helper.write_text("VALUE = 1\n", encoding="utf-8")
+
+            before = analysis._implementation_sha256(root)
+            inventory = analysis._implementation_file_sha256(root)
+            self.assertIn("stage1_analysis/helper.py", inventory)
+
+            helper.write_text("VALUE = 2\n", encoding="utf-8")
+            after = analysis._implementation_sha256(root)
+            self.assertNotEqual(before, after)
+
+    def test_cache_validator_invalidates_after_helper_module_change(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            implementation = root / "implementation"
+            analysis_dir = implementation / "stage1_analysis"
+            release = root / "release"
+            output = root / "output"
+            analysis_dir.mkdir(parents=True)
+            release.mkdir()
+            output.mkdir()
+            (implementation / "stage1_deep_analysis.py").write_text(
+                "ENTRYPOINT = True\n", encoding="utf-8"
+            )
+            (implementation / "stage1_scaling_fit.py").write_text(
+                "FIT = 1\n", encoding="utf-8"
+            )
+            (implementation / "stage1_thesis_fit.py").write_text(
+                "THESIS = 1\n", encoding="utf-8"
+            )
+            helper = analysis_dir / "helper.py"
+            helper.write_text("VALUE = 1\n", encoding="utf-8")
+            manifest = {
+                "schema_version": analysis.SCHEMA_VERSION,
+                "implementation_sha256": analysis._implementation_sha256(
+                    implementation
+                ),
+                "implementation_digest_algorithm": (
+                    analysis.IMPLEMENTATION_DIGEST_ALGORITHM
+                ),
+                "implementation_files_sha256": (
+                    analysis._implementation_file_sha256(implementation)
+                ),
+                "source_sha256": {},
+                "receipt_sha256": {},
+                "artifacts": {},
+            }
+            (output / "analysis_manifest.json").write_text(
+                json.dumps(manifest), encoding="utf-8"
+            )
+
+            helper.write_text("VALUE = 2\n", encoding="utf-8")
+            changed_inventory = analysis_common._implementation_inventory(
+                implementation
+            )
+            with mock.patch.object(
+                analysis_common,
+                "_implementation_inventory",
+                return_value=changed_inventory,
+            ):
+                result = analysis.validate_analysis_cache(release, output)
+            self.assertFalse(result["valid"])
+            self.assertIn("analysis implementation changed", result["errors"])
+            self.assertIn(
+                "analysis implementation file inventory changed", result["errors"]
+            )
 
 
 if __name__ == "__main__":

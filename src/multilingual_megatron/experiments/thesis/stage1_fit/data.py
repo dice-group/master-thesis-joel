@@ -11,6 +11,7 @@ from typing import Any, Mapping, Sequence
 CONTRACT_VERSION = 'multilingual_megatron_stage1_scaling_fit_d1_d17/v1'
 FIT_ROWS_SCHEMA_VERSION = 'multilingual_megatron_stage1_fit_rows/v1'
 INPUT_RECEIPT_SCHEMA_VERSION = 'multilingual_megatron_stage1_fit_input_receipt/v1'
+RELEASE_CONTRACT_SCHEMA_VERSION = 'multilingual_megatron_stage1_fit_release_contract/v1'
 HOLDOUT_MANIFEST_SCHEMA_VERSION = 'multilingual_megatron_stage1_fit_holdouts/v1'
 RESAMPLING_MANIFEST_SCHEMA_VERSION = 'multilingual_megatron_stage1_fit_resampling/v1'
 RELEASE_ID = 'stage1_abcd_v1'
@@ -39,6 +40,25 @@ FIT_ROW_COLUMNS = ('trajectory_id', 'readout_id', 'language', 'N_act', 'N_act_no
 
 class Stage1FitContractError(ValueError):
     """Raised when data or statistics violate the frozen D1--D16 contract."""
+
+@dataclass(frozen=True)
+class ReleaseContract:
+    """Exact immutable release identity accepted by the fitter."""
+    release_id: str
+    release_schema: str
+    archive_manifest_file_sha256: str
+    release_manifest_integrity_sha256: str
+    expected_trajectories: int
+    expected_readouts: int
+    expected_fit_rows: int
+    required_source_tables: tuple[str, ...]
+    contract_sha256: str
+    schema_version: str = RELEASE_CONTRACT_SCHEMA_VERSION
+
+    def to_dict(self) -> dict[str, Any]:
+        payload = asdict(self)
+        payload['required_source_tables'] = list(self.required_source_tables)
+        return payload
 
 @dataclass(frozen=True)
 class FitRow:
@@ -94,10 +114,20 @@ class InputReceipt:
     release_id: str = RELEASE_ID
     release_schema: str = RELEASE_SCHEMA
     fit_rows_schema_version: str = FIT_ROWS_SCHEMA_VERSION
+    release_contract_path: str | None = None
+    release_contract_file_sha256: str | None = None
+    release_contract_sha256: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
         payload['source_tables'] = [item.to_dict() for item in self.source_tables]
+        for field in (
+            'release_contract_path',
+            'release_contract_file_sha256',
+            'release_contract_sha256',
+        ):
+            if payload[field] is None:
+                payload.pop(field)
         return payload
 
 def canonical_json_bytes(payload: Any) -> bytes:
@@ -118,6 +148,87 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b''):
             digest.update(chunk)
     return digest.hexdigest()
+
+def _require_sha256(value: Any, *, field: str) -> str:
+    digest = str(value)
+    if len(digest) != 64 or any(character not in '0123456789abcdef' for character in digest):
+        raise Stage1FitContractError(f'{field} is not a lowercase SHA-256 digest')
+    return digest
+
+def _contract_unsigned(contract: ReleaseContract | Mapping[str, Any]) -> dict[str, Any]:
+    payload = contract.to_dict() if isinstance(contract, ReleaseContract) else dict(contract)
+    payload.pop('contract_sha256', None)
+    return payload
+
+def historical_release_contract() -> ReleaseContract:
+    unsigned = {
+        'schema_version': RELEASE_CONTRACT_SCHEMA_VERSION,
+        'release_id': RELEASE_ID,
+        'release_schema': RELEASE_SCHEMA,
+        'archive_manifest_file_sha256': EXPECTED_RELEASE_MANIFEST_FILE_SHA256,
+        'release_manifest_integrity_sha256': EXPECTED_RELEASE_MANIFEST_INTEGRITY_SHA256,
+        'expected_trajectories': EXPECTED_TRAJECTORIES,
+        'expected_readouts': EXPECTED_READOUTS,
+        'expected_fit_rows': EXPECTED_FIT_ROWS,
+        'required_source_tables': list(REQUIRED_SOURCE_TABLES),
+    }
+    return ReleaseContract(
+        release_id=RELEASE_ID,
+        release_schema=RELEASE_SCHEMA,
+        archive_manifest_file_sha256=EXPECTED_RELEASE_MANIFEST_FILE_SHA256,
+        release_manifest_integrity_sha256=EXPECTED_RELEASE_MANIFEST_INTEGRITY_SHA256,
+        expected_trajectories=EXPECTED_TRAJECTORIES,
+        expected_readouts=EXPECTED_READOUTS,
+        expected_fit_rows=EXPECTED_FIT_ROWS,
+        required_source_tables=REQUIRED_SOURCE_TABLES,
+        contract_sha256=canonical_json_sha256(unsigned),
+    )
+
+def load_release_contract(path: Path | str) -> ReleaseContract:
+    contract_path = Path(path).resolve()
+    try:
+        payload = json.loads(contract_path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError) as error:
+        raise Stage1FitDataError(f'cannot read release contract: {error}') from error
+    if not isinstance(payload, dict):
+        raise Stage1FitDataError('release contract must be a JSON object')
+    expected = {
+        'schema_version', 'release_id', 'release_schema',
+        'archive_manifest_file_sha256', 'release_manifest_integrity_sha256',
+        'expected_trajectories', 'expected_readouts', 'expected_fit_rows',
+        'required_source_tables', 'contract_sha256',
+    }
+    require_exact_keys(payload, expected, context='release contract')
+    if payload.get('schema_version') != RELEASE_CONTRACT_SCHEMA_VERSION:
+        raise Stage1FitDataError('release contract schema changed')
+    declared = _require_sha256(payload.get('contract_sha256'), field='contract_sha256')
+    if canonical_json_sha256(_contract_unsigned(payload)) != declared:
+        raise Stage1FitDataError('release contract integrity mismatch')
+    tables = payload.get('required_source_tables')
+    if not isinstance(tables, list) or tuple(str(value) for value in tables) != REQUIRED_SOURCE_TABLES:
+        raise Stage1FitDataError('release contract source-table set changed')
+    counts = (
+        int(payload.get('expected_trajectories', -1)),
+        int(payload.get('expected_readouts', -1)),
+        int(payload.get('expected_fit_rows', -1)),
+    )
+    if counts != (EXPECTED_TRAJECTORIES, EXPECTED_READOUTS, EXPECTED_FIT_ROWS):
+        raise Stage1FitDataError(f'release contract canonical counts changed: {counts}')
+    return ReleaseContract(
+        release_id=str(payload['release_id']),
+        release_schema=str(payload['release_schema']),
+        archive_manifest_file_sha256=_require_sha256(
+            payload['archive_manifest_file_sha256'], field='archive_manifest_file_sha256'
+        ),
+        release_manifest_integrity_sha256=_require_sha256(
+            payload['release_manifest_integrity_sha256'], field='release_manifest_integrity_sha256'
+        ),
+        expected_trajectories=counts[0],
+        expected_readouts=counts[1],
+        expected_fit_rows=counts[2],
+        required_source_tables=tuple(str(value) for value in tables),
+        contract_sha256=declared,
+    )
 
 def _canonical_float(value: Any, field: str) -> str:
     number = float(value)
@@ -177,6 +288,11 @@ class PreparedFitData:
     archive_manifest_file_sha256: str
     release_manifest_integrity_sha256: str
     content_sha256: str
+    release_id: str
+    release_schema: str
+    release_contract_path: str | None = None
+    release_contract_file_sha256: str | None = None
+    release_contract_sha256: str | None = None
 
     @property
     def trajectory_count(self) -> int:
@@ -230,7 +346,11 @@ def _require_allclose(left: Any, right: Any, context: str) -> None:
         index = int(np.nanargmax(difference))
         raise Stage1FitDataError(f'{context} disagrees at row {index}: {left_values[index]!r} != {right_values[index]!r}')
 
-def _validate_release_manifest(release_root: Path, archive_manifest_path: Path) -> tuple[dict[str, Any], tuple[SourceTableReceipt, ...], str]:
+def _validate_release_manifest(
+    release_root: Path,
+    archive_manifest_path: Path,
+    contract: ReleaseContract,
+) -> tuple[dict[str, Any], tuple[SourceTableReceipt, ...], str]:
     import pyarrow.parquet as pq
     release_root = release_root.resolve()
     archive_manifest_path = archive_manifest_path.resolve()
@@ -239,7 +359,7 @@ def _validate_release_manifest(release_root: Path, archive_manifest_path: Path) 
     if not archive_manifest_path.is_file():
         raise Stage1FitDataError(f'archived release manifest is missing: {archive_manifest_path}')
     manifest_file_sha256 = sha256_file(archive_manifest_path)
-    if manifest_file_sha256 != EXPECTED_RELEASE_MANIFEST_FILE_SHA256:
+    if manifest_file_sha256 != contract.archive_manifest_file_sha256:
         raise Stage1FitDataError(f'archived release-manifest file hash changed: {manifest_file_sha256}')
     try:
         manifest = json.loads(archive_manifest_path.read_text(encoding='utf-8'))
@@ -248,24 +368,24 @@ def _validate_release_manifest(release_root: Path, archive_manifest_path: Path) 
     if not isinstance(manifest, dict):
         raise Stage1FitDataError('release manifest must be a JSON object')
     declared_integrity = manifest.get('manifest_integrity_sha256')
-    if declared_integrity != EXPECTED_RELEASE_MANIFEST_INTEGRITY_SHA256:
+    if declared_integrity != contract.release_manifest_integrity_sha256:
         raise Stage1FitDataError(f'release manifest integrity identity changed: {declared_integrity!r}')
     integrity_payload = dict(manifest)
     integrity_payload.pop('manifest_integrity_sha256', None)
     actual_integrity = canonical_json_sha256(integrity_payload)
     if actual_integrity != declared_integrity:
         raise Stage1FitDataError(f'release manifest payload integrity mismatch: {actual_integrity}')
-    if manifest.get('release_name') != RELEASE_ID:
-        raise Stage1FitDataError(f"expected release {RELEASE_ID}, got {manifest.get('release_name')!r}")
-    if manifest.get('schema') != RELEASE_SCHEMA:
-        raise Stage1FitDataError(f"expected release schema {RELEASE_SCHEMA}, got {manifest.get('schema')!r}")
+    if manifest.get('release_name') != contract.release_id:
+        raise Stage1FitDataError(f"expected release {contract.release_id}, got {manifest.get('release_name')!r}")
+    if manifest.get('schema') != contract.release_schema:
+        raise Stage1FitDataError(f"expected release schema {contract.release_schema}, got {manifest.get('schema')!r}")
     if manifest.get('statistical_unit') != 'trajectory_id':
         raise Stage1FitDataError('sealed release statistical unit changed')
     inventory = manifest.get('table_inventory')
     if not isinstance(inventory, dict):
         raise Stage1FitDataError('release manifest table_inventory is not an object')
     receipts: list[SourceTableReceipt] = []
-    for name in REQUIRED_SOURCE_TABLES:
+    for name in contract.required_source_tables:
         entry = inventory.get(name)
         if not isinstance(entry, dict):
             raise Stage1FitDataError(f'release manifest lacks table {name}')
@@ -289,6 +409,73 @@ def _validate_release_manifest(release_root: Path, archive_manifest_path: Path) 
             raise Stage1FitDataError(f'sealed {name} Parquet schema is missing columns: {missing}')
         receipts.append(SourceTableReceipt(name=name, path=str(path), rows=rows, sha256=actual_sha256, manifest_sha256=expected_sha256))
     return (manifest, tuple(receipts), manifest_file_sha256)
+
+def build_release_contract(
+    release_root: Path | str,
+    archive_manifest_path: Path | str,
+) -> ReleaseContract:
+    """Freeze a self-sealed canonical release into an explicit fitter contract."""
+
+    release_root = Path(release_root).resolve()
+    archive_manifest_path = Path(archive_manifest_path).resolve()
+    if not release_root.is_dir() or not archive_manifest_path.is_file():
+        raise Stage1FitDataError('release root or manifest is missing')
+    manifest_file_sha256 = sha256_file(archive_manifest_path)
+    try:
+        manifest = json.loads(archive_manifest_path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError) as error:
+        raise Stage1FitDataError(f'cannot read release manifest: {error}') from error
+    if not isinstance(manifest, dict):
+        raise Stage1FitDataError('release manifest must be a JSON object')
+    integrity = _require_sha256(
+        manifest.get('manifest_integrity_sha256'),
+        field='manifest_integrity_sha256',
+    )
+    unsigned_manifest = dict(manifest)
+    unsigned_manifest.pop('manifest_integrity_sha256', None)
+    if canonical_json_sha256(unsigned_manifest) != integrity:
+        raise Stage1FitDataError('release manifest payload integrity mismatch')
+    release_id = str(manifest.get('release_name', ''))
+    release_schema = str(manifest.get('schema', ''))
+    if not release_id or release_schema != RELEASE_SCHEMA:
+        raise Stage1FitDataError('release name is empty or release schema changed')
+    if manifest.get('statistical_unit') != 'trajectory_id':
+        raise Stage1FitDataError('release statistical unit changed')
+    inventory = manifest.get('table_inventory')
+    if not isinstance(inventory, Mapping):
+        raise Stage1FitDataError('release manifest table inventory is malformed')
+    for name in REQUIRED_SOURCE_TABLES:
+        entry = inventory.get(name)
+        if not isinstance(entry, Mapping):
+            raise Stage1FitDataError(f'release manifest lacks table {name}')
+    if int(inventory['trajectories'].get('rows', -1)) != EXPECTED_TRAJECTORIES:
+        raise Stage1FitDataError('release trajectory count changed')
+    if int(inventory['readouts'].get('rows', -1)) != EXPECTED_READOUTS:
+        raise Stage1FitDataError('release readout count changed')
+    unsigned_contract = {
+        'schema_version': RELEASE_CONTRACT_SCHEMA_VERSION,
+        'release_id': release_id,
+        'release_schema': release_schema,
+        'archive_manifest_file_sha256': manifest_file_sha256,
+        'release_manifest_integrity_sha256': integrity,
+        'expected_trajectories': EXPECTED_TRAJECTORIES,
+        'expected_readouts': EXPECTED_READOUTS,
+        'expected_fit_rows': EXPECTED_FIT_ROWS,
+        'required_source_tables': list(REQUIRED_SOURCE_TABLES),
+    }
+    contract = ReleaseContract(
+        release_id=release_id,
+        release_schema=release_schema,
+        archive_manifest_file_sha256=manifest_file_sha256,
+        release_manifest_integrity_sha256=integrity,
+        expected_trajectories=EXPECTED_TRAJECTORIES,
+        expected_readouts=EXPECTED_READOUTS,
+        expected_fit_rows=EXPECTED_FIT_ROWS,
+        required_source_tables=REQUIRED_SOURCE_TABLES,
+        contract_sha256=canonical_json_sha256(unsigned_contract),
+    )
+    _validate_release_manifest(release_root, archive_manifest_path, contract)
+    return contract
 
 def assemble_fit_frame(*, trajectories: Any, readouts: Any, model_configs: Any, validation_language: Any, data_exposure: Any, strict_counts: bool=True):
     """Join already-loaded canonical tables with fail-closed validations.
@@ -408,12 +595,29 @@ def assemble_fit_frame(*, trajectories: Any, readouts: Any, model_configs: Any, 
 def _fit_rows_from_frame(frame: Any) -> tuple[FitRow, ...]:
     return tuple((FitRow(trajectory_id=str(item.trajectory_id), readout_id=str(item.readout_id), language=str(item.language), N_act=float(item.N_act), N_act_nonembedding=float(item.N_act_nonembedding), E=int(item.E), K=int(item.K), D_total=float(item.D_total), D_t=float(item.D_t), adjusted_loss=float(item.adjusted_loss), raw_nll=float(item.raw_nll), validation_token_count=int(item.validation_token_count), unigram_nll=float(item.unigram_nll), ladder=str(item.ladder), model_seed=int(item.model_seed)) for item in frame.itertuples(index=False)))
 
-def load_canonical_fit_data(release_root: Path | str=DEFAULT_RELEASE_ROOT, *, archive_manifest_path: Path | str=DEFAULT_ARCHIVED_MANIFEST_PATH, strict_counts: bool=True) -> PreparedFitData:
+def load_canonical_fit_data(
+    release_root: Path | str=DEFAULT_RELEASE_ROOT,
+    *,
+    archive_manifest_path: Path | str=DEFAULT_ARCHIVED_MANIFEST_PATH,
+    release_contract_path: Path | str | None=None,
+    strict_counts: bool=True,
+) -> PreparedFitData:
     """Read and validate the sealed release without mutating it."""
     import pandas as pd
     release_root = Path(release_root).resolve()
     archive_manifest_path = Path(archive_manifest_path).resolve()
-    manifest, table_receipts, manifest_file_sha256 = _validate_release_manifest(release_root, archive_manifest_path)
+    contract_path = (
+        None if release_contract_path is None else Path(release_contract_path).resolve()
+    )
+    contract = (
+        historical_release_contract()
+        if contract_path is None
+        else load_release_contract(contract_path)
+    )
+    contract_file_sha256 = None if contract_path is None else sha256_file(contract_path)
+    manifest, table_receipts, manifest_file_sha256 = _validate_release_manifest(
+        release_root, archive_manifest_path, contract
+    )
     loaded: dict[str, Any] = {}
     for receipt in table_receipts:
         loaded[receipt.name] = pd.read_parquet(receipt.path, columns=list(_REQUIRED_COLUMNS[receipt.name]))
@@ -425,7 +629,22 @@ def load_canonical_fit_data(release_root: Path | str=DEFAULT_RELEASE_ROOT, *, ar
             raise Stage1FitDataError(f'sealed source changed while being read: {receipt.name}')
     if sha256_file(archive_manifest_path) != manifest_file_sha256:
         raise Stage1FitDataError('archived release manifest changed while being read')
-    return PreparedFitData(rows=rows, source_tables=table_receipts, release_root=str(release_root), archive_manifest_path=str(archive_manifest_path), archive_manifest_file_sha256=manifest_file_sha256, release_manifest_integrity_sha256=str(manifest['manifest_integrity_sha256']), content_sha256=content_sha256)
+    if contract_path is not None and sha256_file(contract_path) != contract_file_sha256:
+        raise Stage1FitDataError('release contract changed while being read')
+    return PreparedFitData(
+        rows=rows,
+        source_tables=table_receipts,
+        release_root=str(release_root),
+        archive_manifest_path=str(archive_manifest_path),
+        archive_manifest_file_sha256=manifest_file_sha256,
+        release_manifest_integrity_sha256=str(manifest['manifest_integrity_sha256']),
+        content_sha256=content_sha256,
+        release_id=contract.release_id,
+        release_schema=contract.release_schema,
+        release_contract_path=None if contract_path is None else str(contract_path),
+        release_contract_file_sha256=contract_file_sha256,
+        release_contract_sha256=None if contract_path is None else contract.contract_sha256,
+    )
 
 def _atomic_write_bytes(path: Path, content: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -440,6 +659,20 @@ def _atomic_write_bytes(path: Path, content: bytes) -> None:
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
+
+def write_release_contract(
+    contract: ReleaseContract,
+    output_path: Path | str,
+) -> Path:
+    """Write a new immutable release contract without overwriting evidence."""
+
+    path = Path(output_path).resolve()
+    if path.exists():
+        raise Stage1FitDataError(f'refusing to overwrite release contract: {path}')
+    _atomic_write_bytes(path, canonical_json_bytes(contract.to_dict()) + b'\n')
+    if load_release_contract(path) != contract:
+        raise Stage1FitDataError('written release contract failed round-trip validation')
+    return path
 
 def write_fit_data_snapshot(prepared: PreparedFitData, output_root: Path | str, *, overwrite: bool=False) -> InputReceipt:
     """Atomically write ``input/fit_rows.parquet`` and its receipt."""
@@ -464,7 +697,24 @@ def write_fit_data_snapshot(prepared: PreparedFitData, output_root: Path | str, 
         temporary.unlink(missing_ok=True)
         raise
     fit_rows_file_sha256 = sha256_file(fit_rows_path)
-    receipt = InputReceipt(release_root=prepared.release_root, archive_manifest_path=prepared.archive_manifest_path, archive_manifest_file_sha256=prepared.archive_manifest_file_sha256, release_manifest_integrity_sha256=prepared.release_manifest_integrity_sha256, trajectories=prepared.trajectory_count, readouts=prepared.readout_count, fit_rows=len(prepared.rows), fit_rows_path=str(fit_rows_path), fit_rows_file_sha256=fit_rows_file_sha256, fit_rows_content_sha256=prepared.content_sha256, source_tables=prepared.source_tables)
+    receipt = InputReceipt(
+        release_root=prepared.release_root,
+        archive_manifest_path=prepared.archive_manifest_path,
+        archive_manifest_file_sha256=prepared.archive_manifest_file_sha256,
+        release_manifest_integrity_sha256=prepared.release_manifest_integrity_sha256,
+        trajectories=prepared.trajectory_count,
+        readouts=prepared.readout_count,
+        fit_rows=len(prepared.rows),
+        fit_rows_path=str(fit_rows_path),
+        fit_rows_file_sha256=fit_rows_file_sha256,
+        fit_rows_content_sha256=prepared.content_sha256,
+        source_tables=prepared.source_tables,
+        release_id=prepared.release_id,
+        release_schema=prepared.release_schema,
+        release_contract_path=prepared.release_contract_path,
+        release_contract_file_sha256=prepared.release_contract_file_sha256,
+        release_contract_sha256=prepared.release_contract_sha256,
+    )
     _atomic_write_bytes(receipt_path, canonical_json_bytes(receipt.to_dict()) + b'\n')
     return receipt
 
@@ -490,9 +740,22 @@ def load_fit_rows_snapshot(receipt: Mapping[str, Any]) -> Any:
         raise Stage1FitDataError('fit-row snapshot changed while being read')
     return frame
 
-def prepare_fit_data(release_root: Path | str=DEFAULT_RELEASE_ROOT, *, archive_manifest_path: Path | str=DEFAULT_ARCHIVED_MANIFEST_PATH, output_root: Path | str | None=None, dry_run: bool=False, overwrite: bool=False) -> tuple[PreparedFitData, InputReceipt | None]:
+def prepare_fit_data(
+    release_root: Path | str=DEFAULT_RELEASE_ROOT,
+    *,
+    archive_manifest_path: Path | str=DEFAULT_ARCHIVED_MANIFEST_PATH,
+    release_contract_path: Path | str | None=None,
+    output_root: Path | str | None=None,
+    dry_run: bool=False,
+    overwrite: bool=False,
+) -> tuple[PreparedFitData, InputReceipt | None]:
     """Convenience entrypoint shared by local and Slurm planning CLIs."""
-    prepared = load_canonical_fit_data(release_root, archive_manifest_path=archive_manifest_path, strict_counts=True)
+    prepared = load_canonical_fit_data(
+        release_root,
+        archive_manifest_path=archive_manifest_path,
+        release_contract_path=release_contract_path,
+        strict_counts=True,
+    )
     if output_root is None or dry_run:
         return (prepared, None)
     return (prepared, write_fit_data_snapshot(prepared, output_root, overwrite=overwrite))

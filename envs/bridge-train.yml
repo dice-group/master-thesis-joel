@@ -19,9 +19,11 @@ dependencies:
       - setuptools<80
       - datasets>=2.20.0
       - transformers>=5.0.0,<=5.3.0
-      - pandas==2.3.3
-      - matplotlib
-      - pyarrow==23.0.1
+      - numpy==2.4.4
+      - pandas==3.0.2
+      - matplotlib==3.11.0
+      - pyarrow==24.0.0
+      - scipy==1.17.1
       - datatrove
       - orjson
       - omegaconf>=2.3.0
@@ -29,7 +31,7 @@ dependencies:
       - pyyaml>=6.0.2
       - tiktoken
       - tqdm>=4.67.1
-      - openpyxl
+      - openpyxl==3.1.5
       - sentencepiece
       - tensorboard>=2.19.0
       - einops
@@ -37,5 +39,4 @@ dependencies:
       - rich
       - six>=1.17.0
       - Cython>=3.0.0
-      - numpy
       - nvidia-mathdx

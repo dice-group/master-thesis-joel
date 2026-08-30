@@ -16,6 +16,17 @@ conda env create -f envs/bridge-pipeline.yml
 conda env update -n bridge-pipeline -f envs/bridge-pipeline.yml --prune
 ```
 
+The numerical analysis packages are pinned to the environment recorded by the
+sealed Stage 1 release. For an editable, CPU-only analysis install, use:
+
+```bash
+python -m pip install -e '.[analysis]'
+```
+
+Do not silently upgrade these packages while regenerating sealed results. A
+new environment requires deterministic parity checks and a new artifact
+manifest.
+
 ## bridge-train
 
 Use `bridge-train` for Megatron Bridge training and GPU-native dependencies.

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 import tempfile
@@ -147,11 +148,17 @@ class Stage2Qwen3FlexibleProductionSearchTests(unittest.TestCase):
         self.assertGreater(rows[3]["projected_gpu_hours_to_70b_derated"], 500.0)
 
     def test_production_readiness_fails_closed_on_missing_artifacts(self) -> None:
-        readiness = otus_stage2_mfu.production_readiness(self.profile)
+        profile = copy.deepcopy(self.profile)
+        with tempfile.TemporaryDirectory() as tmp:
+            missing_root = Path(tmp) / "deliberately_missing"
+            artifacts = profile["production"]["readiness_artifacts"]
+            for name in artifacts:
+                artifacts[name] = str(missing_root / f"{name}.json")
+            readiness = otus_stage2_mfu.production_readiness(profile)
+
         self.assertFalse(readiness["ready"])
-        self.assertIn("native_k200_data_manifest", readiness["blockers"])
-        self.assertIn("winner_nsys_analysis", readiness["blockers"])
-        self.assertIn("four_node_scale_gate_receipt", readiness["blockers"])
+        self.assertEqual(set(readiness["blockers"]), set(artifacts))
+        self.assertTrue(all(not row["exists"] for row in readiness["artifacts"].values()))
 
     def test_final_bounded_matrix_is_fail_fast_and_conditionally_composed(self) -> None:
         phases = self.profile["phases"]

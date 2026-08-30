@@ -1099,6 +1099,149 @@ def _append_selected_evaluation(
     provenance.extend(core_provenance)
 
 
+def build_direct_cd_ledger(
+    *,
+    cd_result_roots: Mapping[str, Path],
+) -> dict[str, Any]:
+    """Create a sealed one-candidate C/D ledger from completed final summaries.
+
+    The clean JointMoE rerun has one canonical evaluation location per C/D
+    readout, unlike the historical quota-recovery campaign.  This adapter keeps
+    the established ledger-backed normalization path while independently
+    checking every summary row, evaluation seal, metric, and training cutoff.
+    """
+
+    if set(cd_result_roots) != {"C", "D"}:
+        raise Stage1ValidationError("direct C/D roots must contain exactly C and D")
+    records: list[dict[str, Any]] = []
+    summaries: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for expected_ladder in ("C", "D"):
+        result_root = Path(cd_result_roots[expected_ladder]).resolve()
+        summary_path = result_root / "control" / "final_summary.json"
+        summary = _load_json(summary_path)
+        rows = summary.get("results")
+        if (
+            summary.get("status") != "complete"
+            or summary.get("errors") != []
+            or not isinstance(rows, list)
+            or int(summary.get("observed_results", -1))
+            != int(summary.get("expected_results", -2))
+            or len(rows) != CANONICAL_READOUT_COUNTS[expected_ladder]
+        ):
+            raise Stage1ValidationError(
+                f"{expected_ladder} final summary is incomplete: {summary_path}"
+            )
+        summary_sha256 = _file_sha256(summary_path)
+        summaries.append(
+            {
+                "ladder": expected_ladder,
+                "path": str(summary_path),
+                "sha256": summary_sha256,
+                "results": len(rows),
+            }
+        )
+        for row in sorted(rows, key=lambda item: str(item.get("job_id"))):
+            if not isinstance(row, Mapping):
+                raise Stage1ValidationError(
+                    f"Malformed {expected_ladder} summary row: {row!r}"
+                )
+            readout_id = str(row.get("job_id", ""))
+            ladder, experts, language_count, nominal_tokens = _readout_parts(readout_id)
+            if ladder != expected_ladder or readout_id in seen:
+                raise Stage1ValidationError(
+                    f"Unexpected or duplicate direct C/D readout: {readout_id}"
+                )
+            seen.add(readout_id)
+            observed_cell = (
+                str(row.get("ladder")),
+                int(row.get("experts", -1)),
+                int(row.get("K", -1)),
+                int(row.get("nominal_D_tokens", -1)),
+            )
+            if (
+                observed_cell != (ladder, experts, language_count, nominal_tokens)
+                or int(row.get("D", -1)) != nominal_tokens
+                or row.get("purpose") != "production"
+            ):
+                raise Stage1ValidationError(
+                    f"Direct C/D summary axes disagree with {readout_id}"
+                )
+            manifest_path = result_root / "jobs" / readout_id / "evaluation_manifest.json"
+            evaluation = _validate_evaluation(manifest_path)
+            if evaluation.manifest_file_sha256 != str(row.get("sha256", "")):
+                raise Stage1ValidationError(
+                    f"Direct C/D summary evaluation hash mismatch: {readout_id}"
+                )
+            training_job_id = str(row.get("training_job_id", ""))
+            training = _training_metadata(
+                evaluation,
+                expected_training_job_id=training_job_id or None,
+            )
+            if (
+                int(row.get("actual_end_tokens", -1)) != int(training["actual_tokens"])
+                or int(row.get("expected_consumed_samples", -1))
+                != int(training["expected_consumed_samples"])
+            ):
+                raise Stage1ValidationError(
+                    f"Direct C/D training cutoff mismatch for {readout_id}"
+                )
+            primary = float(evaluation.report["aggregates"]["primary"]["value"])
+            secondary = float(evaluation.report["aggregates"]["secondary"]["value"])
+            if not math.isclose(
+                float(row["equal_language_atlas_tao_adjusted_loss"]),
+                primary,
+                rel_tol=1e-12,
+                abs_tol=1e-12,
+            ) or not math.isclose(
+                float(row["raw_token_nll"]),
+                secondary,
+                rel_tol=1e-12,
+                abs_tol=1e-12,
+            ):
+                raise Stage1ValidationError(
+                    f"Direct C/D summary metric mismatch for {readout_id}"
+                )
+            records.append(
+                {
+                    "canonical_id": readout_id,
+                    "ladder": ladder,
+                    "candidate_count": 1,
+                    "valid_candidate_count": 1,
+                    "selected_manifest": str(manifest_path.resolve()),
+                    "selection_reason": "canonical_direct_final_summary",
+                    "source_final_summary": str(summary_path),
+                    "source_final_summary_sha256": summary_sha256,
+                    "candidates": [
+                        {
+                            "path": str(manifest_path.resolve()),
+                            "valid": True,
+                            "error": None,
+                            "details": {
+                                "manifest_file_sha256": evaluation.manifest_file_sha256,
+                                "result_sha256": evaluation.manifest["result_sha256"],
+                                "semantic_sufficient_statistics_sha256": evaluation.semantic_sha256,
+                            },
+                        }
+                    ],
+                }
+            )
+    expected = CANONICAL_READOUT_COUNTS["C"] + CANONICAL_READOUT_COUNTS["D"]
+    if len(records) != expected:
+        raise Stage1ValidationError(
+            f"Expected {expected} direct C/D records, got {len(records)}"
+        )
+    unsigned = {
+        "schema": "stage1_cd_cross_root_analysis_ledger/v1",
+        "source_mode": "direct_final_summaries",
+        "expected_results": expected,
+        "selected_results": len(records),
+        "source_summaries": summaries,
+        "records": sorted(records, key=lambda item: str(item["canonical_id"])),
+    }
+    return {**unsigned, "ledger_sha256": _payload_sha256(unsigned)}
+
+
 def build_stage1_ad_validation(
     *,
     ab_result_root: Path,

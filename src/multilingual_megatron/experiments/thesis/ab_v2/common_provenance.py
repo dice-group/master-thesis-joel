@@ -55,6 +55,17 @@ def _workflow_source_files() -> tuple[Path, ...]:
     return (facade, *sorted(implementation_root.rglob("*.py")))
 
 
+def _fineweb_bootstrap_source_files() -> tuple[Path, ...]:
+    """Return the compatibility facade and complete bootstrap implementation."""
+
+    tools_root = _abs(
+        "src/multilingual_megatron/pipeline/stages/sampling/tools"
+    )
+    facade = tools_root / "bootstrap_fineweb_v2.py"
+    implementation_root = tools_root / "fineweb_v2_bootstrap"
+    return (facade, *sorted(implementation_root.rglob("*.py")))
+
+
 def _contract_files(spec_path: Path, runtime_path: Path) -> tuple[Path, ...]:
     # Variants may own ladder-specific adapters outside this package (C/D).
     # Their source files must be frozen alongside the shared implementation.
@@ -68,9 +79,7 @@ def _contract_files(spec_path: Path, runtime_path: Path) -> tuple[Path, ...]:
         _abs("src/multilingual_megatron/experiments/thesis/ab_v2_spec.py"),
         _abs("configs/data_sources/fineweb2_v2_1_1_source_lock.json"),
         *(_abs(_language_map(k)) for k in LANGUAGE_COUNTS),
-        _abs(
-            "src/multilingual_megatron/pipeline/stages/sampling/tools/bootstrap_fineweb_v2.py"
-        ),
+        *_fineweb_bootstrap_source_files(),
         _abs("src/multilingual_megatron/pipeline/stages/sampling/fineweb_v2_policy.py"),
         _abs(
             "src/multilingual_megatron/pipeline/stages/sampling/tools/materialize_fineweb_v2_source_lock.py"

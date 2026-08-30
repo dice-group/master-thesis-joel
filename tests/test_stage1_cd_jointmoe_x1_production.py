@@ -29,6 +29,7 @@ from multilingual_megatron.experiments.thesis.stage1_c_jointmoe_x1_production_wo
 from multilingual_megatron.experiments.thesis.stage1_cd_jointmoe_x1_launch import (
     COHORTS,
     _capacity_preflight,
+    _slurm_contract,
     preflight,
     submission_batches,
     submit_heavy_first,
@@ -249,6 +250,13 @@ class Stage1CDJointMoeX1ProductionTest(unittest.TestCase):
         )
         self.assertTrue(first[4].endswith("k200_d32000000000"))
         self.assertTrue(first[32].startswith("prod_eval_d_e32_"))
+
+    def test_slurm_site_contract_is_resolved_from_bound_runtime_profiles(self) -> None:
+        contract = _slurm_contract(self.c, self.d)
+        self.assertEqual(contract["partition"], "gpu_h100")
+        self.assertEqual(contract["account"], "hpc-prf-merlin")
+        self.assertEqual(contract["expected_partition_max_time"], "7-00:00:00")
+        self.assertEqual(len(contract["runtime_paths"]), 2)
 
     def test_dirty_worktree_is_recorded_but_never_a_gate(self) -> None:
         with (

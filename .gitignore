@@ -11,6 +11,7 @@ _temp_eval_script.py
 configs/generated/
 .idea/
 lm_eval
+dist/
 
 # Local experiment dry-runs and generated calibration artifacts.
 tmp/
@@ -41,6 +42,17 @@ result_analysis/stage1_cd_analysis/
 result_analysis/stage1_scaling_fit_d1_d17_v1/
 result_analysis/stage1_scaling_fit_generalization_v1/
 result_analysis/stage1_confirmation_v1/
+
+# Regenerable JointMoE-x1 Stage 1 release and fitter outputs.
+result_analysis/.stage1_abcd_jointmoe_x1_v1.building-*/
+result_analysis/stage1_abcd_jointmoe_x1_v1/
+result_analysis/stage1_scaling_fit_jointmoe_x1_v1/
+result_analysis/stage1_jointmoe_x1_interaction_diagnostics_v1/
+result_analysis/stage1_m2_k_interaction_v1/
+result_analysis/stage1_m15_interaction_ablation_v1/
+
+# Regenerable root-level Slurm stdout from local analysis arrays.
+/slurm-*.out
 
 # Regenerable binary mirrors and smoke-test outputs; keep their CSV/JSON
 # manifests and validation receipts as the durable Git records.

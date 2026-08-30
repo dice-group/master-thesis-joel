@@ -12,7 +12,7 @@ import pandas as pd
 
 from multilingual_megatron.experiments.thesis.stage1_fit.execution import (
     ExecutionError, build_manifest, chunk_path, execute_task, read_json, reduce,
-    render_slurm, run_serial, validate_manifest, write_json_once, write_manifest,
+    render_slurm, run_serial, source_sha256, validate_manifest, write_json_once, write_manifest,
 )
 from multilingual_megatron.experiments.thesis.stage1_fit.data import canonical_json_sha256
 from multilingual_megatron.experiments.thesis.stage1_fit.fit import (DirectCheckResult, DirectFitResult,
@@ -23,27 +23,48 @@ class Stage1FitExecutionSmokeTest(unittest.TestCase):
     def setUp(self) -> None:
         clean = patch('multilingual_megatron.experiments.thesis.stage1_fit.execution._repository_provenance',
             return_value=('f' * 40, False))
-        clean.start(); self.addCleanup(clean.stop)
+        committed = patch(
+            'multilingual_megatron.experiments.thesis.stage1_fit.execution.source_sha256_at_commit',
+            return_value=source_sha256(),
+        )
+        clean.start(); committed.start(); self.addCleanup(clean.stop); self.addCleanup(committed.stop)
 
-    def test_dirty_checkout_cannot_create_definitive_manifest(self) -> None:
+    def test_dirty_checkout_is_recorded_but_only_fitter_source_drift_blocks(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary); fit_rows = root / 'fit_rows.parquet'
             pd.DataFrame({'sentinel': [1]}).to_parquet(fit_rows, index=False)
             clean_manifest = build_manifest(output_root=root / 'clean', fit_rows_path=fit_rows,
                 fit_rows_content_sha256='a' * 64, phase='definitive', model='M0',
                 fold_id='synthetic', objective='ols', chunk_size=81, membership={})
+            dirty_provenance = {**clean_manifest['provenance'], 'git_dirty': True}
             with patch('multilingual_megatron.experiments.thesis.stage1_fit.execution.runtime_provenance',
-                    return_value={'git_dirty': True}), \
-                    self.assertRaisesRegex(ExecutionError, 'clean committed Git checkout'):
-                build_manifest(output_root=root / 'output', fit_rows_path=fit_rows,
+                    return_value=dirty_provenance):
+                dirty_manifest = build_manifest(output_root=root / 'output', fit_rows_path=fit_rows,
                     fit_rows_content_sha256='a' * 64, phase='definitive', model='M0',
                     fold_id='synthetic', objective='ols', chunk_size=81, membership={})
-            dirty_manifest = {**clean_manifest, 'provenance': {'git_dirty': True}}
-            unsigned = dict(dirty_manifest); unsigned.pop('manifest_sha256')
-            dirty_manifest['manifest_sha256'] = canonical_json_sha256(unsigned)
-            with self.assertRaisesRegex(ExecutionError, 'clean committed Git checkout'):
-                validate_manifest(dirty_manifest, verify_files=False,
-                    require_current_provenance=False)
+            self.assertTrue(dirty_manifest['provenance']['git_dirty'])
+            validate_manifest(dirty_manifest, verify_files=False,
+                require_current_provenance=False)
+            advanced_head = {
+                **dirty_provenance,
+                'git_commit': 'e' * 40,
+                'git_dirty': False,
+            }
+            with patch(
+                'multilingual_megatron.experiments.thesis.stage1_fit.execution.runtime_provenance',
+                return_value=advanced_head,
+            ):
+                validate_manifest(dirty_manifest, verify_files=False)
+            with patch(
+                'multilingual_megatron.experiments.thesis.stage1_fit.execution.runtime_provenance',
+                return_value=dirty_provenance,
+            ), patch(
+                'multilingual_megatron.experiments.thesis.stage1_fit.execution.source_sha256_at_commit',
+                return_value='0' * 64,
+            ), self.assertRaisesRegex(ExecutionError, 'fitter source bytes'):
+                build_manifest(output_root=root / 'drifted', fit_rows_path=fit_rows,
+                    fit_rows_content_sha256='a' * 64, phase='definitive', model='M0',
+                    fold_id='synthetic', objective='ols', chunk_size=81, membership={})
             self.assertFalse((root / 'output').exists())
 
     def test_local_and_array_resume_reduce_and_report(self) -> None:

@@ -49,6 +49,50 @@ class Stage1L26E32ProductionContractTests(unittest.TestCase):
                 continue
             self.assertIn(f"{key}={value}", overrides)
 
+    def test_corrected_lr_verification_profiles_are_short_fresh_runs(self) -> None:
+        from multilingual_megatron.pipeline.config_loader import (
+            load_pipeline_config_bundle,
+        )
+        from multilingual_megatron.pipeline.runtime import _resolve_profile
+        from multilingual_megatron.pipeline.stages.sampling.tools.multilingual_moe_scaling import (
+            learning_rate,
+        )
+
+        model = self.architecture["model"]
+        active_nonembedding = model["active_parameters"] - (
+            2 * model["vocab_size"] * model["hidden_size"]
+        )
+        expected_lr = learning_rate(active_nonembedding, model["experts"])
+        self.assertAlmostEqual(expected_lr, 0.00010017337354820424, places=16)
+
+        config = load_pipeline_config_bundle(REPO_ROOT / "configs/pipeline")
+        expected_profiles = {
+            "stage1_l26_e32_k200_lr_smoke_v1": 2_097_152,
+            "stage1_l26_e32_k200_lr_confirm_r1_v1": 134_217_728,
+            "stage1_l26_e32_k200_lr_confirm_r2_v1": 134_217_728,
+        }
+        output_roots = set()
+        for name, token_budget in expected_profiles.items():
+            profile = _resolve_profile(config, name)
+            output_roots.add(profile["output_root"])
+            self.assertNotIn("m2", name)
+            self.assertNotIn("m2", profile["output_root"])
+            self.assertFalse(profile["training"]["train"]["batch_policy"]["enabled"])
+            self.assertEqual(
+                profile["training"]["train"]["token_budget_tokens"], token_budget
+            )
+            self.assertEqual(
+                profile["runtime"]["env"]["BRIDGE_MOE_TOKEN_DROP_METRICS"], "1"
+            )
+            self.assertNotIn(
+                "--reservation=merlin_phase2",
+                profile["executor"]["extra_sbatch_flags"],
+            )
+            run = profile["training"]["runs"][0]
+            self.assertEqual(run["id"], "stage1_l26_e32_k200_lr_verification")
+            self.assertIn(f"optimizer.lr={expected_lr}", run["overrides"])
+        self.assertEqual(len(output_roots), len(expected_profiles))
+
     def test_k200_manifest_is_reused_without_retokenization_or_resampling(self) -> None:
         data = self.contract["data"]
         manifest_path = REPO_ROOT / data["manifest"]

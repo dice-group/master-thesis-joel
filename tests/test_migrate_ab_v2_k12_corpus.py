@@ -10,6 +10,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from multilingual_megatron.experiments.thesis import migrate_ab_v2_k12_corpus as migration
+from multilingual_megatron.experiments.thesis.k12_migration import (
+    planning as migration_planning,
+)
 from multilingual_megatron.pipeline.stages.sampling.tools import (
     bootstrap_fineweb_v2 as bootstrap,
 )
@@ -712,9 +715,9 @@ class MigrateABV2K12CorpusTest(unittest.TestCase):
             }
             output = successor / "corpus/k12_migration/prepared"
             with patch.object(
-                migration, "build_plan_artifact", return_value=fixture.new_plan
+                migration_planning, "build_plan_artifact", return_value=fixture.new_plan
             ) as builder, patch.object(
-                migration, "_verify_completed_adoption", return_value=adoption
+                migration_planning, "_verify_completed_adoption", return_value=adoption
             ):
                 receipt = migration.prepare_migration(
                     predecessor_plan_path=fixture.old_plan_path,
@@ -986,6 +989,190 @@ class MigrateABV2K12CorpusTest(unittest.TestCase):
             )
             self.assertFalse(
                 installed["k12_migration"]["predecessor_inode_sharing"]
+            )
+
+    def test_serial_and_parallel_merges_have_identical_scientific_artifacts(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            fixture = K12MigrationFixture(Path(temporary))
+
+            serial_bootstrap = (
+                fixture.successor_root / "corpus/k12_migration/bootstrap-serial"
+            )
+            serial_bootstrap_receipt = migration.merge_bootstraps(
+                migration_plan_path=fixture.migration_path,
+                predecessor_bootstrap_dir=fixture.old_bootstrap,
+                incremental_bootstrap_dir=fixture.incremental_bootstrap,
+                work_root=(
+                    fixture.successor_root
+                    / "corpus/k12_migration/bootstrap-serial-work"
+                ),
+                output_dir=serial_bootstrap,
+                receipt_path=(
+                    fixture.successor_root
+                    / "corpus/k12_migration/receipts/bootstrap-serial.json"
+                ),
+            )
+            parallel_bootstrap_work = (
+                fixture.successor_root
+                / "corpus/k12_migration/bootstrap-parity-parallel-work"
+            )
+            for index in range(len(fixture.k200)):
+                migration.bootstrap_merge_worker(
+                    migration_plan_path=fixture.migration_path,
+                    predecessor_bootstrap_dir=fixture.old_bootstrap,
+                    incremental_bootstrap_dir=fixture.incremental_bootstrap,
+                    work_root=parallel_bootstrap_work,
+                    language_index=index,
+                )
+            parallel_bootstrap = (
+                fixture.successor_root / "corpus/k12_migration/bootstrap-parallel"
+            )
+            parallel_bootstrap_receipt = migration.finalize_bootstrap_merge(
+                migration_plan_path=fixture.migration_path,
+                predecessor_bootstrap_dir=fixture.old_bootstrap,
+                incremental_bootstrap_dir=fixture.incremental_bootstrap,
+                work_root=parallel_bootstrap_work,
+                output_dir=parallel_bootstrap,
+                receipt_path=(
+                    fixture.successor_root
+                    / "corpus/k12_migration/receipts/bootstrap-parallel.json"
+                ),
+            )
+
+            for artifact in (
+                "bootstrap_manifest.json",
+                "bootstrap_summary.json",
+                "bootstrap_delta_manifest.json",
+            ):
+                self.assertEqual(
+                    (serial_bootstrap / artifact).read_bytes(),
+                    (parallel_bootstrap / artifact).read_bytes(),
+                )
+            self.assertNotIn(
+                "worker_receipts",
+                json.loads(
+                    (serial_bootstrap / "bootstrap_manifest.json").read_text(
+                        encoding="utf-8"
+                    )
+                )["provenance"]["k12_migration"],
+            )
+            self.assertEqual(
+                {
+                    key: value
+                    for key, value in serial_bootstrap_receipt.items()
+                    if key not in {"execution_metadata", "receipt_sha256"}
+                },
+                {
+                    key: value
+                    for key, value in parallel_bootstrap_receipt.items()
+                    if key not in {"execution_metadata", "receipt_sha256"}
+                },
+            )
+            self.assertEqual(
+                serial_bootstrap_receipt["execution_metadata"]["mode"], "serial"
+            )
+            self.assertEqual(
+                parallel_bootstrap_receipt["execution_metadata"]["mode"],
+                "parallel",
+            )
+
+            delta_release = fixture.build_delta_release(
+                serial_bootstrap / "bootstrap_delta_manifest.json"
+            )
+            serial_release = (
+                fixture.successor_root / "corpus/k12_migration/release-serial"
+            )
+            serial_release_receipt = migration.merge_releases(
+                migration_plan_path=fixture.migration_path,
+                predecessor_release_dir=fixture.old_release,
+                delta_release_dir=delta_release,
+                bootstrap_manifest_path=(
+                    serial_bootstrap / "bootstrap_manifest.json"
+                ),
+                work_root=(
+                    fixture.successor_root
+                    / "corpus/k12_migration/release-serial-work"
+                ),
+                output_dir=serial_release,
+                receipt_path=(
+                    fixture.successor_root
+                    / "corpus/k12_migration/receipts/release-serial.json"
+                ),
+            )
+            parallel_release_work = (
+                fixture.successor_root
+                / "corpus/k12_migration/release-parity-parallel-work"
+            )
+            for index in range(len(fixture.k200)):
+                migration.release_merge_worker(
+                    migration_plan_path=fixture.migration_path,
+                    predecessor_release_dir=fixture.old_release,
+                    delta_release_dir=delta_release,
+                    bootstrap_manifest_path=(
+                        serial_bootstrap / "bootstrap_manifest.json"
+                    ),
+                    work_root=parallel_release_work,
+                    language_index=index,
+                )
+            parallel_release = (
+                fixture.successor_root / "corpus/k12_migration/release-parallel"
+            )
+            parallel_release_receipt = migration.finalize_release_merge(
+                migration_plan_path=fixture.migration_path,
+                predecessor_release_dir=fixture.old_release,
+                delta_release_dir=delta_release,
+                bootstrap_manifest_path=(
+                    serial_bootstrap / "bootstrap_manifest.json"
+                ),
+                work_root=parallel_release_work,
+                output_dir=parallel_release,
+                receipt_path=(
+                    fixture.successor_root
+                    / "corpus/k12_migration/receipts/release-parallel.json"
+                ),
+            )
+
+            for artifact in (
+                "corpus_manifest.json",
+                "validation_prefix_inputs.json",
+                "hash_manifest.json",
+            ):
+                self.assertEqual(
+                    (serial_release / artifact).read_bytes(),
+                    (parallel_release / artifact).read_bytes(),
+                )
+            release_manifest = json.loads(
+                (serial_release / "corpus_manifest.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertTrue(
+                {
+                    "worker_receipts",
+                    "install_methods",
+                    "publication_methods",
+                }.isdisjoint(release_manifest["k12_migration"])
+            )
+            self.assertEqual(
+                {
+                    key: value
+                    for key, value in serial_release_receipt.items()
+                    if key not in {"execution_metadata", "receipt_sha256"}
+                },
+                {
+                    key: value
+                    for key, value in parallel_release_receipt.items()
+                    if key not in {"execution_metadata", "receipt_sha256"}
+                },
+            )
+            self.assertEqual(
+                serial_release_receipt["execution_metadata"]["mode"], "serial"
+            )
+            self.assertEqual(
+                parallel_release_receipt["execution_metadata"]["mode"],
+                "parallel",
             )
 
     def test_release_schema_normalization_keeps_hash_and_root_checks_strict(self) -> None:

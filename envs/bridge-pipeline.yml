@@ -10,9 +10,11 @@ dependencies:
       - uv
       - datasets
       - transformers
-      - pandas
-      - matplotlib
-      - pyarrow
+      - numpy==2.4.4
+      - pandas==3.0.2
+      - matplotlib==3.11.0
+      - pyarrow==24.0.0
+      - scipy==1.17.1
       - datatrove
       - orjson
       - omegaconf
@@ -20,4 +22,4 @@ dependencies:
       - sentencepiece
       - tiktoken
       - tqdm
-      - openpyxl
+      - openpyxl==3.1.5
