@@ -2,23 +2,21 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import tempfile
 import unittest
 
 from multilingual_megatron.devtools.build_stage1_reviewer_bundle import (
+    BUNDLE_SCHEMA,
     _safe_relative,
     _sanitize_text,
+    build_bundle,
+    verify_bundle,
 )
 from multilingual_megatron.devtools.validate_repo_config import main as validate_repo
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BUNDLE_CONFIG = REPO_ROOT / "configs/publication/stage1_reviewer_bundle_v1.json"
-PAPER_MANIFEST = (
-    REPO_ROOT
-    / "external/research/master_thesis/stage1_paper/tables/jointmoe_x1_artifact_manifest.json"
-)
-
-
 class PublicationToolsTest(unittest.TestCase):
     def test_repo_validation_supports_portable_and_full_scopes(self) -> None:
         self.assertEqual(validate_repo(["--scope", "portable"]), 0)
@@ -35,13 +33,63 @@ class PublicationToolsTest(unittest.TestCase):
         self.assertEqual(rendered, "${REPO_ROOT}/result.json loss=0.050668 user=${REDACTED_USER}")
         self.assertEqual(redactions, ["repository_root", "username"])
 
-    def test_bundle_whitelist_and_paper_manifest_are_stage1_only(self) -> None:
+    def test_bundle_whitelist_is_stage1_only(self) -> None:
         config = json.loads(BUNDLE_CONFIG.read_text(encoding="utf-8"))
         self.assertEqual(config["schema"], "stage1_reviewer_bundle/v1")
         self.assertFalse(any("stage2" in value.lower() for value in config["include"]))
-        manifest = json.loads(PAPER_MANIFEST.read_text(encoding="utf-8"))
-        self.assertEqual(manifest["schema"], "stage1_jointmoe_x1_paper_artifact_manifest/v2")
-        self.assertEqual(manifest["scope"], "Stage 1 publication only")
+        self.assertFalse("stage2" in config["sealed_input_manifest"].lower())
+
+    def test_delivered_bundle_verifies_scientific_parquet_projection(self) -> None:
+        import pandas as pd
+
+        with tempfile.TemporaryDirectory() as temporary:
+            repo_root = Path(temporary)
+            source = repo_root / "evidence.parquet"
+            pd.DataFrame(
+                {
+                    "trajectory": ["a", "b"],
+                    "loss": [1.25, 1.5],
+                    "source_path": [
+                        f"{repo_root}/private/a.json",
+                        "/scratch/private/b.json",
+                    ],
+                }
+            ).to_parquet(source, index=False)
+            config_path = repo_root / "bundle.json"
+            config_path.write_text(
+                json.dumps(
+                    {
+                        "schema": "stage1_reviewer_bundle/v1",
+                        "include": ["evidence.parquet"],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            output_dir = repo_root / "dist" / "reviewer"
+
+            manifest = build_bundle(
+                repo_root=repo_root,
+                config_path=config_path,
+                output_dir=output_dir,
+            )
+
+            self.assertEqual(manifest["schema"], BUNDLE_SCHEMA)
+            record = manifest["files"][0]
+            self.assertEqual(record["scientific_projection"]["columns"], ["loss"])
+            self.assertTrue(record["redactions"])
+            self.assertEqual(verify_bundle(output_dir), manifest)
+
+            (output_dir / "untracked.txt").write_text("not in manifest", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "file inventory mismatch"):
+                verify_bundle(output_dir)
+            (output_dir / "untracked.txt").unlink()
+
+            delivered = output_dir / "evidence.parquet"
+            tampered = pd.read_parquet(delivered)
+            tampered.loc[0, "loss"] = 99.0
+            tampered.to_parquet(delivered, index=False)
+            with self.assertRaisesRegex(ValueError, "hash mismatch"):
+                verify_bundle(output_dir)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,178 @@
+{
+  "schema": "multilingual_megatron_experiment_registry/v1",
+  "updated_at": "2026-08-30",
+  "experiments": [
+    {
+      "id": "pipeline_smoke",
+      "title": "Portable pipeline smoke",
+      "stage": "pipeline",
+      "kind": "pipeline",
+      "lifecycle": "active",
+      "authority_paths": [
+        "configs/pipeline/profiles/bridge_smoke.json",
+        "docs/pipeline_smoke_runbook.md"
+      ],
+      "verification_suite": "core_pipeline",
+      "summary": "Maintained fixture-scale proof of the pipeline stage contracts."
+    },
+    {
+      "id": "fineweb_v2_corpus",
+      "title": "FineWeb2 multilingual corpus pipeline",
+      "stage": "data",
+      "kind": "pipeline",
+      "lifecycle": "active",
+      "authority_paths": [
+        "configs/data_sources/fineweb2_v2_1_1_source_lock.json",
+        "docs/multilingual_corpus_strategy.md"
+      ],
+      "verification_suite": "core_pipeline",
+      "summary": "Maintained sampling, tokenization, and release-audit path for multilingual corpora."
+    },
+    {
+      "id": "stage1_jointmoe_x1_analysis",
+      "title": "Stage 1 JointMoE-x1 analysis",
+      "stage": "stage1",
+      "kind": "experiment",
+      "lifecycle": "active",
+      "authority_paths": [
+        "configs/scaling_law/stage1_jointmoe_analysis_v1/release_spec.json",
+        "configs/scaling_law/stage1_jointmoe_analysis_v1/README.md",
+        "docs/stage1_dataset_validation_card.md"
+      ],
+      "verification_suite": "stage1_science",
+      "summary": "Current analysis chain for the clean JointMoE-x1 A-D rerun and registered model selection."
+    },
+    {
+      "id": "stage1_abcd_v1_release",
+      "title": "Stage 1 historical fixed-LR A-D release",
+      "stage": "stage1",
+      "kind": "release",
+      "lifecycle": "sealed",
+      "authority_paths": [
+        "result_analysis/stage1_abcd_v1/README.md",
+        "result_analysis/stage1_abcd_analysis_status.md"
+      ],
+      "verification_suite": "stage1_science",
+      "summary": "Immutable analysis-ready release retained as historical evidence and sensitivity context."
+    },
+    {
+      "id": "stage1_fixed_lr_scaling_grid",
+      "title": "Stage 1 original fixed-LR scaling grid",
+      "stage": "stage1",
+      "kind": "experiment",
+      "lifecycle": "archived",
+      "authority_paths": [
+        "configs/scaling_law/multilingual_moe_v1/study_spec.json"
+      ],
+      "verification_suite": null,
+      "summary": "Superseded study configuration retained for provenance; it is not a default launch target."
+    },
+    {
+      "id": "stage1_ab_v2_fixed_lr_workflow",
+      "title": "Stage 1 A/B-v2 fixed-LR workflow",
+      "stage": "stage1",
+      "kind": "experiment",
+      "lifecycle": "archived",
+      "authority_paths": [
+        "configs/scaling_law/multilingual_moe_ab_v2/study_spec.json",
+        "configs/scaling_law/multilingual_moe_ab_v2/workflow_runtime.json"
+      ],
+      "verification_suite": null,
+      "summary": "Completed predecessor workflow retained for lineage and recovery, not routine execution."
+    },
+    {
+      "id": "stage2_l26_e32",
+      "title": "Stage 2 L26/E32 baseline",
+      "stage": "stage2",
+      "kind": "experiment",
+      "lifecycle": "active",
+      "authority_paths": [
+        "configs/stage2/architectures/stage1_l26_e32_v1.json",
+        "configs/stage2/l26_e32/architecture_stage1_l26_e32_v1.json",
+        "docs/stage2_l26_e32_optimization_handoff.md"
+      ],
+      "verification_suite": "stage2_active",
+      "summary": "Training-complete baseline; the first JSON is the scientific source authority and the second is its production-preservation projection. Validation, export, benchmarking, and archival remain active."
+    },
+    {
+      "id": "stage2_qwen3_l33",
+      "title": "Stage 2 Qwen3 L33 MoE",
+      "stage": "stage2",
+      "kind": "experiment",
+      "lifecycle": "active",
+      "authority_paths": [
+        "configs/stage2/README.md",
+        "configs/stage2/qwen3_l33/production_merlin_phase2_2node_500h_v1.json",
+        "docs/stage2_qwen3_optimization_handoff.md"
+      ],
+      "verification_suite": "stage2_active",
+      "summary": "Paused production trajectory whose sealed continuation and accounting contracts remain maintained."
+    },
+    {
+      "id": "stage2_nemotron3_l35",
+      "title": "Stage 2 Nemotron 3 Super L35",
+      "stage": "stage2",
+      "kind": "experiment",
+      "lifecycle": "active",
+      "authority_paths": [
+        "configs/stage2/nemotron3_super_l35/production_69b_wsd_rebranch_v1.json",
+        "docs/stage2_nemotron3_optimization_handoff.md"
+      ],
+      "verification_suite": "stage2_active",
+      "summary": "Training-complete trajectory with evaluation, export, benchmarking, and archival still active."
+    },
+    {
+      "id": "stage2_deepseek_v3_recipe",
+      "title": "Stage 2 DeepSeek-V3 recipe",
+      "stage": "stage2",
+      "kind": "recipe",
+      "lifecycle": "archived",
+      "authority_paths": [
+        "configs/stage2/architectures/deepseek_v3_mla_moe_13p95b_a1p149b_v1.json",
+        "src/multilingual_megatron/pipeline/backends/megatron_bridge/study_bridge_recipes.py"
+      ],
+      "verification_suite": null,
+      "summary": "Future architecture-comparison recipe retained outside the three currently maintained Stage 2 tracks; it is not production evidence."
+    },
+    {
+      "id": "stage2_qwen3_69b_endpoint",
+      "title": "Stage 2 Qwen3 historical 69B endpoint",
+      "stage": "stage2",
+      "kind": "experiment",
+      "lifecycle": "archived",
+      "authority_paths": [
+        "configs/stage2/qwen3_l33/production_merlin_phase2_2node_69b_v1.json",
+        "docs/stage2_qwen3_500h_endpoint_reconciliation_2026-08-16.md"
+      ],
+      "verification_suite": null,
+      "summary": "Superseded planning endpoint retained for provenance; the current runnable Qwen authority is the registered 500-H100-hour contract."
+    },
+    {
+      "id": "stage2_optimization_ledgers",
+      "title": "Stage 2 systems optimization ledgers",
+      "stage": "systems",
+      "kind": "campaign",
+      "lifecycle": "archived",
+      "authority_paths": [
+        "configs/stage2/l26_e32/optimization_base_v1.json",
+        "configs/stage2/qwen3_l33/optimization_base_v1.json",
+        "configs/stage2/nemotron3_super_l35/optimization_base_v1.json"
+      ],
+      "verification_suite": null,
+      "summary": "Immutable accepted and rejected systems trials retained as evidence ledgers, not runnable current configuration."
+    },
+    {
+      "id": "h100_stage1_optimization_202606",
+      "title": "June 2026 H100 Stage 1 optimization campaign",
+      "stage": "systems",
+      "kind": "campaign",
+      "lifecycle": "archived",
+      "authority_paths": [
+        "docs/archive/operations/h100_moe_optimization_goal_loop_20260621.md",
+        "configs/scaling/h100_stage1_fixed_policy_restoration.yaml"
+      ],
+      "verification_suite": null,
+      "summary": "Historical systems campaign retained for provenance and not included in maintained verification."
+    }
+  ]
+}

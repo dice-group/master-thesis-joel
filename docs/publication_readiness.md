@@ -28,13 +28,30 @@ repository's private licensing status.
 - Cluster launch checks are separate from portable CPU verification. No job is
   submitted merely to validate a refactor.
 
+## Stage 1 claim language
+
+- Describe the learning-rate result as a **bounded B-ladder-selected
+  prescription**, not universal or independently confirmed optimization. The
+  preregistered boundary gate remained inconclusive and hardware and seed are
+  not independently crossed everywhere.
+- Describe the main analysis as 64 distinct trajectory-level cluster units,
+  not 64 independent replications. The units share the corpus, tokenizer,
+  recipe, and mostly one training seed.
+- Keep every conclusion conditional on the fixed decoder, tokenizer, corpus
+  policy, sampler, router, and training recipe. Checkpoint, language, and
+  readout rows remain nested observations.
+
 ## Verification layers
 
-The checked-in suite manifests under `tests/suites/` define fast, integration,
-and cluster-dependent verification. Repository configuration validation offers
-portable and full scopes. A reviewer bundle is built into ignored `dist/` from
-an explicit Stage 1 whitelist and is rejected if it contains Stage 2 material
-or absolute cluster paths.
+The checked-in suite manifests under `tests/suites/` separate core pipeline,
+Stage 1 science, Stage 2 active, opt-in recovery/historical, and cluster
+verification. `configs/experiments/registry.json` binds maintained experiments
+to those suites and records sealed or archived work explicitly. Repository
+configuration validation offers portable and full scopes. A reviewer bundle is
+built into ignored `dist/` from an explicit Stage 1 whitelist and is rejected
+if it contains Stage 2 material or absolute cluster paths. The delivered bundle
+is self-verifying: byte hashes protect every file and redacted Parquet tables
+also carry a digest of their non-text scientific columns.
 
 ## Distribution boundary
 

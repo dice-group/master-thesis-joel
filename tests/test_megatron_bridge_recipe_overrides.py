@@ -161,6 +161,104 @@ class MegatronBridgeRecipeOverrideTest(unittest.TestCase):
             self.assertEqual(recipe.scheduler.end_weight_decay, 0.1)
             self.assertEqual(recipe.scheduler.weight_decay_incr_style, "constant")
 
+    def test_recipe_facade_preserves_family_exports_and_geometry(self) -> None:
+        from multilingual_megatron.pipeline.backends.megatron_bridge.run_study_bridge_recipe import (
+            _load_recipe,
+        )
+        from multilingual_megatron.pipeline.backends.megatron_bridge import (
+            study_bridge_recipes as facade,
+        )
+        from multilingual_megatron.pipeline.backends.megatron_bridge.scaling_registry import (
+            ARCHITECTURE_FAMILIES,
+            SCALE_SPECS,
+            recipe_name,
+        )
+        from multilingual_megatron.pipeline.backends.megatron_bridge.study_recipes import (
+            deepseek_gemma,
+            generic,
+            nemotron,
+            qwen,
+        )
+        from multilingual_megatron.pipeline.backends.megatron_bridge.study_recipes.specs import (
+            FAIR_TIER_SPECS,
+        )
+
+        self.assertIs(facade.qwen3_600m_pretrain_config, qwen.qwen3_600m_pretrain_config)
+        self.assertIs(
+            facade.pilot_switch_swiglu_pretrain_config,
+            generic.pilot_switch_swiglu_pretrain_config,
+        )
+        self.assertIs(
+            facade.stage2_nemotron3_super_l35_pretrain_config,
+            nemotron.stage2_nemotron3_super_l35_pretrain_config,
+        )
+        self.assertIs(
+            facade.stage2_deepseek_v3_mla_moe_l27_pretrain_config,
+            deepseek_gemma.stage2_deepseek_v3_mla_moe_l27_pretrain_config,
+        )
+
+        fair_families = (
+            "dense_gpt",
+            "generic_moe",
+            "qwen3_dense",
+            "glm_dense",
+            "qwen3_30b_a3b_moe",
+            "qwen3_235b_a22b_moe",
+            "gemma3",
+            "nemotron_hybrid",
+            "kimi_k25_mla_moe",
+            "deepseek_v3_mla_moe_mtp",
+            "deepseek_v3_mla_moe",
+        )
+        expected_generated = {
+            f"{family}_fair_{tier}_pretrain_config"
+            for tier in FAIR_TIER_SPECS
+            for family in fair_families
+        }
+        expected_generated.update(
+            recipe_name(family, scale)
+            for scale in SCALE_SPECS
+            for family in ARCHITECTURE_FAMILIES
+        )
+        for name in expected_generated:
+            recipe = getattr(facade, name)
+            self.assertEqual(recipe.__name__, name)
+            self.assertEqual(recipe.__module__, facade.__name__)
+
+        qwen_config = _load_recipe(
+            "stage2_qwen3_moe_l33_pretrain_config",
+            peft_scheme=None,
+            packed_sequence=False,
+            seq_length=4096,
+            hf_path=None,
+        )
+        self.assertEqual(
+            (
+                qwen_config.model.num_layers,
+                qwen_config.model.hidden_size,
+                qwen_config.model.num_moe_experts,
+                qwen_config.model.moe_router_topk,
+            ),
+            (33, 1280, 128, 8),
+        )
+        deepseek_config = _load_recipe(
+            "stage2_deepseek_v3_mla_moe_l27_pretrain_config",
+            peft_scheme=None,
+            packed_sequence=False,
+            seq_length=4096,
+            hf_path=None,
+        )
+        self.assertEqual(
+            (
+                deepseek_config.model.num_layers,
+                deepseek_config.model.hidden_size,
+                deepseek_config.model.num_moe_experts,
+                deepseek_config.model.moe_router_topk,
+                deepseek_config.model.mtp_num_layers,
+            ),
+            (27, 1536, 256, 8, 1),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -9,6 +9,10 @@ import uuid
 from pathlib import Path
 from typing import Any, Mapping
 
+from multilingual_megatron.contracts.k12_adoption import (
+    K12AdoptionValidationError,
+    verify_completed_adoption as verify_adoption_contract,
+)
 from multilingual_megatron.experiments.thesis.k12_migration.common import (
     K12MigrationError,
     _install_file,
@@ -268,122 +272,18 @@ def _adopt_path(
 
 
 def _verify_completed_adoption(manifest_path: Path) -> dict[str, Any]:
-    manifest_path = manifest_path.resolve()
-    manifest = _load_object(manifest_path, label="upstream adoption manifest")
-    _verify_payload(
-        manifest, "adoption_manifest_sha256", label="upstream adoption manifest"
-    )
-    if manifest.get("status") != "complete" or manifest.get("tool_id") != TOOL_ID:
-        raise K12MigrationError("upstream adoption manifest is not complete")
-    if manifest.get("predecessor_inode_sharing") is not False:
-        raise K12MigrationError("upstream adoption does not forbid predecessor inodes")
-    predecessor_root = Path(str(manifest.get("predecessor_root", ""))).resolve()
-    successor_root = Path(str(manifest.get("successor_root", ""))).resolve()
-    canonical_path = successor_root / "corpus/k12_migration/adoption_manifest.json"
-    if predecessor_root == successor_root or manifest_path != canonical_path.resolve():
-        raise K12MigrationError("upstream adoption root/path binding is invalid")
-    seal_meta = manifest.get("predecessor_seal")
-    if not isinstance(seal_meta, dict):
-        raise K12MigrationError("upstream adoption lacks predecessor-seal evidence")
-    seal_path = Path(str(seal_meta.get("path", ""))).resolve()
-    _require_under(seal_path, predecessor_root, label="predecessor seal")
-    seal = _load_object(seal_path, label="predecessor data seal")
-    seal_hash = _verify_payload(
-        seal, "seal_payload_sha256", label="predecessor data seal"
-    )
-    if (
-        seal.get("status") != "sealed"
-        or Path(str(seal.get("release_root", ""))).resolve() != predecessor_root
-        or seal_meta.get("file_sha256") != sha256_file(seal_path)
-        or seal_meta.get("seal_payload_sha256") != seal_hash
-    ):
-        raise K12MigrationError("upstream adoption predecessor-seal binding changed")
-    current_seal_check = _verify_predecessor_seal_stats(
-        seal, predecessor_root=predecessor_root
-    )
-    if (
-        seal_meta.get("pre_adoption_stat_check") != current_seal_check
-        or seal_meta.get("post_adoption_stat_check") != current_seal_check
-    ):
-        raise K12MigrationError("predecessor seal changed across upstream adoption")
-    adopted = manifest.get("adopted_paths")
-    if not isinstance(adopted, dict) or set(adopted) != set(UPSTREAM_ADOPTION_PATHS):
-        raise K12MigrationError("upstream adoption manifest path coverage is invalid")
-    for relative, raw in adopted.items():
-        if not isinstance(raw, dict):
-            raise K12MigrationError(f"invalid adopted path receipt: {relative}")
-        destination = Path(str(raw.get("destination", "")))
-        source = Path(str(raw.get("source", "")))
-        if (
-            source.resolve() != (predecessor_root / relative).resolve()
-            or destination.resolve() != (successor_root / relative).resolve()
-            or raw.get("predecessor_inode_sharing") is not False
-        ):
-            raise K12MigrationError(f"adopted path root binding is invalid: {relative}")
-        files = _adoption_source_files(destination)
-        source_files = dict(_adoption_source_files(source))
-        destination_hashes = {
-            child: sha256_file(path)
-            for child, path in files
-        }
-        source_hashes = {
-            child: sha256_file(path) for child, path in source_files.items()
-        }
-        if (
-            canonical_json_sha256(destination_hashes)
-            != raw.get("destination_tree_sha256")
-            or canonical_json_sha256(source_hashes) != raw.get("source_tree_sha256")
-            or set(destination_hashes) != set(source_hashes)
-        ):
-            raise K12MigrationError(f"completed adoption changed: {relative}")
-        tree_identity = {
-            child: {
-                "source": source_hashes[child],
-                "destination": destination_hashes[child],
-            }
-            for child in sorted(source_hashes)
-        }
-        if canonical_json_sha256(tree_identity) != raw.get("tree_identity_sha256"):
-            raise K12MigrationError(f"adoption tree identity changed: {relative}")
-        recorded_files = raw.get("files")
-        if not isinstance(recorded_files, dict) or set(recorded_files) != set(
-            source_hashes
-        ):
-            raise K12MigrationError(f"adoption file receipt coverage changed: {relative}")
-        if any(path.stat().st_mode & 0o222 for _, path in files):
-            raise K12MigrationError(f"completed adoption became writable: {relative}")
-        for child, destination_file in files:
-            source_file = source_files.get(child)
-            if source_file is None:
-                raise K12MigrationError(
-                    f"completed adoption source coverage changed: {relative}/{child}"
-                )
-            if (source_file.stat().st_dev, source_file.stat().st_ino) == (
-                destination_file.stat().st_dev,
-                destination_file.stat().st_ino,
-            ):
-                raise K12MigrationError(
-                    f"completed adoption shares predecessor inode: {relative}/{child}"
-                )
-            row = recorded_files[child]
-            if (
-                not isinstance(row, dict)
-                or row.get("source_sha256") != source_hashes[child]
-                or row.get("destination_sha256") != destination_hashes[child]
-                or row.get("same_inode") is not False
-                or int(row.get("destination_mode", -1))
-                != destination_file.stat().st_mode & 0o777
-            ):
-                raise K12MigrationError(
-                    f"adoption file receipt changed: {relative}/{child}"
-                )
-    return manifest
+    """Preserve the migration-layer exception while sharing one verifier."""
+
+    try:
+        return verify_adoption_contract(manifest_path.resolve())
+    except K12AdoptionValidationError as error:
+        raise K12MigrationError(str(error)) from error
 
 
 def verify_completed_adoption(manifest_path: Path) -> dict[str, Any]:
-    """Public fail-closed verifier used by the canonical release audit."""
+    """Compatibility export for callers of the original migration module."""
 
-    return _verify_completed_adoption(manifest_path.resolve())
+    return _verify_completed_adoption(manifest_path)
 
 
 def adopt_upstream(

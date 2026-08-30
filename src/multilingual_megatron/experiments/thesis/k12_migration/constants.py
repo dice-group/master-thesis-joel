@@ -1,10 +1,12 @@
 """Frozen K16-to-K12 migration contract constants."""
 
+from multilingual_megatron.contracts.k12_adoption import (
+    ADOPTION_SCHEMA_VERSION as SCHEMA_VERSION,
+    K12_MIGRATION_TOOL_ID as TOOL_ID,
+    UPSTREAM_ADOPTION_PATHS,
+)
 
-
-SCHEMA_VERSION = 1
 LANGUAGE_MAP_SCHEMA_VERSION = 2
-TOOL_ID = "fineweb_ab_v2_k12_migration_v1"
 OLD_TIERS = ("K1", "K16", "K50", "K200")
 NEW_TIERS = ("K1", "K12", "K50", "K200")
 SHARED_TIERS = ("K1", "K50", "K200")
@@ -23,12 +25,3 @@ EXPECTED_INCREASED = {
     "vie_Latn",
 }
 EXPECTED_ACQUISITION = EXPECTED_INCREASED - {"rus_Cyrl", "vie_Latn"}
-UPSTREAM_ADOPTION_PATHS = (
-    "corpus/source_lock",
-    "corpus/bootstrap",
-    "corpus/tokenizer_sentence_acquisition_plan.json",
-    "corpus/tokenizer_bootstrap",
-    "corpus/tokenizer_sentences",
-    "corpus/tokenizer/sp_unigram_64k",
-    "corpus/token_calibration.json",
-)

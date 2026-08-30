@@ -14,7 +14,8 @@ from typing import Any, Sequence
 from multilingual_megatron.repo import find_repo_root
 
 
-SCHEMA = "stage1_reviewer_bundle/v1"
+CONFIG_SCHEMA = "stage1_reviewer_bundle/v1"
+BUNDLE_SCHEMA = "stage1_reviewer_bundle/v2"
 TEXT_SUFFIXES = {
     ".bib",
     ".bst",
@@ -108,17 +109,18 @@ def _sanitize_text(text: str, *, repo_root: Path) -> tuple[str, list[str]]:
 
 def _copy_parquet_anonymized(
     source: Path, destination: Path, *, repo_root: Path
-) -> list[str]:
+) -> tuple[list[str], dict[str, Any] | None]:
     """Redact path-bearing string cells without altering numeric columns."""
 
     payload = source.read_bytes()
     if not any(marker in payload for marker in FORBIDDEN_BYTES):
         shutil.copyfile(source, destination)
-        return []
+        return [], None
 
     import pandas as pd  # Imported only for path-bearing reviewer artifacts.
 
     frame = pd.read_parquet(source)
+    scientific_projection = _parquet_scientific_projection(frame)
     redactions: set[str] = set()
     for column in frame.columns:
         if not (
@@ -136,14 +138,42 @@ def _copy_parquet_anonymized(
 
         frame[column] = frame[column].map(sanitize)
     if not redactions:
-        raise ValueError(f"forbidden bytes in Parquet were not attributable to strings: {source}")
+        raise ValueError(
+            f"forbidden bytes in Parquet were not attributable to strings: {source}"
+        )
     frame.to_parquet(destination, index=False, compression="zstd")
-    return [f"parquet_{name}" for name in sorted(redactions)]
+    delivered_projection = _parquet_scientific_projection(pd.read_parquet(destination))
+    if delivered_projection != scientific_projection:
+        raise ValueError(f"Parquet redaction changed scientific columns: {source}")
+    return (
+        [f"parquet_{name}" for name in sorted(redactions)],
+        scientific_projection,
+    )
+
+
+def _parquet_scientific_projection(frame: Any) -> dict[str, Any]:
+    """Return a stable digest of non-text columns in a Parquet table."""
+
+    scientific = frame.select_dtypes(
+        include=["number", "bool", "datetime", "timedelta"]
+    )
+    rendered = scientific.to_json(
+        orient="split",
+        date_unit="ns",
+        double_precision=15,
+        force_ascii=True,
+    ).encode("utf-8")
+    return {
+        "rows": int(len(frame)),
+        "columns": [str(column) for column in scientific.columns],
+        "dtypes": [str(dtype) for dtype in scientific.dtypes],
+        "sha256": _sha256_bytes(rendered),
+    }
 
 
 def _load_config(path: Path) -> dict[str, Any]:
     payload = json.loads(path.read_text(encoding="utf-8"))
-    if payload.get("schema") != SCHEMA or not isinstance(payload.get("include"), list):
+    if payload.get("schema") != CONFIG_SCHEMA or not isinstance(payload.get("include"), list):
         raise ValueError(f"invalid reviewer-bundle config: {path}")
     return payload
 
@@ -187,8 +217,9 @@ def build_bundle(*, repo_root: Path, config_path: Path, output_dir: Path) -> dic
             destination.parent.mkdir(parents=True, exist_ok=True)
             original_sha256 = _sha256_file(source)
             redactions: list[str] = []
+            scientific_projection: dict[str, Any] | None = None
             if source.suffix.lower() == ".parquet":
-                redactions = _copy_parquet_anonymized(
+                redactions, scientific_projection = _copy_parquet_anonymized(
                     source, destination, repo_root=repo_root
                 )
             elif source.suffix.lower() in TEXT_SUFFIXES:
@@ -198,20 +229,32 @@ def build_bundle(*, repo_root: Path, config_path: Path, output_dir: Path) -> dic
             else:
                 shutil.copyfile(source, destination)
             bundled = destination.read_bytes()
-            records.append(
-                {
-                    "path": relative.as_posix(),
-                    "source_sha256": original_sha256,
-                    "bundle_sha256": _sha256_bytes(bundled),
-                    "bytes": len(bundled),
-                    "redactions": redactions,
-                }
-            )
+            record = {
+                "path": relative.as_posix(),
+                "source_sha256": original_sha256,
+                "bundle_sha256": _sha256_bytes(bundled),
+                "bytes": len(bundled),
+                "redactions": redactions,
+            }
+            if scientific_projection is not None:
+                record["scientific_projection"] = scientific_projection
+            records.append(record)
 
         manifest = {
-            "schema": SCHEMA,
+            "schema": BUNDLE_SCHEMA,
             "scope": "Stage 1 only; Stage 2 excluded",
             "private_repository_no_license_grant": True,
+            "verification": {
+                "command": (
+                    "PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:. python -m "
+                    "multilingual_megatron.devtools.build_stage1_reviewer_bundle "
+                    "--verify-only --output-dir ."
+                ),
+                "parquet_policy": (
+                    "redacted string cells may differ; non-text scientific columns "
+                    "must match the sealed projection"
+                ),
+            },
             "files": records,
         }
         manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
@@ -235,6 +278,79 @@ def build_bundle(*, repo_root: Path, config_path: Path, output_dir: Path) -> dic
         raise
 
 
+def verify_bundle(bundle_root: Path) -> dict[str, Any]:
+    """Verify delivered bytes and scientific projections inside a bundle."""
+
+    bundle_root = bundle_root.resolve()
+    manifest_path = bundle_root / "BUNDLE_MANIFEST.json"
+    sums_path = bundle_root / "SHA256SUMS"
+    if manifest_path.is_symlink() or sums_path.is_symlink():
+        raise ValueError("reviewer-bundle control files must not be symlinks")
+    manifest_bytes = manifest_path.read_bytes()
+    manifest = json.loads(manifest_bytes)
+    if manifest.get("schema") != BUNDLE_SCHEMA:
+        raise ValueError(
+            f"unsupported reviewer-bundle schema: {manifest.get('schema')!r}"
+        )
+    if manifest.get("scope") != "Stage 1 only; Stage 2 excluded":
+        raise ValueError("reviewer bundle is not declared Stage 1 only")
+
+    expected_sums: list[str] = []
+    seen: set[str] = set()
+    for record in manifest.get("files", []):
+        relative = _safe_relative(str(record["path"]))
+        relative_text = relative.as_posix()
+        if relative_text in seen:
+            raise ValueError(f"duplicate reviewer-bundle path: {relative_text}")
+        seen.add(relative_text)
+        path = bundle_root / relative
+        if not path.is_file() or path.is_symlink():
+            raise ValueError(f"reviewer-bundle file is missing or symlinked: {relative_text}")
+        payload = path.read_bytes()
+        observed_sha256 = _sha256_bytes(payload)
+        if observed_sha256 != record.get("bundle_sha256"):
+            raise ValueError(f"reviewer-bundle hash mismatch: {relative_text}")
+        if len(payload) != record.get("bytes"):
+            raise ValueError(f"reviewer-bundle size mismatch: {relative_text}")
+        for marker in FORBIDDEN_BYTES:
+            if marker in payload:
+                raise ValueError(f"anonymization marker {marker!r} remains in {relative_text}")
+
+        projection = record.get("scientific_projection")
+        if projection is not None:
+            import pandas as pd
+
+            observed_projection = _parquet_scientific_projection(pd.read_parquet(path))
+            if observed_projection != projection:
+                raise ValueError(
+                    f"reviewer-bundle scientific projection mismatch: {relative_text}"
+                )
+        expected_sums.append(f"{observed_sha256}  {relative_text}")
+
+    expected_sums.append(
+        f"{_sha256_bytes(manifest_bytes)}  BUNDLE_MANIFEST.json"
+    )
+    observed_sums = sums_path.read_text(encoding="utf-8").splitlines()
+    if observed_sums != expected_sums:
+        raise ValueError("reviewer-bundle SHA256SUMS does not match its manifest")
+
+    expected_paths = seen | {"BUNDLE_MANIFEST.json", "SHA256SUMS"}
+    delivered_paths: set[str] = set()
+    for path in bundle_root.rglob("*"):
+        if path.is_symlink():
+            raise ValueError(f"reviewer-bundle contains a symlink: {path.relative_to(bundle_root)}")
+        if path.is_file():
+            delivered_paths.add(path.relative_to(bundle_root).as_posix())
+    if delivered_paths != expected_paths:
+        unexpected = sorted(delivered_paths - expected_paths)
+        missing = sorted(expected_paths - delivered_paths)
+        raise ValueError(
+            "reviewer-bundle file inventory mismatch: "
+            f"unexpected={unexpected}, missing={missing}"
+        )
+    return manifest
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -245,13 +361,25 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=Path("dist/stage1_reviewer_bundle_v1"),
+        default=Path("dist/stage1_reviewer_bundle_v2"),
+    )
+    parser.add_argument(
+        "--verify-only",
+        action="store_true",
+        help="verify an existing delivered bundle instead of building it",
     )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if args.verify_only:
+        manifest = verify_bundle(args.output_dir)
+        print(
+            f"[OK] Stage 1 reviewer bundle verified: {args.output_dir} "
+            f"({len(manifest['files'])} files)"
+        )
+        return 0
     repo_root = find_repo_root(Path(__file__))
     manifest = build_bundle(
         repo_root=repo_root,

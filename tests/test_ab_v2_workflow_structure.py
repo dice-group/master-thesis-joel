@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from multilingual_megatron.experiments.thesis import ab_v2_workflow
-from multilingual_megatron.experiments.thesis.ab_v2 import common
+from multilingual_megatron.experiments.thesis.ab_v2 import common, common_provenance
 from multilingual_megatron.experiments.thesis.ab_v2.policy import AB_VARIANT
 from multilingual_megatron.experiments.thesis.ab_v2.variant import active_variant
 
@@ -28,6 +28,21 @@ class AbV2WorkflowStructureTest(unittest.TestCase):
             *(path.resolve() for path in (THESIS_ROOT / "ab_v2").rglob("*.py")),
         }
         self.assertEqual(set(common._workflow_source_files()), expected)
+        bootstrap_tools = (
+            REPO_ROOT
+            / "src/multilingual_megatron/pipeline/stages/sampling/tools"
+        )
+        bootstrap_implementation = bootstrap_tools / "fineweb_v2_bootstrap"
+        self.assertEqual(
+            common_provenance._fineweb_bootstrap_source_files(),
+            (
+                (bootstrap_tools / "bootstrap_fineweb_v2.py").resolve(),
+                *tuple(
+                    path.resolve()
+                    for path in sorted(bootstrap_implementation.rglob("*.py"))
+                ),
+            ),
+        )
 
     def test_implementation_owners_remain_bounded_and_explicit(self) -> None:
         implementation = THESIS_ROOT / "ab_v2"

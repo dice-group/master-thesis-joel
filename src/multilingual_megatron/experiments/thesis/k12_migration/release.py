@@ -27,7 +27,6 @@ from multilingual_megatron.experiments.thesis.k12_migration.common import (
     _validate_language_against_plan,
     _verify_payload,
     _verify_plan,
-    _verify_release,
     _write_frozen_json,
 )
 from multilingual_megatron.experiments.thesis.k12_migration.constants import (
@@ -467,6 +466,7 @@ def release_merge_worker(
     _write_frozen_json(receipt_path, receipt)
     return receipt
 
+
 def finalize_release_merge(
     *,
     migration_plan_path: Path,
@@ -476,6 +476,7 @@ def finalize_release_merge(
     work_root: Path,
     output_dir: Path,
     receipt_path: Path,
+    execution_mode: str = "parallel",
 ) -> dict[str, Any]:
     """Verify all 200 release receipts and atomically publish the K12 release."""
 
@@ -490,6 +491,10 @@ def finalize_release_merge(
     work_root = work_root.resolve()
     output_dir = output_dir.resolve()
     receipt_path = receipt_path.resolve()
+    if execution_mode not in {"parallel", "serial"}:
+        raise K12MigrationError(
+            f"unsupported release merge execution mode: {execution_mode}"
+        )
     for candidate, label in (
         (work_root, "release merge work root"),
         (output_dir, "merged release"),
@@ -499,6 +504,15 @@ def finalize_release_merge(
     _reject_output_inside_inputs(
         output_dir,
         [context["predecessor_release_dir"], context["delta_release_dir"], work_root],
+    )
+    _reject_output_inside_inputs(
+        receipt_path,
+        [
+            context["predecessor_release_dir"],
+            context["delta_release_dir"],
+            output_dir,
+            work_root,
+        ],
     )
     if output_dir.exists() or output_dir.is_symlink():
         raise K12MigrationError(f"release migration output already exists: {output_dir}")
@@ -658,9 +672,6 @@ def finalize_release_merge(
                 "tool_id": TOOL_ID,
                 "migration_plan_sha256": migration["migration_plan_sha256"],
                 "language_sources": sources,
-                "worker_receipts": worker_receipts,
-                "install_methods": install_methods,
-                "publication_methods": publication_methods,
                 "predecessor_inode_sharing": False,
                 "metadata_only_refresh_languages": migration["transition"][
                     "metadata_only_refresh_languages"
@@ -693,7 +704,6 @@ def finalize_release_merge(
         "release-merge",
         {
             "migration_plan_sha256": migration["migration_plan_sha256"],
-            "output_dir": str(output_dir),
             "corpus_manifest": {
                 "sha256": sha256_file(output_dir / "corpus_manifest.json"),
                 "payload_sha256": manifest["manifest_sha256"],
@@ -704,11 +714,16 @@ def finalize_release_merge(
                     "hash_manifest_payload_sha256"
                 ],
             },
-            "worker_receipts": worker_receipts,
             "language_sources": sources,
-            "install_methods": install_methods,
-            "publication_methods": publication_methods,
             "predecessor_inode_sharing": False,
+            "execution_metadata": {
+                "mode": execution_mode,
+                "output_dir": str(output_dir),
+                "work_root": str(work_root),
+                "worker_receipts": worker_receipts,
+                "worker_install_methods": install_methods,
+                "publication_methods": publication_methods,
+            },
         },
     )
     _write_frozen_json(receipt_path, receipt)
@@ -723,221 +738,60 @@ def merge_releases(
     bootstrap_manifest_path: Path,
     output_dir: Path,
     receipt_path: Path,
+    work_root: Path | None = None,
 ) -> dict[str, Any]:
-    """Install a full ready K12 release from a 15-language finalized delta."""
+    """Run all language workers locally, then use the shared finalizer."""
 
-    migration, full_plan, delta_plan = _load_migration(migration_plan_path)
+    migration, full_plan, _ = _load_migration(migration_plan_path)
     predecessor_root, successor_root = _migration_roots(migration)
-    predecessor_release_dir = predecessor_release_dir.resolve()
-    delta_release_dir = delta_release_dir.resolve()
-    bootstrap_manifest_path = bootstrap_manifest_path.resolve()
-    output_dir = output_dir.resolve()
+    resolved_predecessor = predecessor_release_dir.resolve()
+    resolved_delta = delta_release_dir.resolve()
+    resolved_bootstrap = bootstrap_manifest_path.resolve()
+    resolved_output = output_dir.resolve()
+    resolved_receipt = receipt_path.resolve()
+    resolved_work_root = (
+        work_root.resolve()
+        if work_root is not None
+        else resolved_output.with_name(f".{resolved_output.name}.merge-work")
+    )
     _require_under(
-        predecessor_release_dir, predecessor_root, label="predecessor release"
+        resolved_predecessor, predecessor_root, label="predecessor release"
     )
     for candidate, label in (
-        (delta_release_dir, "delta release"),
-        (bootstrap_manifest_path, "merged bootstrap manifest"),
-        (output_dir, "merged release"),
-        (receipt_path.resolve(), "release receipt"),
+        (resolved_delta, "delta release"),
+        (resolved_bootstrap, "merged bootstrap manifest"),
+        (resolved_work_root, "release merge work root"),
+        (resolved_output, "merged release"),
+        (resolved_receipt, "release receipt"),
     ):
         _require_under(candidate, successor_root, label=label)
-    _reject_output_inside_inputs(output_dir, [predecessor_release_dir, delta_release_dir])
     _reject_output_inside_inputs(
-        receipt_path.resolve(), [predecessor_release_dir, delta_release_dir, output_dir]
+        resolved_output, [resolved_predecessor, resolved_delta, resolved_work_root]
     )
-    predecessor, _ = _verify_release(predecessor_release_dir, label="predecessor release")
-    delta, _ = _verify_release(delta_release_dir, label="delta release")
-    transition = migration["transition"]
-    changed = set(transition["delta_finalize_languages"])
-    reused = set(transition["reused_physical_languages"])
-    if set(delta["languages"]) != changed or set(delta_plan["physical_pool"]) != changed:
-        raise K12MigrationError("delta release coverage differs from the frozen physical delta")
-    if set(predecessor["languages"]) != changed | reused:
-        raise K12MigrationError("predecessor release coverage differs from migration plan")
-    if predecessor.get("selection_contract") != delta.get("selection_contract"):
-        raise K12MigrationError("predecessor and delta selection contracts differ")
-    old_plan_meta = predecessor.get("inputs", {}).get("sampling_plan", {})
-    if old_plan_meta.get("payload_sha256") != migration["predecessor"]["sampling_plan"][
-        "payload_sha256"
-    ]:
-        raise K12MigrationError("predecessor release belongs to another sampling plan")
-    delta_plan_meta = delta.get("inputs", {}).get("sampling_plan", {})
-    if delta_plan_meta.get("payload_sha256") != delta_plan["plan_sha256"]:
-        raise K12MigrationError("delta release belongs to another delta plan")
-    delta_bootstrap_path = bootstrap_manifest_path.with_name(
-        "bootstrap_delta_manifest.json"
+    _reject_output_inside_inputs(
+        resolved_receipt,
+        [resolved_predecessor, resolved_delta, resolved_output, resolved_work_root],
     )
-    delta_bootstrap = _load_object(
-        delta_bootstrap_path, label="merged delta bootstrap manifest"
-    )
-    delta_bootstrap_hash = _verify_payload(
-        delta_bootstrap,
-        "manifest_sha256",
-        label="merged delta bootstrap manifest",
-    )
-    _verify_delta_bootstrap_identity(
-        delta_release=delta,
-        delta_bootstrap_path=delta_bootstrap_path,
-        delta_bootstrap_payload_sha256=delta_bootstrap_hash,
-    )
-    predecessor_tokenizer = predecessor.get("inputs", {}).get("tokenizer_model")
-    delta_tokenizer = delta.get("inputs", {}).get("tokenizer_model")
-    successor_tokenizer = _verify_cross_root_tokenizer_contract(
-        predecessor_tokenizer=predecessor_tokenizer,
-        delta_tokenizer=delta_tokenizer,
-        predecessor_root=predecessor_root,
-        successor_root=successor_root,
-        successor_plan=full_plan,
-    )
-    bootstrap = _load_object(bootstrap_manifest_path, label="merged bootstrap manifest")
-    bootstrap_hash = _verify_payload(
-        bootstrap, "manifest_sha256", label="merged bootstrap manifest"
-    )
-    if set(bootstrap.get("languages", {})) != set(full_plan["physical_pool"]):
-        raise K12MigrationError("merged bootstrap coverage differs from full successor plan")
-    predecessor_prefix = _source_prefix(predecessor, predecessor_release_dir)
-    delta_prefix = _source_prefix(delta, delta_release_dir)
-    predecessor_plan = _verify_plan(
-        Path(migration["predecessor"]["sampling_plan"]["path"]),
-        label="predecessor sampling",
-    )
-    if output_dir.exists() or output_dir.is_symlink():
-        raise K12MigrationError(f"release migration output already exists: {output_dir}")
-    staging = output_dir.with_name(f".{output_dir.name}.partial-{uuid.uuid4().hex}")
-    staging.mkdir(parents=True)
-    languages: dict[str, Any] = {}
-    prefixes: dict[str, Any] = {}
-    sources: dict[str, str] = {}
-    install_methods: dict[str, str] = {}
-    try:
-        for language in sorted(full_plan["physical_pool"]):
-            if language in changed:
-                source_root = delta_release_dir
-                payload = copy.deepcopy(delta["languages"][language])
-                _validate_language_against_plan(
-                    language, payload, full_plan, require_exposure=True
-                )
-                prefixes[language] = copy.deepcopy(delta_prefix[language])
-                sources[language] = "delta"
-            else:
-                source_root = predecessor_release_dir
-                payload = copy.deepcopy(predecessor["languages"][language])
-                old_physical = _physical_entry(predecessor_plan, language)
-                new_physical = _physical_entry(full_plan, language)
-                if old_physical != new_physical:
-                    raise K12MigrationError(
-                        f"{language}: reused language physical contract changed"
-                    )
-                selected = int(payload["train"]["selected_tokens"])
-                payload["exposure_pass_audit"] = _expected_exposure_audit(
-                    full_plan, language, selected
-                )
-                _validate_language_against_plan(
-                    language, payload, full_plan, require_exposure=True
-                )
-                prefixes[language] = copy.deepcopy(predecessor_prefix[language])
-                sources[language] = "predecessor"
-            install_methods.update(
-                _link_release_language(
-                    source_root=source_root,
-                    destination_root=staging,
-                    language=language,
-                    payload=payload,
-                    force_copy=language not in changed,
-                )
-            )
-            languages[language] = payload
-        prefix_path = staging / "validation_prefix_inputs.json"
-        prefix_payload = {
-            "schema_version": SCHEMA_VERSION,
-            "tokenizer_model_sha256": successor_tokenizer["sha256"],
-            "append_eod": True,
-            "inputs_by_language": dict(sorted(prefixes.items())),
-        }
-        _write_frozen_json(prefix_path, prefix_payload)
-        manifest: dict[str, Any] = {
-            "schema_version": SCHEMA_VERSION,
-            "release_id": "fineweb_ab_v2_finalized",
-            "release_status": "ready",
-            "ready": True,
-            "blocking_languages": {
-                "needs_incremental_source_docs": [],
-                "needs_incremental_validation_inventory": [],
-                "needs_incremental_validation_docs": [],
-            },
-            "selection_contract": predecessor["selection_contract"],
-            "inputs": {
-                "bootstrap_manifest": {
-                    "path": str(bootstrap_manifest_path),
-                    "sha256": sha256_file(bootstrap_manifest_path),
-                    "payload_sha256": bootstrap_hash,
-                    "provenance": bootstrap.get("provenance", {}),
-                },
-                "sampling_plan": {
-                    "path": str(Path(migration["successor"]["sampling_plan"]["path"])),
-                    "file_sha256": migration["successor"]["sampling_plan"]["file_sha256"],
-                    "payload_sha256": full_plan["plan_sha256"],
-                },
-                "tokenizer_model": successor_tokenizer,
-            },
-            "validation_prefix_inputs": {
-                "path": "validation_prefix_inputs.json",
-                "sha256": sha256_file(prefix_path),
-                "size_bytes": prefix_path.stat().st_size,
-            },
-            "languages": dict(sorted(languages.items())),
-            "k12_migration": {
-                "tool_id": TOOL_ID,
-                "migration_plan_sha256": migration["migration_plan_sha256"],
-                "language_sources": sources,
-                "install_methods": install_methods,
-                "predecessor_inode_sharing": False,
-                "metadata_only_refresh_languages": transition[
-                    "metadata_only_refresh_languages"
-                ],
-            },
-        }
-        manifest["manifest_sha256"] = canonical_json_sha256(manifest)
-        _write_frozen_json(staging / "corpus_manifest.json", manifest)
-        files = {
-            path.relative_to(staging).as_posix(): sha256_file(path)
-            for path in sorted(staging.rglob("*"))
-            if path.is_file() and not path.is_symlink()
-        }
-        hash_manifest: dict[str, Any] = {
-            "schema_version": SCHEMA_VERSION,
-            "algorithm": "sha256",
-            "corpus_manifest_payload_sha256": manifest["manifest_sha256"],
-            "files": files,
-        }
-        hash_manifest["hash_manifest_payload_sha256"] = canonical_json_sha256(
-            hash_manifest
+    if resolved_output.exists() or resolved_output.is_symlink():
+        raise K12MigrationError(
+            f"release migration output already exists: {resolved_output}"
         )
-        _write_frozen_json(staging / "hash_manifest.json", hash_manifest)
-        staging.replace(output_dir)
-    except Exception:
-        shutil.rmtree(staging, ignore_errors=True)
-        raise
-    # Re-read and hash every installed artifact before issuing the receipt.
-    installed, installed_hashes = _verify_release(output_dir, label="installed K12 release")
-    receipt = _receipt(
-        "release-merge",
-        {
-            "migration_plan_sha256": migration["migration_plan_sha256"],
-            "output_dir": str(output_dir),
-            "corpus_manifest": {
-                "sha256": sha256_file(output_dir / "corpus_manifest.json"),
-                "payload_sha256": installed["manifest_sha256"],
-            },
-            "hash_manifest": {
-                "sha256": sha256_file(output_dir / "hash_manifest.json"),
-                "payload_sha256": installed_hashes["hash_manifest_payload_sha256"],
-            },
-            "language_sources": sources,
-            "install_methods": install_methods,
-            "predecessor_inode_sharing": False,
-        },
+    for language_index, _ in enumerate(_tier_languages(full_plan, "K200")):
+        release_merge_worker(
+            migration_plan_path=migration_plan_path,
+            predecessor_release_dir=resolved_predecessor,
+            delta_release_dir=resolved_delta,
+            bootstrap_manifest_path=resolved_bootstrap,
+            work_root=resolved_work_root,
+            language_index=language_index,
+        )
+    return finalize_release_merge(
+        migration_plan_path=migration_plan_path,
+        predecessor_release_dir=resolved_predecessor,
+        delta_release_dir=resolved_delta,
+        bootstrap_manifest_path=resolved_bootstrap,
+        work_root=resolved_work_root,
+        output_dir=resolved_output,
+        receipt_path=resolved_receipt,
+        execution_mode="serial",
     )
-    _write_frozen_json(receipt_path.resolve(), receipt)
-    return receipt

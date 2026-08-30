@@ -334,7 +334,67 @@ def _capacity_preflight(
     return report
 
 
-def _slurm_preflight() -> dict[str, Any]:
+def _slurm_contract(*manifests: Mapping[str, Any]) -> dict[str, Any]:
+    """Resolve the shared launch site contract from manifest-bound profiles."""
+
+    partitions: set[str] = set()
+    accounts: set[str] = set()
+    maximum_hours: set[float] = set()
+    runtime_paths: list[str] = []
+    for manifest in manifests:
+        runtime_path = Path(str(manifest["runtime_path"])).resolve()
+        runtime = _load_object(runtime_path)
+        runtime_paths.append(str(runtime_path))
+        resources = runtime.get("resources")
+        if not isinstance(resources, Mapping):
+            raise WorkflowError(f"runtime profile has no resources mapping: {runtime_path}")
+        used_resources = {
+            str(job["resource"])
+            for job in manifest["jobs"]
+            if str(job.get("resource", "")).startswith("h100")
+        }
+        for resource_name in used_resources:
+            resource = resources.get(resource_name)
+            if not isinstance(resource, Mapping):
+                raise WorkflowError(
+                    f"runtime profile is missing used resource {resource_name!r}: {runtime_path}"
+                )
+            partition = str(resource.get("partition", "")).strip()
+            if not partition:
+                raise WorkflowError(f"resource {resource_name!r} has no partition")
+            partitions.add(partition)
+            for flag in resource.get("extra_sbatch_flags", []):
+                if str(flag).startswith("--account="):
+                    accounts.add(str(flag).split("=", 1)[1])
+        scheduling = runtime.get("scheduling")
+        if not isinstance(scheduling, Mapping):
+            raise WorkflowError(f"runtime profile has no scheduling contract: {runtime_path}")
+        maximum_hours.add(float(scheduling["maximum_job_hours"]))
+
+    if len(partitions) != 1 or len(accounts) != 1 or len(maximum_hours) != 1:
+        raise WorkflowError(
+            "C/D runtime profiles disagree on Slurm partition, account, or maximum walltime"
+        )
+    hours = maximum_hours.pop()
+    if hours <= 0 or not hours.is_integer():
+        raise WorkflowError("maximum_job_hours must be a positive whole hour")
+    total_hours = int(hours)
+    days, hour = divmod(total_hours, 24)
+    expected_max_time = f"{days}-{hour:02d}:00:00" if days else f"{hour:02d}:00:00"
+    return {
+        "partition": partitions.pop(),
+        "account": accounts.pop(),
+        "expected_partition_max_time": expected_max_time,
+        "runtime_paths": runtime_paths,
+    }
+
+
+def _slurm_preflight(
+    c_manifest: Mapping[str, Any], d_manifest: Mapping[str, Any]
+) -> dict[str, Any]:
+    contract = _slurm_contract(c_manifest, d_manifest)
+    partition = contract["partition"]
+    account = contract["account"]
     commands = {
         name: shutil.which(name)
         for name in ("sbatch", "squeue", "sacct", "scontrol", "sacctmgr")
@@ -343,13 +403,13 @@ def _slurm_preflight() -> dict[str, Any]:
     if missing:
         raise WorkflowError("required Slurm commands are missing: " + ", ".join(missing))
     completed = subprocess.run(
-        [str(commands["scontrol"]), "show", "partition", "gpu_h100", "--oneliner"],
+        [str(commands["scontrol"]), "show", "partition", partition, "--oneliner"],
         check=False,
         capture_output=True,
         text=True,
     )
-    if completed.returncode or "PartitionName=gpu_h100" not in completed.stdout:
-        raise WorkflowError("gpu_h100 partition is unavailable to the launch preflight")
+    if completed.returncode or f"PartitionName={partition}" not in completed.stdout:
+        raise WorkflowError(f"{partition} partition is unavailable to the launch preflight")
     partition_fields = {
         key: value
         for token in completed.stdout.split()
@@ -358,9 +418,11 @@ def _slurm_preflight() -> dict[str, Any]:
     }
     if (
         partition_fields.get("State") != "UP"
-        or partition_fields.get("MaxTime") != "7-00:00:00"
+        or partition_fields.get("MaxTime") != contract["expected_partition_max_time"]
     ):
-        raise WorkflowError("gpu_h100 is not UP with the frozen seven-day maximum")
+        raise WorkflowError(
+            f"{partition} is not UP with the profile-bound maximum walltime"
+        )
     user = getpass.getuser()
     association = subprocess.run(
         [
@@ -371,7 +433,7 @@ def _slurm_preflight() -> dict[str, Any]:
             "assoc",
             "where",
             f"user={user}",
-            "account=hpc-prf-merlin",
+            f"account={account}",
             "format=User,Account",
         ],
         check=False,
@@ -379,22 +441,23 @@ def _slurm_preflight() -> dict[str, Any]:
         text=True,
     )
     if association.returncode or not any(
-        row.split("|")[:2] == [user, "hpc-prf-merlin"]
+        row.split("|")[:2] == [user, account]
         for row in association.stdout.splitlines()
     ):
         raise WorkflowError(
-            f"Slurm association {user}/hpc-prf-merlin is unavailable to the launch preflight"
+            f"Slurm association {user}/{account} is unavailable to the launch preflight"
         )
     return {
         "status": "ok",
         "commands": commands,
-        "partition": "gpu_h100",
+        "partition": partition,
         "partition_state": partition_fields["State"],
         "partition_max_time": partition_fields["MaxTime"],
-        "account": "hpc-prf-merlin",
+        "account": account,
+        "runtime_paths": contract["runtime_paths"],
         "user": user,
         "association_rows": sum(
-            row.split("|")[:2] == [user, "hpc-prf-merlin"]
+            row.split("|")[:2] == [user, account]
             for row in association.stdout.splitlines()
         ),
     }
@@ -430,7 +493,7 @@ def preflight(
             else {"status": "not_enforced_in_dry_run"}
         ),
         "slurm": (
-            _slurm_preflight()
+            _slurm_preflight(c_manifest, d_manifest)
             if require_slurm
             else {"status": "not_enforced_in_dry_run"}
         ),

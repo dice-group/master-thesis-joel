@@ -291,7 +291,6 @@ training-seed variation and are not seed-general confidence intervals.
 - [Exploratory A–D fit receipt](stage1_abcd_analysis_outputs/scaling_fit/exploratory_ad_thesis_fit.json)
 - [Hardened structured-holdout report](stage1_abcd_analysis_outputs/scaling_fit/structured_holdout_validation.md)
 - [Hardened structured-holdout receipt](stage1_abcd_analysis_outputs/scaling_fit/structured_holdout_validation.json)
-- [Deep-analysis notebook](stage1_abcd_deep_analysis.ipynb)
 - [Generated deep-analysis manifest](stage1_abcd_deep_analysis_outputs/analysis_manifest.json)
 - [Literature/source retrieval receipt](../outputs/pipeline_runs/stage1_ad_poststudy_20260730/control/literature_sources/retrieval_receipt.md)
 - [Archived-source checksums](../outputs/pipeline_runs/stage1_ad_poststudy_20260730/control/literature_sources/SHA256SUMS)

@@ -137,6 +137,19 @@ class OtusStage2MfuTests(unittest.TestCase):
         self.assertTrue(parsed["valid"])
         self.assertTrue(parsed["checks"]["adopted_extern_cgroup"])
 
+    def test_modular_runtime_keeps_facade_worker_entrypoint(self) -> None:
+        name = "deepep_ep8_owned_comm_local_triton_extern_startup24"
+        shell = mfu.setup_shell(
+            self.profile,
+            self.profile["phases"][name],
+            ["_worker", "--profile", "campaign.json", "--phase", name],
+        )
+        facade = REPO_ROOT / (
+            "src/multilingual_megatron/experiments/throughput/otus_stage2_mfu.py"
+        )
+        self.assertIn(str(facade), shell)
+        self.assertNotIn("stage2_mfu/runtime.py", shell)
+
     def test_remote_extern_cleanup_is_phase_and_cgroup_scoped(self) -> None:
         name = "deepep_ep8_owned_comm_local_triton_extern_startup24"
         entry = {

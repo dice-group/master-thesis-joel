@@ -1,0 +1,12 @@
+# Portable repository, configuration, state, and fixture-pipeline contracts.
+tests.test_repo_maintenance
+tests.test_publication_tools
+tests.test_contract_boundaries
+tests.test_pipeline_registry
+tests.test_pipeline_logging_layout
+tests.test_checkpoint_state
+tests.test_stage_data_prep_integration
+tests.test_fineweb_v2_data_policy
+tests.test_fineweb_v2_bootstrap
+tests.test_fineweb_v2_release_audit
+tests.test_training_pipeline

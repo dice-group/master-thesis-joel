@@ -1,0 +1,40 @@
+# Copyright (c) 2026, NVIDIA CORPORATION. All rights reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Shared configuration helpers for study-local recipe families."""
+
+from __future__ import annotations
+
+import torch
+from megatron.bridge.training.config import ConfigContainer
+
+def _finish_qwen_tokenized_local_config(cfg: ConfigContainer) -> ConfigContainer:
+    cfg.tokenizer.tokenizer_type = "HuggingFaceTokenizer"
+    cfg.tokenizer.tokenizer_model = "Qwen/Qwen3-0.6B"
+    cfg.tokenizer.vocab_size = cfg.model.vocab_size
+    cfg.dataset.seq_length = cfg.model.seq_length
+    cfg.mixed_precision = None
+    cfg.model.bf16 = False
+    cfg.optimizer.bf16 = False
+    cfg.optimizer.use_distributed_optimizer = False
+    cfg.ddp.use_distributed_optimizer = False
+    cfg.ddp.overlap_grad_reduce = False
+    cfg.ddp.overlap_param_gather = False
+    cfg.model.params_dtype = torch.float32
+    cfg.optimizer.params_dtype = torch.float32
+    return cfg
+
+
+def _kv_channels(spec: dict[str, int]) -> int:
+    return int(spec["hidden_size"]) // int(spec["num_attention_heads"])

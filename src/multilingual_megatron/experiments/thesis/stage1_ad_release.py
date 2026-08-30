@@ -90,7 +90,6 @@ def historical_release_build_spec() -> ReleaseBuildSpec:
             Path("result_analysis/stage1_cd_analysis/analysis_summary.json"),
             Path("result_analysis/stage1_cd_analysis/cross_root_result_ledger.json"),
             Path("result_analysis/stage1_cd_result_analysis.ipynb"),
-            Path("result_analysis/stage1_scaling_law_step_by_step.ipynb"),
             Path("result_analysis/fit_input_validation_loss_joined.csv"),
         ),
         seed_confirmation_summary=None,

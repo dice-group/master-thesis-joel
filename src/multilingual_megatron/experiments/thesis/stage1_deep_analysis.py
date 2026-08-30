@@ -53,6 +53,9 @@ from multilingual_megatron.experiments.thesis.stage1_analysis.constants import (
 
 from multilingual_megatron.experiments.thesis.stage1_analysis.common import (
     DeepAnalysisError,
+    IMPLEMENTATION_DIGEST_ALGORITHM,
+    _implementation_file_sha256,
+    _implementation_sha256,
     _jsonable,
     _read_table,
     _sha256,
@@ -250,7 +253,9 @@ def run_deep_analysis(
     manifest = {
         "schema": SCHEMA_VERSION,
         "schema_version": SCHEMA_VERSION,
-        "implementation_sha256": _sha256(Path(__file__)),
+        "implementation_sha256": _implementation_sha256(),
+        "implementation_digest_algorithm": IMPLEMENTATION_DIGEST_ALGORITHM,
+        "implementation_files_sha256": _implementation_file_sha256(),
         "status": "exploratory_post_outcome_deep_analysis",
         "seed": seed,
         "release": release_dir.name,

@@ -1,0 +1,18 @@
+# Opt-in provenance, recovery, migration, and completed-campaign contracts.
+tests.test_ab_v2_workflow
+tests.test_c_v1_recovery
+tests.test_c_v1_reservation_workflow
+tests.test_d_v1_workflow
+tests.test_stage2_deepseek_v3_recipe
+tests.test_finalize_ab_v2_recovery
+tests.test_k12_migration_workflow
+tests.test_migrate_ab_v2_k12_corpus
+tests.test_promote_ab_v2_recovery
+tests.test_h100_ab_efficiency_workflow
+tests.test_h100_moe_phase01_check
+tests.test_throughput_attempt_logs
+tests.test_throughput_calibration
+tests.test_stage1_cd_jointmoe_x1_production
+tests.test_stage1_jointmoe_reruns
+tests.test_stage1_scaling_fit
+tests.test_stage1_thesis_fit

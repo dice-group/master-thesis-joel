@@ -28,7 +28,10 @@ external/lm-evaluation-harness/
 external/research/research-vault/  # submodule: durable research notes
 external/research/master_thesis/stage1_paper/ # canonical Stage 1 manuscript
 configs/pipeline/                  # pipeline defaults and profiles
+configs/experiments/registry.json  # active, sealed, and archived experiment index
+src/multilingual_megatron/contracts/ # neutral frozen scientific contracts
 src/multilingual_megatron/pipeline/ # stage implementations, tokenization, and registry
+result_analysis/                   # one active reader plus sealed analysis artifacts
 outputs/sample_data/fixtures/      # tiny multilingual smoke data
 envs/                              # environment specs
 ```
@@ -156,6 +159,14 @@ The central Stage 2 status and production handoff index is
 [`docs/stage2_status.md`](docs/stage2_status.md). It links the track-specific
 contracts, receipts, and next gates.
 
+The [experiment lifecycle](docs/experiment_lifecycle.md) defines what is
+actively maintained, immutable scientific evidence, or retained historical
+provenance. Its registry also selects the narrow maintained test surface for
+each active experiment. The
+[Stage 1 dataset and validation card](docs/stage1_dataset_validation_card.md)
+states the sampling, independence, contamination, and claim boundaries used by
+the analysis code.
+
 The maintained refactor path is stage-complete for the smoke pipeline:
 
 ```text
@@ -163,7 +174,9 @@ sample -> tokenizer_train -> tokenize -> audit -> train -> checkpoint_conversion
 -> final_loss -> benchmark -> baseline_eval -> summary
 ```
 
-The H100 smoke has verified Bridge training, checkpoint export to Hugging Face,
-lm-eval benchmarking, final-loss extraction, and summary/gate generation. Next
-cleanup work should remove or archive older experiment scaffolding and keep the
-active repo surface centered on this modular pipeline.
+Historical H100 smoke receipts verify Bridge training, checkpoint export to
+Hugging Face, lm-eval benchmarking, final-loss extraction, and summary/gate
+generation for their recorded profile and runtime. They are not evidence of
+current cluster health or production authorization. Active, sealed, and
+retired experiment states are tracked by the experiment registry and curated
+verification suites.

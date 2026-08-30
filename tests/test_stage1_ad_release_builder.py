@@ -20,6 +20,9 @@ from multilingual_megatron.experiments.thesis.stage1_ad_release_builder import (
     _jointmoe_scope_disclosures,
     _validation_scope_rows,
 )
+from multilingual_megatron.experiments.thesis import (  # noqa: E402
+    stage1_ad_release_builder as release_builder,
+)
 from multilingual_megatron.experiments.thesis.stage1_ad_release import (  # noqa: E402
     Stage1ReleaseError,
     load_release_build_spec,
@@ -27,6 +30,23 @@ from multilingual_megatron.experiments.thesis.stage1_ad_release import (  # noqa
 
 
 class Stage1ADReleaseBuilderTest(unittest.TestCase):
+    def test_compatibility_facade_preserves_cli_contract(self) -> None:
+        args = release_builder._parser().parse_args(
+            [
+                "--repo-root",
+                "/tmp/stage1-release-root",
+                "--output",
+                "release",
+                "--slurm-missing-policy",
+                "error",
+            ]
+        )
+
+        self.assertEqual(args.repo_root, Path("/tmp/stage1-release-root"))
+        self.assertEqual(args.output, Path("release"))
+        self.assertEqual(args.slurm_missing_policy, "error")
+        self.assertTrue(callable(release_builder.build_release))
+
     def test_jointmoe_release_build_spec_is_strict_and_versioned(self) -> None:
         path = (
             REPO_ROOT

@@ -10,7 +10,6 @@ from typing import Any, Mapping
 
 from multilingual_megatron.experiments.thesis.k12_migration.common import (
     K12MigrationError,
-    _install_file,
     _install_or_verify,
     _load_bootstrap_manifest_only,
     _load_object,
@@ -22,7 +21,6 @@ from multilingual_megatron.experiments.thesis.k12_migration.common import (
     _require_under,
     _safe_artifact,
     _tier_languages,
-    _verify_bootstrap,
     _verify_bootstrap_entry,
     _write_frozen_json,
 )
@@ -154,6 +152,7 @@ def bootstrap_merge_worker(
     _write_frozen_json(receipt_path, receipt)
     return receipt
 
+
 def finalize_bootstrap_merge(
     *,
     migration_plan_path: Path,
@@ -162,6 +161,7 @@ def finalize_bootstrap_merge(
     work_root: Path,
     output_dir: Path,
     receipt_path: Path,
+    execution_mode: str = "parallel",
 ) -> dict[str, Any]:
     """Verify all bootstrap workers and atomically publish shared metadata."""
 
@@ -171,6 +171,11 @@ def finalize_bootstrap_merge(
     incremental_bootstrap_dir = incremental_bootstrap_dir.resolve()
     work_root = work_root.resolve()
     output_dir = output_dir.resolve()
+    receipt_path = receipt_path.resolve()
+    if execution_mode not in {"parallel", "serial"}:
+        raise K12MigrationError(
+            f"unsupported bootstrap merge execution mode: {execution_mode}"
+        )
     _require_under(
         predecessor_bootstrap_dir, predecessor_root, label="predecessor bootstrap"
     )
@@ -179,7 +184,15 @@ def finalize_bootstrap_merge(
     )
     _require_under(work_root, successor_root, label="bootstrap merge work root")
     _require_under(output_dir, successor_root, label="merged bootstrap")
-    _require_under(receipt_path.resolve(), successor_root, label="bootstrap receipt")
+    _require_under(receipt_path, successor_root, label="bootstrap receipt")
+    _reject_output_inside_inputs(
+        output_dir,
+        [predecessor_bootstrap_dir, incremental_bootstrap_dir, work_root],
+    )
+    _reject_output_inside_inputs(
+        receipt_path,
+        [predecessor_bootstrap_dir, incremental_bootstrap_dir, output_dir, work_root],
+    )
     predecessor = _load_bootstrap_manifest_only(
         predecessor_bootstrap_dir, label="predecessor bootstrap"
     )
@@ -303,7 +316,6 @@ def finalize_bootstrap_merge(
                         "manifest_sha256"
                     ],
                     "entry_sources": sources,
-                    "worker_receipts": worker_receipts,
                 },
             }
         )
@@ -343,7 +355,6 @@ def finalize_bootstrap_merge(
         "bootstrap-merge",
         {
             "migration_plan_sha256": migration["migration_plan_sha256"],
-            "output_dir": str(output_dir),
             "bootstrap_manifest": {
                 "sha256": sha256_file(output_dir / "bootstrap_manifest.json"),
                 "payload_sha256": manifest["manifest_sha256"],
@@ -356,13 +367,18 @@ def finalize_bootstrap_merge(
                 "sha256": sha256_file(output_dir / "bootstrap_delta_manifest.json"),
                 "payload_sha256": delta_manifest["manifest_sha256"],
             },
-            "worker_receipts": worker_receipts,
             "entry_sources": sources,
-            "install_methods": install_methods,
             "predecessor_inode_sharing": False,
+            "execution_metadata": {
+                "mode": execution_mode,
+                "output_dir": str(output_dir),
+                "work_root": str(work_root),
+                "worker_receipts": worker_receipts,
+                "publication_methods": install_methods,
+            },
         },
     )
-    _write_frozen_json(receipt_path.resolve(), receipt)
+    _write_frozen_json(receipt_path, receipt)
     return receipt
 
 
@@ -373,189 +389,62 @@ def merge_bootstraps(
     incremental_bootstrap_dir: Path,
     output_dir: Path,
     receipt_path: Path,
+    work_root: Path | None = None,
 ) -> dict[str, Any]:
-    """Join predecessor and newly acquired entries into full and delta manifests."""
+    """Run all language workers locally, then use the shared finalizer."""
 
     migration, full_plan, _ = _load_migration(migration_plan_path)
     predecessor_root, successor_root = _migration_roots(migration)
-    predecessor_bootstrap_dir = predecessor_bootstrap_dir.resolve()
-    incremental_bootstrap_dir = incremental_bootstrap_dir.resolve()
-    output_dir = output_dir.resolve()
+    resolved_predecessor = predecessor_bootstrap_dir.resolve()
+    resolved_incremental = incremental_bootstrap_dir.resolve()
+    resolved_output = output_dir.resolve()
+    resolved_receipt = receipt_path.resolve()
+    resolved_work_root = (
+        work_root.resolve()
+        if work_root is not None
+        else resolved_output.with_name(f".{resolved_output.name}.merge-work")
+    )
     _require_under(
-        predecessor_bootstrap_dir, predecessor_root, label="predecessor bootstrap"
+        resolved_predecessor, predecessor_root, label="predecessor bootstrap"
     )
     for candidate, label in (
-        (incremental_bootstrap_dir, "incremental bootstrap"),
-        (output_dir, "merged bootstrap"),
-        (receipt_path.resolve(), "bootstrap receipt"),
+        (resolved_incremental, "incremental bootstrap"),
+        (resolved_work_root, "bootstrap merge work root"),
+        (resolved_output, "merged bootstrap"),
+        (resolved_receipt, "bootstrap receipt"),
     ):
         _require_under(candidate, successor_root, label=label)
     _reject_output_inside_inputs(
-        output_dir, [predecessor_bootstrap_dir, incremental_bootstrap_dir]
+        resolved_output,
+        [resolved_predecessor, resolved_incremental, resolved_work_root],
     )
     _reject_output_inside_inputs(
-        receipt_path.resolve(),
-        [predecessor_bootstrap_dir, incremental_bootstrap_dir, output_dir],
+        resolved_receipt,
+        [
+            resolved_predecessor,
+            resolved_incremental,
+            resolved_output,
+            resolved_work_root,
+        ],
     )
-    predecessor = _verify_bootstrap(predecessor_bootstrap_dir, label="predecessor bootstrap")
-    incremental = _verify_bootstrap(incremental_bootstrap_dir, label="incremental bootstrap")
-    pinned_bootstrap = migration.get("predecessor", {}).get("production_bootstrap")
-    if (
-        not isinstance(pinned_bootstrap, dict)
-        or Path(str(pinned_bootstrap.get("path", ""))).resolve()
-        != predecessor_bootstrap_dir
-        or pinned_bootstrap.get("manifest_file_sha256")
-        != sha256_file(predecessor_bootstrap_dir / "bootstrap_manifest.json")
-        or pinned_bootstrap.get("manifest_payload_sha256")
-        != predecessor.get("manifest_sha256")
-    ):
-        raise K12MigrationError("predecessor bootstrap differs from the migration-pinned input")
-    transition = migration["transition"]
-    acquisition = set(transition["acquisition_languages"])
-    all_languages = set(full_plan["physical_pool"])
-    if set(predecessor["languages"]) != all_languages:
-        raise K12MigrationError("predecessor bootstrap does not cover the full plan")
-    if set(incremental["languages"]) != acquisition:
+    if resolved_output.exists() or resolved_output.is_symlink():
         raise K12MigrationError(
-            "incremental bootstrap must contain exactly the frozen acquisition languages"
+            f"bootstrap migration output already exists: {resolved_output}"
         )
-    if output_dir.exists() or output_dir.is_symlink():
-        raise K12MigrationError(f"bootstrap migration output already exists: {output_dir}")
-    staging = output_dir.with_name(f".{output_dir.name}.partial-{uuid.uuid4().hex}")
-    staging.mkdir(parents=True)
-    entries: dict[str, Any] = {}
-    sources: dict[str, str] = {}
-    install_methods: dict[str, str] = {}
-    try:
-        for language in sorted(all_languages):
-            source_root = (
-                incremental_bootstrap_dir
-                if language in acquisition
-                else predecessor_bootstrap_dir
-            )
-            source_manifest = incremental if language in acquisition else predecessor
-            raw, language_dir = _bootstrap_entry_source(source_root, source_manifest, language)
-            destination = staging / language
-            destination.mkdir()
-            for artifact in sorted(language_dir.iterdir()):
-                if artifact.is_symlink():
-                    raise K12MigrationError(f"bootstrap language contains symlink: {artifact}")
-                if artifact.is_file():
-                    relative = f"{language}/{artifact.name}"
-                    install_methods[relative] = _install_file(
-                        artifact,
-                        destination / artifact.name,
-                        force_copy=language not in acquisition,
-                    )
-            entry = copy.deepcopy(raw)
-            entry["acquisition"]["report_path"] = f"{language}/bootstrap_report.json"
-            entry["train"]["path"] = f"{language}/train.jsonl"
-            entry["validation_reserve"]["path"] = f"{language}/validation_reserve.jsonl"
-            entries[language] = entry
-            sources[language] = "incremental" if language in acquisition else "predecessor"
-            report = _load_object(destination / "bootstrap_report.json", label=f"{language} report")
-            if language in acquisition:
-                production = report.get("run_config", {}).get("production_target")
-                if not isinstance(production, dict) or production.get(
-                    "sampling_plan_sha256"
-                ) != full_plan["plan_sha256"]:
-                    raise K12MigrationError(
-                        f"{language}: incremental acquisition belongs to another plan"
-                    )
-                extension = report.get("run_config", {}).get("incremental_extension")
-                predecessor_report_hash = predecessor["languages"][language][
-                    "acquisition"
-                ]["report_payload_sha256"]
-                if (
-                    not isinstance(extension, dict)
-                    or extension.get("mode") != "verified_full_deterministic_rebuild"
-                    or extension.get("predecessor_report_payload_sha256")
-                    != predecessor_report_hash
-                ):
-                    raise K12MigrationError(
-                        f"{language}: incremental report is not tied to its predecessor"
-                    )
-        predecessor_provenance = predecessor.get("provenance")
-        if not isinstance(predecessor_provenance, dict):
-            raise K12MigrationError("predecessor bootstrap lacks provenance")
-        provenance = copy.deepcopy(predecessor_provenance)
-        provenance.update(
-            {
-                "tool_id": "fineweb_ab_v2_bootstrap_v1",
-                "sampling_plan_file_sha256": migration["successor"]["sampling_plan"][
-                    "file_sha256"
-                ],
-                "sampling_plan_payload_sha256": full_plan["plan_sha256"],
-                "tokenizer_acquisition_plan_file_sha256": None,
-                "tokenizer_acquisition_plan_payload_sha256": None,
-                "incremental_mode": "verified_full_deterministic_rebuild",
-                "k12_migration": {
-                    "tool_id": TOOL_ID,
-                    "migration_plan_sha256": migration["migration_plan_sha256"],
-                    "predecessor_bootstrap_manifest_sha256": predecessor[
-                        "manifest_sha256"
-                    ],
-                    "incremental_bootstrap_manifest_sha256": incremental[
-                        "manifest_sha256"
-                    ],
-                    "entry_sources": sources,
-                },
-            }
+    for language_index, _ in enumerate(_tier_languages(full_plan, "K200")):
+        bootstrap_merge_worker(
+            migration_plan_path=migration_plan_path,
+            predecessor_bootstrap_dir=resolved_predecessor,
+            incremental_bootstrap_dir=resolved_incremental,
+            work_root=resolved_work_root,
+            language_index=language_index,
         )
-        manifest: dict[str, Any] = {
-            "schema_version": SCHEMA_VERSION,
-            "provenance": provenance,
-            "languages": entries,
-        }
-        manifest["manifest_sha256"] = canonical_json_sha256(manifest)
-        _write_frozen_json(staging / "bootstrap_manifest.json", manifest)
-        summary: dict[str, Any] = {
-            "schema_version": SCHEMA_VERSION,
-            "tool_id": "fineweb_ab_v2_bootstrap_v1",
-            "languages": _tier_languages(full_plan, "K200"),
-            "report_payload_sha256": {
-                language: entries[language]["acquisition"]["report_payload_sha256"]
-                for language in _tier_languages(full_plan, "K200")
-            },
-            "bootstrap_manifest_payload_sha256": manifest["manifest_sha256"],
-        }
-        summary["summary_sha256"] = canonical_json_sha256(summary)
-        _write_frozen_json(staging / "bootstrap_summary.json", summary)
-        delta_languages = set(transition["delta_finalize_languages"])
-        delta_manifest = copy.deepcopy(manifest)
-        delta_manifest["provenance"]["view"] = "changed_physical_languages_only"
-        delta_manifest["languages"] = {
-            language: delta_manifest["languages"][language]
-            for language in sorted(delta_languages)
-        }
-        delta_manifest.pop("manifest_sha256", None)
-        delta_manifest["manifest_sha256"] = canonical_json_sha256(delta_manifest)
-        _write_frozen_json(staging / "bootstrap_delta_manifest.json", delta_manifest)
-        staging.replace(output_dir)
-    except Exception:
-        shutil.rmtree(staging, ignore_errors=True)
-        raise
-    receipt = _receipt(
-        "bootstrap-merge",
-        {
-            "migration_plan_sha256": migration["migration_plan_sha256"],
-            "output_dir": str(output_dir),
-            "bootstrap_manifest": {
-                "sha256": sha256_file(output_dir / "bootstrap_manifest.json"),
-                "payload_sha256": manifest["manifest_sha256"],
-            },
-            "bootstrap_summary": {
-                "sha256": sha256_file(output_dir / "bootstrap_summary.json"),
-                "payload_sha256": summary["summary_sha256"],
-            },
-            "delta_bootstrap_manifest": {
-                "sha256": sha256_file(output_dir / "bootstrap_delta_manifest.json"),
-                "payload_sha256": delta_manifest["manifest_sha256"],
-            },
-            "entry_sources": sources,
-            "install_methods": install_methods,
-            "predecessor_inode_sharing": False,
-        },
+    return finalize_bootstrap_merge(
+        migration_plan_path=migration_plan_path,
+        predecessor_bootstrap_dir=resolved_predecessor,
+        incremental_bootstrap_dir=resolved_incremental,
+        work_root=resolved_work_root,
+        output_dir=resolved_output,
+        receipt_path=resolved_receipt,
+        execution_mode="serial",
     )
-    _write_frozen_json(receipt_path.resolve(), receipt)
-    return receipt

@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from multilingual_megatron.experiments.thesis.ab_v2_spec import language_set_sha256
+from multilingual_megatron.contracts.ab_v2 import language_set_sha256
 from multilingual_megatron.pipeline.stages.audit.fineweb_release.constants import (
     EXPECTED_ALPHA,
     EXPECTED_DATA_SEED,

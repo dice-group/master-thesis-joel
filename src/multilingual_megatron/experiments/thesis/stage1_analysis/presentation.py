@@ -8,6 +8,9 @@ from typing import Any
 
 from multilingual_megatron.experiments.thesis.stage1_analysis.common import (
     DeepAnalysisError,
+    IMPLEMENTATION_DIGEST_ALGORITHM,
+    _implementation_file_sha256,
+    _implementation_sha256,
     _sha256,
     _table_path,
 )
@@ -15,9 +18,6 @@ from multilingual_megatron.experiments.thesis.stage1_analysis.constants import (
     LANGUAGE_COUNT_CONTRASTS,
     SCHEMA_VERSION,
 )
-
-_FACADE = Path(__file__).resolve().parents[1] / "stage1_deep_analysis.py"
-
 
 def _write_table(frame: Any, path: Path) -> dict[str, Any]:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -43,8 +43,19 @@ def validate_analysis_cache(
         return {"valid": False, "errors": [f"manifest is unreadable: {error}"]}
     if manifest.get("schema_version") != SCHEMA_VERSION:
         errors.append("schema_version changed")
-    if manifest.get("implementation_sha256") != _sha256(_FACADE):
+    if manifest.get("implementation_sha256") != _implementation_sha256():
         errors.append("analysis implementation changed")
+    if manifest.get("implementation_digest_algorithm") not in (
+        None,
+        IMPLEMENTATION_DIGEST_ALGORITHM,
+    ):
+        errors.append("analysis implementation digest algorithm changed")
+    expected_implementation_files = manifest.get("implementation_files_sha256")
+    if (
+        expected_implementation_files is not None
+        and expected_implementation_files != _implementation_file_sha256()
+    ):
+        errors.append("analysis implementation file inventory changed")
     for name, expected in manifest.get("source_sha256", {}).items():
         try:
             observed = _sha256(_table_path(release_dir, name))

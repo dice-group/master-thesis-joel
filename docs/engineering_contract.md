@@ -34,6 +34,30 @@ to evolve.
   summaries produce inspectable manifests or checks.
 - **Agent-friendly:** docs and layout make the correct edit location obvious.
 
+## KISS and scientific-change rules
+
+- Keep one canonical implementation and one documented command for each
+  maintained workflow. Delete superseded, unreferenced implementation after
+  retaining any required contract or evidence in its canonical location.
+- Add an abstraction only when it gives a clear owner to a cohesive contract
+  or removes demonstrated duplication. A speculative helper, framework, or
+  configuration layer is not a cleanup.
+- Prefer a small stage-owned module and explicit arguments over generic utility
+  modules, hidden globals, or environment-dependent defaults. Cluster paths,
+  accounts, partitions, and executables belong in named runtime profiles.
+- Preserve public import and CLI facades when splitting a large module, but put
+  new behavior in the owning package. Do not duplicate logic between the facade
+  and extracted modules.
+- Treat sealed manifests, result tables, and receipts as immutable inputs. A
+  refactor must not silently regenerate training evidence or change numerical
+  semantics; prove parity with focused fixture or CPU checks instead.
+- State the independent experimental unit, seed scope, split boundary, planned
+  configuration, and observed artifacts separately. Never turn checkpoints,
+  languages, or repeated readouts into independent training replicates.
+- Tests follow scientific and lifecycle risk, not file count. The three
+  maintained suite manifests cover active contracts; historical recovery and
+  cluster execution remain explicit opt-in surfaces.
+
 ## Output and Log Contract
 
 Stage artifacts should remain stable under the profile `output_root`; logs

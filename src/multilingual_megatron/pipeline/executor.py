@@ -166,22 +166,18 @@ class LocalExecutor:
 # Slurm executor (sbatch + poll)
 # ---------------------------------------------------------------------------
 
-# Defaults applied when the profile sets ``executor.type = "slurm"`` but omits
-# specific fields.
+# Portable safety defaults. Site modules, environments, accelerators, memory,
+# and partitions belong in named runtime profiles.
 _SLURM_DEFAULTS: dict[str, Any] = {
-    "partition": "gpu",
-    "gres": "gpu:h100:1",
-    "mem": "160G",
-    "time": "24:00:00",
-    "cpus_per_task": 4,
+    "partition": "",
+    "gres": "",
+    "mem": "",
+    "time": "01:00:00",
+    "cpus_per_task": 1,
     "module_init": "",
-    "modules": [
-        "toolchain/foss/2024a",
-        "system/CUDA/12.6.0",
-        "lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0",
-    ],
-    "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
-    "conda_env": "merlin",
+    "modules": [],
+    "conda_base": "",
+    "conda_env": "",
     "poll_interval_seconds": 30,
     "extra_sbatch_flags": [],
 }
@@ -403,11 +399,13 @@ class SlurmExecutor:
 
         sbatch_lines = [
             f"#SBATCH --job-name={job_name}",
-            f"#SBATCH --partition={self.partition}",
             f"#SBATCH --time={self.time_limit}",
             f"#SBATCH --cpus-per-task={self.cpus_per_task}",
             f"#SBATCH --output={slurm_log}",
         ]
+        partition_value = str(self.partition).strip()
+        if partition_value:
+            sbatch_lines.insert(1, f"#SBATCH --partition={partition_value}")
         mem_value = str(self.mem).strip()
         if mem_value and mem_value.lower() not in {"0", "none"}:
             sbatch_lines.insert(2, f"#SBATCH --mem={mem_value}")

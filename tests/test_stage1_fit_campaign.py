@@ -802,15 +802,5 @@ class Stage1FitCampaignTest(unittest.TestCase):
         reported = cli_parser().parse_args(["report", "--generalization-index", "generalization-index.json"])
         self.assertEqual(reported.generalization_index, Path("generalization-index.json"))
 
-    def test_notebook_import_cell_matches_shipped_fit_module(self) -> None:
-        notebook = Path(__file__).resolve().parents[1] / "result_analysis" / "stage1_scaling_law_step_by_step.ipynb"
-        source = "\n".join("".join(cell.get("source", [])) for cell in json.loads(notebook.read_text())["cells"]
-            if cell.get("cell_type") == "code")
-        self.assertNotIn("stage1_fit.models", source)
-        self.assertNotIn("stage1_fit.objective", source)
-        self.assertNotIn("stage1_fit.optimizer", source)
-        compile(source, str(notebook), "exec")
-
-
 if __name__ == "__main__":
     unittest.main()

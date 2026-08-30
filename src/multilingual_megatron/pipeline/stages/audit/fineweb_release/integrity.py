@@ -8,6 +8,10 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from multilingual_megatron.contracts.k12_adoption import (
+    K12AdoptionValidationError,
+    verify_completed_adoption,
+)
 from multilingual_megatron.pipeline.stages.sampling.fineweb_v2_policy import (
     canonical_json_sha256,
     sha256_file,
@@ -123,12 +127,12 @@ def _load_k12_adoption(release_root: Path) -> dict[str, Any] | None:
     _verify_payload(
         payload, key="adoption_manifest_sha256", label="K12 adoption manifest"
     )
-    from multilingual_megatron.experiments.thesis.migrate_ab_v2_k12_corpus import (
-        verify_completed_adoption,
-    )
-
+    try:
+        verified = verify_completed_adoption(path)
+    except K12AdoptionValidationError as error:
+        raise ReleaseAuditError(str(error)) from error
     _require(
-        verify_completed_adoption(path) == payload,
+        verified == payload,
         "K12 adoption verifier disagrees with the canonical manifest",
     )
     _require(

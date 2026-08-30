@@ -244,6 +244,7 @@ def main() -> int:
                 incremental_bootstrap_dir=args.incremental_bootstrap,
                 output_dir=args.output_dir,
                 receipt_path=args.receipt,
+                work_root=args.work_root,
             )
     else:
         if args.language_index is not None:
@@ -283,6 +284,7 @@ def main() -> int:
                 bootstrap_manifest_path=args.bootstrap_manifest,
                 output_dir=args.output_dir,
                 receipt_path=args.receipt,
+                work_root=args.work_root,
             )
     print(json.dumps(result, indent=2, sort_keys=True))
     return 0

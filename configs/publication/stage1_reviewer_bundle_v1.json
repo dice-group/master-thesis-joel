@@ -3,6 +3,7 @@
   "sealed_input_manifest": "external/research/master_thesis/stage1_paper/tables/jointmoe_x1_artifact_manifest.json",
   "include": [
     "publication/reviewer_bundle",
+    "docs/stage1_dataset_validation_card.md",
     "external/research/master_thesis/stage1_paper/README.md",
     "external/research/master_thesis/stage1_paper/main.tex",
     "external/research/master_thesis/stage1_paper/main.pdf",
@@ -35,10 +36,20 @@
     "configs/data_sources/fineweb2-language-distribution.csv",
     "src/multilingual_megatron/experiments/thesis/stage1_deep_analysis.py",
     "src/multilingual_megatron/experiments/thesis/stage1_analysis",
+    "src/multilingual_megatron/experiments/thesis/stage1_fit",
+    "src/multilingual_megatron/experiments/thesis/stage1_scaling_fit.py",
+    "src/multilingual_megatron/experiments/thesis/stage1_interaction_diagnostics.py",
+    "src/multilingual_megatron/experiments/thesis/stage1_holdout_validation.py",
+    "src/multilingual_megatron/experiments/thesis/stage1_b_seed_confirmation_workflow.py",
+    "src/multilingual_megatron/experiments/thesis/stage1_lr_confirmation_workflow.py",
     "src/multilingual_megatron/devtools/build_stage1_reviewer_bundle.py",
     "src/multilingual_megatron/devtools/validate_repo_config.py",
     "src/multilingual_megatron/repo.py",
     "tests/test_stage1_deep_analysis.py",
+    "tests/test_stage1_fit_selection.py",
+    "tests/test_stage1_fit_interaction_nested.py",
+    "tests/test_stage1_b_seed_confirmation.py",
+    "tests/test_stage1_lr_confirmation_workflow.py",
     "tests/test_publication_tools.py"
   ]
 }

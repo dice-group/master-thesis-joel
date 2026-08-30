@@ -191,8 +191,9 @@ def validate_profile(profile: dict[str, Any]) -> None:
     slurm = profile["slurm"]
     if slurm.get("reservation") not in {None, "", "(null)"}:
         raise ValueError("the holder profile must not contain a reservation")
-    if slurm.get("partition") != "gpu_h100" or slurm.get("account") != "hpc-prf-merlin":
-        raise ValueError("unexpected Otus partition or account")
+    for field in ("partition", "account"):
+        if not str(slurm.get(field, "")).strip():
+            raise ValueError(f"profile slurm.{field} must be explicit")
     expected_total_gpus = int(profile.get("required_total_gpus", 8))
     if expected_total_gpus not in {4, 8}:
         raise ValueError("required_total_gpus must be either four or eight H100 GPUs")

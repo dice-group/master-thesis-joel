@@ -10,4 +10,5 @@ the included derived tabular evidence remains subject to the underlying data
 and institutional access constraints.
 
 Path redaction changes provenance strings only. The bundle manifest records
-both pre-redaction and delivered hashes so this distinction is auditable.
+both pre-redaction and delivered hashes so this distinction is auditable. For
+redacted Parquet tables it additionally seals the non-text scientific columns.

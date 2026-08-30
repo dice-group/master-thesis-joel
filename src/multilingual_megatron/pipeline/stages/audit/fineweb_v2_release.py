@@ -23,10 +23,9 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from multilingual_megatron.experiments.thesis.ab_v2_spec import (
+from multilingual_megatron.contracts.ab_v2 import (
     EXPECTED_K,
     language_set_sha256,
-    validate_ab_v2_spec,
 )
 from multilingual_megatron.pipeline.stages.sampling.fineweb_v2_policy import (
     LanguageCalibration,

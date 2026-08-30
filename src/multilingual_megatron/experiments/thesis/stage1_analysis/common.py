@@ -22,6 +22,55 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+IMPLEMENTATION_DIGEST_ALGORITHM = "stage1-analysis-python-sources/v1"
+
+
+def _implementation_inventory(root: Path | None = None) -> dict[str, Path]:
+    """Return the complete, canonically named Stage 1 analysis source surface."""
+
+    thesis_dir = (root or Path(__file__).resolve().parents[1]).resolve()
+    facade = thesis_dir / "stage1_deep_analysis.py"
+    analysis_dir = thesis_dir / "stage1_analysis"
+    required_dependencies = (
+        thesis_dir / "stage1_scaling_fit.py",
+        thesis_dir / "stage1_thesis_fit.py",
+    )
+    paths = [facade, *required_dependencies, *sorted(analysis_dir.rglob("*.py"))]
+    missing = [path for path in paths[:3] if not path.is_file()]
+    if missing or not analysis_dir.is_dir() or len(paths) == 3:
+        details = ", ".join(str(path) for path in missing) or str(analysis_dir)
+        raise DeepAnalysisError(
+            f"Stage 1 analysis implementation is incomplete: {details}"
+        )
+    return {
+        path.relative_to(thesis_dir).as_posix(): path
+        for path in paths
+    }
+
+
+def _implementation_file_sha256(root: Path | None = None) -> dict[str, str]:
+    """Hash every source file that can change the deep-analysis result."""
+
+    return {
+        relative: _sha256(path)
+        for relative, path in _implementation_inventory(root).items()
+    }
+
+
+def _implementation_sha256(root: Path | None = None) -> str:
+    """Hash canonical source names and bytes into one cache-invalidation seal."""
+
+    digest = hashlib.sha256()
+    digest.update(IMPLEMENTATION_DIGEST_ALGORITHM.encode("utf-8") + b"\0")
+    for relative, path in _implementation_inventory(root).items():
+        payload = path.read_bytes()
+        digest.update(relative.encode("utf-8") + b"\0")
+        digest.update(str(len(payload)).encode("ascii") + b"\0")
+        digest.update(payload)
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
 def _jsonable(value: Any) -> Any:
     """Convert numpy/pandas scalar values into stable JSON values."""
 

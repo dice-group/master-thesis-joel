@@ -1,1 +1,1 @@
-"""Modular implementation for Bridge scaling-matrix orchestration."""
+"""Planning, execution, and result contracts for scaling-matrix orchestration."""
