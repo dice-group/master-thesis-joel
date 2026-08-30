@@ -1,708 +1,441 @@
-"""Exact resource-constrained lexicographic K12 optimization."""
+"""Exact resource-feasible MinSum/MaxSum selection for the two K12 arms."""
 
 from __future__ import annotations
 
-import itertools
 import math
+import multiprocessing
+import warnings
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 import numpy as np
-import scipy
 from scipy.optimize import Bounds, LinearConstraint, milp
-from scipy.sparse import csr_matrix, lil_matrix, vstack
+from scipy.sparse import lil_matrix
 
-from .common import SelectionError, SelectionInputs, mixture_stats, resource_violations
-from .distances import DistanceBundle, PRIMARY_AXES, mean_pairwise_distance
+from .common import (
+    PRIMARY_AXES,
+    ResourceStats,
+    SelectionError,
+    language_set_sha256,
+    mixture_stats,
+    resource_violations,
+)
+from .distances import DistanceBundle, mean_pairwise_distance
 
 
-@dataclass(frozen=True)
-class AffineExpression:
-    coefficients: np.ndarray
-    constant: float = 0.0
-
-    def value(self, solution: np.ndarray) -> float:
-        return float(np.dot(self.coefficients, solution) + self.constant)
-
-    def minus(self, other: "AffineExpression") -> "AffineExpression":
-        return AffineExpression(
-            coefficients=self.coefficients - other.coefficients,
-            constant=self.constant - other.constant,
-        )
+MIP_GAP_NUMERICAL_TOLERANCE = 1e-12
 
 
 @dataclass(frozen=True)
-class ConstraintSpec:
-    name: str
-    coefficients: dict[int, float]
-    lower: float = -math.inf
-    upper: float = math.inf
+class SolverSettings:
+    """Explicit non-scientific controls for the two independent solves."""
+
+    arm_workers: int = 1
+    solver_threads: int = 1
+    show_progress: bool = False
+
+    def validate(self) -> None:
+        if self.arm_workers not in {1, 2}:
+            raise SelectionError("arm_workers must be 1 or 2")
+        if self.solver_threads < 1:
+            raise SelectionError("solver_threads must be at least 1")
 
 
-@dataclass(frozen=True)
-class SolveOutcome:
-    solution: np.ndarray
-    selected_languages: tuple[str, ...]
-    selected_local_indices: tuple[int, ...]
-    objective_value: float
-    trace: dict[str, Any]
-
-
-@dataclass(frozen=True)
-class ArmOptimization:
-    arm: str
-    languages: tuple[str, ...]
-    raw_scores: dict[str, float]
-    normalized_scores: dict[str, float]
-    sorted_objective: tuple[float, float, float]
-    winning_axis_order: tuple[str, str, str]
-    canonical_index_tuple: tuple[int, ...]
-
-
-@dataclass(frozen=True)
-class OptimizationRun:
-    frame_name: str
-    candidate_languages: tuple[str, ...]
-    feasible_ranges: dict[str, dict[str, Any]]
-    compact: ArmOptimization
-    diverse: ArmOptimization
-    solver_trace: tuple[dict[str, Any], ...]
-    solver_model: dict[str, Any]
-
-
-class SelectionModel:
-    """Linearized K12 selection model with 50 binary membership variables."""
-
-    def __init__(
-        self,
-        inputs: SelectionInputs,
-        bundle: DistanceBundle,
-        *,
-        candidate_languages: Sequence[str],
-        frame_name: str,
-    ) -> None:
-        self.inputs = inputs
-        self.bundle = bundle
-        self.languages = tuple(candidate_languages)
-        self.frame_name = frame_name
-        policy = inputs.spec["selection_policy"]
-        resource = inputs.spec["resource_policy"]
-        self.set_size = int(policy["set_size"])
-        self.required_language = str(policy["required_language"])
-        self.alpha = float(resource["alpha"])
-        self.total_tokens = int(resource["total_tokens"])
-        self.english_probability = float(resource["reference_english_probability"])
-        self.english_tolerance = float(
-            resource["english_probability_absolute_tolerance"]
-        )
-        self.effective_count = float(resource["reference_effective_language_count"])
-        self.effective_tolerance = float(
-            resource["effective_language_count_absolute_tolerance"]
-        )
-        if self.required_language not in self.languages:
-            raise SelectionError("Required language is absent from optimization frame")
-        if len(self.languages) < self.set_size:
-            raise SelectionError("Optimization frame is smaller than the requested set")
-        if not set(self.languages).issubset(bundle.languages):
-            raise SelectionError("Optimization frame is not a subset of the distance frame")
-
-        self.language_count = len(self.languages)
-        self.pairs = tuple(
-            (first, second)
-            for first in range(self.language_count)
-            for second in range(first + 1, self.language_count)
-        )
-        self.pair_variable_offset = self.language_count
-        self.variable_count = self.language_count + len(self.pairs)
-        self.variable_names = tuple(
-            [f"x:{language}" for language in self.languages]
-            + [
-                f"y:{self.languages[first]}:{self.languages[second]}"
-                for first, second in self.pairs
-            ]
-        )
-        self.frame_indices = tuple(bundle.languages.index(item) for item in self.languages)
-        self.availability = np.asarray(
-            [inputs.availability_tokens[item] for item in self.languages], dtype=float
-        )
-        anchor = self.languages.index(self.required_language)
-        raw_weights = self.availability**self.alpha
-        self.weights = raw_weights / raw_weights[anchor]
-        self.rows = self._build_rows(anchor)
-        self.base_matrix, self.base_lower, self.base_upper = self._matrix(self.rows)
-        self.bounds = Bounds(
-            np.zeros(self.variable_count, dtype=float),
-            np.ones(self.variable_count, dtype=float),
-        )
-        self.integrality = np.concatenate(
-            [
-                np.ones(self.language_count, dtype=int),
-                np.zeros(len(self.pairs), dtype=int),
-            ]
-        )
-        self.raw_expressions = {
-            axis: self._mean_expression(bundle.primary[axis]) for axis in PRIMARY_AXES
-        }
-
-    def _build_rows(self, anchor: int) -> list[ConstraintSpec]:
-        rows = [
-            ConstraintSpec(
-                "cardinality",
-                {index: 1.0 for index in range(self.language_count)},
-                float(self.set_size),
-                float(self.set_size),
-            ),
-            ConstraintSpec("required_language", {anchor: 1.0}, 1.0, 1.0),
-        ]
-        for pair_index, (first, second) in enumerate(self.pairs):
-            product = self.pair_variable_offset + pair_index
-            rows.extend(
-                [
-                    ConstraintSpec(
-                        f"pair_upper_first:{pair_index}",
-                        {product: 1.0, first: -1.0},
-                        upper=0.0,
-                    ),
-                    ConstraintSpec(
-                        f"pair_upper_second:{pair_index}",
-                        {product: 1.0, second: -1.0},
-                        upper=0.0,
-                    ),
-                    ConstraintSpec(
-                        f"pair_lower:{pair_index}",
-                        {product: 1.0, first: -1.0, second: -1.0},
-                        lower=-1.0,
-                    ),
-                ]
-            )
-
-        weight_coefficients = {
-            index: float(self.weights[index]) for index in range(self.language_count)
-        }
-        rows.append(
-            ConstraintSpec(
-                "english_probability",
-                weight_coefficients,
-                lower=1.0 / (self.english_probability + self.english_tolerance),
-                upper=1.0 / (self.english_probability - self.english_tolerance),
-            )
-        )
-
-        squared_sum: dict[int, float] = {
-            index: float(self.weights[index] ** 2)
-            for index in range(self.language_count)
-        }
-        for pair_index, (first, second) in enumerate(self.pairs):
-            squared_sum[self.pair_variable_offset + pair_index] = float(
-                2.0 * self.weights[first] * self.weights[second]
-            )
-        denominator = {
-            index: float(self.weights[index] ** 2)
-            for index in range(self.language_count)
-        }
-        lower_effective = self.effective_count - self.effective_tolerance
-        upper_effective = self.effective_count + self.effective_tolerance
-        rows.append(
-            ConstraintSpec(
-                "effective_language_count_lower",
-                {
-                    index: squared_sum.get(index, 0.0)
-                    - lower_effective * denominator.get(index, 0.0)
-                    for index in squared_sum
-                },
-                lower=0.0,
-            )
-        )
-        rows.append(
-            ConstraintSpec(
-                "effective_language_count_upper",
-                {
-                    index: squared_sum.get(index, 0.0)
-                    - upper_effective * denominator.get(index, 0.0)
-                    for index in squared_sum
-                },
-                upper=0.0,
-            )
-        )
-
-        for selected_index, language in enumerate(self.languages):
-            availability_fraction = self.availability[selected_index] / self.total_tokens
-            coefficients = {
-                index: -float(availability_fraction * self.weights[index])
-                for index in range(self.language_count)
-            }
-            coefficients[selected_index] += float(self.weights[selected_index])
-            rows.append(
-                ConstraintSpec(
-                    f"no_additional_cycling:{language}", coefficients, upper=0.0
-                )
-            )
-        return rows
-
-    def _mean_expression(self, full_matrix: np.ndarray) -> AffineExpression:
-        coefficients = np.zeros(self.variable_count, dtype=float)
-        pair_count = self.set_size * (self.set_size - 1) // 2
-        for pair_index, (first, second) in enumerate(self.pairs):
-            full_first = self.frame_indices[first]
-            full_second = self.frame_indices[second]
-            coefficients[self.pair_variable_offset + pair_index] = (
-                float(full_matrix[full_first, full_second]) / pair_count
-            )
-        return AffineExpression(coefficients)
-
-    def _matrix(
-        self, rows: Sequence[ConstraintSpec]
-    ) -> tuple[csr_matrix, np.ndarray, np.ndarray]:
-        matrix = lil_matrix((len(rows), self.variable_count), dtype=float)
-        lower = np.empty(len(rows), dtype=float)
-        upper = np.empty(len(rows), dtype=float)
-        for row_index, row in enumerate(rows):
-            lower[row_index] = row.lower
-            upper[row_index] = row.upper
-            for variable, value in row.coefficients.items():
-                matrix[row_index, variable] = value
-        return matrix.tocsr(), lower, upper
-
-    def _extra_matrix(
-        self, constraints: Sequence[ConstraintSpec]
-    ) -> tuple[csr_matrix, np.ndarray, np.ndarray]:
-        if not constraints:
-            return csr_matrix((0, self.variable_count)), np.asarray([]), np.asarray([])
-        return self._matrix(constraints)
-
-    def solve(
-        self,
-        expression: AffineExpression,
-        *,
-        sense: str,
-        label: str,
-        constraints: Sequence[ConstraintSpec] = (),
-    ) -> SolveOutcome:
-        if sense not in {"minimize", "maximize"}:
-            raise SelectionError(f"Unknown optimization sense: {sense}")
-        extra_matrix, extra_lower, extra_upper = self._extra_matrix(constraints)
-        matrix = (
-            vstack([self.base_matrix, extra_matrix], format="csr")
-            if extra_matrix.shape[0]
-            else self.base_matrix
-        )
-        lower = (
-            np.concatenate([self.base_lower, extra_lower])
-            if extra_lower.size
-            else self.base_lower
-        )
-        upper = (
-            np.concatenate([self.base_upper, extra_upper])
-            if extra_upper.size
-            else self.base_upper
-        )
-        sign = 1.0 if sense == "minimize" else -1.0
-        result = milp(
-            sign * expression.coefficients,
-            integrality=self.integrality,
-            bounds=self.bounds,
-            constraints=LinearConstraint(matrix, lower, upper),
-            options={"mip_rel_gap": 0.0, "presolve": True},
-        )
-        gap = getattr(result, "mip_gap", None)
-        if result.status != 0 or result.x is None:
-            raise SelectionError(
-                f"MILP {label} did not prove optimality: status={result.status} {result.message}"
-            )
-        if gap is None or float(gap) != 0.0:
-            raise SelectionError(f"MILP {label} returned nonzero or missing gap: {gap}")
-        membership = result.x[: self.language_count]
-        if np.max(np.abs(membership - np.rint(membership))) > 1e-6:
-            raise SelectionError(f"MILP {label} returned fractional membership")
-        selected_indices = tuple(
-            index for index, value in enumerate(membership) if value > 0.5
-        )
-        if len(selected_indices) != self.set_size:
-            raise SelectionError(f"MILP {label} selected the wrong number of languages")
-        selected = tuple(self.languages[index] for index in selected_indices)
-        objective = expression.value(result.x)
-        stats = mixture_stats(
-            selected,
-            self.inputs.availability_tokens,
-            alpha=self.alpha,
-            total_tokens=self.total_tokens,
-            english=self.required_language,
-        )
-        violations = resource_violations(
-            stats,
-            reference_english_probability=self.english_probability,
-            english_tolerance=self.english_tolerance,
-            reference_effective_language_count=self.effective_count,
-            effective_language_count_tolerance=self.effective_tolerance,
-        )
-        if violations:
-            raise SelectionError(f"MILP {label} failed resource replay: {violations}")
-        trace = {
-            "label": label,
-            "sense": sense,
-            "status": int(result.status),
-            "message": str(result.message),
-            "mip_gap": float(gap),
-            "mip_node_count": int(getattr(result, "mip_node_count", 0) or 0),
-            "scientific_objective": objective,
-            "selected_languages": list(selected),
-        }
-        return SolveOutcome(
-            solution=np.asarray(result.x, dtype=float),
-            selected_languages=selected,
-            selected_local_indices=selected_indices,
-            objective_value=objective,
-            trace=trace,
-        )
-
-    def constraint_for_expression(
-        self,
-        name: str,
-        expression: AffineExpression,
-        *,
-        lower: float = -math.inf,
-        upper: float = math.inf,
-    ) -> ConstraintSpec:
-        coefficients = {
-            index: float(value)
-            for index, value in enumerate(expression.coefficients)
-            if value != 0.0
-        }
-        return ConstraintSpec(
-            name,
-            coefficients,
-            lower=lower - expression.constant,
-            upper=upper - expression.constant,
-        )
-
-    def model_payload(self) -> dict[str, Any]:
-        return {
-            "schema": "language_composition_milp_model/v1",
-            "frame_name": self.frame_name,
-            "candidate_languages": list(self.languages),
-            "set_size": self.set_size,
-            "variables": [
-                {
-                    "name": name,
-                    "kind": "binary" if index < self.language_count else "continuous",
-                    "lower": 0.0,
-                    "upper": 1.0,
-                }
-                for index, name in enumerate(self.variable_names)
-            ],
-            "constraints": [
-                {
-                    "name": row.name,
-                    "lower": None if not math.isfinite(row.lower) else row.lower,
-                    "upper": None if not math.isfinite(row.upper) else row.upper,
-                    "coefficients": {
-                        self.variable_names[index]: value
-                        for index, value in sorted(row.coefficients.items())
-                    },
-                }
-                for row in self.rows
-            ],
-            "primary_axis_objectives": {
-                axis: {
-                    self.variable_names[index]: float(value)
-                    for index, value in enumerate(expression.coefficients)
-                    if value != 0.0
-                }
-                for axis, expression in self.raw_expressions.items()
-            },
-            "solver": {
-                "interface": "scipy.optimize.milp",
-                "scipy_version": scipy.__version__,
-                "backend": "HiGHS",
-                "mip_rel_gap": 0.0,
-                "presolve": True,
-                "integer_variables": self.language_count,
-                "continuous_pair_variables": len(self.pairs),
-            },
-        }
-
-
-def _normalized_expressions(
-    model: SelectionModel, ranges: Mapping[str, Mapping[str, Any]]
-) -> dict[str, AffineExpression]:
-    result: dict[str, AffineExpression] = {}
-    for axis in PRIMARY_AXES:
-        lower = float(ranges[axis]["minimum"])
-        upper = float(ranges[axis]["maximum"])
-        span = upper - lower
-        if span <= 1e-12:
-            raise SelectionError(f"Feasible range collapsed for {axis}")
-        result[axis] = AffineExpression(
-            model.raw_expressions[axis].coefficients / span,
-            constant=-lower / span,
-        )
-    return result
-
-
-def _lexicographic_compare(
-    left: Sequence[float],
-    right: Sequence[float],
+def _resource_rows(
     *,
-    sense: str,
-    tolerance: float,
-) -> int:
-    """Return -1 if left is better, 1 if right is better, and 0 for a tie."""
+    languages: Sequence[str],
+    availability: Mapping[str, int],
+    pairs: Sequence[tuple[int, int]],
+    policy: Mapping[str, Any],
+    reference: ResourceStats,
+) -> list[tuple[dict[int, float], float, float]]:
+    """Linearize English share, effective K, and no-cycling constraints."""
 
-    for left_value, right_value in zip(left, right):
-        if abs(left_value - right_value) <= tolerance:
-            continue
-        if sense == "minimize":
-            return -1 if left_value < right_value else 1
-        return -1 if left_value > right_value else 1
-    return 0
-
-
-def _raw_scores(
-    model: SelectionModel, languages: Sequence[str]
-) -> dict[str, float]:
-    return {
-        axis: mean_pairwise_distance(
-            languages,
-            frame=model.bundle.languages,
-            matrix=model.bundle.primary[axis],
+    count = len(languages)
+    pools = np.asarray([availability[language] for language in languages], dtype=float)
+    required = str(policy["required_language"])
+    english_index = languages.index(required)
+    alpha = float(policy["alpha"])
+    relative = pools**alpha / pools[english_index] ** alpha
+    english_tolerance = float(policy["english_probability_absolute_tolerance"])
+    rows = [
+        (
+            {index: float(relative[index]) for index in range(count)},
+            1.0 / (reference.english_probability + english_tolerance),
+            1.0 / (reference.english_probability - english_tolerance),
         )
-        for axis in PRIMARY_AXES
-    }
+    ]
 
+    squared_sum = {index: float(relative[index] ** 2) for index in range(count)}
+    for pair_index, (first, second) in enumerate(pairs):
+        squared_sum[count + pair_index] = float(
+            2.0 * relative[first] * relative[second]
+        )
+    denominator = {index: float(relative[index] ** 2) for index in range(count)}
+    effective_tolerance = float(
+        policy["effective_language_count_absolute_tolerance"]
+    )
+    effective_bounds = (
+        (reference.effective_language_count - effective_tolerance, 0.0, math.inf),
+        (reference.effective_language_count + effective_tolerance, -math.inf, 0.0),
+    )
+    for effective, lower, upper in effective_bounds:
+        rows.append(
+            (
+                {
+                    index: value - effective * denominator.get(index, 0.0)
+                    for index, value in squared_sum.items()
+                },
+                lower,
+                upper,
+            )
+        )
 
-def _normalized_scores(
-    raw: Mapping[str, float], ranges: Mapping[str, Mapping[str, Any]]
-) -> dict[str, float]:
-    return {
-        axis: (float(raw[axis]) - float(ranges[axis]["minimum"]))
-        / (float(ranges[axis]["maximum"]) - float(ranges[axis]["minimum"]))
-        for axis in PRIMARY_AXES
-    }
+    total_tokens = float(policy["total_tokens"])
+    for selected_index, available in enumerate(pools):
+        coefficients = {
+            index: -float(available / total_tokens * relative[index])
+            for index in range(count)
+        }
+        coefficients[selected_index] += float(relative[selected_index])
+        rows.append((coefficients, -math.inf, 0.0))
+    return rows
 
 
 def _solve_arm(
-    model: SelectionModel,
-    ranges: Mapping[str, Mapping[str, Any]],
-    *,
     arm: str,
-    trace: list[dict[str, Any]],
-    lock_tolerance: float,
-    comparison_tolerance: float,
-) -> ArmOptimization:
-    if arm == "compact":
-        sense = "minimize"
-        reverse = True
-        order_relation = "descending"
-    elif arm == "diverse":
-        sense = "maximize"
-        reverse = False
-        order_relation = "ascending"
-    else:
-        raise SelectionError(f"Unknown arm: {arm}")
-    normalized = _normalized_expressions(model, ranges)
-    permutation_results: list[
-        tuple[
-            tuple[float, float, float],
-            tuple[str, str, str],
-            tuple[ConstraintSpec, ...],
-            SolveOutcome,
-        ]
-    ] = []
-    for permutation in itertools.permutations(PRIMARY_AXES):
-        constraints: list[ConstraintSpec] = []
-        for index in range(2):
-            difference = normalized[permutation[index]].minus(
-                normalized[permutation[index + 1]]
-            )
-            if order_relation == "descending":
-                constraints.append(
-                    model.constraint_for_expression(
-                        f"{arm}:{permutation}:order:{index}",
-                        difference,
-                        lower=0.0,
-                    )
-                )
-            else:
-                constraints.append(
-                    model.constraint_for_expression(
-                        f"{arm}:{permutation}:order:{index}",
-                        difference,
-                        upper=0.0,
-                    )
-                )
-        outcome: SolveOutcome | None = None
-        for stage, axis in enumerate(permutation, start=1):
-            outcome = model.solve(
-                normalized[axis],
-                sense=sense,
-                label=f"{model.frame_name}:{arm}:{permutation}:stage{stage}:{axis}",
-                constraints=constraints,
-            )
-            trace.append(outcome.trace)
-            value = outcome.objective_value
-            constraints.append(
-                model.constraint_for_expression(
-                    f"{arm}:{permutation}:lock:{axis}",
-                    normalized[axis],
-                    lower=value - lock_tolerance,
-                    upper=value + lock_tolerance,
-                )
-            )
-        if outcome is None:
-            raise SelectionError(f"No lexicographic stages were solved for {arm}")
-        raw = _raw_scores(model, outcome.selected_languages)
-        scores = _normalized_scores(raw, ranges)
-        sorted_objective = tuple(sorted(scores.values(), reverse=reverse))
-        permutation_results.append(
-            (
-                sorted_objective,
-                tuple(permutation),
-                tuple(constraints),
-                outcome,
-            )
+    objective: np.ndarray,
+    integrality: np.ndarray,
+    constraint_matrix: Any,
+    lower: np.ndarray,
+    upper: np.ndarray,
+    settings: SolverSettings,
+) -> dict[str, Any]:
+    options: dict[str, object] = {
+        "disp": settings.show_progress,
+        "mip_rel_gap": 0.0,
+        "presolve": True,
+        "random_seed": 0,
+        "threads": settings.solver_threads,
+    }
+    with warnings.catch_warnings():
+        # SciPy deliberately forwards these two valid HiGHS controls while
+        # warning that they are outside scipy.optimize.milp's small allowlist.
+        warnings.filterwarnings(
+            "ignore",
+            message="Unrecognized options detected:.*",
+            category=RuntimeWarning,
         )
-
-    best_score = permutation_results[0][0]
-    for score, _permutation, _constraints, _outcome in permutation_results[1:]:
-        if (
-            _lexicographic_compare(
-                score,
-                best_score,
-                sense=sense,
-                tolerance=comparison_tolerance,
-            )
-            < 0
-        ):
-            best_score = score
-    contenders = [
-        item
-        for item in permutation_results
-        if _lexicographic_compare(
-            item[0],
-            best_score,
-            sense=sense,
-            tolerance=comparison_tolerance,
+        result = milp(
+            -objective if arm == "diverse" else objective,
+            integrality=integrality,
+            bounds=Bounds(np.zeros(len(objective)), np.ones(len(objective))),
+            constraints=LinearConstraint(constraint_matrix, lower, upper),
+            options=options,
         )
-        == 0
-    ]
-
-    canonical: list[
-        tuple[tuple[int, ...], tuple[str, str, str], SolveOutcome]
-    ] = []
-    for _score, permutation, frozen_constraints, initial in contenders:
-        constraints = list(frozen_constraints)
-        outcome = initial
-        for local_index, language in enumerate(model.languages):
-            objective = np.zeros(model.variable_count, dtype=float)
-            objective[local_index] = 1.0
-            outcome = model.solve(
-                AffineExpression(objective),
-                sense="maximize",
-                label=f"{model.frame_name}:{arm}:{permutation}:tie:{language}",
-                constraints=constraints,
-            )
-            trace.append(outcome.trace)
-            chosen = 1.0 if outcome.solution[local_index] > 0.5 else 0.0
-            constraints.append(
-                ConstraintSpec(
-                    f"{arm}:{permutation}:tie_lock:{language}",
-                    {local_index: 1.0},
-                    chosen,
-                    chosen,
-                )
-            )
-        final = outcome
-        frame_indices = tuple(
-            model.bundle.languages.index(language) for language in final.selected_languages
-        )
-        canonical.append((frame_indices, permutation, final))
-    canonical.sort(key=lambda item: item[0])
-    frame_indices, winning_order, final = canonical[0]
-    raw = _raw_scores(model, final.selected_languages)
-    scores = _normalized_scores(raw, ranges)
-    sorted_objective = tuple(sorted(scores.values(), reverse=reverse))
+    gap = getattr(result, "mip_gap", None)
     if (
-        _lexicographic_compare(
-            sorted_objective,
-            best_score,
-            sense=sense,
-            tolerance=2.0 * comparison_tolerance,
-        )
-        != 0
+        result.status != 0
+        or result.x is None
+        or gap is None
+        or abs(float(gap)) > MIP_GAP_NUMERICAL_TOLERANCE
     ):
-        raise SelectionError(f"Canonical {arm} tie-break changed the primary objective")
-    return ArmOptimization(
-        arm=arm,
-        languages=final.selected_languages,
-        raw_scores=raw,
-        normalized_scores=scores,
-        sorted_objective=sorted_objective,
-        winning_axis_order=winning_order,
-        canonical_index_tuple=frame_indices,
-    )
+        raise SelectionError(
+            f"{arm} MILP did not prove optimality: {result.message}; "
+            f"status={result.status}, mip_gap={gap}, has_solution={result.x is not None}"
+        )
+    return {
+        "arm": arm,
+        "solution": np.asarray(result.x, dtype=float),
+        "trace": {
+            "arm": arm,
+            "status": int(result.status),
+            "message": str(result.message),
+            "mip_gap": float(gap),
+            "mip_gap_numerical_tolerance": MIP_GAP_NUMERICAL_TOLERANCE,
+            "mip_node_count": int(getattr(result, "mip_node_count", 0) or 0),
+            "solver_objective": float(result.fun),
+            "solver_threads": settings.solver_threads,
+            "random_seed": 0,
+        },
+    }
 
 
-def optimize_language_sets(
-    inputs: SelectionInputs,
-    bundle: DistanceBundle,
+def _arm_record(
     *,
-    candidate_languages: Sequence[str] | None = None,
-    frame_name: str = "primary",
-) -> OptimizationRun:
-    candidates = tuple(candidate_languages or inputs.candidate_languages)
-    model = SelectionModel(
-        inputs,
-        bundle,
-        candidate_languages=candidates,
-        frame_name=frame_name,
+    name: str,
+    languages: Sequence[str],
+    indices: Sequence[int],
+    bundle: DistanceBundle,
+    availability: Mapping[str, int],
+    policy: Mapping[str, Any],
+    reference_stats: ResourceStats,
+) -> dict[str, Any]:
+    members = tuple(languages[index] for index in indices)
+    stats = mixture_stats(
+        members,
+        availability,
+        alpha=float(policy["alpha"]),
+        total_tokens=int(policy["total_tokens"]),
+        required_language=str(policy["required_language"]),
     )
-    trace: list[dict[str, Any]] = []
-    ranges: dict[str, dict[str, Any]] = {}
-    for axis in PRIMARY_AXES:
-        minimum = model.solve(
-            model.raw_expressions[axis],
-            sense="minimize",
-            label=f"{frame_name}:range:{axis}:minimum",
+    violations = resource_violations(
+        stats,
+        reference=reference_stats,
+        english_tolerance=float(policy["english_probability_absolute_tolerance"]),
+        effective_language_count_tolerance=float(
+            policy["effective_language_count_absolute_tolerance"]
+        ),
+    )
+    return {
+        "name": name,
+        "languages": list(members),
+        "language_set_sha256": language_set_sha256(members),
+        "composite_score": mean_pairwise_distance(bundle.composite, indices),
+        "axis_scores": {
+            axis: mean_pairwise_distance(bundle.matrices[axis], indices)
+            for axis in PRIMARY_AXES
+        },
+        "resource_stats": stats.to_dict(),
+        "resource_violations": violations,
+    }
+
+
+def select_language_sets(
+    *,
+    spec: Mapping[str, Any],
+    languages: Sequence[str],
+    reference_languages: Sequence[str],
+    availability: Mapping[str, int],
+    bundle: DistanceBundle,
+    settings: SolverSettings = SolverSettings(),
+) -> dict[str, Any]:
+    """Independently minimize and maximize mean pairwise composite distance."""
+
+    settings.validate()
+    if tuple(languages) != bundle.languages:
+        raise SelectionError("Optimizer language order differs from distance order")
+    policy = spec["selection_policy"]
+    count = len(languages)
+    set_size = int(policy["set_size"])
+    required = str(policy["required_language"])
+    if required not in languages or not set(reference_languages) <= set(languages):
+        raise SelectionError("Required or reference language is outside the frame")
+    if len(reference_languages) != set_size:
+        raise SelectionError("Reference size differs from selected-arm size")
+
+    reference_stats = mixture_stats(
+        reference_languages,
+        availability,
+        alpha=float(policy["alpha"]),
+        total_tokens=int(policy["total_tokens"]),
+        required_language=required,
+    )
+    pairs = [
+        (first, second)
+        for first in range(count)
+        for second in range(first + 1, count)
+    ]
+    variable_count = count + len(pairs)
+    rows: list[tuple[dict[int, float], float, float]] = [
+        ({index: 1.0 for index in range(count)}, set_size, set_size),
+        ({languages.index(required): 1.0}, 1.0, 1.0),
+    ]
+    for pair_index, (first, second) in enumerate(pairs):
+        pair = count + pair_index
+        rows.extend(
+            [
+                ({pair: 1.0, first: -1.0}, -math.inf, 0.0),
+                ({pair: 1.0, second: -1.0}, -math.inf, 0.0),
+                ({pair: 1.0, first: -1.0, second: -1.0}, -1.0, math.inf),
+            ]
         )
-        maximum = model.solve(
-            model.raw_expressions[axis],
-            sense="maximize",
-            label=f"{frame_name}:range:{axis}:maximum",
+    pair_count = set_size * (set_size - 1) // 2
+    rows.append(
+        (
+            {count + pair_index: 1.0 for pair_index in range(len(pairs))},
+            pair_count,
+            pair_count,
         )
-        trace.extend([minimum.trace, maximum.trace])
-        ranges[axis] = {
-            "minimum": minimum.objective_value,
-            "maximum": maximum.objective_value,
-            "minimum_languages": list(minimum.selected_languages),
-            "maximum_languages": list(maximum.selected_languages),
+    )
+    for language_index in range(count):
+        coefficients = {language_index: -float(set_size - 1)}
+        for pair_index, pair in enumerate(pairs):
+            if language_index in pair:
+                coefficients[count + pair_index] = 1.0
+        rows.append((coefficients, 0.0, 0.0))
+    rows.extend(
+        _resource_rows(
+            languages=languages,
+            availability=availability,
+            pairs=pairs,
+            policy=policy,
+            reference=reference_stats,
+        )
+    )
+
+    matrix = lil_matrix((len(rows), variable_count), dtype=float)
+    lower = np.empty(len(rows), dtype=float)
+    upper = np.empty(len(rows), dtype=float)
+    for row_index, (coefficients, row_lower, row_upper) in enumerate(rows):
+        lower[row_index], upper[row_index] = row_lower, row_upper
+        for column, value in coefficients.items():
+            matrix[row_index, column] = value
+
+    objective = np.zeros(variable_count, dtype=float)
+    for pair_index, (first, second) in enumerate(pairs):
+        objective[count + pair_index] = (
+            bundle.composite[first, second] / pair_count
+        )
+    integrality = np.r_[np.ones(count, dtype=int), np.zeros(len(pairs), dtype=int)]
+    shared_arguments = (
+        objective,
+        integrality,
+        matrix.tocsr(),
+        lower,
+        upper,
+        settings,
+    )
+    arms = ("compact", "diverse")
+    if settings.arm_workers == 1:
+        outcomes = {arm: _solve_arm(arm, *shared_arguments) for arm in arms}
+    else:
+        with ProcessPoolExecutor(
+            max_workers=2,
+            mp_context=multiprocessing.get_context("spawn"),
+        ) as executor:
+            futures = {
+                arm: executor.submit(_solve_arm, arm, *shared_arguments)
+                for arm in arms
+            }
+            outcomes = {arm: future.result() for arm, future in futures.items()}
+
+    records: dict[str, dict[str, Any]] = {}
+    for arm in arms:
+        solution = outcomes[arm]["solution"]
+        indices = [
+            index for index, value in enumerate(solution[:count]) if value > 0.5
+        ]
+        if len(indices) != set_size:
+            raise SelectionError(
+                f"{arm} MILP selected {len(indices)} languages, expected {set_size}"
+            )
+        records[arm] = _arm_record(
+            name=arm,
+            languages=languages,
+            indices=indices,
+            bundle=bundle,
+            availability=availability,
+            policy=policy,
+            reference_stats=reference_stats,
+        )
+        solver_objective = abs(float(outcomes[arm]["trace"]["solver_objective"]))
+        if not math.isclose(
+            solver_objective,
+            float(records[arm]["composite_score"]),
+            rel_tol=0.0,
+            abs_tol=1e-10,
+        ):
+            raise SelectionError(f"{arm} solver objective does not replay")
+
+    reference_indices = [languages.index(language) for language in reference_languages]
+    records["reference"] = _arm_record(
+        name="reference",
+        languages=languages,
+        indices=reference_indices,
+        bundle=bundle,
+        availability=availability,
+        policy=policy,
+        reference_stats=reference_stats,
+    )
+    compact = records["compact"]
+    reference = records["reference"]
+    diverse = records["diverse"]
+
+    directional: dict[str, dict[str, Any]] = {}
+    score_triplets = {
+        "composite": (
+            compact["composite_score"],
+            reference["composite_score"],
+            diverse["composite_score"],
+        ),
+        **{
+            axis: (
+                compact["axis_scores"][axis],
+                reference["axis_scores"][axis],
+                diverse["axis_scores"][axis],
+            )
+            for axis in PRIMARY_AXES
+        },
+    }
+    for axis, (compact_score, reference_score, diverse_score) in score_triplets.items():
+        directional[axis] = {
+            "passed": compact_score < reference_score < diverse_score,
+            "compact": compact_score,
+            "reference": reference_score,
+            "diverse": diverse_score,
+            "compact_to_reference_margin": reference_score - compact_score,
+            "reference_to_diverse_margin": diverse_score - reference_score,
         }
-    optimization = inputs.spec["optimization_policy"]
-    lock_tolerance = float(optimization["objective_lock_tolerance"])
-    comparison_tolerance = float(optimization["objective_comparison_tolerance"])
-    compact = _solve_arm(
-        model,
-        ranges,
-        arm="compact",
-        trace=trace,
-        lock_tolerance=lock_tolerance,
-        comparison_tolerance=comparison_tolerance,
+    directional_passed = all(gate["passed"] for gate in directional.values())
+
+    promotion = spec.get("promotion_policy", {})
+    expected_hashes = promotion.get("expected_language_set_sha256", {})
+    membership_gates = {
+        arm: {
+            "passed": records[arm]["language_set_sha256"] == expected_hashes.get(arm),
+            "expected": expected_hashes.get(arm),
+            "observed": records[arm]["language_set_sha256"],
+        }
+        for arm in arms
+    }
+    membership_passed = all(gate["passed"] for gate in membership_gates.values())
+    resource_passed = all(not records[name]["resource_violations"] for name in records)
+    solver_passed = all(
+        outcome["trace"]["status"] == 0
+        and abs(outcome["trace"]["mip_gap"]) <= MIP_GAP_NUMERICAL_TOLERANCE
+        for outcome in outcomes.values()
     )
-    diverse = _solve_arm(
-        model,
-        ranges,
-        arm="diverse",
-        trace=trace,
-        lock_tolerance=lock_tolerance,
-        comparison_tolerance=comparison_tolerance,
-    )
-    if any(float(item["mip_gap"]) != 0.0 or int(item["status"]) != 0 for item in trace):
-        raise SelectionError("Solver trace contains a non-optimal result")
-    return OptimizationRun(
-        frame_name=frame_name,
-        candidate_languages=candidates,
-        feasible_ranges=ranges,
-        compact=compact,
-        diverse=diverse,
-        solver_trace=tuple(trace),
-        solver_model=model.model_payload(),
-    )
+
+    shared = sorted(set(compact["languages"]) & set(diverse["languages"]))
+    unchanged_pairs = len(shared) * (len(shared) - 1) // 2
+    return {
+        "status": (
+            "passed"
+            if directional_passed
+            and membership_passed
+            and resource_passed
+            and solver_passed
+            else "blocked"
+        ),
+        "method": {
+            "objective": "mean within-set pairwise composite distance",
+            "compact": "independent exact minimum",
+            "diverse": "independent exact maximum",
+            "pair_count_per_arm": pair_count,
+            "axes": list(PRIMARY_AXES),
+            "axis_weights": {axis: 0.25 for axis in PRIMARY_AXES},
+        },
+        "reference": reference,
+        "compact": compact,
+        "diverse": diverse,
+        "gates": {
+            "all_directional_gates_passed": directional_passed,
+            "directional": directional,
+            "expected_memberships_passed": membership_passed,
+            "expected_memberships": membership_gates,
+            "resource_constraints_passed": resource_passed,
+            "solver_optimality_passed": solver_passed,
+        },
+        "overlap": {
+            "shared_languages": shared,
+            "shared_count": len(shared),
+            "jaccard": len(shared)
+            / len(set(compact["languages"]) | set(diverse["languages"])),
+            "unchanged_internal_pairs": unchanged_pairs,
+            "changed_internal_pairs_per_arm": pair_count - unchanged_pairs,
+            "pair_count_per_arm": pair_count,
+        },
+        "solver_trace": [outcomes[arm]["trace"] for arm in arms],
+    }

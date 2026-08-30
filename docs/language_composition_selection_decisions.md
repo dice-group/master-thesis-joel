@@ -1,298 +1,197 @@
-# Language-composition side study: decision record
-
-Status: **selection design implemented and independently verified; dataset
-sampling and training have not been launched.**
-
-This note records why the Stage 1 language-composition side study uses the
-ATLAS-50 candidate frame, how the two new K=12 arms are constructed, which
-language-distance information is used, and the resulting claim boundary. The
-machine-readable authority is
-[`language_composition_selection_v1.json`](../configs/scaling_law/multilingual_moe_ab_v2/language_composition_selection_v1.json).
-The generated audit is
-[`selection_report.md`](../result_analysis/language_composition_selection_v1/selection_report.md).
-
-## Research question and estimand
-
-The side study asks:
-
-> How does changing the K=12 language composition affect the E1/E16/E32
-> comparison at approximately 190M active parameters under the frozen Stage 1
-> training pipeline?
-
-The intended estimand is the **pipeline-conditional effect** of replacing the
-language set while holding the FineWeb/FineWeb2 source policy, official
-rehydration, alpha-0.3 sampler, tokenizer, architecture, token budget, and
-training recipe fixed.
-
-It is not the pure causal effect of linguistic structure independent of corpus
-quality, topics, tokenizer fertility, or data availability.
-
-## Why ATLAS-50 is the candidate frame
-
-The existing ATLAS-aligned K=12 reference is contained in the ATLAS-50 set.
-ATLAS-50 is therefore the smallest externally motivated candidate universe in
-which composition can be changed without also changing to a new corpus
-inventory or an independently curated language pool.
-
-This choice provides:
-
-- direct interpretability relative to the current ATLAS K=12 experiment;
-- complete, pinned FineWeb/FineWeb2 availability data for resource matching;
-- complete ISO, script, Glottocode, URIEL+, and Glottolog mappings;
-- continuity with the current tokenizer and corpus pipeline; and
-- a bounded frame on which exact subset optimization is practical and
-  reproducible.
-
-ATLAS itself chose its 50 languages to span language families, scripts, and
-resource levels from the FLORES-200/MADLAD-400 intersection. See
-[ATLAS](https://arxiv.org/abs/2510.22037v2) and its local source under
-`external/research/master_thesis/.reference-paper-sources/atlas-2510.22037/`.
-
-The limitation is explicit: results are conditional on ATLAS-50. They do not
-establish that the same compact/diverse effect holds for subsets drawn from
-K=200 or all languages. A K=200-anchored selection would be a valuable
-external-validity follow-up, but it would also introduce a wider distribution
-of corpus availability and quality.
-
-## Study arms
-
-The study has three K=12 arms:
-
-1. **Reference:** the existing ATLAS-aligned K=12 composition.
-2. **Compact:** a resource-feasible set with low within-set distance on every
-   primary axis.
-3. **Diverse:** a resource-feasible set with high within-set distance on every
-   primary axis.
-
-The two promoted groupings are:
-
-- [`thesis_fw2_v2_k012_compact.json`](../configs/language_groupings/thesis_fw2_v2_k012_compact.json):
-  `cat_Latn, deu_Latn, eng_Latn, spa_Latn, fra_Latn, ita_Latn, jpn_Jpan,
-  nld_Latn, por_Latn, ron_Latn, rus_Cyrl, cmn_Hani`.
-- [`thesis_fw2_v2_k012_diverse.json`](../configs/language_groupings/thesis_fw2_v2_k012_diverse.json):
-  `arb_Arab, eng_Latn, spa_Latn, fra_Latn, jpn_Jpan, kor_Hang, nld_Latn,
-  pol_Latn, rus_Cyrl, tha_Thai, vie_Latn, cmn_Hani`.
-
-The arms are not forced to be disjoint. Requiring artificial non-overlap would
-replace the distance objective with an additional researcher-chosen constraint
-and could yield less representative sets.
-
-## Hard selection constraints
-
-Every candidate arm must:
-
-- contain exactly 12 languages from the frozen ATLAS-50 frame;
-- contain `eng_Latn`;
-- use the existing alpha-0.3 language-sampling policy;
-- remain close to the reference English sampling probability;
-- remain close to the reference effective language count; and
-- avoid additional finite-corpus cycling under the target exposure budget.
-
-These constraints prevent the compact/diverse contrast from simply becoming
-an English-share, mixture-imbalance, or corpus-repetition contrast. They do not
-control corpus quality or topic composition perfectly; those remain part of
-the pipeline-conditional treatment and must be reported diagnostically.
-
-## Language-distance provenance
-
-The implementation does not call the original `lang2vec` package or the
-`urielplus` Python package at runtime. It consumes hash-pinned artifacts from
-the published
-[Modality Matching Matters repository](https://github.com/Swithord/urielplus-modality-matters)
-at commit `27552ef0ff057cb94e72b8fc059179029c69ca50`, together with
-Glottolog 5.2.1.
-
-The typological matrix originates from
-[URIEL+](https://github.com/LeeLanguageLab/URIELPlus). URIEL+ improves the
-coverage, configurability, imputation, and distance calculation of original
-URIEL/`lang2vec`. The follow-up modality-matching work then supplies
-representations suited to the structure of each modality.
-
-The original [`lang2vec`](https://github.com/antonisa/lang2vec) remains a
-reasonable external sensitivity source, but it is not the primary authority:
-its precomputed distances use the older URIEL data and more generic vector
-distance construction.
-
-## Primary axes
-
-The compact/diverse arms are selected jointly along three separately reported
-axes. They are not collapsed into a researcher-weighted scalar.
-
-### Typology
-
-The released URIEL+ dataset contains 800 binary structural features covering
-areas such as syntax and word order, morphology, phonology, and phoneme
-inventory. Missing values are filled in the released union/SoftImpute matrix.
-The modality-matching method organizes these features into 325 latent islands.
-Each language is represented by its posterior probability for every island,
-and pairwise typological distance is cosine distance between those posterior
-vectors.
-
-Typology is therefore already a broad composed measure of **observed language
-structure**. It does not include genealogy, geography, the script instantiated
-in the training corpus, corpus quality, or tokenizer behavior.
-
-### Phylogeny/genealogy
-
-The primary genealogical distance is normalized hyperbolic distance between
-released embeddings learned from the Glottolog family tree. Hyperbolic space
-is used because it is appropriate for hierarchical tree structure.
-
-Genealogy is retained separately from typology because historically related
-languages can diverge structurally, and unrelated languages can converge
-through contact. It is not treated as an independent causal effect; the three
-axes jointly construct the composition intervention.
-
-### Script/orthography
-
-Script distance is `0` when two training language IDs use the same script and
-`1` otherwise. The script comes from the exact FineWeb language-script suffix,
-not from the general URIEL+ scriptural vector.
-
-This choice reflects the orthography actually presented to the tokenizer and
-model. It is intentionally coarse: Latin-versus-Cyrillic and Latin-versus-Han
-both receive distance 1. The paper should call this an **orthographic
-condition**, not a finely graded linguistic distance.
-
-### Geography
-
-URIEL+ and the modality-matching code also provide geographic distance. The
-current primary selection omits it. Geographic proximity captures meaningful
-areal/contact relationships, but it can also proxy migration, culture, corpus
-source, topic, and resource conditions. Including it as an equally weighted
-intrinsic language property would weaken interpretation of the intended
-structural-and-orthographic contrast.
-
-Geography may be added as a post-selection sensitivity or descriptive
-diagnostic. It must not be silently promoted to a primary objective after
-training outcomes are known.
-
-## Why not use one universal composite or every API output?
-
-URIEL+ exposes typological, phylogenetic, geographic, and scriptural vector
-families, along with multiple distance metrics, aggregation methods,
-imputation strategies, sources, and custom feature subsets. There is no single
-universally accepted setting that represents complete language distance.
-
-Using every output would not remove researcher discretion. It would introduce
-decisions about redundancy, missing coverage, normalization, and weighting,
-and could count correlated properties several times.
-
-Two defensible designs are possible:
-
-- a single-axis study of **URIEL+-defined typological diversity**; or
-- the current broader, preregistered composition intervention using typology,
-  genealogy, and actual training script as separate axes.
-
-The current design chooses the second because the research risk concerns
-multilingual pretraining composition, for which historical relatedness and the
-orthography seen by the tokenizer are plausible mechanisms. The claim is
-diversity on these three predefined axes, not complete language diversity.
-
-## Distance aggregation and exact selection
-
-For a K=12 set, each axis is summarized as the mean distance across all
-`12 choose 2 = 66` unordered language pairs. No language pair is singled out
-or weighted more heavily.
-
-For each axis, the exact resource-feasible minimum and maximum are solved
-first. Raw distances are then normalized to the feasible 0--1 range. These are
-feasible-range scores, not statistical z-scores.
-
-The compact objective lexicographically minimizes the normalized axes from
-the largest current axis downward; the diverse objective analogously
-maximizes the smallest current axis. This constructs balanced extremes rather
-than allowing exceptional separation on one dimension to compensate for no
-separation on another. Deterministic tie-breaking freezes a unique result.
-
-The exact mixed-integer workflow completed 282 solves. Every solve reported
-optimal status and zero MIP gap. The final gates require:
-
-- `compact < reference < diverse` on every primary axis;
-- compact at or below the lower feasible tertile on every primary axis;
-- diverse at or above the upper feasible tertile on every primary axis;
-- the same direction under secondary typology and genealogy measures;
-- complete pairwise coverage and resource feasibility; and
-- zero-gap optimality.
-
-## Secondary measures and sensitivity analysis
-
-The primary arms are checked, but not selected, using:
-
-- the official four-decimal URIEL+ angular distance over the released
-  800-feature row; and
-- a direct DistaLs-style Glottolog tree distance.
-
-The full selection is also rerun after excluding Persian to test sensitivity
-to the documented `fas_Arab`/Western Farsi mapping. Both compact and diverse
-memberships are unchanged under that rerun.
-
-All 20 preregistered gates pass. The sealed receipt is
-[`selection_manifest.json`](../result_analysis/language_composition_selection_v1/selection_manifest.json).
-
-## Metric disposition and remaining diagnostics
-
-| Information | Role | Rationale |
-| --- | --- | --- |
-| Syntax, morphology, phonology, inventory | Included within URIEL+ typology | Aggregate structural construct; avoid independently reweighting hundreds of correlated features. |
-| Alternative typology and genealogy measures | Secondary validation | Test representation dependence without double-counting the same construct in selection. |
-| Coarse family labels | Represented through genealogy | A separate family-count objective would duplicate genealogical information. |
-| Geography/contact | Proposed sensitivity/diagnostic | Meaningful but entangled with sociocultural and corpus factors. |
-| Lexical similarity or vocabulary overlap | Proposed sensitivity/diagnostic | Relevant to transfer but entangled with script, tokenizer, and observed corpus. |
-| Tokenizer fertility and subword overlap | Pre-training diagnostic mediator | Potential mechanism of the total pipeline effect, not an intrinsic language-distance definition. |
-| Corpus size, quality, topics, and repetition | Constraint/audit variables | Data properties rather than linguistic distance; match or report them explicitly. |
-| Learned model-representation similarity | Excluded from selection | Depends on an already trained model and would make a from-scratch selection model-dependent or circular. |
-
-Before dataset sampling or training, the smallest useful additional package is
-to freeze and report:
-
-1. correlations among typology, genealogy, and script over all ATLAS-50 pairs;
-2. geography and lexical/vocabulary-overlap values as non-decision
-   sensitivities where coverage is adequate; and
-3. corpus/domain, tokenizer-fertility, and realized exposure diagnostics for
-   all three arms.
-
-These items are recommendations, not evidence already produced by the sealed
-v1 selector.
-
-## Relevant literature
-
-- [ATLAS: Towards Data and Model Scaling Laws for Multilingual Language Models](https://arxiv.org/abs/2510.22037v2)
-  motivates the reference language frame and multilingual exposure/repetition
-  analysis.
-- [URIEL and lang2vec](https://aclanthology.org/E17-2002/) introduces the
-  original typological, geographic, and phylogenetic vector resource and query
-  interface.
-- [URIEL+](https://aclanthology.org/2025.coling-main.463/) expands typological
-  coverage and provides configurable aggregation, imputation, confidence, and
-  distance calculation.
-- [Modality Matching Matters](https://aclanthology.org/2026.eacl-srw.8/)
-  motivates speaker-distribution geography, hyperbolic genealogy, and latent
-  typology rather than one representation for every modality.
-- [DistaLs](https://aclanthology.org/2025.emnlp-demos.23/) documents the
-  multiplicity, redundancy, and task dependence of language-distance measures
-  and supplies the secondary Glottolog-tree construction.
-- [When Is Multilinguality a Curse?](https://aclanthology.org/2024.emnlp-main.236/)
-  directly studies how data quantity, linguistic similarity, vocabulary
-  overlap, and model capacity alter multilingual language-model outcomes.
-- [Match the Script, Adapt if Multilingual](https://aclanthology.org/2022.acl-long.106/)
-  studies pretraining-language diversity, relatedness, and script in
-  cross-lingual transfer.
-- [LangSAMP](https://aclanthology.org/2025.acl-long.88/) provides evidence that
-  language and script encode distinct information relevant to multilingual
-  representations and source-language selection.
-- [Unknown Script](https://aclanthology.org/2024.naacl-srw.14/) shows that
-  tokenizer choice can be more influential than shared script, motivating
-  tokenizer diagnostics and a bounded script claim.
-
-## Reproducibility boundary
-
-All repository authorities, external artifact SHA-256 values, implementation
-source hashes, environment versions, pairwise distances, solver traces,
-promoted groupings, and selection gates are recorded under
-[`result_analysis/language_composition_selection_v1/`](../result_analysis/language_composition_selection_v1/).
-
-The selection identity is
-`3aeab19d5f39de1967e5d2b47285232dd431bad532f73f610ba629739bff41a9`.
-Re-running the independent verifier reproduced all seven generated artifacts
-byte for byte.
+# K12 language-composition selection
+
+Date: 2026-08-30
+
+Status: **selection contract implemented, cleanly replayed, and independently
+verified; corpus construction and model training remain unauthorized**
+
+This is the canonical decision and handoff for the language-composition arm of
+the multilingual MoE scaling study. It replaces the provisional K50/V1
+selector and the exploratory approach notes. The sealed evidence is
+`result_analysis/language_composition_selection_v2/selection_manifest.json`.
+
+## Decision
+
+Use the strict K196, four-axis, resource-matched solution as the main K12
+compact/diverse contrast:
+
+- candidate frame: the frozen K200 grouping, minus four rule-based exclusions;
+- unit: the FineWeb2 language-script identifier used by training;
+- axes: typology, genealogy, geography, and script;
+- aggregation: normalize each complete K196 distance matrix by its observed
+  maximum, then average the four matrices with weights of `0.25`;
+- objective: independently minimize and maximize mean within-set pairwise
+  composite distance over the 66 unordered pairs in each K12 arm;
+- solver: SciPy/HiGHS MILP with required relative MIP gap `0`;
+- resource controls: require English, retain the global alpha-`0.3` sampler,
+  keep English probability within `0.005` absolute of the reference, keep
+  effective K within `0.25`, and require feasibility at 32B tokens without
+  additional corpus cycling; and
+- promotion: fail unless `compact < reference < diverse` on the composite and
+  on every individual axis, and unless both frozen membership hashes replay.
+
+There is no disjointness, overlap, or manual-substitution objective. Compact
+and diverse are exact independent extrema of the declared within-set
+construct.
+
+## Frozen inputs
+
+- K200 source: `configs/language_groupings/thesis_fw2_v2_k200.json`
+- K12 reference: `configs/language_groupings/thesis_fw2_v2_k012.json`
+- selection authority:
+  `configs/scaling_law/multilingual_moe_ab_v2/language_composition_selection_v2.json`
+- repository-owned K200 availability projection:
+  `configs/scaling_law/multilingual_moe_ab_v2/language_composition_availability_v1.json`
+- external sources: hash-pinned URIEL+, modality-matching, and Glottolog 5.2.1
+  artifacts listed in the selection authority
+
+The eligible K196 frame preserves K200 order and excludes `hyw_Armn`,
+`epo_Latn`, `ido_Latn`, and `srd_Latn` before metric construction. Every
+retained language must map unambiguously to Glottolog and have complete
+four-axis coverage. The sole explicit mapping exception retains the corpus
+identifier `fas_Arab` while mapping it to Western Farsi `west2369` (`pes`).
+The small availability projection is hash-bound to the original 32B sampling
+plan and was reverified against that full source plan when the result was
+sealed. This keeps a merged checkout reproducible without versioning the
+generated 259 KB pipeline artifact.
+
+## Selected sets and evidence
+
+Reference:
+
+```text
+deu_Latn, eng_Latn, spa_Latn, fra_Latn, hin_Deva, ita_Latn,
+jpn_Jpan, pol_Latn, por_Latn, rus_Cyrl, vie_Latn, cmn_Hani
+```
+
+Compact:
+
+```text
+deu_Latn, eng_Latn, spa_Latn, fra_Latn, ita_Latn, nld_Latn,
+por_Latn, ron_Latn, rus_Cyrl, swe_Latn, cmn_Hani, dan_Latn
+```
+
+Language-set SHA-256:
+`552d8faf4ce09a5999741c1632c9685560d3a53b7336202d081abb43d634d5f9`
+
+Diverse:
+
+```text
+arb_Arab, deu_Latn, eng_Latn, spa_Latn, fra_Latn, hin_Deva,
+jpn_Jpan, kor_Hang, por_Latn, rus_Cyrl, tha_Thai, cmn_Hani
+```
+
+Language-set SHA-256:
+`4491080d0787499774ebe9a7c0132459b43c5c3de6c6430853da19297bba5591`
+
+| Set | Composite | Typology | Genealogy | Geography | Script |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Compact | 0.422723 | 0.569359 | 0.594505 | 0.208846 | 0.318182 |
+| Reference | 0.553112 | 0.642390 | 0.628640 | 0.365661 | 0.575758 |
+| Diverse | 0.635470 | 0.645738 | 0.643367 | 0.404292 | 0.848485 |
+
+Both solves terminated optimally with MIP gap `0`. All five directional gates,
+all resource constraints, and both expected membership locks passed. A second
+full solve rebuilt the four matrices, reproduced the selection identity
+`20671b754c795dc37fbaca5608a19c1175477a6d2c12b4f8a398ee991dc30319`,
+and verified both grouping files byte-for-byte.
+
+| Set | English probability | Difference from reference | Effective K |
+| --- | ---: | ---: | ---: |
+| Compact | 0.1967795101 | +0.0030110257 | 9.8510691936 |
+| Reference | 0.1937684844 | 0 | 9.8320768720 |
+| Diverse | 0.1980751231 | +0.0043066387 | 9.6233332928 |
+
+Compact and diverse share seven languages. This leaves 21 of 66 internal
+language pairs unchanged and 45 of 66 changed in each arm. Report both facts;
+overlap is not evidence of an optimizer error.
+
+## Why this is the main option
+
+The strict pair gives the strongest resource control among the tested designs
+that also passes every modality-specific direction gate. Removing geography
+left both memberships unchanged, so retaining it gives the simpler and more
+defensible four-modality construct. Relaxing the English tolerance to `0.01`
+or `0.02` reduced overlap, but the relaxed diverse arm fell below the reference
+on typology (`0.623620 < 0.642390`). Tolerances `0.05` and `0.10` produced no
+further membership change beyond `0.02`. Those results are sensitivity
+evidence only and are not maintained selection workflows.
+
+An exact six-language fixed-core design would answer a narrower
+partner-replacement question. It is not the main design because it changes the
+estimand and makes the sets hand-constrained rather than global extrema of the
+declared construct.
+
+## Interpretation boundary
+
+Call these sets “compact and diverse under the frozen four-modality
+composite.” Do not call them universal least/most diverse languages or a pure
+causal intervention on intrinsic linguistic diversity. Geography is an
+areal/contact proxy; script is a training-configuration feature. Corpus
+quality, domain, topic, and tokenization mechanisms are not randomized away.
+
+The contrast is also not balanced in magnitude across axes. Script supplies
+most of the compact-to-diverse separation, and the
+diverse-minus-reference typology margin is only `0.003348`. Passing every axis
+is a minimum validity gate, not evidence of equal modality contributions.
+
+## Downstream experiment contract
+
+The intended confirmatory panel is composition `{reference, compact, diverse}`
+by experts `{E1, E16, E32}` at the B model size, with three paired training
+seeds. This is 27 independent training trajectories. Token-horizon readouts are
+nested measurements, not replicates. Keep the shared tokenizer,
+corpus-construction policy, alpha-`0.3` sampler, architecture, optimizer,
+schedule, token accounting, and evaluation documents fixed across cells.
+
+The primary outcome is equal-language macro held-out loss at 16B tokens on the
+177 eligible languages absent from all three training mixtures. The primary
+contrast is the seed-paired compact-versus-diverse difference in the
+`E32 - E1` change. With three seeds, report all seed-wise values and descriptive
+dispersion; do not claim formal significance from languages or repeated
+readouts.
+
+Before any training launch, freeze and hash the 177-language evaluation panel,
+realized arm-level corpus manifests, shared tokenizer, run matrix, seed map,
+software environment, and validation documents. Target and realized exposure
+audits must pass. This selection receipt alone is not production authorization.
+
+## Maintained commands
+
+Selection:
+
+```bash
+PYTHONPATH=src:. conda run -n bridge-train python -m \
+  multilingual_megatron.experiments.thesis.language_composition select \
+  --artifact-dir /path/to/hash-pinned-artifacts \
+  --arm-workers 2 \
+  --solver-threads 1
+```
+
+Independent verification:
+
+```bash
+PYTHONPATH=src:. conda run -n bridge-train python -m \
+  multilingual_megatron.experiments.thesis.language_composition verify \
+  --artifact-dir /path/to/hash-pinned-artifacts \
+  --arm-workers 2 \
+  --solver-threads 1
+```
+
+The package under
+`src/multilingual_megatron/experiments/thesis/language_composition/` owns input
+validation, distance construction, optimization, receipts, and the CLI. It
+does not modify the stable pipeline or Megatron Bridge. Runtime locations are
+explicit CLI arguments; scientific defaults live only in the versioned
+selection authority.
+
+## Maintenance-branch integration
+
+This feature branch predates the curated-suite and experiment-registry files
+on `origin/maintenance/modular-pipeline`. During integration, add
+`tests.test_language_composition_selection` to `tests/suites/stage1_science.txt`
+and register `stage1_language_composition_selection` as a sealed Stage 1
+release using this spec, availability projection, decision record, and sealed
+manifest as its authority paths. A clean target-branch overlay with those two
+hooks passes the focused tests, repository-maintenance tests, curated-suite
+validation, and full repository-config validation.
