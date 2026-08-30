@@ -24,12 +24,16 @@ from multilingual_megatron.experiments.thesis.stage1_benchmarking.campaign_profi
     CampaignProfile,
     load_campaign_profile,
 )
+from multilingual_megatron.experiments.thesis.stage1_benchmarking.runtime_estimate import (
+    write_runtime_estimate,
+)
 from multilingual_megatron.pipeline.stages.benchmarking.native_megatron_lm_eval import (
     load_native_benchmark_score_spec,
 )
 
 PREPARATION_SCHEMA = "stage1_jointmoe_benchmark_preparation/v1"
 REPORT_SCHEMA = "stage1_jointmoe_benchmark_report/v1"
+
 
 def _pilot_profile(
     profile: CampaignProfile,
@@ -46,7 +50,7 @@ def _pilot_profile(
     checkpoints: list[dict[str, Any]] = []
     for model in models:
         experts = int(model["experts"])
-        topology = profile.topology(experts)
+        topology = profile.topology(model)
         _training_manifest, evaluation_spec, _run_id = profile.training_paths(model)
         checkpoints.append(
             {
@@ -59,10 +63,13 @@ def _pilot_profile(
                 "gpus": int(topology["nodes"]) * int(topology["gpus_per_node"]),
                 "micro_batch_size": int(topology["micro_batch_size"]),
                 "max_gpu_hours": float(topology["max_gpu_hours"]),
+                "training_model_override_replacements": dict(
+                    model["training_model_override_replacements"]
+                ),
             }
         )
     payload = {
-        "pilot_id": profile.payload["campaign_id"],
+        "pilot_id": request_pilot_id,
         "request_manifest_pilot_id": request_pilot_id,
         "harness_commit": profile.payload["harness_commit"],
         "bridge_python": str(profile.bridge_python),
@@ -166,7 +173,7 @@ def prepare(profile_path: Path) -> Path:
             raise RuntimeError(f"missing generated score spec for {model_id}")
         score_spec = copy.deepcopy(_load_json(spec_path, label=f"{model_id} score spec"))
         replacement_receipt = _apply_a40_model_overrides(
-            score_spec, profile.topology(experts)["a40_model_overrides"]
+            score_spec, profile.topology(model)["a40_model_overrides"]
         )
         training_manifest, evaluation_spec, run_id = profile.training_paths(model)
         score_spec["source_training_manifest"] = {
@@ -188,11 +195,17 @@ def prepare(profile_path: Path) -> Path:
         prepared_models.append(
             {
                 "id": model_id,
+                "ladder": str(model["ladder"]),
                 "experts": experts,
                 "languages": int(model["languages"]),
                 "seed": int(model["seed"]),
                 "trajectory_id": str(model["trajectory_id"]),
+                "readout_id": str(model["readout_id"]),
+                "source_cohort": str(model["source_cohort"]),
+                "replication_role": str(model["replication_role"]),
+                "timing_calibration": bool(model["timing_calibration"]),
                 "request_set": request_set,
+                "nominal_tokens": int(model["nominal_tokens"]),
                 "training_manifest": {
                     "path": str(training_manifest),
                     "sha256": _sha256_file(training_manifest),
@@ -200,6 +213,10 @@ def prepare(profile_path: Path) -> Path:
                 "evaluation_spec": {
                     "path": str(evaluation_spec),
                     "sha256": _sha256_file(evaluation_spec),
+                },
+                "evaluation_manifest": {
+                    "path": str(model["evaluation_manifest"]),
+                    "sha256": str(model["evaluation_manifest_sha256"]),
                 },
                 "score_spec": {
                     "path": str(spec_path),
@@ -215,9 +232,10 @@ def prepare(profile_path: Path) -> Path:
                 "configured_total_parameters": int(model["configured_total_parameters"]),
                 "peak_lr": float(model["peak_lr"]),
                 "a40_topology": {
-                    "nodes": int(profile.topology(experts)["nodes"]),
-                    "gpus_per_node": int(profile.topology(experts)["gpus_per_node"]),
+                    "nodes": int(profile.topology(model)["nodes"]),
+                    "gpus_per_node": int(profile.topology(model)["gpus_per_node"]),
                     "world_size": validated.expected_world_size,
+                    "micro_batch_size": int(profile.topology(model)["micro_batch_size"]),
                 },
                 "a40_runtime_replacements": replacement_receipt,
                 "max_gpu_hours": validated.max_gpu_hours,
@@ -249,10 +267,18 @@ def prepare(profile_path: Path) -> Path:
             "manifest": profile.payload["source"]["release_manifest"],
             "sha256": profile.payload["source"]["release_manifest_sha256"],
         },
+        "source_artifacts": profile.payload["resolved_source_artifacts"],
+        "selection": profile.payload["selection"],
         "learning_rate_contract": profile.payload["learning_rate_contract"],
         "request_sets": request_receipts,
         "models": prepared_models,
         "budget": profile.payload["budget"],
+        "runtime_estimation": {
+            **profile.payload["runtime_estimation"],
+            "calibration_model_ids": list(profile.calibration_model_ids),
+            "calibration_models": len(profile.calibration_model_ids),
+            "remaining_models": len(profile.model_ids) - len(profile.calibration_model_ids),
+        },
         "validity": profile.payload["validity"],
         "claim_boundary": profile.payload["claim_boundary"],
         "submitted": False,
@@ -288,10 +314,13 @@ def report(profile_path: Path) -> Path:
         rows.append(
             {
                 "model_id": model_id,
+                "ladder": str(model["ladder"]),
                 "experts": int(model["experts"]),
                 "languages": int(model["languages"]),
                 "seed": int(model["seed"]),
                 "trajectory_id": str(model["trajectory_id"]),
+                "source_cohort": str(model["source_cohort"]),
+                "replication_role": str(model["replication_role"]),
                 "request_set": profile.request_set_name(model_id),
                 "peak_lr": float(model["peak_lr"]),
                 "metrics_path": str(metrics_path),
@@ -306,9 +335,18 @@ def report(profile_path: Path) -> Path:
         "profile": {"path": str(profile.source_path), "sha256": profile.source_sha256},
         "models": rows,
         "comparison_policy": {
-            "within_k_across_e": "compare only entries sharing the same frozen request manifest and independent training seed",
-            "k1": "English-only; do not compare its multilingual macro average to K>=12",
-            "cross_k": "report English and frozen common-language intersections before interpreting K scaling",
+            "within_k_across_e": (
+                "compare only entries sharing the same frozen request manifest and "
+                "independent training seed"
+            ),
+            "k1": (
+                "English-only; do not compare its multilingual macro average to K>=12"
+            ),
+            "cross_k": (
+                "report English and frozen common-language intersections before "
+                "interpreting K scaling"
+            ),
+            "seed_scope": "seed-general inference is limited to the declared replicated B cohort",
         },
         "validity": profile.payload["validity"],
         "claim_boundary": profile.payload["claim_boundary"],
@@ -327,6 +365,7 @@ def _parser() -> argparse.ArgumentParser:
     subparsers.add_parser("prepare")
     aggregate_parser = subparsers.add_parser("aggregate")
     aggregate_parser.add_argument("--model-id", required=True)
+    subparsers.add_parser("estimate-runtime")
     subparsers.add_parser("report")
     return parser
 
@@ -340,6 +379,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         output = prepare(profile_path)
     elif args.command == "aggregate":
         output = aggregate(profile_path, args.model_id)
+    elif args.command == "estimate-runtime":
+        output = write_runtime_estimate(load_campaign_profile(profile_path))
     else:
         output = report(profile_path)
     print(output)
@@ -356,4 +397,5 @@ __all__ = [
     "load_campaign_profile",
     "prepare",
     "report",
+    "write_runtime_estimate",
 ]

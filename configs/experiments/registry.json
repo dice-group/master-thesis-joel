@@ -49,11 +49,11 @@
       "kind": "experiment",
       "lifecycle": "active",
       "authority_paths": [
-        "configs/benchmarks/stage1_d_jointmoe_final_32b_a40.json",
+        "configs/benchmarks/stage1_abcd_jointmoe_final_a40.json",
         "docs/stage1_jointmoe_benchmark.md"
       ],
       "verification_suite": "stage1_science",
-      "summary": "Profile-driven frozen-request benchmarking with native Megatron scoring, source hashes, explicit seed lineage, and bounded claim contracts."
+      "summary": "Source-derived final-checkpoint benchmarking for 64 canonical A-D trajectories and 18 B-seed replications, with frozen requests, native Megatron scoring, runtime calibration, and bounded claim contracts."
     },
     {
       "id": "stage1_abcd_v1_release",

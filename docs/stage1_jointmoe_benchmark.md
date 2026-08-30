@@ -1,38 +1,46 @@
-# Stage-1 JointMoE benchmark rerun
+# Stage-1 JointMoE final-checkpoint benchmark
 
-This is the maintained native-Megatron benchmark path for Stage-1 checkpoints;
-no Hugging Face export is used. The included profile evaluates the LR-adjusted
-32B-token D endpoints for `E={1,4,16,32}` and `K={1,12,50,200}`. New profiles
-may declare smaller subsets or additional training seeds explicitly.
+This is the maintained native-Megatron benchmark path for the Stage-1
+JointMoE-x1 study. It scores checkpoints directly; no Hugging Face export is
+used.
+
+The campaign contains 82 independent training trajectories:
+
+- all 64 final checkpoints in the canonical `A-D x E={1,4,16,32} x
+  K={1,12,50,200}` release (seed 1234); and
+- 18 additional final checkpoints from the sealed B-ladder seed cohort
+  (`E={1,16,32}`, `K={1,12,200}`, seeds 5678 and 91011).
+
+Models are resolved from sealed release and seed-confirmation artifacts rather
+than copied into the profile by hand.
 
 ## Scientific contract
 
-- Each cell uses checkpoint step `129702` from the canonical
-  `stage1_abcd_jointmoe_x1_v1` release.  The campaign validates the training
-  manifest, final checkpoint, tokenizer, expert-parallel topology, and the
-  expert-aware learning-rate contract before it writes a score specification.
-- `K=1` uses the English-only six-task request set. `K={12,50,200}` use a
-  multilingual request set. Both manifests are regenerated deterministically
-  from pinned dataset revisions and the declared sampling seed. Never compare their all-language
-  macro averages directly; use English or common-language slices for a
-  cross-`K` claim.
-- Requests are frozen before scoring, scored natively, and replayed through
-  the pinned lm-evaluation-harness for metrics.  The scorer rejects incomplete
-  request coverage, tokenizer or checkpoint drift, parity failures, and failed
-  multi-rank replica checks.
-- The included profile has one trajectory per `(E,K)` cell. Results are descriptive benchmark
-  readouts, not seed-general or compute-optimal scaling-law confirmation.
-- No benchmark-contamination audit of the pretraining corpus is claimed; this
-  limitation must accompany reported benchmark results.
+- The independently trained trajectory is the statistical unit. Tasks,
+  languages, and examples are nested benchmark readouts.
+- Only final checkpoints are evaluated. This campaign cannot identify when a
+  capability emerged during training.
+- `K=1` uses the English-only six-task request set. `K={12,50,200}` use the
+  same frozen multilingual request set. Do not compare their all-language
+  macro averages directly; use English or an explicit common-language slice.
+- Three-seed inference is limited to B-ladder `E={1,16,32}` and
+  `K={1,12,200}`. Other cells remain descriptive one-seed results.
+- Preparation validates source hashes, final steps, realized tokens, seeds,
+  tokenizer, learning rate, model recipe, and source expert-parallel topology.
+- Requests are sampled once from pinned datasets. Native scores must cover the
+  complete frozen manifest and pass the lm-evaluation-harness parity checks.
+- No pretraining-corpus benchmark-contamination audit is claimed. Report this
+  limitation with downstream results.
 
-## Prepare and validate
+## Prepare
 
-Run from the repository root. The profile targets a fresh `v3` output directory,
-so it cannot overwrite earlier campaigns.
+Run from the repository root:
 
 ```bash
-PROFILE=configs/benchmarks/stage1_d_jointmoe_final_32b_a40.json
+PROFILE=configs/benchmarks/stage1_abcd_jointmoe_final_a40.json
+SLURM_CONFIG=configs/benchmarks/stage1_abcd_jointmoe_final_a40_slurm.json
 LM_EVAL_PYTHON="$(jq -r '.lm_eval_python' "$PROFILE")"
+
 PYTHONPATH=src:external/lm-evaluation-harness:. \
   "$LM_EVAL_PYTHON" \
   -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
@@ -44,29 +52,64 @@ PYTHONPATH=src:external/lm-evaluation-harness:. \
   --profile "$PROFILE" prepare
 ```
 
-`prepare` freezes both request manifests and derives one immutable native score
-specification per declared model. Do not edit generated manifests or score
-specifications by hand.
+`prepare` writes two immutable request manifests, 82 score specifications, and
+a preparation receipt. Generated campaign outputs are ignored by Git and must
+not be edited by hand.
 
-## Submit on A40
+## Measure runtime first
 
-Review the dry-run first. It submits no work and prints every declared topology and
-budget contracts.
+The timing wave contains eight real campaign jobs: the D final checkpoint for
+each expert count, once with the English requests (`K=1`) and once with the
+multilingual requests (`K=12`). Planning performs complete launcher dry-runs
+but submits nothing:
 
 ```bash
-scripts/slurm/submit_stage1_jointmoe_benchmark.sh plan "$PROFILE"
-scripts/slurm/submit_stage1_jointmoe_benchmark.sh submit "$PROFILE"
+scripts/slurm/submit_stage1_jointmoe_benchmark.sh \
+  plan-calibration "$PROFILE" "$SLURM_CONFIG"
 ```
 
-The submission script creates independent GPU jobs only: one GPU for `E=1,4`,
-two for `E=16`, and two A40 nodes with two GPUs each for `E=32`.  Each job
-scores and aggregates one cell, writing scheduler context, input hashes, native
-scores, metrics, and completion markers under the campaign output directory.
-It refuses duplicate submission or output overwrite.
+After review, submit only the timing wave:
+
+```bash
+scripts/slurm/submit_stage1_jointmoe_benchmark.sh \
+  submit-calibration "$PROFILE" "$SLURM_CONFIG"
+```
+
+Each completed job records full execution time from runner start through
+metric aggregation. After all eight finish, derive the campaign estimate:
+
+```bash
+PYTHONPATH=src:external/lm-evaluation-harness:. \
+  "$LM_EVAL_PYTHON" \
+  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  --profile "$PROFILE" estimate-runtime
+```
+
+`runtime_estimate.json` reports measured calibration cost, extrapolated serial
+job-hours and GPU-hours for all 82 models, the remaining 74-model cost, and a
+1.25x planning estimate. It excludes scheduler queue time; calendar time still
+depends on A40 concurrency. The D-based extrapolation is a planning estimate,
+not a measured runtime for the smaller ladders.
+
+## Run the remaining checkpoints
+
+The remaining cohort cannot be submitted until the runtime estimate exists:
+
+```bash
+scripts/slurm/submit_stage1_jointmoe_benchmark.sh \
+  plan-remaining "$PROFILE" "$SLURM_CONFIG"
+scripts/slurm/submit_stage1_jointmoe_benchmark.sh \
+  submit-remaining "$PROFILE" "$SLURM_CONFIG"
+```
+
+Jobs preserve each checkpoint's sealed expert-parallel world size: A and B use
+one GPU; C/E32 uses two; D/E16 uses two; and D/E32 uses four. Every job records
+scheduler context, input hashes, native scores, replayed metrics, and a stable
+runtime receipt. Duplicate submission and output overwrite are rejected.
 
 ## Final report
 
-After all jobs complete:
+After all 82 jobs complete:
 
 ```bash
 PYTHONPATH=src:external/lm-evaluation-harness:. \
@@ -75,8 +118,6 @@ PYTHONPATH=src:external/lm-evaluation-harness:. \
   --profile "$PROFILE" report
 ```
 
-The authoritative machine-readable handoff is
-`comparison_report.json` in the campaign output directory.  Inspect the
-per-model metric files rather than treating the report as statistical evidence:
-language rows are nested readouts and this campaign has one training trajectory
-per cell.
+The machine-readable handoff is `comparison_report.json` under the campaign
+output root. It retains ladder, expert count, language count, training seed,
+source cohort, and per-model metric lineage.

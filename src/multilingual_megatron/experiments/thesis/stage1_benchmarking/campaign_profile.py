@@ -1,8 +1,8 @@
-"""Validate Stage-1 benchmark campaign profiles and source lineage."""
+"""Validate the final-checkpoint Stage-1 benchmark campaign and its lineage."""
 
 from __future__ import annotations
 
-import csv
+import copy
 import math
 import subprocess
 from dataclasses import dataclass
@@ -14,12 +14,15 @@ from multilingual_megatron.experiments.thesis.stage1_benchmark import (
     _resolve,
     _sha256_file,
 )
+from multilingual_megatron.experiments.thesis.stage1_benchmarking.campaign_models import (
+    resolve_final_checkpoint_models,
+)
 from multilingual_megatron.pipeline.stages.benchmarking.native_megatron_lm_eval import (
     NLL_SUM_RELATIVE_TOLERANCE,
     RAW_NLL_ABS_TOLERANCE,
 )
 
-PROFILE_SCHEMA = "stage1_jointmoe_benchmark_profile/v2"
+PROFILE_SCHEMA = "stage1_jointmoe_benchmark_profile/v3"
 
 BENCHMARK_ORDER = (
     "belebele_cloze",
@@ -29,8 +32,6 @@ BENCHMARK_ORDER = (
     "uhura_arc_easy",
     "global_mmlu_cloze",
 )
-EXPECTED_EXPERT_PARALLEL = {1: 1, 4: 1, 16: 2, 32: 4}
-EXPECTED_DISPATCHER = {1: None, 4: "allgather", 16: "alltoall", 32: "alltoall"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,11 +46,18 @@ class CampaignProfile:
     hf_home: Path
     lm_eval_python: Path
     bridge_python: Path
-    training_root: Path
 
     @property
     def model_ids(self) -> tuple[str, ...]:
         return tuple(str(item["id"]) for item in self.payload["models"])
+
+    @property
+    def calibration_model_ids(self) -> tuple[str, ...]:
+        return tuple(
+            str(item["id"])
+            for item in self.payload["models"]
+            if item["timing_calibration"]
+        )
 
     def model(self, model_id: str) -> Mapping[str, Any]:
         matches = [item for item in self.payload["models"] if item["id"] == model_id]
@@ -78,11 +86,26 @@ class CampaignProfile:
     def metrics_dir(self, model_id: str) -> Path:
         return self.output_root / "metrics" / model_id
 
-    def topology(self, experts: int) -> Mapping[str, Any]:
-        value = self.payload["evaluation_topology_by_experts"].get(str(experts))
+    def runtime_receipt(self, model_id: str) -> Path:
+        self.model(model_id)
+        return self.output_root / "runtime" / f"{model_id}.json"
+
+    def topology(self, model: Mapping[str, Any]) -> dict[str, Any]:
+        experts = int(model["experts"])
+        world_size = int(model["expert_parallel_size"])
+        value = self.payload["evaluation_topology_by_world_size"].get(str(world_size))
         if not isinstance(value, dict):
-            raise ValueError(f"missing evaluation topology for E={experts}")
-        return value
+            raise ValueError(f"missing evaluation topology for world size {world_size}")
+        result = dict(value)
+        result["micro_batch_size"] = int(model["micro_batch_size"])
+        policy = self.payload["a40_model_override_policy"]
+        overrides = dict(policy["base"])
+        if experts > 1:
+            overrides.update(policy["moe"])
+        if world_size > 1:
+            overrides.update(policy["expert_parallel"])
+        result["a40_model_overrides"] = overrides
+        return result
 
     def training_paths(self, model: Mapping[str, Any]) -> tuple[Path, Path, str]:
         base = self.source_path.parent
@@ -144,70 +167,66 @@ def _validate_benchmark_order(benchmarks: Any, *, label: str) -> None:
         )
 
 
+def _load_release_manifest(
+    payload: Mapping[str, Any], base: Path
+) -> tuple[Path, Mapping[str, Any]]:
+    source = payload.get("source")
+    if not isinstance(source, dict):
+        raise ValueError("source must be an object")
+    release_path = _resolve(
+        base, source.get("release_manifest"), field="source.release_manifest"
+    )
+    _require_sha(
+        release_path,
+        source.get("release_manifest_sha256"),
+        label="Stage-1 release manifest",
+    )
+    release = _load_json(release_path, label="Stage-1 release manifest")
+    if release.get("release_name") != source.get("release_name"):
+        raise ValueError("Stage-1 release-name drift")
+    if release.get("status") != source.get("release_status"):
+        raise ValueError("Stage-1 release-status drift")
+    if int(release.get("independent_trajectories", 0)) != 64:
+        raise ValueError("Stage-1 release no longer contains 64 trajectories")
+    if release.get("data_dictionary_contract_status") != "pass":
+        raise ValueError("Stage-1 release data-dictionary contract did not pass")
+    return release_path, release
+
+
 def load_campaign_profile(path: Path) -> CampaignProfile:
     source_path = path.resolve()
-    payload = _load_json(source_path, label="JointMoE benchmark profile")
-    if payload.get("schema") != PROFILE_SCHEMA:
-        raise ValueError(f"unsupported profile schema: {payload.get('schema')!r}")
-    if not isinstance(payload.get("campaign_id"), str) or not payload["campaign_id"]:
+    raw_payload = _load_json(source_path, label="JointMoE benchmark profile")
+    if raw_payload.get("schema") != PROFILE_SCHEMA:
+        raise ValueError(f"unsupported profile schema: {raw_payload.get('schema')!r}")
+    if not isinstance(raw_payload.get("campaign_id"), str) or not raw_payload["campaign_id"]:
         raise ValueError("campaign_id must be a non-empty string")
 
     base = source_path.parent
-    repo_root = _resolve(base, payload.get("repo_root"), field="repo_root")
-    harness_root = _resolve(base, payload.get("harness_root"), field="harness_root")
-    bridge_root = _resolve(base, payload.get("bridge_root"), field="bridge_root")
-    output_root = _resolve(base, payload.get("output_root"), field="output_root")
-    hf_home = _resolve(base, payload.get("hf_home"), field="hf_home")
-    lm_eval_python = _resolve(base, payload.get("lm_eval_python"), field="lm_eval_python")
-    bridge_python = _resolve(base, payload.get("bridge_python"), field="bridge_python")
+    repo_root = _resolve(base, raw_payload.get("repo_root"), field="repo_root")
+    harness_root = _resolve(base, raw_payload.get("harness_root"), field="harness_root")
+    bridge_root = _resolve(base, raw_payload.get("bridge_root"), field="bridge_root")
+    output_root = _resolve(base, raw_payload.get("output_root"), field="output_root")
+    hf_home = _resolve(base, raw_payload.get("hf_home"), field="hf_home")
+    lm_eval_python = _resolve(
+        base, raw_payload.get("lm_eval_python"), field="lm_eval_python"
+    )
+    bridge_python = _resolve(
+        base, raw_payload.get("bridge_python"), field="bridge_python"
+    )
     for label, executable in (
         ("lm-eval interpreter", lm_eval_python),
         ("A40 Bridge interpreter", bridge_python),
     ):
         if not executable.is_file():
             raise FileNotFoundError(f"missing {label}: {executable}")
-    if _git_head(harness_root) != payload.get("harness_commit"):
+    if _git_head(harness_root) != raw_payload.get("harness_commit"):
         raise ValueError("lm-evaluation-harness commit drift")
-    if _git_head(bridge_root) != payload.get("bridge_commit"):
+    if _git_head(bridge_root) != raw_payload.get("bridge_commit"):
         raise ValueError("Megatron-Bridge commit drift")
 
-    source = payload.get("source")
-    if not isinstance(source, dict):
-        raise ValueError("source must be an object")
-    release_manifest_path = _resolve(
-        base, source.get("release_manifest"), field="source.release_manifest"
-    )
-    _require_sha(
-        release_manifest_path,
-        source.get("release_manifest_sha256"),
-        label="Stage-1 release manifest",
-    )
-    release_manifest = _load_json(release_manifest_path, label="Stage-1 release manifest")
-    if release_manifest.get("release_name") != source.get("release_name"):
-        raise ValueError("Stage-1 release-name drift")
-    if release_manifest.get("status") != source.get("release_status"):
-        raise ValueError("Stage-1 release-status drift")
-    if int(release_manifest.get("independent_trajectories", 0)) != 64:
-        raise ValueError("Stage-1 release no longer contains 64 independent trajectories")
-    if release_manifest.get("data_dictionary_contract_status") != "pass":
-        raise ValueError("Stage-1 release data-dictionary contract did not pass")
-    training_root = _resolve(
-        base, source.get("training_root"), field="source.training_root"
-    )
-    primary_d = release_manifest.get("source_contract", {}).get(
-        "primary_run_roots", {}
-    ).get("D")
-    if not isinstance(primary_d, str) or Path(primary_d).resolve() != training_root:
-        raise ValueError("benchmark training root is not canonical release root D")
-    for key, label in (
-        ("readouts_table", "canonical readouts table"),
-        ("training_jobs_table", "canonical training-jobs table"),
-        ("trajectories_table", "canonical trajectories table"),
-    ):
-        artifact = _resolve(base, source.get(key), field=f"source.{key}")
-        _require_sha(artifact, source.get(f"{key}_sha256"), label=label)
+    release_path, release = _load_release_manifest(raw_payload, base)
 
-    tokenizer = payload.get("tokenizer")
+    tokenizer = raw_payload.get("tokenizer")
     if not isinstance(tokenizer, dict):
         raise ValueError("tokenizer must be an object")
     tokenizer_model = _resolve(base, tokenizer.get("model"), field="tokenizer.model")
@@ -215,7 +234,7 @@ def load_campaign_profile(path: Path) -> CampaignProfile:
     if int(tokenizer.get("vocab_size", 0)) != 64000:
         raise ValueError("unexpected tokenizer vocabulary size")
 
-    request_sets = payload.get("request_sets")
+    request_sets = raw_payload.get("request_sets")
     if not isinstance(request_sets, dict):
         raise ValueError("request_sets must be an object")
     english = request_sets.get("english")
@@ -224,146 +243,150 @@ def load_campaign_profile(path: Path) -> CampaignProfile:
         raise ValueError("English and multilingual request-set contracts are required")
     _validate_benchmark_order(english.get("benchmarks"), label="English")
     if any(int(item["languages_expected"]) != 1 for item in english["benchmarks"]):
-        raise ValueError("the English request set must contain exactly one language per task")
-    english_sampling = english.get("sampling")
-    if not isinstance(english_sampling, dict):
-        raise ValueError("English sampling must be an object")
-    for field in ("seed", "examples_per_language", "shared_population"):
-        _positive_int(english_sampling.get(field), field=f"English sampling.{field}")
-
+        raise ValueError("the English request set must contain one language per task")
     _validate_benchmark_order(multilingual.get("benchmarks"), label="Multilingual")
-    multilingual_sampling = multilingual.get("sampling")
-    if not isinstance(multilingual_sampling, dict):
-        raise ValueError("multilingual sampling must be an object")
-    for field in ("seed", "examples_per_language", "shared_population"):
-        _positive_int(multilingual_sampling.get(field), field=f"multilingual sampling.{field}")
-    lr_contract = payload.get("learning_rate_contract")
+    for name, request_set in (("English", english), ("multilingual", multilingual)):
+        sampling = request_set.get("sampling")
+        if not isinstance(sampling, dict):
+            raise ValueError(f"{name} sampling must be an object")
+        for field in ("seed", "examples_per_language", "shared_population"):
+            _positive_int(sampling.get(field), field=f"{name} sampling.{field}")
+
+    lr_contract = raw_payload.get("learning_rate_contract")
     if not isinstance(lr_contract, dict) or lr_contract.get("name") != "jointmoe_x1":
         raise ValueError("missing JointMoE-x1 learning-rate contract")
-    active = _positive_int(lr_contract.get("active_nonembedding_parameters"), field="learning_rate_contract.active_nonembedding_parameters")
+    if lr_contract.get("formula") != "exp(8.39 - 0.81 * ln(N_act_nonembed) - 0.25 * ln(E))":
+        raise ValueError("unexpected JointMoE-x1 formula")
     tolerance = float(lr_contract.get("relative_tolerance", -1))
     if tolerance <= 0:
         raise ValueError("learning-rate relative tolerance must be positive")
-    lr_by_experts = lr_contract.get("peak_lr_by_experts")
-    if not isinstance(lr_by_experts, dict):
-        raise ValueError("peak_lr_by_experts must be an object")
-    design = payload.get("design")
-    if not isinstance(design, dict):
-        raise ValueError("design must be an object")
-    design_experts = _positive_int_list(design.get("experts"), field="design.experts")
-    design_languages = _positive_int_list(design.get("languages"), field="design.languages")
-    design_seeds = _positive_int_list(design.get("seeds"), field="design.seeds")
-    if not isinstance(design.get("require_complete_cartesian_product"), bool):
-        raise ValueError("design.require_complete_cartesian_product must be boolean")
-    unsupported = set(design_experts) - set(EXPECTED_EXPERT_PARALLEL)
-    if unsupported:
-        raise ValueError(f"unsupported expert counts: {sorted(unsupported)}")
 
-    for experts in design_experts:
-        configured = float(lr_by_experts[str(experts)])
-        formula = math.exp(
-            8.39 - 0.81 * math.log(active) - 0.25 * math.log(experts)
-        )
-        if not math.isclose(configured, formula, rel_tol=tolerance, abs_tol=0.0):
-            raise ValueError(f"JointMoE-x1 formula mismatch for E={experts}")
+    resolved_models, source_artifacts = resolve_final_checkpoint_models(
+        raw_payload, release, release_path
+    )
+    payload = copy.deepcopy(raw_payload)
+    payload["models"] = resolved_models
+    payload["resolved_source_artifacts"] = source_artifacts
 
-    models = payload.get("models")
-    if not isinstance(models, list) or any(not isinstance(item, dict) for item in models):
-        raise ValueError("models must be a list of objects")
-    model_ids = tuple(item.get("id") for item in models)
-    if any(not isinstance(item, str) or not item for item in model_ids):
-        raise ValueError("every model must have a non-empty ID")
+    selection = payload["selection"]
+    primary = selection["canonical_release"]
+    design_experts = _positive_int_list(primary.get("experts"), field="selection.experts")
+    expected_model_count = (
+        len(primary["ladders"])
+        * len(primary["experts"])
+        * len(primary["languages"])
+        + len(selection["b_seed_replication"]["experts"])
+        * len(selection["b_seed_replication"]["languages"])
+        * len(selection["b_seed_replication"]["additional_seeds"])
+    )
+    if len(resolved_models) != expected_model_count:
+        raise ValueError("resolved campaign model count differs from declared cohorts")
+    model_ids = tuple(item.get("id") for item in resolved_models)
     if len(set(model_ids)) != len(model_ids):
         raise ValueError("model IDs must be unique")
-    observed: set[tuple[int, int, int]] = set()
-    for model in models:
-        experts = _positive_int(model.get("experts"), field=f"{model.get('id')}.experts")
-        languages = _positive_int(model.get("languages"), field=f"{model.get('id')}.languages")
-        seed = _positive_int(model.get("seed"), field=f"{model.get('id')}.seed")
-        if experts not in design_experts or languages not in design_languages or seed not in design_seeds:
-            raise ValueError(f"model {model.get('id')} falls outside the declared design")
-        triple = (experts, languages, seed)
-        if triple in observed:
-            raise ValueError(f"duplicate design cell: {triple}")
-        observed.add(triple)
+    observed_cells: set[tuple[str, int, int, int]] = set()
+    for model in resolved_models:
+        model_id = str(model["id"])
+        ladder = str(model["ladder"])
+        experts = _positive_int(model.get("experts"), field=f"{model_id}.experts")
+        languages = _positive_int(model.get("languages"), field=f"{model_id}.languages")
+        seed = _positive_int(model.get("seed"), field=f"{model_id}.seed")
+        cell = (ladder, experts, languages, seed)
+        if cell in observed_cells:
+            raise ValueError(f"duplicate design cell: {cell}")
+        observed_cells.add(cell)
         expected_request_set = "english" if languages == 1 else "multilingual"
         if model.get("request_set") != expected_request_set:
-            raise ValueError(f"request-set policy mismatch for {model.get('id')}")
+            raise ValueError(f"request-set policy mismatch for {model_id}")
         for field in (
-            "active_parameters", "active_nonembedding_parameters", "checkpoint_step",
-            "tokens_seen", "configured_total_parameters", "dataset_shuffle_seed",
+            "active_parameters",
+            "active_nonembedding_parameters",
+            "checkpoint_step",
+            "nominal_tokens",
+            "tokens_seen",
+            "configured_total_parameters",
+            "dataset_shuffle_seed",
+            "micro_batch_size",
+            "expert_parallel_size",
         ):
-            _positive_int(model.get(field), field=f"{model.get('id')}.{field}")
-        for field in ("run_id", "training_manifest", "evaluation_spec", "trajectory_id"):
+            _positive_int(model.get(field), field=f"{model_id}.{field}")
+        for field in (
+            "run_id",
+            "training_manifest",
+            "evaluation_manifest",
+            "evaluation_spec",
+            "trajectory_id",
+            "readout_id",
+            "recipe",
+            "source_cohort",
+            "replication_role",
+        ):
             if not isinstance(model.get(field), str) or not model[field]:
-                raise ValueError(f"{model.get('id')}.{field} must be a non-empty string")
-        if int(model["active_nonembedding_parameters"]) != active:
-            raise ValueError(f"active-parameter contract drift for {model.get('id')}")
-        expected_lr = math.exp(8.39 - 0.81 * math.log(active) - 0.25 * math.log(experts))
-        if not math.isclose(float(model.get("peak_lr", -1)), expected_lr, rel_tol=tolerance, abs_tol=0.0):
-            raise ValueError(f"JointMoE-x1 formula mismatch for {model.get('id')}")
-    if design["require_complete_cartesian_product"]:
-        expected = {
-            (experts, languages, seed)
-            for experts in design_experts
-            for languages in design_languages
-            for seed in design_seeds
-        }
-        if observed != expected:
-            raise ValueError("models are not the complete declared E x K x seed Cartesian product")
+                raise ValueError(f"{model_id}.{field} must be a non-empty string")
+        active = int(model["active_nonembedding_parameters"])
+        expected_lr = math.exp(
+            8.39 - 0.81 * math.log(active) - 0.25 * math.log(experts)
+        )
+        if not math.isclose(
+            float(model.get("peak_lr", -1)),
+            expected_lr,
+            rel_tol=tolerance,
+            abs_tol=0.0,
+        ):
+            raise ValueError(f"JointMoE-x1 formula mismatch for {model_id}")
 
-    trajectories_path = _resolve(
-        base, source.get("trajectories_table"), field="source.trajectories_table"
-    )
-    with trajectories_path.open(newline="", encoding="utf-8") as handle:
-        trajectory_rows = {
-            str(row["trajectory_id"]): row for row in csv.DictReader(handle)
-        }
-    for model in models:
-        model_id = str(model["id"])
-        row = trajectory_rows.get(str(model["trajectory_id"]))
-        if row is None:
-            raise ValueError(f"missing canonical trajectory for {model_id}")
-        expected_fields = {
-            "ladder": "D",
-            "experts": str(model["experts"]),
-            "language_count": str(model["languages"]),
-            "model_seed": str(model["seed"]),
-            "dataset_shuffle_seed": str(model["dataset_shuffle_seed"]),
-            "independent_seed_replicates": "1",
-            "status": "observed_complete",
-        }
-        for field, expected_value in expected_fields.items():
-            if row.get(field) != expected_value:
-                raise ValueError(
-                    f"canonical trajectory drift for {model_id}: "
-                    f"{field}={row.get(field)!r}, expected {expected_value!r}"
-                )
+    runtime_estimation = payload.get("runtime_estimation")
+    if (
+        not isinstance(runtime_estimation, dict)
+        or runtime_estimation.get("policy")
+        != "largest_ladder_per_expert_and_request_set"
+        or runtime_estimation.get("ladder") != "D"
+        or float(runtime_estimation.get("safety_factor", 0)) < 1.0
+    ):
+        raise ValueError("runtime-estimation policy is invalid")
+    calibration_models = [model for model in resolved_models if model["timing_calibration"]]
+    expected_calibration_keys = {
+        (experts, request_set)
+        for experts in design_experts
+        for request_set in ("english", "multilingual")
+    }
+    observed_calibration_keys = {
+        (int(model["experts"]), str(model["request_set"]))
+        for model in calibration_models
+    }
+    if observed_calibration_keys != expected_calibration_keys or len(calibration_models) != 8:
+        raise ValueError("runtime calibration must contain one D model per E/request set")
 
-    topology = payload.get("evaluation_topology_by_experts")
-    if not isinstance(topology, dict) or set(topology) != {str(value) for value in design_experts}:
-        raise ValueError("evaluation topology must cover exactly the declared expert counts")
-    budget_total = 0.0
-    for experts in design_experts:
-        item = topology[str(experts)]
+    observed_world_sizes = {int(model["expert_parallel_size"]) for model in resolved_models}
+    topology = payload.get("evaluation_topology_by_world_size")
+    if not isinstance(topology, dict) or set(topology) != {
+        str(value) for value in observed_world_sizes
+    }:
+        raise ValueError("evaluation topology must cover the source world sizes")
+    for world_size in observed_world_sizes:
+        item = topology[str(world_size)]
         if not isinstance(item, dict):
-            raise ValueError(f"invalid topology for E={experts}")
-        nodes = _positive_int(item.get("nodes"), field=f"E{experts}.nodes")
+            raise ValueError(f"invalid topology for world size {world_size}")
+        nodes = _positive_int(item.get("nodes"), field=f"world{world_size}.nodes")
         gpus_per_node = _positive_int(
-            item.get("gpus_per_node"), field=f"E{experts}.gpus_per_node"
+            item.get("gpus_per_node"), field=f"world{world_size}.gpus_per_node"
         )
-        if nodes * gpus_per_node != EXPECTED_EXPERT_PARALLEL[experts]:
-            raise ValueError(f"A40 world size does not match EP for E={experts}")
-        _positive_int(
-            item.get("micro_batch_size"), field=f"E{experts}.micro_batch_size"
-        )
+        if nodes * gpus_per_node != world_size:
+            raise ValueError(f"A40 topology does not match world size {world_size}")
         if float(item.get("max_gpu_hours", 0)) <= 0:
-            raise ValueError(f"E{experts}.max_gpu_hours must be positive")
-        if not isinstance(item.get("a40_model_overrides"), dict):
-            raise ValueError(f"E{experts}.a40_model_overrides must be an object")
+            raise ValueError(f"world{world_size}.max_gpu_hours must be positive")
+    override_policy = payload.get("a40_model_override_policy")
+    if not isinstance(override_policy, dict) or set(override_policy) != {
+        "base",
+        "moe",
+        "expert_parallel",
+    }:
+        raise ValueError("A40 model-override policy is incomplete")
+    if any(not isinstance(value, dict) for value in override_policy.values()):
+        raise ValueError("A40 model-override policy entries must be objects")
     budget_total = sum(
-        float(topology[str(int(model["experts"]))]["max_gpu_hours"])
-        for model in models
+        float(topology[str(int(model["expert_parallel_size"]))]["max_gpu_hours"])
+        for model in resolved_models
     )
     budget = payload.get("budget")
     if not isinstance(budget, dict) or budget.get("hardware") != "A40":
@@ -372,14 +395,17 @@ def load_campaign_profile(path: Path) -> CampaignProfile:
         budget_total, float(budget.get("max_gpu_hours", -1)), rel_tol=0, abs_tol=1e-9
     ):
         raise ValueError("per-model caps do not sum to the campaign budget")
-    validity = payload.get("validity")
+
     required_validity_fields = {
         "statistical_unit",
+        "checkpoint_policy",
+        "seed_scope",
         "request_freeze",
         "contamination_assessment",
         "comparison_policy",
         "extension_policy",
     }
+    validity = payload.get("validity")
     if not isinstance(validity, dict) or set(validity) != required_validity_fields:
         raise ValueError("validity must define the complete scientific claim contract")
     if any(not isinstance(value, str) or not value.strip() for value in validity.values()):
@@ -403,7 +429,6 @@ def load_campaign_profile(path: Path) -> CampaignProfile:
         hf_home=hf_home,
         lm_eval_python=lm_eval_python,
         bridge_python=bridge_python,
-        training_root=training_root,
     )
     _validate_source_models(profile)
     return profile
@@ -413,14 +438,14 @@ def _validate_source_models(profile: CampaignProfile) -> None:
     import yaml
 
     tokenizer_sha = str(profile.payload["tokenizer"]["sha256"])
-    lr_contract = profile.payload["learning_rate_contract"]
-    lr_tolerance = float(lr_contract["relative_tolerance"])
+    lr_tolerance = float(profile.payload["learning_rate_contract"]["relative_tolerance"])
     for model in profile.payload["models"]:
         model_id = str(model["id"])
         experts = int(model["experts"])
         languages = int(model["languages"])
         checkpoint_step = int(model["checkpoint_step"])
         tokens_seen = int(model["tokens_seen"])
+        topology = profile.topology(model)
         training_manifest_path, evaluation_spec_path, run_id = profile.training_paths(model)
         _require_sha(
             training_manifest_path,
@@ -447,7 +472,7 @@ def _validate_source_models(profile: CampaignProfile) -> None:
         if int(metadata.get("final_checkpoint_step", -1)) != checkpoint_step:
             raise ValueError(f"final checkpoint-step drift for {model_id}")
         if int(metadata.get("micro_batch_size", -1)) != int(
-            profile.topology(experts)["micro_batch_size"]
+            topology["micro_batch_size"]
         ):
             raise ValueError(f"evaluation MBS differs from training MBS for {model_id}")
         data_manifest = training_manifest.get("run_cfg", {}).get("data_manifest", "")
@@ -461,6 +486,8 @@ def _validate_source_models(profile: CampaignProfile) -> None:
         recipe = evaluation_spec.get("model_recipe")
         if not isinstance(checkpoint, dict) or not isinstance(recipe, dict):
             raise ValueError(f"invalid evaluation spec for {model_id}")
+        if recipe.get("name") != model["recipe"]:
+            raise ValueError(f"model recipe drift for {model_id}")
         if int(checkpoint.get("step", -1)) != checkpoint_step:
             raise ValueError(f"evaluation checkpoint-step drift for {model_id}")
         checkpoint_root = Path(str(checkpoint.get("path"))).resolve()
@@ -483,6 +510,12 @@ def _validate_source_models(profile: CampaignProfile) -> None:
             raise ValueError(
                 f"LR-adjusted checkpoint mismatch for {model_id}: {actual_lr} != {expected_lr}"
             )
+        if int(run_config.get("rng", {}).get("seed", -1)) != int(model["seed"]):
+            raise ValueError(f"model-seed drift for {model_id}")
+        if int(run_config.get("dataset", {}).get("random_seed", -1)) != int(
+            model["dataset_shuffle_seed"]
+        ):
+            raise ValueError(f"dataset-seed drift for {model_id}")
         expected_model = recipe.get("expected_model")
         if not isinstance(expected_model, dict):
             raise ValueError(f"missing model contract for {model_id}")
@@ -490,7 +523,14 @@ def _validate_source_models(profile: CampaignProfile) -> None:
         if actual_experts != experts:
             raise ValueError(f"expert-count drift for {model_id}")
         actual_ep = int(expected_model.get("expert_model_parallel_size") or 1)
-        if actual_ep != EXPECTED_EXPERT_PARALLEL[experts]:
+        if actual_ep != int(model["expert_parallel_size"]):
             raise ValueError(f"expert-parallel topology drift for {model_id}")
-        if expected_model.get("moe_token_dispatcher_type") != EXPECTED_DISPATCHER[experts]:
+        if expected_model.get("moe_token_dispatcher_type") != model["moe_dispatcher"]:
             raise ValueError(f"MoE dispatcher drift for {model_id}")
+
+
+__all__ = [
+    "BENCHMARK_ORDER",
+    "CampaignProfile",
+    "load_campaign_profile",
+]

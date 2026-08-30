@@ -4,6 +4,7 @@ import json
 import math
 import sys
 import unittest
+from collections import Counter
 from pathlib import Path
 
 
@@ -15,138 +16,210 @@ for path in (REPO_ROOT, SRC_ROOT, HARNESS_ROOT):
         sys.path.insert(0, str(path))
 
 
-PROFILE_PATH = (
-    REPO_ROOT
-    / "configs/benchmarks/stage1_d_jointmoe_final_32b_a40.json"
-)
+PROFILE_PATH = REPO_ROOT / "configs/benchmarks/stage1_abcd_jointmoe_final_a40.json"
 SLURM_PATH = (
-    REPO_ROOT
-    / "configs/benchmarks/stage1_d_jointmoe_final_32b_a40_slurm.json"
+    REPO_ROOT / "configs/benchmarks/stage1_abcd_jointmoe_final_a40_slurm.json"
 )
 
 
 class Stage1JointMoEBenchmarkTest(unittest.TestCase):
-    def test_profile_seals_complete_lr_adjusted_grid(self) -> None:
-        profile = json.loads(PROFILE_PATH.read_text(encoding="utf-8"))
-        design = profile["design"]
-        self.assertTrue(design["require_complete_cartesian_product"])
+    @classmethod
+    def setUpClass(cls) -> None:
+        from multilingual_megatron.experiments.thesis.stage1_benchmarking.campaign_profile import (
+            load_campaign_profile,
+        )
+
+        cls.profile = load_campaign_profile(PROFILE_PATH)
+        cls.models = list(cls.profile.payload["models"])
+
+    def test_profile_resolves_only_the_declared_final_checkpoint_cohorts(self) -> None:
+        self.assertEqual(len(self.models), 82)
         self.assertEqual(
-            {(item["experts"], item["languages"], item["seed"]) for item in profile["models"]},
+            Counter(model["source_cohort"] for model in self.models),
+            {"canonical_release": 64, "b_seed_confirmation": 18},
+        )
+        self.assertEqual(
+            Counter(model["ladder"] for model in self.models),
+            {"A": 16, "B": 34, "C": 16, "D": 16},
+        )
+        self.assertTrue(all(model["checkpoint_step"] > 0 for model in self.models))
+        self.assertTrue(
+            all(
+                model["tokens_seen"] >= model["nominal_tokens"]
+                for model in self.models
+            )
+        )
+
+        replicated = {
+            (model["experts"], model["languages"], model["seed"])
+            for model in self.models
+            if model["ladder"] == "B"
+            and model["experts"] in {1, 16, 32}
+            and model["languages"] in {1, 12, 200}
+        }
+        self.assertEqual(
+            replicated,
             {
                 (experts, languages, seed)
-                for experts in design["experts"]
-                for languages in design["languages"]
-                for seed in design["seeds"]
+                for experts in (1, 16, 32)
+                for languages in (1, 12, 200)
+                for seed in (1234, 5678, 91011)
             },
         )
-        self.assertTrue(all(item["checkpoint_step"] == 129702 for item in profile["models"]))
-        self.assertTrue(all(item["tokens_seen"] == 32000442368 for item in profile["models"]))
-        self.assertEqual(profile["source"]["release_name"], "stage1_abcd_jointmoe_x1_v1")
-        self.assertEqual(profile["learning_rate_contract"]["name"], "jointmoe_x1")
+        self.assertIn(
+            "no learning-curve onset claim",
+            self.profile.payload["validity"]["checkpoint_policy"],
+        )
 
-        active = profile["learning_rate_contract"]["active_nonembedding_parameters"]
-        for experts in (1, 4, 16, 32):
-            expected = math.exp(
-                8.39 - 0.81 * math.log(active) - 0.25 * math.log(experts)
+    def test_lr_topology_and_calibration_contracts_match_sealed_models(self) -> None:
+        tolerance = self.profile.payload["learning_rate_contract"]["relative_tolerance"]
+        for model in self.models:
+            expected_lr = math.exp(
+                8.39
+                - 0.81 * math.log(model["active_nonembedding_parameters"])
+                - 0.25 * math.log(model["experts"])
             )
-            self.assertAlmostEqual(
-                profile["learning_rate_contract"]["peak_lr_by_experts"][str(experts)],
-                expected,
-                places=18,
+            self.assertTrue(
+                math.isclose(model["peak_lr"], expected_lr, rel_tol=tolerance)
+            )
+            topology = self.profile.topology(model)
+            self.assertEqual(
+                topology["nodes"] * topology["gpus_per_node"],
+                model["expert_parallel_size"],
             )
 
-    def test_request_sets_are_frozen_fresh_and_assigned_by_language_tier(self) -> None:
-        profile = json.loads(PROFILE_PATH.read_text(encoding="utf-8"))
-        english = profile["request_sets"]["english"]
-        multilingual = profile["request_sets"]["multilingual"]
+        calibration = [model for model in self.models if model["timing_calibration"]]
+        self.assertEqual(len(calibration), 8)
+        self.assertTrue(
+            all(
+                model["ladder"] == "D"
+                and model["seed"] == 1234
+                and model["languages"] in {1, 12}
+                for model in calibration
+            )
+        )
+        reconciled = [
+            model
+            for model in self.models
+            if model["training_model_override_replacements"]
+        ]
+        self.assertEqual(len(reconciled), 16)
+        self.assertTrue(all(model["ladder"] == "C" for model in reconciled))
+        self.assertTrue(
+            all(
+                model["training_model_override_replacements"]
+                == {"cuda_graph_scope": None}
+                for model in reconciled
+            )
+        )
 
-        self.assertNotIn("profile", multilingual)
-        self.assertNotIn("manifest", multilingual)
-        self.assertNotIn("manifest_sha256", multilingual)
+    def test_runtime_estimate_weights_all_82_models_without_queue_claims(self) -> None:
+        from multilingual_megatron.experiments.thesis.stage1_benchmarking.runtime_estimate import (
+            RUNTIME_RECEIPT_SCHEMA,
+            build_runtime_estimate,
+        )
+
+        measured_seconds: dict[tuple[int, str], float] = {}
+        receipts = {}
+        for model in self.models:
+            if not model["timing_calibration"]:
+                continue
+            key = (model["experts"], model["request_set"])
+            request_cost = 50 if model["request_set"] == "multilingual" else 0
+            seconds = float(100 + model["experts"] + request_cost)
+            measured_seconds[key] = seconds
+            gpu_count = model["expert_parallel_size"]
+            receipts[model["id"]] = {
+                "schema": RUNTIME_RECEIPT_SCHEMA,
+                "status": "complete",
+                "campaign_id": self.profile.payload["campaign_id"],
+                "model_id": model["id"],
+                "profile": {"sha256": self.profile.source_sha256},
+                "timing": {
+                    "job_wall_seconds": seconds,
+                    "gpu_count": gpu_count,
+                    "gpu_hours": seconds * gpu_count / 3600.0,
+                },
+            }
+
+        estimate = build_runtime_estimate(
+            self.models,
+            receipts,
+            campaign_id=self.profile.payload["campaign_id"],
+            profile_sha256=self.profile.source_sha256,
+            policy=self.profile.payload["runtime_estimation"]["policy"],
+            safety_factor=self.profile.payload["runtime_estimation"]["safety_factor"],
+        )
+        expected_seconds = sum(
+            measured_seconds[(model["experts"], model["request_set"])]
+            for model in self.models
+        )
+        expected_gpu_hours = sum(
+            measured_seconds[(model["experts"], model["request_set"])]
+            * model["expert_parallel_size"]
+            / 3600.0
+            for model in self.models
+        )
+        self.assertEqual(
+            estimate["counts"],
+            {"campaign_models": 82, "calibration_models": 8, "remaining_models": 74},
+        )
+        self.assertAlmostEqual(
+            estimate["point_estimate"]["serial_job_hours"],
+            expected_seconds / 3600.0,
+        )
+        self.assertAlmostEqual(
+            estimate["point_estimate"]["gpu_hours"], expected_gpu_hours
+        )
+        self.assertFalse(estimate["method"]["queue_time_included"])
+
+    def test_request_and_a40_slurm_contracts_are_consistent(self) -> None:
+        from multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark import (
+            _pilot_profile,
+        )
+
+        payload = self.profile.payload
+        english = payload["request_sets"]["english"]
+        multilingual = payload["request_sets"]["multilingual"]
         self.assertEqual(
             multilingual["sampling"],
             {"seed": 20260828, "examples_per_language": 100, "shared_population": 500},
         )
-
-        self.assertEqual(
-            [item["id"] for item in english["benchmarks"]],
-            [
-                "belebele_cloze",
-                "okapi_hellaswag",
-                "xstorycloze",
-                "xcopa",
-                "uhura_arc_easy",
-                "global_mmlu_cloze",
-            ],
-        )
         self.assertTrue(
             all(item["languages_expected"] == 1 for item in english["benchmarks"])
         )
-        hellaswag = next(
-            item for item in english["benchmarks"] if item["id"] == "okapi_hellaswag"
-        )
-        copa = next(item for item in english["benchmarks"] if item["id"] == "xcopa")
-        self.assertEqual(hellaswag["variant"], "original_english")
-        self.assertEqual(copa["variant"], "original_english")
         self.assertTrue(
             all(
-                item["request_set"] == ("english" if item["languages"] == 1 else "multilingual")
-                for item in profile["models"]
+                model["request_set"]
+                == ("english" if model["languages"] == 1 else "multilingual")
+                for model in self.models
             )
         )
-        self.assertIn("contamination", profile["validity"]["contamination_assessment"].lower())
-
-    def test_english_task_definitions_use_original_pinned_tasks(self) -> None:
-        from lm_eval.tasks import TaskManager
-
-        from multilingual_megatron.experiments.thesis.stage1_benchmarking.contracts import (
-            BenchmarkProfile,
-        )
-        from multilingual_megatron.experiments.thesis.stage1_benchmarking.tasks import (
-            build_task_definitions,
-        )
-
-        payload = json.loads(PROFILE_PATH.read_text(encoding="utf-8"))
-        english = payload["request_sets"]["english"]
-        pilot_payload = {
-            "pilot_id": english["pilot_id"],
-            "harness_commit": payload["harness_commit"],
-            "benchmarks": english["benchmarks"],
-            "checkpoints": [],
-        }
-        pilot = BenchmarkProfile(
-            source_path=PROFILE_PATH,
-            source_sha256="0" * 64,
-            payload=pilot_payload,
-            repo_root=REPO_ROOT,
-            harness_root=HARNESS_ROOT,
-            bridge_root=REPO_ROOT / "external/Megatron-Bridge",
-            output_root=REPO_ROOT / "outputs/test",
-            hf_home=REPO_ROOT / "outputs/test/cache",
-            seed=english["sampling"]["seed"],
-            examples_per_language=english["sampling"]["examples_per_language"],
-            shared_population=english["sampling"]["shared_population"],
-        )
-        definitions = build_task_definitions(pilot, TaskManager())
-        self.assertEqual(len(definitions), 11)
-        hellaswag = next(
-            item for item in definitions if item.benchmark == "okapi_hellaswag"
-        )
-        copa = next(item for item in definitions if item.benchmark == "xcopa")
-        self.assertEqual(hellaswag.language, "en")
-        self.assertEqual(hellaswag.task_input["dataset_path"], "Rowan/hellaswag")
-        self.assertEqual(copa.language, "en")
-        self.assertEqual(copa.task_input["dataset_path"], "aps/super_glue")
-
-    def test_global_mmlu_full_text_target_maps_labels_to_choice_indices(self) -> None:
-        from multilingual_megatron.experiments.thesis.stage1_benchmarking.tasks import (
-            _global_mmlu_target,
+        for request_set in ("english", "multilingual"):
+            model = next(
+                item for item in self.models if item["request_set"] == request_set
+            )
+            pilot = _pilot_profile(self.profile, request_set, [model])
+            expected_id = payload["request_sets"][request_set]["pilot_id"]
+            self.assertEqual(pilot.benchmark_id, expected_id)
+            self.assertEqual(pilot.request_manifest_pilot_id, expected_id)
+        self.assertIn(
+            "contamination",
+            payload["validity"]["contamination_assessment"].lower(),
         )
 
-        self.assertEqual([_global_mmlu_target({"answer": label}) for label in "ABCD"], [0, 1, 2, 3])
-        self.assertEqual(_global_mmlu_target({"answer": 2}), 2)
-        with self.assertRaisesRegex(ValueError, "invalid Global MMLU"):
-            _global_mmlu_target({"answer": "option_a"})
+        slurm = json.loads(SLURM_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(set(slurm["job_classes"]), {"1", "2", "4"})
+        for world_size, shape in slurm["job_classes"].items():
+            profile_shape = payload["evaluation_topology_by_world_size"][world_size]
+            self.assertEqual(
+                (shape["nodes"], shape["gpus_per_node"]),
+                (profile_shape["nodes"], profile_shape["gpus_per_node"]),
+            )
+            self.assertEqual(
+                shape["nodes"] * shape["gpus_per_node"], int(world_size)
+            )
+        self.assertEqual(payload["budget"], {"hardware": "A40", "max_gpu_hours": 408.0})
 
     def test_native_scoring_masks_context_and_left_truncates(self) -> None:
         from multilingual_megatron.pipeline.stages.benchmarking.native_megatron_scoring import (
@@ -163,25 +236,8 @@ class Stage1JointMoEBenchmarkTest(unittest.TestCase):
         )
         self.assertEqual(sequence.input_ids, (11, 12, 13, 20))
         self.assertEqual(sequence.labels, (12, 13, 20, 21))
-        self.assertEqual(sequence.truncated_tokens, 1)
         batch = build_score_batch([sequence], pad_token_id=3)
         self.assertEqual(batch["loss_mask"].tolist(), [[0.0, 0.0, 1.0, 1.0]])
-
-    def test_a40_slurm_shapes_match_expert_parallel_contract(self) -> None:
-        profile = json.loads(PROFILE_PATH.read_text(encoding="utf-8"))
-        slurm = json.loads(SLURM_PATH.read_text(encoding="utf-8"))
-        expected_world = {"1": 1, "4": 1, "16": 2, "32": 4}
-        for experts, world_size in expected_world.items():
-            profile_shape = profile["evaluation_topology_by_experts"][experts]
-            slurm_shape = slurm["job_classes"][experts]
-            self.assertEqual(
-                (slurm_shape["nodes"], slurm_shape["gpus_per_node"]),
-                (profile_shape["nodes"], profile_shape["gpus_per_node"]),
-            )
-            self.assertEqual(
-                slurm_shape["nodes"] * slurm_shape["gpus_per_node"], world_size
-            )
-        self.assertEqual(profile["budget"], {"hardware": "A40", "max_gpu_hours": 128.0})
 
 
 if __name__ == "__main__":

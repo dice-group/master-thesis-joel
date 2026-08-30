@@ -2,8 +2,8 @@
 set -euo pipefail
 
 model_id="${1:-}"
-profile_arg="${2:-configs/benchmarks/stage1_d_jointmoe_final_32b_a40.json}"
-slurm_arg="${3:-configs/benchmarks/stage1_d_jointmoe_final_32b_a40_slurm.json}"
+profile_arg="${2:-configs/benchmarks/stage1_abcd_jointmoe_final_a40.json}"
+slurm_arg="${3:-configs/benchmarks/stage1_abcd_jointmoe_final_a40_slurm.json}"
 [[ -n "${model_id}" ]] || {
   echo "usage: $0 MODEL_ID [profile] [slurm-config]" >&2
   exit 2
@@ -23,17 +23,25 @@ jq_bin=/usr/bin/jq
 profile="$(realpath -m "${repo_root}/${profile_arg}")"
 slurm_config="$(realpath -m "${repo_root}/${slurm_arg}")"
 profile_dir="$(dirname "${profile}")"
+output_root="$(realpath -m "${profile_dir}/$(${jq_bin} -er '.output_root' "${profile}")")"
+preparation_receipt="${output_root}/preparation_receipt.json"
+[[ -f "${preparation_receipt}" ]] || {
+  echo "missing preparation receipt: ${preparation_receipt}" >&2
+  exit 3
+}
 
 model_json="$(${jq_bin} -cer --arg model_id "${model_id}" \
-  '.models[] | select(.id == $model_id)' "${profile}")" || {
+  '.models[] | select(.id == $model_id)' "${preparation_receipt}")" || {
   echo "model is absent from campaign profile: ${model_id}" >&2
   exit 3
 }
 experts="$(printf '%s' "${model_json}" | ${jq_bin} -er '.experts')"
 languages="$(printf '%s' "${model_json}" | ${jq_bin} -er '.languages')"
+ladder="$(printf '%s' "${model_json}" | ${jq_bin} -er '.ladder')"
+seed="$(printf '%s' "${model_json}" | ${jq_bin} -er '.seed')"
+world_size="$(printf '%s' "${model_json}" | ${jq_bin} -er '.a40_topology.world_size')"
 request_set="$(printf '%s' "${model_json}" | ${jq_bin} -er '.request_set')"
 
-output_root="$(realpath -m "${profile_dir}/$(${jq_bin} -er '.output_root' "${profile}")")"
 bridge_root="$(realpath -m "${profile_dir}/$(${jq_bin} -er '.bridge_root' "${profile}")")"
 harness_root="$(realpath -m "${profile_dir}/$(${jq_bin} -er '.harness_root' "${profile}")")"
 bridge_python="$(${jq_bin} -er '.bridge_python' "${profile}")"
@@ -42,16 +50,16 @@ hf_home="$(${jq_bin} -er '.hf_home' "${profile}")"
 spec="${output_root}/specs/${request_set}/${model_id}.score_spec.json"
 slurm_bin="$(${jq_bin} -er '.environment.slurm_bin' "${slurm_config}")"
 module_init="$(${jq_bin} -er '.environment.module_init' "${slurm_config}")"
-expected_nodes="$(${jq_bin} -er --arg experts "${experts}" '.job_classes[$experts].nodes' "${slurm_config}")"
-gpus_per_node="$(${jq_bin} -er --arg experts "${experts}" '.job_classes[$experts].gpus_per_node' "${slurm_config}")"
+expected_nodes="$(${jq_bin} -er --arg world_size "${world_size}" '.job_classes[$world_size].nodes' "${slurm_config}")"
+gpus_per_node="$(${jq_bin} -er --arg world_size "${world_size}" '.job_classes[$world_size].gpus_per_node' "${slurm_config}")"
 
-for required in "${profile}" "${slurm_config}" "${spec}"; do
+for required in "${profile}" "${slurm_config}" "${preparation_receipt}" "${spec}"; do
   [[ -f "${required}" ]] || {
     echo "missing sealed input: ${required}" >&2
     exit 3
   }
 done
-"${jq_bin}" -e '.schema == "stage1_jointmoe_benchmark_slurm/v2"' \
+"${jq_bin}" -e '.schema == "stage1_jointmoe_benchmark_slurm/v3"' \
   "${slurm_config}" >/dev/null
 request_manifest="$(${jq_bin} -er '.request_manifest.path' "${spec}")"
 training_manifest="$(${jq_bin} -er '.source_training_manifest.path' "${spec}")"
@@ -66,8 +74,8 @@ done
   exit 3
 }
 expected_world_size="$(${jq_bin} -er '.evaluation.expected_world_size' "${spec}")"
-profile_nodes="$(${jq_bin} -er --arg experts "${experts}" '.evaluation_topology_by_experts[$experts].nodes' "${profile}")"
-profile_gpus_per_node="$(${jq_bin} -er --arg experts "${experts}" '.evaluation_topology_by_experts[$experts].gpus_per_node' "${profile}")"
+profile_nodes="$(${jq_bin} -er --arg world_size "${world_size}" '.evaluation_topology_by_world_size[$world_size].nodes' "${profile}")"
+profile_gpus_per_node="$(${jq_bin} -er --arg world_size "${world_size}" '.evaluation_topology_by_world_size[$world_size].gpus_per_node' "${profile}")"
 [[ "${expected_nodes}" == "${profile_nodes}" && "${gpus_per_node}" == "${profile_gpus_per_node}" ]] || {
   echo "Slurm topology differs from campaign profile for E=${experts}" >&2
   exit 3
@@ -87,6 +95,10 @@ training_sha="$(sha256sum "${training_manifest}" | awk '{print $1}')"
   echo "score-spec profile hash drift" >&2
   exit 3
 }
+[[ "${profile_sha}" == "$(${jq_bin} -er '.profile.sha256' "${preparation_receipt}")" ]] || {
+  echo "preparation-receipt profile hash drift" >&2
+  exit 3
+}
 [[ "${request_sha}" == "$(${jq_bin} -er '.request_manifest.sha256' "${spec}")" ]] || {
   echo "score-spec request-manifest hash drift" >&2
   exit 3
@@ -96,32 +108,44 @@ training_sha="$(sha256sum "${training_manifest}" | awk '{print $1}')"
   exit 3
 }
 
+job_started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+job_started_epoch="$(date +%s)"
 record_dir="${output_root}/slurm/jobs/${SLURM_JOB_ID}-${model_id}"
+runtime_receipt="${output_root}/runtime/${model_id}.json"
+[[ ! -e "${runtime_receipt}" ]] || {
+  echo "runtime receipt already exists for ${model_id}; refusing overwrite" >&2
+  exit 3
+}
 mkdir -p "${record_dir}"
 "${slurm_bin}/scontrol" show job "${SLURM_JOB_ID}" -o > "${record_dir}/scontrol_job.txt"
 "${slurm_bin}/scontrol" show hostnames "${SLURM_JOB_NODELIST}" > "${record_dir}/selected_nodes.txt"
 git rev-parse HEAD > "${record_dir}/repo_head.txt"
 git -C "${bridge_root}" rev-parse HEAD > "${record_dir}/bridge_head.txt"
 sha256sum \
-  "${profile}" "${slurm_config}" "${spec}" "${request_manifest}" "${training_manifest}" \
+  "${profile}" "${slurm_config}" "${preparation_receipt}" "${spec}" \
+  "${request_manifest}" "${training_manifest}" \
   "${repo_root}/scripts/slurm/run_stage1_jointmoe_benchmark_job.sh" \
   "${repo_root}/src/multilingual_megatron/experiments/thesis/stage1_jointmoe_benchmark.py" \
   "${repo_root}/src/multilingual_megatron/experiments/thesis/stage1_benchmark.py" \
+  "${repo_root}/src/multilingual_megatron/experiments/thesis/stage1_benchmarking/campaign_profile.py" \
+  "${repo_root}/src/multilingual_megatron/experiments/thesis/stage1_benchmarking/campaign_models.py" \
   "${repo_root}/src/multilingual_megatron/pipeline/backends/megatron_bridge/run_megatron_bridge_native_benchmark.py" \
   "${repo_root}/src/multilingual_megatron/pipeline/stages/benchmarking/native_megatron_lm_eval.py" \
   > "${record_dir}/input_sha256.txt"
 "${jq_bin}" -n \
   --arg job_id "${SLURM_JOB_ID}" \
   --arg model_id "${model_id}" \
+  --arg ladder "${ladder}" \
   --arg request_set "${request_set}" \
   --arg nodes "${SLURM_JOB_NODELIST}" \
   --argjson experts "${experts}" \
   --argjson languages "${languages}" \
+  --argjson seed "${seed}" \
   --argjson expected_nodes "${expected_nodes}" \
   --argjson gpus_per_node "${gpus_per_node}" \
   --argjson world_size "${expected_world_size}" \
-  --arg started_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-  '{schema:"stage1_jointmoe_benchmark_scheduler_context/v1",holder_job_id:$job_id,model_id:$model_id,experts:$experts,languages:$languages,request_set:$request_set,allocated_nodes:$nodes,node_subset:$nodes,expected_nodes:$expected_nodes,gpus_per_node:$gpus_per_node,world_size:$world_size,started_at:$started_at}' \
+  --arg started_at "${job_started_at}" \
+  '{schema:"stage1_jointmoe_benchmark_scheduler_context/v1",holder_job_id:$job_id,model_id:$model_id,ladder:$ladder,experts:$experts,languages:$languages,seed:$seed,request_set:$request_set,allocated_nodes:$nodes,node_subset:$nodes,expected_nodes:$expected_nodes,gpus_per_node:$gpus_per_node,world_size:$world_size,started_at:$started_at}' \
   > "${record_dir}/scheduler_context.json"
 
 set +u
@@ -168,7 +192,7 @@ actual_local_gpus="$(${bridge_python} -c 'import torch; print(torch.cuda.device_
   echo "visible local GPU count ${actual_local_gpus} != expected ${gpus_per_node}" >&2
   exit 4
 }
-mapfile -t srun_args < <("${jq_bin}" -er --arg experts "${experts}" '.job_classes[$experts].srun_args[]' "${slurm_config}")
+mapfile -t srun_args < <("${jq_bin}" -er --arg world_size "${world_size}" '.job_classes[$world_size].srun_args[]' "${slurm_config}")
 "${slurm_bin}/srun" --nodes="${expected_nodes}" --ntasks="${expected_nodes}" \
   --ntasks-per-node=1 "${srun_args[@]}" --label /usr/bin/hostname \
   > "${record_dir}/task_hosts.txt"
@@ -206,4 +230,35 @@ export PYTHONPATH="${repo_root}/src:${harness_root}:${repo_root}"
   '.schema == "stage1_lm_eval_benchmark_metrics/v1" and .status == "complete"' \
   "${output_root}/metrics/${model_id}/metrics.json" >/dev/null
 printf 'ok\n' > "${record_dir}/.aggregate_complete"
+job_completed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+job_completed_epoch="$(date +%s)"
+job_wall_seconds="$((job_completed_epoch - job_started_epoch))"
+scores_path="${output_root}/scores/${model_id}/scores.json"
+metrics_path="${output_root}/metrics/${model_id}/metrics.json"
+mkdir -p "$(dirname "${runtime_receipt}")"
+runtime_tmp="${runtime_receipt}.tmp-${SLURM_JOB_ID}"
+"${jq_bin}" -n \
+  --arg campaign_id "$(${jq_bin} -er '.campaign_id' "${profile}")" \
+  --arg model_id "${model_id}" \
+  --arg ladder "${ladder}" \
+  --arg request_set "${request_set}" \
+  --arg profile "${profile}" \
+  --arg profile_sha256 "${profile_sha}" \
+  --arg score_path "${scores_path}" \
+  --arg score_sha256 "$(sha256sum "${scores_path}" | awk '{print $1}')" \
+  --arg score_result_sha256 "$(${jq_bin} -er '.result_sha256' "${scores_path}")" \
+  --arg metrics_path "${metrics_path}" \
+  --arg metrics_sha256 "$(sha256sum "${metrics_path}" | awk '{print $1}')" \
+  --arg slurm_job_id "${SLURM_JOB_ID}" \
+  --arg started_at "${job_started_at}" \
+  --arg completed_at "${job_completed_at}" \
+  --argjson experts "${experts}" \
+  --argjson languages "${languages}" \
+  --argjson seed "${seed}" \
+  --argjson job_wall_seconds "${job_wall_seconds}" \
+  --argjson gpu_count "${expected_world_size}" \
+  --argjson scorer_timing "$(${jq_bin} -c '.timing' "${scores_path}")" \
+  '{schema:"stage1_jointmoe_benchmark_runtime/v1",status:"complete",campaign_id:$campaign_id,model_id:$model_id,ladder:$ladder,experts:$experts,languages:$languages,seed:$seed,request_set:$request_set,profile:{path:$profile,sha256:$profile_sha256},score_result:{path:$score_path,sha256:$score_sha256,result_sha256:$score_result_sha256},metrics:{path:$metrics_path,sha256:$metrics_sha256},slurm:{job_id:$slurm_job_id},timing:{started_at:$started_at,completed_at:$completed_at,job_wall_seconds:$job_wall_seconds,gpu_count:$gpu_count,gpu_hours:($job_wall_seconds * $gpu_count / 3600),scorer:$scorer_timing}}' \
+  > "${runtime_tmp}"
+mv "${runtime_tmp}" "${runtime_receipt}"
 printf 'ok\n' > "${record_dir}/.job_complete"
