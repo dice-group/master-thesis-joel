@@ -1,8 +1,10 @@
-# Stage-1 JointMoE final-checkpoint benchmark
+# Stage-1 JointMoE benchmark campaigns
 
 This is the maintained native-Megatron benchmark path for the Stage-1
 JointMoE-x1 study. It scores checkpoints directly; no Hugging Face export is
 used.
+
+## Final-checkpoint campaign
 
 The campaign contains 82 independent training trajectories:
 
@@ -121,3 +123,73 @@ PYTHONPATH=src:external/lm-evaluation-harness:. \
 The machine-readable handoff is `comparison_report.json` under the campaign
 output root. It retains ladder, expert count, language count, training seed,
 source cohort, and per-model metric lineage.
+
+## Complete checkpoint-grid campaign
+
+The all-readout extension evaluates every checkpoint in the released scaling
+grid, including the full replicated B-seed learning curves:
+
+- 400 canonical readouts: all `A-D x E={1,4,16,32} x K={1,12,50,200}`
+  checkpoints at each ladder's declared token horizons; and
+- 108 replicated B readouts: `E={1,16,32} x K={1,12,200} x
+  seed={5678,91011}` at all six B horizons.
+
+This is 508 benchmark jobs over 82 independent training trajectories. The
+checkpoint readouts within each trajectory are dependent repeated measures.
+The profile inherits and hash-pins the final-campaign task, request-sampling,
+tokenizer, Bridge, harness, A40, and parity contracts while changing the
+checkpoint selection and scientific claim boundary.
+
+Prepare and validate the complete cohort:
+
+```bash
+PROFILE=configs/benchmarks/stage1_abcd_jointmoe_all_readouts_a40_v2.json
+SLURM_CONFIG=configs/benchmarks/stage1_abcd_jointmoe_final_a40_slurm.json
+LM_EVAL_PYTHON="$(jq -r '.lm_eval_python' configs/benchmarks/stage1_abcd_jointmoe_final_a40.json)"
+
+PYTHONPATH=src:external/lm-evaluation-harness:. \
+  "$LM_EVAL_PYTHON" \
+  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  --profile "$PROFILE" validate
+
+PYTHONPATH=src:external/lm-evaluation-harness:. \
+  "$LM_EVAL_PYTHON" \
+  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  --profile "$PROFILE" prepare
+
+scripts/slurm/submit_stage1_jointmoe_benchmark.sh \
+  plan-all "$PROFILE" "$SLURM_CONFIG"
+```
+
+`plan-all` performs launcher dry-runs for all 508 score specifications and
+submits nothing. After it passes, the whole campaign is submitted by one
+command:
+
+```bash
+scripts/slurm/submit_stage1_jointmoe_benchmark.sh \
+  submit-all "$PROFILE" "$SLURM_CONFIG"
+```
+
+Each model ID, Slurm name, score directory, metric directory, runtime receipt,
+and submission-receipt row includes the nominal token horizon. The preparation
+receipt also writes an analysis-ready model inventory under
+`analysis_inputs/`. Progress can be materialized without changing jobs:
+
+```bash
+PYTHONPATH=src:external/lm-evaluation-harness:. \
+  "$LM_EVAL_PYTHON" \
+  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  --profile "$PROFILE" status
+```
+
+After all 508 runtime receipts are complete, run `report` as above. In addition
+to `comparison_report.json`, it writes normalized CSV and JSONL tables under
+`analysis_tables/`:
+
+- `model_readouts`: one row per checkpoint, including the equal-task macro;
+- `benchmark_metrics`: one row per checkpoint and benchmark; and
+- `language_metrics`: one row per checkpoint, benchmark, and language.
+
+The table manifest records row counts, columns, paths, and SHA-256 hashes. Raw
+per-request likelihood scores remain available in the per-model `scores/`
+directories for later margin or onset analyses.

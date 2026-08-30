@@ -250,6 +250,48 @@ class Stage1JointMoEBenchmarkTest(unittest.TestCase):
         batch = build_score_batch([sequence], pad_token_id=3)
         self.assertEqual(batch["loss_mask"].tolist(), [[0.0, 0.0, 1.0, 1.0]])
 
+    def test_native_scoring_sets_a_topology_valid_evaluation_global_batch(self) -> None:
+        from types import SimpleNamespace
+
+        from multilingual_megatron.pipeline.stages.benchmarking.native_megatron_scoring import (
+            configure_native_benchmark_scoring,
+        )
+
+        model = SimpleNamespace(
+            tensor_model_parallel_size=1,
+            pipeline_model_parallel_size=1,
+            context_parallel_size=1,
+            gradient_accumulation_fusion=True,
+        )
+        config = SimpleNamespace(
+            model=model,
+            checkpoint=SimpleNamespace(),
+            validation=SimpleNamespace(eval_global_batch_size=32),
+            train=SimpleNamespace(global_batch_size=32),
+            tokenizer=SimpleNamespace(),
+        )
+        spec = SimpleNamespace(
+            model_contract={
+                "tensor_model_parallel_size": 1,
+                "pipeline_model_parallel_size": 1,
+                "context_parallel_size": 1,
+            },
+            expected_world_size=4,
+            micro_batch_size=64,
+            checkpoint_path=Path("/checkpoint"),
+            checkpoint_step=1,
+            tokenizer_type="SentencePieceTokenizer",
+            tokenizer_model_path=Path("/tokenizer.model"),
+            tokenizer_vocab_size=64_000,
+        )
+
+        configure_native_benchmark_scoring(config, spec)
+
+        self.assertEqual(config.validation.eval_micro_batch_size, 64)
+        self.assertEqual(config.validation.eval_global_batch_size, 256)
+        self.assertEqual(config.train.micro_batch_size, 64)
+        self.assertEqual(config.train.global_batch_size, 256)
+
     def test_native_runner_binds_the_early_replica_gate_contract(self) -> None:
         from multilingual_megatron.pipeline.stages.benchmarking import (
             native_megatron_lm_eval,

@@ -16,7 +16,7 @@ import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping, MutableMapping, Sequence
 
 import torch
 
@@ -106,8 +106,21 @@ class NativeBenchmarkScoreSpec:
     required_gpu_name_substring: str
 
 
-def load_native_benchmark_score_spec(path: Path) -> NativeBenchmarkScoreSpec:
-    """Load and validate every immutable CPU-side scoring input."""
+def load_native_benchmark_score_spec(
+    path: Path,
+    *,
+    request_manifest_cache: MutableMapping[
+        Path, tuple[str, Mapping[str, Any]]
+    ]
+    | None = None,
+) -> NativeBenchmarkScoreSpec:
+    """Load and validate every immutable CPU-side scoring input.
+
+    Campaign preparation may pass a process-local cache so a shared, large
+    frozen request manifest is hashed and semantically validated once. Runtime
+    callers omit the cache and therefore retain the full fail-closed check for
+    every independently scheduled benchmark job.
+    """
 
     source_path = path.resolve()
     payload = _load_json(source_path, label="native benchmark score spec")
@@ -129,48 +142,69 @@ def load_native_benchmark_score_spec(path: Path) -> NativeBenchmarkScoreSpec:
     request_sha256 = _require_sha256(
         request.get("sha256"), field="request_manifest.sha256"
     )
-    actual_request_sha256 = _sha256_file(request_path)
-    if actual_request_sha256 != request_sha256:
-        raise ValueError(
-            "request manifest file hash mismatch: "
-            f"expected {request_sha256}, got {actual_request_sha256}"
-        )
-    request_payload = _load_json(request_path, label="frozen request manifest")
-    if request_payload.get("schema") != REQUEST_MANIFEST_SCHEMA:
-        raise ValueError(
-            f"unsupported request manifest schema: {request_payload.get('schema')!r}"
-        )
-    _verify_payload_hash(
-        request_payload, field="manifest_sha256", label="request manifest"
+    cached_request = (
+        request_manifest_cache.get(request_path)
+        if request_manifest_cache is not None
+        else None
     )
-    tasks = request_payload.get("tasks")
-    if not isinstance(tasks, list) or not tasks:
-        raise ValueError("frozen request manifest contains no task metadata")
-    if any(
-        not isinstance(item, dict) or item.get("output_type") != "multiple_choice"
-        for item in tasks
-    ):
-        raise ValueError("native scorer only accepts frozen multiple-choice tasks")
-    requests = request_payload.get("requests")
-    if not isinstance(requests, list) or not requests:
-        raise ValueError("frozen request manifest contains no requests")
-    if any(
-        not isinstance(item, dict)
-        or item.get("request_type") != "loglikelihood"
-        or not isinstance(item.get("request_id"), str)
-        or len(item["request_id"]) != 64
-        or not isinstance(item.get("context"), str)
-        or not isinstance(item.get("continuation"), str)
-        or not item["continuation"]
-        for item in requests
-    ):
-        raise ValueError("native scorer only accepts frozen loglikelihood requests")
-    request_ids = [item["request_id"] for item in requests]
-    if len(set(request_ids)) != len(request_ids):
-        raise ValueError("frozen request manifest contains duplicate request IDs")
-    task_names = {item.get("task") for item in tasks}
-    if any(item.get("task") not in task_names for item in requests):
-        raise ValueError("frozen requests reference task names absent from task metadata")
+    if cached_request is not None:
+        cached_sha256, request_payload = cached_request
+        if cached_sha256 != request_sha256:
+            raise ValueError(
+                "score specs disagree on the frozen request manifest hash: "
+                f"{cached_sha256} != {request_sha256}"
+            )
+    else:
+        actual_request_sha256 = _sha256_file(request_path)
+        if actual_request_sha256 != request_sha256:
+            raise ValueError(
+                "request manifest file hash mismatch: "
+                f"expected {request_sha256}, got {actual_request_sha256}"
+            )
+        request_payload = _load_json(request_path, label="frozen request manifest")
+        if request_payload.get("schema") != REQUEST_MANIFEST_SCHEMA:
+            raise ValueError(
+                "unsupported request manifest schema: "
+                f"{request_payload.get('schema')!r}"
+            )
+        _verify_payload_hash(
+            request_payload, field="manifest_sha256", label="request manifest"
+        )
+        tasks = request_payload.get("tasks")
+        if not isinstance(tasks, list) or not tasks:
+            raise ValueError("frozen request manifest contains no task metadata")
+        if any(
+            not isinstance(item, dict) or item.get("output_type") != "multiple_choice"
+            for item in tasks
+        ):
+            raise ValueError("native scorer only accepts frozen multiple-choice tasks")
+        requests = request_payload.get("requests")
+        if not isinstance(requests, list) or not requests:
+            raise ValueError("frozen request manifest contains no requests")
+        if any(
+            not isinstance(item, dict)
+            or item.get("request_type") != "loglikelihood"
+            or not isinstance(item.get("request_id"), str)
+            or len(item["request_id"]) != 64
+            or not isinstance(item.get("context"), str)
+            or not isinstance(item.get("continuation"), str)
+            or not item["continuation"]
+            for item in requests
+        ):
+            raise ValueError("native scorer only accepts frozen loglikelihood requests")
+        request_ids = [item["request_id"] for item in requests]
+        if len(set(request_ids)) != len(request_ids):
+            raise ValueError("frozen request manifest contains duplicate request IDs")
+        task_names = {item.get("task") for item in tasks}
+        if any(item.get("task") not in task_names for item in requests):
+            raise ValueError(
+                "frozen requests reference task names absent from task metadata"
+            )
+        if request_manifest_cache is not None:
+            request_manifest_cache[request_path] = (
+                request_sha256,
+                request_payload,
+            )
 
     recipe = payload.get("model_recipe")
     if not isinstance(recipe, dict):

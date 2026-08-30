@@ -29,6 +29,17 @@ def configure_native_benchmark_scoring(config: Any, spec: NativeBenchmarkScoreSp
     """Apply the frozen checkpoint and evaluation-only runtime settings."""
 
     verify_native_benchmark_model_contract(config, spec)
+    model_parallel_size = (
+        int(getattr(config.model, "tensor_model_parallel_size", 1) or 1)
+        * int(getattr(config.model, "pipeline_model_parallel_size", 1) or 1)
+        * int(getattr(config.model, "context_parallel_size", 1) or 1)
+    )
+    if spec.expected_world_size % model_parallel_size:
+        raise ValueError(
+            "native benchmark world size is not divisible by tensor/pipeline/context "
+            f"model parallelism: {spec.expected_world_size} % {model_parallel_size}"
+        )
+    data_parallel_size = spec.expected_world_size // model_parallel_size
     # The inference-only model has no main-grad buffers required by the op-fuser.
     config.model.gradient_accumulation_fusion = False
     config.checkpoint.load = str(spec.checkpoint_path)
@@ -41,7 +52,16 @@ def configure_native_benchmark_scoring(config: Any, spec: NativeBenchmarkScoreSp
     config.validation.eval_interval = 0
     config.validation.eval_iters = 0
     config.validation.eval_micro_batch_size = spec.micro_batch_size
+    # Bridge otherwise inherits the training evaluation global batch. That value
+    # can be smaller than an early readout's sealed micro batch and is irrelevant
+    # to the scorer's direct forward loop. Freeze the smallest valid evaluation
+    # global batch for the launch topology before runtime_config_update validates it.
+    scoring_global_batch_size = spec.micro_batch_size * data_parallel_size
+    config.validation.eval_global_batch_size = scoring_global_batch_size
     config.train.micro_batch_size = spec.micro_batch_size
+    # Megatron initializes its training microbatch calculator even when Bridge
+    # skips training. Keep that unused calculator internally consistent too.
+    config.train.global_batch_size = scoring_global_batch_size
     config.tokenizer.tokenizer_type = spec.tokenizer_type
     config.tokenizer.tokenizer_model = str(spec.tokenizer_model_path)
     config.tokenizer.vocab_size = spec.tokenizer_vocab_size

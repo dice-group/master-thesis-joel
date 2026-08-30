@@ -13,3 +13,5 @@ tests.test_stage1_ad_release_provenance
 tests.test_stage1_deep_analysis
 tests.test_stage1_interaction_diagnostics
 tests.test_stage1_jointmoe_benchmark
+tests.test_stage1_jointmoe_benchmark_all_readouts
+tests.test_stage1_l26_e32_production_contract

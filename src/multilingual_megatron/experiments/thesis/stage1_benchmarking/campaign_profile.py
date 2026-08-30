@@ -1,4 +1,4 @@
-"""Validate the final-checkpoint Stage-1 benchmark campaign and its lineage."""
+"""Validate Stage-1 benchmark campaigns and their checkpoint lineage."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from multilingual_megatron.experiments.thesis.stage1_benchmark import (
     _sha256_file,
 )
 from multilingual_megatron.experiments.thesis.stage1_benchmarking.campaign_models import (
-    resolve_final_checkpoint_models,
+    resolve_checkpoint_models,
 )
 from multilingual_megatron.pipeline.stages.benchmarking.native_megatron_lm_eval import (
     NLL_SUM_RELATIVE_TOLERANCE,
@@ -23,6 +23,7 @@ from multilingual_megatron.pipeline.stages.benchmarking.native_megatron_lm_eval 
 )
 
 PROFILE_SCHEMA = "stage1_jointmoe_benchmark_profile/v3"
+PROFILE_OVERLAY_SCHEMA = "stage1_jointmoe_benchmark_profile/v4"
 
 BENCHMARK_ORDER = (
     "belebele_cloze",
@@ -152,6 +153,48 @@ def _git_head(path: Path) -> str:
     ).strip()
 
 
+def _deep_merge(base: Mapping[str, Any], overlay: Mapping[str, Any]) -> dict[str, Any]:
+    result = copy.deepcopy(dict(base))
+    for key, value in overlay.items():
+        if (
+            key in result
+            and isinstance(result[key], dict)
+            and isinstance(value, dict)
+        ):
+            result[key] = _deep_merge(result[key], value)
+        else:
+            result[key] = copy.deepcopy(value)
+    return result
+
+
+def _load_profile_payload(source_path: Path) -> tuple[dict[str, Any], dict[str, str] | None]:
+    raw_payload = _load_json(source_path, label="JointMoE benchmark profile")
+    schema = raw_payload.get("schema")
+    if schema == PROFILE_SCHEMA:
+        return dict(raw_payload), None
+    if schema != PROFILE_OVERLAY_SCHEMA:
+        raise ValueError(f"unsupported profile schema: {schema!r}")
+
+    base_value = raw_payload.get("base_profile")
+    base_sha256 = raw_payload.get("base_profile_sha256")
+    if not isinstance(base_value, str) or not base_value:
+        raise ValueError("v4 profile must declare base_profile")
+    base_path = _resolve(source_path.parent, base_value, field="base_profile")
+    _require_sha(base_path, base_sha256, label="base benchmark profile")
+    base_payload = _load_json(base_path, label="base benchmark profile")
+    if base_payload.get("schema") != PROFILE_SCHEMA:
+        raise ValueError("v4 base profile must use the v3 complete-profile schema")
+
+    overlay = {
+        key: value
+        for key, value in raw_payload.items()
+        if key not in {"base_profile", "base_profile_sha256"}
+    }
+    payload = _deep_merge(base_payload, overlay)
+    payload["schema"] = PROFILE_OVERLAY_SCHEMA
+    return payload, {"path": str(base_path), "sha256": str(base_sha256)}
+
+
 def _validate_benchmark_order(benchmarks: Any, *, label: str) -> None:
     if not isinstance(benchmarks, list) or any(
         not isinstance(item, dict) for item in benchmarks
@@ -195,9 +238,7 @@ def _load_release_manifest(
 
 def load_campaign_profile(path: Path) -> CampaignProfile:
     source_path = path.resolve()
-    raw_payload = _load_json(source_path, label="JointMoE benchmark profile")
-    if raw_payload.get("schema") != PROFILE_SCHEMA:
-        raise ValueError(f"unsupported profile schema: {raw_payload.get('schema')!r}")
+    raw_payload, base_profile = _load_profile_payload(source_path)
     if not isinstance(raw_payload.get("campaign_id"), str) or not raw_payload["campaign_id"]:
         raise ValueError("campaign_id must be a non-empty string")
 
@@ -261,9 +302,11 @@ def load_campaign_profile(path: Path) -> CampaignProfile:
     if tolerance <= 0:
         raise ValueError("learning-rate relative tolerance must be positive")
 
-    resolved_models, source_artifacts = resolve_final_checkpoint_models(
+    resolved_models, source_artifacts = resolve_checkpoint_models(
         raw_payload, release, release_path
     )
+    if base_profile is not None:
+        source_artifacts["base_profile"] = base_profile
     payload = copy.deepcopy(raw_payload)
     payload["models"] = resolved_models
     payload["resolved_source_artifacts"] = source_artifacts
@@ -271,27 +314,61 @@ def load_campaign_profile(path: Path) -> CampaignProfile:
     selection = payload["selection"]
     primary = selection["canonical_release"]
     design_experts = _positive_int_list(primary.get("experts"), field="selection.experts")
+    checkpoint_policy = selection.get("checkpoint_policy")
+    if checkpoint_policy == "final_only":
+        canonical_readouts_per_cell = {
+            str(ladder): 1 for ladder in primary["ladders"]
+        }
+        replicated_readouts_per_cell = 1
+    elif checkpoint_policy == "all_declared_readouts":
+        schedules = primary.get("nominal_tokens_by_ladder")
+        if not isinstance(schedules, dict):
+            raise ValueError("all-readout selection is missing canonical schedules")
+        canonical_readouts_per_cell = {
+            str(ladder): len(
+                _positive_int_list(
+                    schedules[str(ladder)],
+                    field=f"selection.{ladder}.nominal_tokens",
+                )
+            )
+            for ladder in primary["ladders"]
+        }
+        replicated_readouts_per_cell = len(
+            _positive_int_list(
+                selection["b_seed_replication"].get("nominal_tokens"),
+                field="selection.b_seed_replication.nominal_tokens",
+            )
+        )
+    else:
+        raise ValueError("unsupported checkpoint selection policy")
     expected_model_count = (
-        len(primary["ladders"])
-        * len(primary["experts"])
-        * len(primary["languages"])
+        sum(
+            canonical_readouts_per_cell[str(ladder)]
+            * len(primary["experts"])
+            * len(primary["languages"])
+            for ladder in primary["ladders"]
+        )
         + len(selection["b_seed_replication"]["experts"])
         * len(selection["b_seed_replication"]["languages"])
         * len(selection["b_seed_replication"]["additional_seeds"])
+        * replicated_readouts_per_cell
     )
     if len(resolved_models) != expected_model_count:
         raise ValueError("resolved campaign model count differs from declared cohorts")
     model_ids = tuple(item.get("id") for item in resolved_models)
     if len(set(model_ids)) != len(model_ids):
         raise ValueError("model IDs must be unique")
-    observed_cells: set[tuple[str, int, int, int]] = set()
+    observed_cells: set[tuple[str, int, int, int, int]] = set()
     for model in resolved_models:
         model_id = str(model["id"])
         ladder = str(model["ladder"])
         experts = _positive_int(model.get("experts"), field=f"{model_id}.experts")
         languages = _positive_int(model.get("languages"), field=f"{model_id}.languages")
         seed = _positive_int(model.get("seed"), field=f"{model_id}.seed")
-        cell = (ladder, experts, languages, seed)
+        nominal_tokens = _positive_int(
+            model.get("nominal_tokens"), field=f"{model_id}.nominal_tokens"
+        )
+        cell = (ladder, experts, languages, seed, nominal_tokens)
         if cell in observed_cells:
             raise ValueError(f"duplicate design cell: {cell}")
         observed_cells.add(cell)
@@ -308,8 +385,16 @@ def load_campaign_profile(path: Path) -> CampaignProfile:
             "dataset_shuffle_seed",
             "micro_batch_size",
             "expert_parallel_size",
+            "readout_index",
+            "readout_count",
         ):
             _positive_int(model.get(field), field=f"{model_id}.{field}")
+        if int(model["readout_index"]) > int(model["readout_count"]):
+            raise ValueError(f"invalid readout ordinal for {model_id}")
+        if bool(model.get("is_final_readout")) != (
+            int(model["readout_index"]) == int(model["readout_count"])
+        ):
+            raise ValueError(f"final-readout marker drift for {model_id}")
         for field in (
             "run_id",
             "training_manifest",
