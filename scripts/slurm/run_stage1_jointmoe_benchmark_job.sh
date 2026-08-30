@@ -129,8 +129,14 @@ sha256sum \
   "${repo_root}/src/multilingual_megatron/experiments/thesis/stage1_benchmark.py" \
   "${repo_root}/src/multilingual_megatron/experiments/thesis/stage1_benchmarking/campaign_profile.py" \
   "${repo_root}/src/multilingual_megatron/experiments/thesis/stage1_benchmarking/campaign_models.py" \
+  "${repo_root}/src/multilingual_megatron/experiments/thesis/stage1_benchmarking/contracts.py" \
+  "${repo_root}/src/multilingual_megatron/experiments/thesis/stage1_benchmarking/replay.py" \
+  "${repo_root}/src/multilingual_megatron/experiments/thesis/stage1_benchmarking/tasks.py" \
   "${repo_root}/src/multilingual_megatron/pipeline/backends/megatron_bridge/run_megatron_bridge_native_benchmark.py" \
+  "${repo_root}/src/multilingual_megatron/pipeline/backends/megatron_bridge/run_study_bridge_recipe.py" \
   "${repo_root}/src/multilingual_megatron/pipeline/stages/benchmarking/native_megatron_lm_eval.py" \
+  "${repo_root}/src/multilingual_megatron/pipeline/stages/benchmarking/native_megatron_runner.py" \
+  "${repo_root}/src/multilingual_megatron/pipeline/stages/benchmarking/native_megatron_scoring.py" \
   > "${record_dir}/input_sha256.txt"
 "${jq_bin}" -n \
   --arg job_id "${SLURM_JOB_ID}" \

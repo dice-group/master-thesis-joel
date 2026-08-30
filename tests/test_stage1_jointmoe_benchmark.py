@@ -221,6 +221,17 @@ class Stage1JointMoEBenchmarkTest(unittest.TestCase):
             )
         self.assertEqual(payload["budget"], {"hardware": "A40", "max_gpu_hours": 408.0})
 
+        runner = (
+            REPO_ROOT / "scripts/slurm/run_stage1_jointmoe_benchmark_job.sh"
+        ).read_text(encoding="utf-8")
+        for runtime_module in (
+            "stage1_benchmarking/replay.py",
+            "run_study_bridge_recipe.py",
+            "native_megatron_runner.py",
+            "native_megatron_scoring.py",
+        ):
+            self.assertIn(runtime_module, runner)
+
     def test_native_scoring_masks_context_and_left_truncates(self) -> None:
         from multilingual_megatron.pipeline.stages.benchmarking.native_megatron_scoring import (
             build_score_batch,
@@ -238,6 +249,37 @@ class Stage1JointMoEBenchmarkTest(unittest.TestCase):
         self.assertEqual(sequence.labels, (12, 13, 20, 21))
         batch = build_score_batch([sequence], pad_token_id=3)
         self.assertEqual(batch["loss_mask"].tolist(), [[0.0, 0.0, 1.0, 1.0]])
+
+    def test_native_runner_binds_the_early_replica_gate_contract(self) -> None:
+        from multilingual_megatron.pipeline.stages.benchmarking import (
+            native_megatron_lm_eval,
+            native_megatron_runner,
+        )
+
+        self.assertEqual(
+            native_megatron_runner.EARLY_REPLICA_REQUESTS,
+            native_megatron_lm_eval.EARLY_REPLICA_REQUESTS,
+        )
+        self.assertEqual(
+            native_megatron_runner.EARLY_REPLICA_SCORE_ABS_TOLERANCE,
+            native_megatron_lm_eval.EARLY_REPLICA_SCORE_ABS_TOLERANCE,
+        )
+
+    def test_split_benchmark_modules_bind_runtime_dependencies(self) -> None:
+        from multilingual_megatron.experiments.thesis.stage1_benchmarking import (
+            contracts,
+            replay,
+        )
+        from multilingual_megatron.pipeline.stages.benchmarking import (
+            native_megatron_runner,
+        )
+
+        payload = {"status": "complete"}
+        self.assertEqual(
+            replay._payload_sha256(payload), contracts._payload_sha256(payload)
+        )
+        for module in (replay, native_megatron_runner):
+            self.assertTrue(all(hasattr(module, name) for name in module.__all__))
 
 
 if __name__ == "__main__":

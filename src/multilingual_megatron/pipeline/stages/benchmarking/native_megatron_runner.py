@@ -3,22 +3,33 @@
 import math
 import time
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Sequence
 
 import torch
 
 from .native_megatron_lm_eval import (
-    SCORE_RESULT_SCHEMA, NativeBenchmarkScoreSpec, _load_json,
-    _payload_sha256, _sha256_file, load_native_benchmark_score_spec,
-    _verify_payload_hash,
+    EARLY_REPLICA_REQUESTS,
+    EARLY_REPLICA_SCORE_ABS_TOLERANCE,
+    SCORE_RESULT_SCHEMA,
+    _load_json,
+    _payload_sha256,
+    load_native_benchmark_score_spec,
 )
 from .native_megatron_scoring import (
-    ScoredSequence, _atomic_json, _distributed_replica_gate, _distributed_request_score_spread,
-    _parity_gate, _score_cuda_batch, _setup_bridge_inference_only,
+    ScoredSequence,
+    _atomic_json,
+    _distributed_replica_gate,
+    _distributed_request_score_spread,
+    _parity_gate,
+    _score_cuda_batch,
+    _setup_bridge_inference_only,
+    _write_replica_diagnostic,
+    build_score_batch,
     configure_native_benchmark_scoring,
-    _write_replica_diagnostic, build_score_batch, encode_lm_eval_pair,
+    encode_lm_eval_pair,
     prepare_scored_sequence,
 )
+
 
 def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
     """Load one checkpoint once and score every frozen lm-eval request."""
@@ -367,22 +378,4 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
             _maybe_destroy_process_group(should_destroy_process_group)
 
 
-__all__ = [
-    "NLL_SUM_RELATIVE_TOLERANCE",
-    "NativeBenchmarkScoreSpec",
-    "RAW_NLL_ABS_TOLERANCE",
-    "EARLY_REPLICA_REQUESTS",
-    "EARLY_REPLICA_SCORE_ABS_TOLERANCE",
-    "REPLICA_SCORE_SUM_RELATIVE_TOLERANCE",
-    "REQUEST_MANIFEST_SCHEMA",
-    "SCORE_RESULT_SCHEMA",
-    "SCORE_SPEC_SCHEMA",
-    "ScoredSequence",
-    "build_score_batch",
-    "configure_native_benchmark_scoring",
-    "encode_lm_eval_pair",
-    "load_native_benchmark_score_spec",
-    "prepare_scored_sequence",
-    "run_native_benchmark_scoring",
-    "verify_native_benchmark_model_contract",
-]
+__all__ = ["run_native_benchmark_scoring"]
