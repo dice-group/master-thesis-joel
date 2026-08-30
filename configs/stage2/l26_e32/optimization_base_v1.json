@@ -1,9 +1,11 @@
 {
   "schema": "stage2_l26_e32_optimization_preservation/v1",
-  "state": "sealed_systems_baseline_paused_for_other_architectures",
+  "state": "production_contract_preserved_systems_ceiling_sealed",
   "architecture_authority": "configs/stage2/l26_e32/architecture_stage1_l26_e32_v1.json",
   "runtime_authority": "configs/stage2/l26_e32/runtime_otus_h100_v1.json",
   "winner_authority": "configs/stage2/l26_e32/winner_pp4_ep2_mbs8_v1.json",
+  "systems_candidate_authority": "configs/stage2/l26_e32/systems_hybridep_gbs1024_candidate_v1.json",
+  "results_authority": "configs/stage2/l26_e32/results_otus_h100_20260830_v1.json",
   "historical_campaign": {
     "profile": "configs/scaling/otus_l26_e32_iterative_mfu_v2.json",
     "controller": "src/multilingual_megatron/experiments/throughput/otus_stage2_mfu.py",
@@ -21,11 +23,13 @@
     "minimum_improvement_pct": 2.0,
     "maximum_confirmation_delta_pct": 3.0,
     "minimum_memory_headroom_gib": 2.0,
-    "throughput_authority": "unprofiled late window with finite loss and gradients, zero skips, NaNs, and token drops"
+    "production_throughput_authority": "unprofiled late window with finite loss and gradients, zero skips and NaNs, and direct zero-drop evidence",
+    "systems_telemetry_ablation_exception": "A telemetry-off result is systems-only and requires an immediately preceding source-dropless zero-drop reference; it cannot authorize production until low-overhead drop telemetry is restored."
   },
   "preserved_decisions": {
-    "accepted": "TP1/PP4/CP1/EP2/ETP1, dense-DP2/expert-DP1, MBS8, alltoall, TE operation fuser, selective core_attn recomputation",
-    "not_promoted": "batch_p2p_sync=false: 18.087688% MFU but only 1.36% over the accepted control",
-    "diagnostic_only": "attention-only CUDA graph capture was healthy but included startup/capture work and is not throughput evidence"
+    "production_contract": "204920.0704 tokens/s and 17.84449% logical MFU: TP1/PP4/CP1/EP2/ETP1, dense-DP2/expert-DP1, MBS8/GBS128, alltoall, TE operation fuser, selective core_attn recomputation; valid 768-update real-K200 authority",
+    "systems_ceiling": "250992.1069 tokens/s and 21.85646% logical MFU: MBS8/GBS1024, HybridEP SM16, batch_p2p_sync=false, token-drop telemetry off; valid short systems-only receipt, not production-authorized",
+    "not_promoted": "The GBS1024 systems ceiling changes optimizer-update frequency and observability, and its 96-update extension missed the predeclared stability gate.",
+    "diagnostic_only": "Profiled, startup, LOC-only, invalid-plateau, altered-GBS, and altered-schedule observations cannot replace the production-contract authority."
   }
 }

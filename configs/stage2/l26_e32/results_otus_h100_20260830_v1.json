@@ -1,0 +1,94 @@
+{
+  "schema": "stage2_l26_e32_otus_results/v1",
+  "sealed_at": "2026-08-30",
+  "state": "production_contract_preserved_systems_ceiling_sealed",
+  "production_authorized": false,
+  "production_contract": {
+    "configuration": "configs/stage2/l26_e32/winner_pp4_ep2_mbs8_v1.json",
+    "scope": "768-update real-K200 unprofiled result preserving GBS128",
+    "aggregate_tokens_per_second": 204920.0703537229,
+    "logical_6n_mfu_pct": 17.844492245583435,
+    "median_step_ms": 1279.25,
+    "mean_step_ms": 1290.55625,
+    "step_time_cv_pct": 1.7563331053531857,
+    "late_window_spread_pct": 0.634555876170218,
+    "memory_headroom_gib": 9.976984375,
+    "complete": true,
+    "finite_loss_and_gradients": true,
+    "zero_skips_and_nans": true,
+    "metrics_sha256": "a14cdbf6b1bf78b7640416ffbb6ac4f693d6db42f5ab958e5cffbd82583adc08"
+  },
+  "best_short_systems_result": {
+    "configuration": "configs/stage2/l26_e32/systems_hybridep_gbs1024_candidate_v1.json",
+    "evidence_class": "systems_only_noncomparable",
+    "phase": "gdr_hybridep_sm16_p2poff_gbs1024_metrics_off_repeat50_k200",
+    "aggregate_tokens_per_second": 250992.10694815955,
+    "logical_6n_mfu_pct": 21.856457000077892,
+    "median_step_ms": 8355.45,
+    "mean_step_ms": 8427.4125,
+    "step_time_cv_pct": 3.44295455496672,
+    "plateau_spread_pct": 1.3875100175831012,
+    "memory_headroom_gib": 14.567984374999995,
+    "train_updates": 50,
+    "warmup_updates": 18,
+    "accepted_updates": 32,
+    "complete": true,
+    "valid": true,
+    "finite_loss_and_gradients": true,
+    "zero_skips_and_nans": true,
+    "runtime_nccl_gate_passed": true,
+    "metrics_sha256": "c18c1672c189f888c5804383b61f448b65df978f3a3aa69a877f0800f140c9bf",
+    "effective_phase_sha256": "58a27bc38fe699cf0cd2dc8ad715592ffac4e7d4fde800bcf3fed9dc8d01ae7e",
+    "step_receipt_sha256": "d5958623700d5ca21aae6f831157ea83a923732ba5e172004ef3378e330bcf5d"
+  },
+  "improvement": {
+    "aggregate_throughput_pct_vs_production_contract": 22.4829,
+    "idealized_full_horizon_h100_gpu_hours_at_production_contract_rate": 744.819,
+    "idealized_full_horizon_h100_gpu_hours_at_systems_ceiling_rate": 608.100,
+    "idealized_h100_gpu_hours_saved": 136.719,
+    "projection_warning": "The systems result changes GBS, update frequency, dispatcher, runtime, and observability; this is not a production forecast."
+  },
+  "mechanism_ladder": [
+    {
+      "mechanism": "HybridEP SM16 plus batch_p2p_sync=false at GBS512",
+      "control_tokens_per_second": 214137.13177107266,
+      "candidate_tokens_per_second": 234258.45872010547,
+      "gain_pct": 9.3965,
+      "boundary": "Matched LOC diagnostic; later reconfirmed on healthy GDR."
+    },
+    {
+      "mechanism": "GBS512 to GBS1024 with MBS8 retained",
+      "control_tokens_per_second": 234258.45872010547,
+      "candidate_tokens_per_second": 245262.29000134495,
+      "gain_pct": 4.6973,
+      "boundary": "Global batch and optimizer-step frequency changed."
+    },
+    {
+      "mechanism": "Disable per-step token-drop telemetry after a zero-drop reference",
+      "control_tokens_per_second": 245545.14799550397,
+      "candidate_tokens_per_second": 250992.10694815955,
+      "gain_pct": 2.2183,
+      "boundary": "Observability-only systems result; routing remained source-dropless and unlimited."
+    }
+  ],
+  "rejected_or_nonpromoted": [
+    "GBS2048: 245164.8050 tokens/s, 2.3217% below the retained systems result.",
+    "MBS12/GBS1152: capacity-fragile; no production-ready headroom.",
+    "MBS16: CUDA out of memory.",
+    "HybridEP SM32: +0.8606% over SM16, below the 2% threshold.",
+    "PP2/EP4 with fused MoE-activation recompute: -29.7272% versus matched PP4/EP2 control.",
+    "HybridEP permute relocation: +0.3632%, below threshold.",
+    "NVTE extension margins 8 and 24: rejected.",
+    "Fused local-loss isfinite wrapper: -0.6988% versus immediate control.",
+    "96-update systems extension: healthy but invalid, 3.4603% four-window spread versus 3% limit.",
+    "251037.1740 tokens/s confirm43: invalid, 5.8205% plateau spread."
+  ],
+  "claim_boundary": {
+    "production_contract_result": "204920.0704 tokens/s and 17.84449% MFU",
+    "systems_ceiling_result": "250992.1069 tokens/s and 21.85646% MFU",
+    "target_25pct_mfu_reached": false,
+    "long_production_confirmation_complete": false,
+    "learning_rate_for_gbs1024_selected": false,
+    "safe_low_frequency_token_drop_telemetry_prepared": false
+  }
+}

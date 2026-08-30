@@ -1,0 +1,181 @@
+{
+  "schema": "stage2_l26_e32_systems_candidate/v1",
+  "state": "sealed_short_systems_candidate_not_production_authorized",
+  "purpose": "Minimal declarative reproduction of the fastest valid L26/E32 systems receipt without campaign, profiler, holder, or output-path state.",
+  "authorities": {
+    "architecture": "configs/stage2/l26_e32/architecture_stage1_l26_e32_v1.json",
+    "production_contract": "configs/stage2/l26_e32/production_merlin_phase2_v1.json",
+    "k200_runtime_manifest": "configs/stage2/l26_e32/k200_runtime_manifest_otus_2673025_v1.json",
+    "results": "configs/stage2/l26_e32/results_otus_h100_20260830_v1.json"
+  },
+  "evidence_class": "systems_only_noncomparable",
+  "data": {
+    "manifest_sha256": "2f6243370f006557197473272e9deae115181efa6a75d81a42083a1791fdd578",
+    "train_prefix_count": 200,
+    "train_weight_count": 200,
+    "tokenizer_type": "SentencePieceTokenizer",
+    "tokenizer_sha256": "54a25a061df0cfba143ca8af3380e4d6c4caccf2ea1c80d25ff011c407c187e8"
+  },
+  "hardware": {
+    "cluster": "Otus",
+    "nodes": 2,
+    "gpus_per_node": 4,
+    "gpu_type": "H100",
+    "world_size": 8,
+    "required_transport": "healthy default GPUDirect RDMA"
+  },
+  "batching": {
+    "sequence_length": 2048,
+    "micro_batch_size": 8,
+    "global_batch_size": 1024,
+    "attention_data_parallel_size": 2,
+    "gradient_accumulation_microbatches": 64
+  },
+  "measurement_training_context": {
+    "seed": 1234,
+    "optimizer_lr": 0.0002,
+    "optimizer_min_lr": 0.0,
+    "scope": "Exact short-run measurement context only; this is not the authorized GBS1024 production learning-rate or schedule decision."
+  },
+  "parallelism": {
+    "tensor_model_parallel_size": 1,
+    "pipeline_model_parallel_size": 4,
+    "context_parallel_size": 1,
+    "expert_model_parallel_size": 2,
+    "expert_tensor_parallel_size": 1,
+    "pipeline_model_parallel_layout": "Et*6|t*7|t*7|t*6L"
+  },
+  "systems": {
+    "moe_token_dispatcher_type": "flex",
+    "moe_flex_dispatcher_backend": "hybridep",
+    "moe_hybridep_num_sms": 16,
+    "hybridep_ranks_per_nvlink_domain": 2,
+    "batch_p2p_sync": false,
+    "overlap_p2p_comm": false,
+    "overlap_moe_expert_parallel_comm": false,
+    "moe_shared_expert_overlap": false,
+    "moe_permute_fusion_into_hybridep": false,
+    "use_transformer_engine_op_fuser": true,
+    "use_te_activation_func": true,
+    "recompute_granularity": "selective",
+    "recompute_modules": [
+      "core_attn"
+    ],
+    "cuda_graph_impl": "none",
+    "overlap_param_gather": false,
+    "overlap_grad_reduce": false,
+    "delay_wgrad_compute": false
+  },
+  "runtime": {
+    "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-h100-hybridep-cu126",
+    "modules": [
+      "toolchain/foss/2024a",
+      "system/CUDA/12.6.0"
+    ],
+    "python": "3.12",
+    "torch": "2.11.0+cu126",
+    "torch_cuda": "12.6",
+    "nccl": "2.28.9",
+    "deep_ep_distribution": "deep_ep==1.2.1+4214430",
+    "cuda_home": "/opt/software/pc2/EB-SW/software/CUDA/12.6.0",
+    "library_path_prepend": [
+      "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-h100-hybridep-cu126/lib/python3.12/site-packages/nvidia/nccl/lib",
+      "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-h100-hybridep-cu126/lib/python3.12/site-packages/nvidia/nvshmem/lib",
+      "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-h100-hybridep-cu126/lib"
+    ],
+    "required_empty_environment": [
+      "LD_PRELOAD",
+      "NCCL_HOME",
+      "NCCL_ROOT"
+    ],
+    "measurement_source_revisions": {
+      "study_repo": "04136bce4a45faac397c7b8512b4098628bc7790",
+      "megatron_bridge": "f79fe71e2093e65db3917d9e2ebed66456d4a3f2",
+      "megatron_lm": "d0b3b775498a8ae6870075f1a5fc32bc260aa1b3"
+    },
+    "measurement_worktree_note": "The measured phase also carried uncommitted fail-closed campaign instrumentation. The selected semantic settings are native Bridge/MCore configuration; rejected opt-in experimental patches are intentionally not part of this minimal candidate.",
+    "library_sha256": {
+      "deep_ep_backend_hybridep": "73a2183b334b126f44df539ed89c3c66e8b5e4edea72e0e48c286f938fe93f11",
+      "deep_ep_cpp": "2329285a3b725731b8bf60518e12d0535008c98a172fcbd44bbeb779b85ff677",
+      "hybrid_ep_cpp": "0925026b3e65b189f8ac6530e4d4b84d1a8483c05190f7815f05fa10bff672a2",
+      "libnccl_so_2": "1792291e26d2b27fe51e59cf4dbd361dbfa84cbfe8ee8196c087c7ebf5146d48"
+    }
+  },
+  "environment": {
+    "BRIDGE_MOE_TOKEN_DROP_METRICS": "0",
+    "BRIDGE_PREFER_VENV_CUDA_LIBS": "0",
+    "BRIDGE_SKIP_JIT_WARMUP": "1",
+    "BRIDGE_THROUGHPUT_WINDOW_SIZE": "1",
+    "CUDA_DEVICE_MAX_CONNECTIONS": "32",
+    "EP_REUSE_NCCL_COMM": "0",
+    "HF_HUB_OFFLINE": "1",
+    "NCCL_DEBUG": "INFO",
+    "NCCL_DEBUG_SUBSYS": "INIT,NET,GRAPH,TUNING",
+    "NCCL_GRAPH_REGISTER": "0",
+    "NUM_OF_HYBRID_EP_RANKS_PER_NVLINK_DOMAIN": "2",
+    "NVTE_FLASH_ATTN": "0",
+    "NVTE_FUSED_ATTN": "1",
+    "NVTE_UNFUSED_ATTN": "0",
+    "OMP_NUM_THREADS": "1",
+    "PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS": "1",
+    "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
+    "TRANSFORMERS_OFFLINE": "1",
+    "WANDB_MODE": "disabled"
+  },
+  "bridge_overrides": {
+    "logger.log_interval": 1,
+    "logger.throughput_window_size": 1,
+    "train.micro_batch_size": 8,
+    "train.global_batch_size": 1024,
+    "model.tensor_model_parallel_size": 1,
+    "model.pipeline_model_parallel_size": 4,
+    "model.virtual_pipeline_model_parallel_size": null,
+    "model.pipeline_model_parallel_layout": "Et*6|t*7|t*7|t*6L",
+    "model.context_parallel_size": 1,
+    "model.expert_model_parallel_size": 2,
+    "model.expert_tensor_parallel_size": 1,
+    "model.moe_token_dispatcher_type": "flex",
+    "model.moe_flex_dispatcher_backend": "hybridep",
+    "model.moe_hybridep_num_sms": 16,
+    "model.moe_permute_fusion_into_hybridep": false,
+    "model.batch_p2p_sync": false,
+    "model.overlap_moe_expert_parallel_comm": false,
+    "model.moe_shared_expert_overlap": false,
+    "model.delay_wgrad_compute": false,
+    "model.use_transformer_engine_op_fuser": true,
+    "model.use_te_activation_func": true,
+    "model.recompute_granularity": "selective",
+    "model.recompute_modules": [
+      "core_attn"
+    ],
+    "model.cuda_graph_impl": "none",
+    "optimizer.overlap_param_gather": false,
+    "ddp.overlap_param_gather": false,
+    "ddp.overlap_grad_reduce": false
+  },
+  "reproduction_protocol": {
+    "startup_updates": 3,
+    "measurement_updates": 50,
+    "warmup_updates": 18,
+    "accepted_updates": 32,
+    "plateau_windows": 2,
+    "updates_per_plateau_window": 16,
+    "maximum_plateau_spread_pct": 3.0,
+    "minimum_memory_headroom_gib": 8.0,
+    "required_health": [
+      "finite loss and gradients",
+      "zero skipped and NaN iterations",
+      "eight matching NCCL 2.28.9 receipts",
+      "healthy default-GDR transport",
+      "all 52 Transformer Engine grouped-MLP fusion guards",
+      "live batch_p2p_sync=false confirmation"
+    ]
+  },
+  "production_adoption_gates": [
+    "Choose and validate the GBS1024 learning rate and schedule; do not inherit the GBS128 choice silently.",
+    "Preserve the total-token, tokenizer, K200 mixture, checkpoint, and evaluation contracts.",
+    "Restore low-frequency device-side zero-drop telemetry before production.",
+    "Complete repeated long unprofiled real-data confirmations on healthy-GDR nodes.",
+    "Obtain explicit production-launch authorization."
+  ]
+}
