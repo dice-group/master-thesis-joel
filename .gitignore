@@ -50,6 +50,10 @@ result_analysis/stage1_scaling_fit_jointmoe_x1_v1/
 result_analysis/stage1_jointmoe_x1_interaction_diagnostics_v1/
 result_analysis/stage1_m2_k_interaction_v1/
 result_analysis/stage1_m15_interaction_ablation_v1/
+result_analysis/stage1_m3_m4_atlas_transfer_v1/
+result_analysis/stage1_m3_m4_continuous_v1/
+result_analysis/stage1_m4_tau_profile_v1/
+result_analysis/stage1_m4_tau_profile_expanded_v1/
 
 # Regenerable root-level Slurm stdout from local analysis arrays.
 /slurm-*.out

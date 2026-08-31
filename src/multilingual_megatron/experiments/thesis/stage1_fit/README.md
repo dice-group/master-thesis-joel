@@ -152,6 +152,34 @@ PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.i
 PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.interaction_ablation reduce-index --index SCREEN_INDEX
 ```
 
+## ATLAS-inspired M3/M4 exposure experiment
+
+`atlas_exposure.py` owns the loss-blind construction of target, top-three
+transfer, and remainder exposure. `atlas_transfer_continuous.py` is the single
+maintained M3/M4 orchestration facade. It adds exploratory 11/12-coordinate
+laws while leaving `PRIMARY_MODELS` equal to M0/M1/M2, freezes one component
+table, starts from audited M2 basins, runs basin/direct audits, and implements
+the winner-only nested procedure. The canonical profile is
+`configs/stage1_fit/slurm_cpu_otus_m3_m4_continuous_v1.json`.
+
+```bash
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.atlas_transfer_continuous inspect --profile PROFILE
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.atlas_transfer_continuous prepare --profile PROFILE
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.atlas_transfer_continuous plan-primary --profile PROFILE
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.atlas_transfer_continuous primary-report --index INDEX --audit AUDIT
+```
+
+The same facade handles both an identified-model report and the registered
+second-cap non-identification stop. It can emit Slurm scripts but never submits
+them. Generated logs are grouped under
+`<output_root>/logs/attempts/<manifest_sha256>/`.
+
+The completed fixed-transfer M4 profile was a one-off, permanently review-only
+diagnostic rather than an alternative maintained fitter. Its sealed outcome,
+workload, and claim boundary are recorded in
+`docs/stage1_m3_m4_continuous_internal_validation.md`; its generated artifacts
+remain ignored.
+
 ## Otus production profile
 
 `configs/stage1_fit/slurm_cpu_otus.json` is the definitive CPU execution

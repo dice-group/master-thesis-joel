@@ -564,11 +564,13 @@ def _record_prediction(record: Mapping[str, Any], *, manifest: Mapping[str, Any]
     selected = record
     if not {"shared_parameters", "language_coefficients"} <= set(selected):
         raise CampaignError("derived start lacks complete coefficients")
-    from .fit import SharedParameters
+    from .fit import SharedParameters, effective_exposure_data
     problem = load_problem(manifest); shared = SharedParameters(**selected["shared_parameters"])
     by_language = {str(item["language"]): item for item in selected["language_coefficients"]}
     nuisance = [by_language[str(language)] for language in problem.language_ids]
-    return predict(manifest["fit"]["model"], shared, problem.N, problem.D, problem.E, problem.K,
+    effective_d = effective_exposure_data(manifest["fit"]["model"], shared, problem.D,
+        problem.D_transfer, problem.D_other)
+    return predict(manifest["fit"]["model"], shared, problem.N, effective_d, problem.E, problem.K,
         [item["L_inf"] for item in nuisance], [item["A"] for item in nuisance], [item["B"] for item in nuisance])
 
 

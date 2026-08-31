@@ -19,6 +19,7 @@ import numpy as np
 from .data import CONTRACT_VERSION, canonical_json_bytes, canonical_json_sha256, sha256_file
 from .fit import (
     D16_ADAPTIVE_PROTOCOL,
+    EXPLORATORY_EXPOSURE_MODELS,
     OUTER_FTOL, OUTER_GTOL, OUTER_MAX_ITERATIONS, START_GRID_ORDERING_VERSION,
     OuterBound, ProjectedProblem, SharedParameters, adaptive_huber_scale,
     StartPoint, d16_adaptive_tiers, data_column, direct_joint_check, initial_bounds, predict, run_projected_start,
@@ -492,16 +493,26 @@ def load_problem(manifest: Mapping[str, Any]) -> ProjectedProblem:
         raise ExecutionError("manifest membership selects no training rows")
     weights = trajectory_weights(tuple(frame["trajectory_id"].astype(str)))
     model = str(manifest["fit"]["model"])
+    exposure_kwargs: dict[str, Any] = {}
+    if model in EXPLORATORY_EXPOSURE_MODELS:
+        required = {"D_transfer", "D_other"}
+        if not required <= set(frame.columns):
+            raise ExecutionError(f"{model} input lacks sealed exposure components")
+        exposure_kwargs = {"D_transfer": frame["D_transfer"], "D_other": frame["D_other"]}
     return ProjectedProblem.from_arrays(y=frame["adjusted_loss"], weights=weights, N=frame["N_act"],
         D=frame[data_column(model)], E=frame["E"], K=frame["K"], language_ids=tuple(frame["language"].astype(str)),
-        unigram_nll=frame["unigram_nll"])
+        unigram_nll=frame["unigram_nll"], **exposure_kwargs)
 
 def _fit_record(result: Any) -> dict[str, Any]:
     base = {"start_index": result.start_index, "start_id": result.start_id, "success": result.success,
             "status": result.status, "message": result.message, "objective": result.objective,
             "iterations": result.iterations, "function_evaluations": result.function_evaluations}
     if result.success and result.shared_parameters is not None and result.profile is not None:
-        base.update({"coordinates": result.coordinates.tolist(), "shared_parameters": result.shared_parameters.as_dict(),
+        shared = result.shared_parameters.as_dict()
+        if getattr(result, "model", None) in EXPLORATORY_EXPOSURE_MODELS:
+            shared.update({"tau_transfer": float(result.shared_parameters.tau_transfer),
+                "tau_other": float(result.shared_parameters.tau_other)})
+        base.update({"coordinates": result.coordinates.tolist(), "shared_parameters": shared,
             "language_coefficients": [{"language": item.language, "L_inf": item.L_inf, "A": item.A, "B": item.B,
                 "floor_fraction": item.floor_fraction, "floor_saturated": item.floor_saturated}
                 for item in result.profile.coefficients],
@@ -509,10 +520,14 @@ def _fit_record(result: Any) -> dict[str, Any]:
                 "distance": item.distance, "interval_width": item.interval_width} for item in result.boundary_contacts]})
     return base
 
-def _direct_fit_record(result: Any) -> dict[str, Any]:
+def _direct_fit_record(result: Any, model: str) -> dict[str, Any]:
+    shared = result.shared_parameters.as_dict()
+    if model in EXPLORATORY_EXPOSURE_MODELS:
+        shared.update({"tau_transfer": float(result.shared_parameters.tau_transfer),
+            "tau_other": float(result.shared_parameters.tau_other)})
     return {"success": result.success, "status": result.status, "message": result.message,
         "objective": result.objective, "outer_coordinates": result.outer_coordinates.tolist(),
-        "shared_parameters": result.shared_parameters.as_dict(),
+        "shared_parameters": shared,
         "language_coefficients": [{"language": language, **values}
             for language, values in sorted(result.language_coefficients.items())],
         "predictions": result.prediction.tolist(), "iterations": result.iterations,
@@ -528,7 +543,7 @@ def default_runner(manifest: Mapping[str, Any], start_index: int) -> Mapping[str
         record["direct_equivalence"] = {"resolved": check.resolved, "retried": check.retried,
             "relative_objective_difference": check.equivalence.relative_objective_difference,
             "maximum_absolute_prediction_difference": check.equivalence.maximum_absolute_prediction_difference}
-        record["direct_fit"] = _direct_fit_record(check.direct)
+        record["direct_fit"] = _direct_fit_record(check.direct, str(manifest["fit"]["model"]))
         record["success"] = check.resolved
         if not check.resolved:
             record["message"] = "projected/direct equivalence unresolved"
@@ -583,7 +598,7 @@ def execute_task(manifest: Mapping[str, Any], task_index: int, *, runner: Runner
                 record["direct_equivalence"]={"resolved":check.resolved,"retried":check.retried,
                     "relative_objective_difference":check.equivalence.relative_objective_difference,
                     "maximum_absolute_prediction_difference":check.equivalence.maximum_absolute_prediction_difference}
-                record["direct_fit"]=_direct_fit_record(check.direct)
+                record["direct_fit"]=_direct_fit_record(check.direct, str(manifest["fit"]["model"]))
                 record["success"]=check.resolved
             return record
     records = []
@@ -662,8 +677,12 @@ def run_serial(manifest: Mapping[str, Any], *, runner: Runner = default_runner) 
 def render_slurm(manifest_path: Path, manifest: Mapping[str, Any]) -> tuple[str, str]:
     validate_manifest(manifest)
     execution=manifest["execution"]; count=len(manifest["tasks"])
+    attempt_root = (Path(str(execution["output_root"])) / "logs" / "attempts"
+        / str(manifest["manifest_sha256"])[:20])
+    attempt_root.mkdir(parents=True, exist_ok=True)
     directives=["#!/bin/bash",f"#SBATCH --job-name=s1fit-{manifest['phase']}",f"#SBATCH --array=0-{count-1}%{execution['concurrency']}",
-        f"#SBATCH --cpus-per-task={execution['blas_threads']}",f"#SBATCH --mem={execution['memory']}",f"#SBATCH --time={execution['time_limit']}"]
+        f"#SBATCH --cpus-per-task={execution['blas_threads']}",f"#SBATCH --mem={execution['memory']}",f"#SBATCH --time={execution['time_limit']}",
+        f"#SBATCH --output={attempt_root / 'slurm-%A_%a.out'}"]
     for key,flag in (("partition","partition"),("account","account"),("reservation","reservation")):
         if execution[key]: directives.append(f"#SBATCH --{flag}={execution[key]}")
     threads=execution["blas_threads"]

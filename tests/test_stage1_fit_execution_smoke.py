@@ -100,6 +100,9 @@ class Stage1FitExecutionSmokeTest(unittest.TestCase):
             script,launch=render_slurm(manifest_path,manifest)
             self.assertIn('SLURM_ARRAY_TASK_ID',script)
             self.assertIn('OPENBLAS_NUM_THREADS=1',script)
+            attempt_root = root/'output'/'logs'/'attempts'/manifest['manifest_sha256'][:20]
+            self.assertIn(f'#SBATCH --output={attempt_root}/slurm-%A_%a.out',script)
+            self.assertTrue(attempt_root.is_dir())
             self.assertTrue(launch.startswith('sbatch '))
             missing=chunk_path(manifest,1); missing.unlink()
             with self.assertRaisesRegex(ExecutionError,'missing chunk'):
