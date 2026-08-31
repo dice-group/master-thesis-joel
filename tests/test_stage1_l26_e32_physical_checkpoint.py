@@ -18,13 +18,16 @@ if str(SRC_ROOT) not in sys.path:
 from multilingual_megatron.experiments.thesis.stage1_l26_e32_production import (  # noqa: E402
     PhysicalCheckpointSelectionError,
     build_plan_from_profile,
+    load_production_profile,
     main,
     select_500_h100_hour_checkpoint,
 )
 
 
 PROFILES_PATH = REPO_ROOT / "configs/pipeline/profiles/stage1_l26_e32_k200_production.json"
+CONFIG_BUNDLE_PATH = REPO_ROOT / "configs/pipeline"
 PROFILE_NAME = "stage1_l26_e32_k200_law_trunk_production_v1"
+JOINTMOE_LR_PROFILE_NAME = "stage1_l26_e32_k200_jointmoe_lr_trunk_production_v1"
 
 
 class Stage1L26E32PhysicalCheckpointTests(unittest.TestCase):
@@ -98,6 +101,37 @@ class Stage1L26E32PhysicalCheckpointTests(unittest.TestCase):
             result = json.loads(output.read_text(encoding="utf-8"))
             self.assertEqual(result["status"], "selected_from_complete_calibration_receipt")
             self.assertEqual(result["target_h100_gpu_hours"], 500.0)
+
+    def test_selector_resolves_the_inherited_corrected_lr_profile_from_bundle(self) -> None:
+        profile = load_production_profile(
+            CONFIG_BUNDLE_PATH,
+            profile_name=JOINTMOE_LR_PROFILE_NAME,
+        )
+        self.assertEqual(
+            profile["training"]["train"]["batch_policy"]["readout_horizons_tokens"],
+            [17_170_614_784, 34_341_308_928, 51_512_003_072],
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "selection.json"
+            receipt = Path(temporary) / "calibration.json"
+            receipt.write_text(json.dumps(self.receipt), encoding="utf-8")
+            self.assertEqual(
+                main(
+                    [
+                        "--profiles",
+                        str(CONFIG_BUNDLE_PATH),
+                        "--profile",
+                        JOINTMOE_LR_PROFILE_NAME,
+                        "--calibration-receipt",
+                        str(receipt),
+                        "--output",
+                        str(output),
+                    ]
+                ),
+                0,
+            )
+            selection = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(selection["status"], "selected_from_complete_calibration_receipt")
 
 
 if __name__ == "__main__":

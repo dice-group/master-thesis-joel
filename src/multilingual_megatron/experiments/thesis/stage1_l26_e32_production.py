@@ -225,6 +225,29 @@ def _load_object(path: Path, *, label: str) -> dict[str, Any]:
     return payload
 
 
+def load_production_profile(path: Path, *, profile_name: str) -> dict[str, Any]:
+    """Load one materialized profile from a bundle directory or legacy JSON file."""
+
+    if path.is_dir():
+        from multilingual_megatron.pipeline.config_loader import (
+            load_pipeline_config_bundle,
+        )
+        from multilingual_megatron.pipeline.runtime import _resolve_profile
+
+        return _resolve_profile(load_pipeline_config_bundle(path), profile_name)
+
+    profiles = _load_object(path, label="profiles")
+    profile = profiles.get(profile_name)
+    if not isinstance(profile, dict):
+        raise PhysicalCheckpointSelectionError(f"Unknown profile {profile_name!r}")
+    if str(profile.get("extends", "")).strip():
+        raise PhysicalCheckpointSelectionError(
+            "An inherited profile must be loaded from the pipeline config bundle directory "
+            "so its parent profile is resolved"
+        )
+    return profile
+
+
 def build_plan_from_profile(profile: dict[str, Any]) -> dict[str, Any]:
     train = profile.get("training", {}).get("train")
     if not isinstance(train, dict):
@@ -241,7 +264,12 @@ def build_plan_from_profile(profile: dict[str, Any]) -> dict[str, Any]:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profiles", type=Path, required=True, help="production pipeline profiles JSON")
+    parser.add_argument(
+        "--profiles",
+        type=Path,
+        required=True,
+        help="pipeline config bundle directory or standalone production profiles JSON",
+    )
     parser.add_argument("--profile", required=True, help="trunk profile name")
     parser.add_argument("--calibration-receipt", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
@@ -249,10 +277,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--target-h100-gpu-hours", type=float, default=500.0)
     args = parser.parse_args(argv)
 
-    profiles = _load_object(args.profiles, label="profiles")
-    profile = profiles.get(args.profile)
-    if not isinstance(profile, dict):
-        raise PhysicalCheckpointSelectionError(f"Unknown profile {args.profile!r}")
+    profile = load_production_profile(args.profiles, profile_name=args.profile)
     result = select_500_h100_hour_checkpoint(
         endpoint_plan=build_plan_from_profile(profile),
         calibration_receipt=_load_object(args.calibration_receipt, label="calibration receipt"),
