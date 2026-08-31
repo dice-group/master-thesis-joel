@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "stage1_l26_e32_k200_jointmoe_lr_production_v1",
-  "status": "materialized_prelaunch_pending_fresh_calibration_and_explicit_approval",
+  "status": "production_authorized_pending_committed_amendment_source_seal",
   "purpose": "Fresh L26/E32 K200 trajectory that preserves the historical production recipe and changes only the peak learning rate to the JointMoE x1 prescription. This is a one-seed transfer run, not an independent replication panel.",
   "authorities": {
     "architecture": {
@@ -134,13 +134,22 @@
     ],
     "physical_500_h100_hour_checkpoint": {
       "required": true,
-      "status": "pending_fresh_corrected_lr_calibration",
+      "status": "selected_from_complete_calibration_receipt",
       "target_h100_gpu_hours": 500.0,
       "meter": "allocated H100 GPU-seconds while the production training allocation is active, excluding queue time and including calibrated startup plus synchronous full-checkpoint cost",
       "historical_anchor_is_not_reused": true,
+      "profile_readout_horizon_tokens": 43579525633,
+      "executable_consumed_tokens": 43579867136,
+      "expected_step": 173874,
+      "completed_checkpoint_h100_gpu_hours": 499.997212498221,
+      "next_update_completed_checkpoint_h100_gpu_hours": 500.0001699407863,
+      "remaining_h100_gpu_seconds": 10.035006404388696,
       "selection_tool": "python -m multilingual_megatron.experiments.thesis.stage1_l26_e32_production",
       "calibration_receipt": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/preflight/calibration_receipt.json",
-      "selection_receipt": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/preflight/physical_500h_checkpoint_selection.json"
+      "calibration_receipt_sha256": "59d54547b8d855cfac7866c367952e29f4e908df50310233dfd1ca7b4f676ac2",
+      "selection_receipt": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/preflight/physical_500h_checkpoint_selection.json",
+      "selection_receipt_sha256": "c164dc07371d08c57086a3dd7614c34669e90bc22024409d349dcb21670ca9d6",
+      "calibration_source_commit": "08612fe02e65a3a3d2ebda395eb00676dc65e353"
     },
     "format": "synchronous full optimizer, scheduler, RNG, dataloader, and model state; every continuation endpoint must pass checkpoint_state_audit"
   },
@@ -148,12 +157,16 @@
     {
       "order": 1,
       "gate": "materialized_profile_dry_runs",
+      "status": "accepted",
+      "evidence": "All eight profiles dry-ran from committed source 08612fe02e65a3a3d2ebda395eb00676dc65e353 before calibration; amended trunk and cooldown must be dry-run again before launch.",
       "acceptance": "All eight profiles resolve and dry-run; effective commands preserve the historical contract and end with optimizer.lr=0.00010017337354820424."
     },
     {
       "order": 2,
       "gate": "fresh_memory_and_health_smoke",
       "profile": "stage1_l26_e32_k200_jointmoe_lr_smoke_v1",
+      "status": "accepted",
+      "evidence": "Slurm job 2757476 completed 0:0 with eight healthy updates, zero drops, and 8,970 MiB minimum observed GPU-memory headroom.",
       "acceptance": "Eight updates complete with finite loss and gradients, zero skipped and NaN iterations, zero token drops, and safe H100 memory headroom."
     },
     {
@@ -163,6 +176,8 @@
         "stage1_l26_e32_k200_jointmoe_lr_confirm_r1_v1",
         "stage1_l26_e32_k200_jointmoe_lr_confirm_r2_v1"
       ],
+      "status": "accepted",
+      "evidence": "Slurm jobs 2757792 and 2757967 completed 0:0; final-128 aggregate rates were 196055.979882 and 197894.001802 tokens/s, a 0.933125% symmetric relative difference.",
       "acceptance": "Each completes 512 updates on real K200 data with healthy training; aggregate throughput over the final 128 updates agrees within 3%. Historical throughput is context, not a hard pass threshold."
     },
     {
@@ -173,27 +188,36 @@
         "stage1_l26_e32_k200_jointmoe_lr_ramp_gbs64_v1",
         "stage1_l26_e32_k200_jointmoe_lr_checkpoint_resume_v1"
       ],
+      "status": "accepted",
+      "evidence": "Accepted Slurm jobs 2758394, 2758434, and 2758505 completed 0:0. Aggregate rates are GBS32=102637.549798, GBS64=152900.450575, GBS128=196974.990842 tokens/s; startup=1976.5856 and full-checkpoint=1175.776 H100 GPU-seconds. Both checkpoint audits and the parent resume audit are valid. Job 2758118 reached zero updates and is preserved as excluded failure evidence.",
       "acceptance": "Record final-128-update aggregate GBS32, GBS64, and confirmed GBS128 rates plus startup and full-checkpoint H100 GPU-seconds; both checkpoint segments and the parent resume audit must pass."
     },
     {
       "order": 5,
       "gate": "freeze_physical_500h_anchor",
+      "status": "accepted",
+      "evidence": "Calibration receipt SHA-256 59d54547b8d855cfac7866c367952e29f4e908df50310233dfd1ca7b4f676ac2 and selection receipt SHA-256 c164dc07371d08c57086a3dd7614c34669e90bc22024409d349dcb21670ca9d6 select step 173874 at 43579867136 executable tokens.",
       "acceptance": "Write and hash the complete calibration receipt, run the selector, insert its exact readout horizon in the trunk profile, update the cooldown parent segment, then dry-run and verify the selected step and consumed-token count."
     },
     {
       "order": 6,
       "gate": "immutable_inputs_and_fresh_namespace",
+      "status": "accepted_pending_final_post_commit_dry_run",
+      "evidence": "K200 manifest SHA-256 feb0a43aa5d8b9842d5fb2d3d41924cef5ed6a425c5a8a712522f76ca0a342f6 and tokenizer SHA-256 54a25a061df0cfba143ca8af3380e4d6c4caccf2ea1c80d25ff011c407c187e8 were reverified. The campaign trunk and cooldown contain only dry-run plans/logs and no checkpoints or completion sentinels.",
       "acceptance": "Re-hash the 200-prefix manifest and tokenizer; require the new trunk and cooldown output roots not to contain prior checkpoints or completion sentinels."
     },
     {
       "order": 7,
       "gate": "manual_production_authorization",
+      "status": "accepted_for_trunk_after_amendment_commit",
+      "evidence": "The user explicitly instructed submission and monitoring on 2026-08-31. At launch, record the submitted job ID or holder, allocated nodes, chosen node subset, and eight-H100 count in the immutable source seal.",
       "acceptance": "Record current allocation or submission capacity, holder ID when applicable, allocated nodes, chosen node subset, eight H100 GPUs, and separate explicit approval before production submission."
     }
   ],
   "release_policy": {
-    "production_authorized": false,
-    "reason": "Fresh corrected-LR systems receipts and the physical 500-H100-hour checkpoint selection do not yet exist.",
+    "production_authorized": true,
+    "reason": "Fresh corrected-LR calibration, health, checkpoint-resume, immutable-input, and exact physical-anchor gates passed, and explicit trunk submission approval was given. Authorization becomes effective only after this amendment is committed, a clean campaign-path diff is confirmed, and that commit is source-sealed in the launch receipt.",
+    "launch_condition": "Commit the profile, contract, runbook, and focused test amendment together; verify clean campaign paths; dry-run the amended trunk and cooldown; then source-seal the exact commit before submitting the trunk.",
     "trunk_must_precede_cooldown": true,
     "cooldown_parent": "the audited stable endpoint from this fresh trunk only",
     "historical_run_role": "prediction target and descriptive one-seed comparator; not a checkpoint parent and not an independent replicate of nested readouts"

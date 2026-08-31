@@ -109,7 +109,12 @@ class Stage1L26E32PhysicalCheckpointTests(unittest.TestCase):
         )
         self.assertEqual(
             profile["training"]["train"]["batch_policy"]["readout_horizons_tokens"],
-            [17_170_614_784, 34_341_308_928, 51_512_003_072],
+            [
+                17_170_614_784,
+                34_341_308_928,
+                43_579_525_633,
+                51_512_003_072,
+            ],
         )
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "selection.json"

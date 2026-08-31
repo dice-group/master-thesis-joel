@@ -22,9 +22,11 @@ be confirmed; no offline fallback is authorized by this contract.
 
 The formal contract is
 `configs/stage2/production/stage1_l26_e32_k200_jointmoe_lr_production_v1.json`.
-Its current status is prelaunch: the short corrected-LR gates may be submitted,
-but the trunk and cooldown are not authorized until the fresh calibration is
-sealed and explicit approval is recorded.
+Fresh calibration and explicit trunk approval are now sealed. Production
+authorization becomes effective after the resulting profile/contract amendment
+is committed, both production profiles pass a fresh dry-run, and that exact
+commit is recorded in the launch source seal. Cooldown remains unauthorized
+until the stable trunk endpoint passes its full-state audit.
 
 ## Training timeline
 
@@ -39,9 +41,23 @@ sealed and explicit approval is recorded.
 Scientific readouts are saved at executable 25%, 50%, and 75% endpoints:
 `17,170,694,144`, `34,341,388,288`, and `51,512,082,432` tokens. A separate
 full-state checkpoint is selected at the last complete optimizer update plus
-save that remains within 500 allocated H100 GPU-hours. Its position is pending
-the fresh GBS32/64/128, startup, and checkpoint-cost calibration; it does not
-replace the 25/50/75/final readouts.
+save that remains within 500 allocated H100 GPU-hours: step `173,874`, at
+`43,579,867,136` executable tokens (profile target `43,579,525,633`). Its save
+completes at `499.9972125` allocated H100 GPU-hours; the next complete update
+plus save would reach `500.0001699`. It does not replace the 25/50/75/final
+readouts.
+
+## Accepted calibration
+
+The accepted real-K200 jobs all completed `0:0`. Final-128 aggregate throughput
+was `102,637.549798`, `152,900.450575`, and `196,974.990842` tokens/s for GBS
+32, 64, and 128. The two independent GBS128 confirmations differed by
+`0.933125%`, below the registered 3% gate. Calibrated startup cost is
+`1,976.5856` H100 GPU-seconds and the conservative full-checkpoint cost is
+`1,175.776` H100 GPU-seconds. All accepted iterations had finite loss and
+gradients, zero skipped/NaN iterations, and zero token drops; full-state save
+and resume audits passed. Stalled job `2758118` reached no optimizer update and
+is retained only as explicitly excluded failure evidence.
 
 ## Required sequence
 
@@ -98,13 +114,12 @@ Submission is split into two explicit groups:
 1. **Calibration submission now:** smoke, confirmation R1, confirmation R2,
    GBS32, GBS64, and checkpoint/resume. Each profile is a separate Slurm job;
    a failure blocks the remaining gate evaluation.
-2. **Production submission later:** trunk, followed by cooldown. These remain
-   dry-run-only until the calibration receipt, 500-hour selection, amended
-   segment plan, immutable-input audit, capacity record, and explicit approval
-   are complete.
+2. **Production submission:** commit the accepted amendment, dry-run and
+   source-seal that exact commit, then submit the trunk. Submit cooldown only
+   after the trunk stable endpoint and its full-state audit are complete.
 
-Remove only `--dry-run` to submit an approved short preflight. Do not remove it
-for the trunk or cooldown before all production gates are closed.
+Remove only `--dry-run` after the relevant profile's production gates are
+closed. Trunk is conditionally authorized as above; cooldown is not yet.
 
 After the calibration receipt exists, select the physical checkpoint with:
 

@@ -240,7 +240,7 @@ class Stage1L26E32JointMoELRResubmissionTests(unittest.TestCase):
                 values[key] = value
         return values
 
-    def test_resubmission_changes_only_lr_identity_and_pending_readout(self) -> None:
+    def test_resubmission_changes_only_lr_identity_and_physical_readout(self) -> None:
         name = "stage1_l26_e32_k200_jointmoe_lr_trunk_production_v1"
         profile = self.profiles[name]
         self.assertEqual(
@@ -350,7 +350,7 @@ class Stage1L26E32JointMoELRResubmissionTests(unittest.TestCase):
             [128, 128],
         )
 
-    def test_pending_physical_checkpoint_fails_closed_without_changing_final_horizon(self) -> None:
+    def test_selected_physical_checkpoint_preserves_the_final_horizon(self) -> None:
         from multilingual_megatron.experiments.thesis.stage1_l26_e32_production import (
             build_plan_from_profile,
         )
@@ -370,7 +370,12 @@ class Stage1L26E32JointMoELRResubmissionTests(unittest.TestCase):
         plan = build_plan_from_profile(trunk)
         self.assertEqual(
             plan["readout_horizons_tokens"],
-            [17_170_614_784, 34_341_308_928, 51_512_003_072],
+            [
+                17_170_614_784,
+                34_341_308_928,
+                43_579_525_633,
+                51_512_003_072,
+            ],
         )
         self.assertEqual(plan["trunk"]["target_end_tokens"], 54_946_011_544)
         self.assertEqual(plan["branches"][0]["actual_end_tokens"], 68_682_776_576)
@@ -409,9 +414,24 @@ class Stage1L26E32JointMoELRResubmissionTests(unittest.TestCase):
             "physical_500_h100_hour_checkpoint"
         ]
         self.assertTrue(physical["required"])
-        self.assertEqual(physical["status"], "pending_fresh_corrected_lr_calibration")
+        self.assertEqual(
+            physical["status"],
+            "selected_from_complete_calibration_receipt",
+        )
+        self.assertEqual(physical["profile_readout_horizon_tokens"], 43_579_525_633)
+        self.assertEqual(physical["executable_consumed_tokens"], 43_579_867_136)
+        self.assertEqual(physical["expected_step"], 173_874)
+        self.assertLess(physical["completed_checkpoint_h100_gpu_hours"], 500.0)
+        self.assertGreater(
+            physical["next_update_completed_checkpoint_h100_gpu_hours"],
+            500.0,
+        )
         self.assertTrue(physical["historical_anchor_is_not_reused"])
-        self.assertFalse(self.contract["release_policy"]["production_authorized"])
+        self.assertTrue(self.contract["release_policy"]["production_authorized"])
+        self.assertIn(
+            "source-seal",
+            self.contract["release_policy"]["launch_condition"].lower(),
+        )
 
     def test_lr_formula_sources_and_inference_scope_are_auditable(self) -> None:
         from multilingual_megatron.pipeline.stages.sampling.tools.multilingual_moe_scaling import (

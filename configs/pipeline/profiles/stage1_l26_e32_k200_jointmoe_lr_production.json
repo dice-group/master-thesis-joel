@@ -326,7 +326,7 @@
       "output_dir": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/trunk/runs",
       "train": {
         "batch_policy": {
-          "readout_horizons_tokens": [17170614784, 34341308928, 51512003072]
+          "readout_horizons_tokens": [17170614784, 34341308928, 43579525633, 51512003072]
         }
       },
       "runs": [
@@ -378,7 +378,7 @@
         "batch_policy": {
           "plan_role": "branch",
           "branch_target_tokens": 68682514430,
-          "branch_parent_checkpoint_root": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/trunk/runs/stage1_l26_e32_k200_jointmoe_lr_trunk/segments/05_gbs128/checkpoints"
+          "branch_parent_checkpoint_root": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/trunk/runs/stage1_l26_e32_k200_jointmoe_lr_trunk/segments/06_gbs128/checkpoints"
         }
       },
       "runs": [
