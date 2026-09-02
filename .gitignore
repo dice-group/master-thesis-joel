@@ -54,6 +54,8 @@ result_analysis/stage1_m3_m4_atlas_transfer_v1/
 result_analysis/stage1_m3_m4_continuous_v1/
 result_analysis/stage1_m4_tau_profile_v1/
 result_analysis/stage1_m4_tau_profile_expanded_v1/
+result_analysis/stage1_m5_m6_v1/
+result_analysis/stage1_m6_nested_v1/
 
 # Regenerable root-level Slurm stdout from local analysis arrays.
 /slurm-*.out

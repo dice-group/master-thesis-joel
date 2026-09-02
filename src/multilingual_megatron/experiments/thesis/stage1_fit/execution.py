@@ -19,7 +19,9 @@ import numpy as np
 from .data import CONTRACT_VERSION, canonical_json_bytes, canonical_json_sha256, sha256_file
 from .fit import (
     D16_ADAPTIVE_PROTOCOL,
+    EXPLORATORY_COMPOSITION_MODELS,
     EXPLORATORY_EXPOSURE_MODELS,
+    M5M6Regularization,
     OUTER_FTOL, OUTER_GTOL, OUTER_MAX_ITERATIONS, START_GRID_ORDERING_VERSION,
     OuterBound, ProjectedProblem, SharedParameters, adaptive_huber_scale,
     StartPoint, d16_adaptive_tiers, data_column, direct_joint_check, initial_bounds, predict, run_projected_start,
@@ -192,6 +194,19 @@ def _current_provenance_matches(recorded: Mapping[str, Any]) -> bool:
     required = set(current) - {"git_commit", "git_dirty"}
     return all(recorded.get(field) == current.get(field) for field in required)
 
+def _regularization_for_model(model: str,
+    value: object) -> M5M6Regularization | None:
+    if model not in EXPLORATORY_COMPOSITION_MODELS:
+        if value is not None:
+            raise ExecutionError(f"{model} does not accept M5/M6 regularization")
+        return None
+    if not isinstance(value, Mapping):
+        raise ExecutionError(f"{model} requires manifest-bound M5/M6 regularization")
+    try:
+        return M5M6Regularization.from_mapping(value)
+    except (TypeError, ValueError) as error:
+        raise ExecutionError(f"invalid {model} regularization: {error}") from error
+
 def build_manifest(*, output_root: Path, fit_rows_path: Path, fit_rows_content_sha256: str,
     phase: str, model: str, fold_id: str, objective: str, chunk_size: int,
     delta: float | None = None, bounds: Sequence[OuterBound] | None = None,
@@ -200,6 +215,7 @@ def build_manifest(*, output_root: Path, fit_rows_path: Path, fit_rows_content_s
     parent_results: Mapping[str, Path] | None = None,
     selection_report: Path | None = None,
     membership: Mapping[str, Any] | None = None,
+    regularization: Mapping[str, Any] | None = None,
     explicit_starts: Sequence[StartPoint] | None = None,
     review_only: bool = False, action: str = "grid",
     blas_threads: int = 1, partition: str | None = None, account: str | None = None,
@@ -207,6 +223,7 @@ def build_manifest(*, output_root: Path, fit_rows_path: Path, fit_rows_content_s
     concurrency: int = 64) -> dict[str, Any]:
     if objective not in {"ols", "huber"} or (objective == "huber") != (delta is not None):
         raise ExecutionError("objective and delta disagree")
+    active_regularization = _regularization_for_model(model, regularization)
     if chunk_size < 1 or blas_threads < 1 or concurrency < 1:
         raise ExecutionError("execution integers must be positive")
     if explicit_starts is not None and start_total is not None:
@@ -268,20 +285,23 @@ def build_manifest(*, output_root: Path, fit_rows_path: Path, fit_rows_content_s
                    "kind": item.kind} for item in explicit_starts]
     provenance = runtime_provenance()
     require_clean_definitive_provenance(provenance, review_only=review_only)
+    fit_payload = {"model": model, "fold_id": fold_id, "replicate_id": replicate_id,
+        "objective": objective, "delta": delta, "bound_version": bound_version,
+        "bounds": [{"name": item.name, "lower": item.lower, "upper": item.upper,
+                    "kind": item.kind, "expansions": item.expansions} for item in active],
+        "grid_version": START_GRID_ORDERING_VERSION, "start_count": total,
+        "start_mode": mode, "explicit_starts": starts, "action": action,
+        "d16_adaptive_protocol": D16_ADAPTIVE_PROTOCOL if is_d16 and not review_only else None,
+        "outer_ftol": OUTER_FTOL, "outer_gtol": OUTER_GTOL,
+        "outer_max_iterations": OUTER_MAX_ITERATIONS}
+    if active_regularization is not None:
+        fit_payload["regularization"] = active_regularization.as_dict()
     unsigned = {
         "schema_version": MANIFEST_SCHEMA, "contract_version": CONTRACT_VERSION,
         "phase": phase,
         "input": {"fit_rows_path": str(fit_rows_path.resolve()), "fit_rows_file_sha256": sha256_file(fit_rows_path),
                   "fit_rows_content_sha256": fit_rows_content_sha256},
-        "fit": {"model": model, "fold_id": fold_id, "replicate_id": replicate_id,
-                "objective": objective, "delta": delta, "bound_version": bound_version,
-                "bounds": [{"name": item.name, "lower": item.lower, "upper": item.upper,
-                            "kind": item.kind, "expansions": item.expansions} for item in active],
-                "grid_version": START_GRID_ORDERING_VERSION, "start_count": total,
-                "start_mode": mode, "explicit_starts": starts, "action": action,
-                "d16_adaptive_protocol": D16_ADAPTIVE_PROTOCOL if is_d16 and not review_only else None,
-                "outer_ftol": OUTER_FTOL, "outer_gtol": OUTER_GTOL,
-                "outer_max_iterations": OUTER_MAX_ITERATIONS},
+        "fit": fit_payload,
         "execution": {"output_root": str(output_root.resolve()), "chunk_size": chunk_size,
                       "blas_threads": blas_threads, "partition": partition, "account": account,
                       "reservation": reservation, "memory": memory, "time_limit": time_limit,
@@ -300,6 +320,11 @@ def validate_manifest(manifest: Mapping[str, Any], *, verify_files: bool = True,
     fit = manifest.get("fit"); execution = manifest.get("execution"); tasks = manifest.get("tasks"); input_ = manifest.get("input")
     if not all(isinstance(value, Mapping) for value in (fit, execution, input_)) or not isinstance(tasks, list):
         raise ExecutionError("malformed manifest")
+    model = str(fit.get("model"))
+    if model in EXPLORATORY_COMPOSITION_MODELS:
+        _regularization_for_model(model, fit.get("regularization"))
+    elif "regularization" in fit:
+        raise ExecutionError(f"{model} does not accept M5/M6 regularization")
     require_clean_definitive_provenance(manifest.get("provenance"),
         review_only=bool(manifest.get("review_only")))
     if require_current_provenance:
@@ -310,6 +335,17 @@ def validate_manifest(manifest: Mapping[str, Any], *, verify_files: bool = True,
         validate_recorded_provenance(manifest.get("provenance"))
     if fit["grid_version"] != START_GRID_ORDERING_VERSION:
         raise ExecutionError("grid contract changed")
+    active_bounds = _bounds(manifest)
+    if model == "M6":
+        locked = {"eta_family": (0.0, 1.0), "eta_script": (0.0, 1.0),
+            "gamma_other": (0.0, 0.5)}
+        if (tuple(bound.name for bound in active_bounds)
+                != tuple(bound.name for bound in initial_bounds("M6"))):
+            raise ExecutionError("M6 bounds do not match its coordinate order")
+        for bound in active_bounds:
+            if bound.name in locked and ((bound.lower, bound.upper) != locked[bound.name]
+                    or bound.expansions != 0):
+                raise ExecutionError(f"M6 bound changed for {bound.name}")
     mode = fit.get("start_mode")
     if mode == "grid":
         if not 0 < fit["start_count"] <= start_count(fit["model"]):
@@ -499,9 +535,17 @@ def load_problem(manifest: Mapping[str, Any]) -> ProjectedProblem:
         if not required <= set(frame.columns):
             raise ExecutionError(f"{model} input lacks sealed exposure components")
         exposure_kwargs = {"D_transfer": frame["D_transfer"], "D_other": frame["D_other"]}
+    elif model == "M6":
+        required = {"D_family", "D_script", "D_other"}
+        if not required <= set(frame.columns):
+            raise ExecutionError("M6 input lacks sealed family, script, or other exposure")
+        exposure_kwargs = {name: frame[name] for name in sorted(required)}
+    regularization = _regularization_for_model(model,
+        manifest["fit"].get("regularization"))
     return ProjectedProblem.from_arrays(y=frame["adjusted_loss"], weights=weights, N=frame["N_act"],
         D=frame[data_column(model)], E=frame["E"], K=frame["K"], language_ids=tuple(frame["language"].astype(str)),
-        unigram_nll=frame["unigram_nll"], **exposure_kwargs)
+        unigram_nll=frame["unigram_nll"], regularization=regularization,
+        **exposure_kwargs)
 
 def _fit_record(result: Any) -> dict[str, Any]:
     base = {"start_index": result.start_index, "start_id": result.start_id, "success": result.success,
@@ -512,12 +556,20 @@ def _fit_record(result: Any) -> dict[str, Any]:
         if getattr(result, "model", None) in EXPLORATORY_EXPOSURE_MODELS:
             shared.update({"tau_transfer": float(result.shared_parameters.tau_transfer),
                 "tau_other": float(result.shared_parameters.tau_other)})
+        if getattr(result, "model", None) == "M6":
+            shared.update({"eta_family": float(result.shared_parameters.eta_family),
+                "eta_script": float(result.shared_parameters.eta_script),
+                "gamma_other": float(result.shared_parameters.gamma_other)})
         base.update({"coordinates": result.coordinates.tolist(), "shared_parameters": shared,
             "language_coefficients": [{"language": item.language, "L_inf": item.L_inf, "A": item.A, "B": item.B,
                 "floor_fraction": item.floor_fraction, "floor_saturated": item.floor_saturated}
                 for item in result.profile.coefficients],
             "boundary_contacts": [{"name": item.name, "side": item.side, "value": item.value,
                 "distance": item.distance, "interval_width": item.interval_width} for item in result.boundary_contacts]})
+        if getattr(result, "model", None) in EXPLORATORY_COMPOSITION_MODELS:
+            if result.objective_components is None:
+                raise ExecutionError("successful M5/M6 fit lacks objective components")
+            base["objective_components"] = result.objective_components.as_dict()
     return base
 
 def _direct_fit_record(result: Any, model: str) -> dict[str, Any]:
@@ -525,13 +577,22 @@ def _direct_fit_record(result: Any, model: str) -> dict[str, Any]:
     if model in EXPLORATORY_EXPOSURE_MODELS:
         shared.update({"tau_transfer": float(result.shared_parameters.tau_transfer),
             "tau_other": float(result.shared_parameters.tau_other)})
-    return {"success": result.success, "status": result.status, "message": result.message,
+    if model == "M6":
+        shared.update({"eta_family": float(result.shared_parameters.eta_family),
+            "eta_script": float(result.shared_parameters.eta_script),
+            "gamma_other": float(result.shared_parameters.gamma_other)})
+    record = {"success": result.success, "status": result.status, "message": result.message,
         "objective": result.objective, "outer_coordinates": result.outer_coordinates.tolist(),
         "shared_parameters": shared,
         "language_coefficients": [{"language": language, **values}
             for language, values in sorted(result.language_coefficients.items())],
         "predictions": result.prediction.tolist(), "iterations": result.iterations,
         "function_evaluations": result.function_evaluations}
+    if model in EXPLORATORY_COMPOSITION_MODELS and result.success:
+        if result.objective_components is None:
+            raise ExecutionError("successful direct M5/M6 fit lacks objective components")
+        record["objective_components"] = result.objective_components.as_dict()
+    return record
 
 def default_runner(manifest: Mapping[str, Any], start_index: int) -> Mapping[str, Any]:
     problem = load_problem(manifest)
@@ -560,6 +621,22 @@ def _finite_json(value: Any) -> None:
 def chunk_path(manifest: Mapping[str, Any], task_index: int) -> Path:
     return Path(manifest["execution"]["output_root"]) / "chunks" / manifest["manifest_sha256"][:20] / f"task-{task_index:06d}.json"
 
+def _validate_objective_components(record: Mapping[str, Any]) -> None:
+    components = record.get("objective_components")
+    if not isinstance(components, Mapping) or set(components) != {
+            "data_fit", "regularization", "total"}:
+        raise ExecutionError("successful M5/M6 fit lacks canonical objective components")
+    if any(isinstance(components[name], bool)
+            or not isinstance(components[name], (int, float))
+            or not math.isfinite(float(components[name]))
+            for name in ("data_fit", "regularization", "total")):
+        raise ExecutionError("M5/M6 objective components must be finite numbers")
+    if (float(components["regularization"]) < 0.0
+            or (float(components["data_fit"])
+                + float(components["regularization"]) != float(components["total"]))
+            or float(components["total"]) != float(record["objective"])):
+        raise ExecutionError("M5/M6 objective components disagree with the fitted objective")
+
 def validate_chunk(chunk: Mapping[str, Any], manifest: Mapping[str, Any], task: Mapping[str, Any]) -> str:
     digest = _verify_seal(chunk, "chunk_sha256")
     if chunk.get("schema_version") != CHUNK_SCHEMA or chunk.get("manifest_sha256") != manifest["manifest_sha256"]:
@@ -575,6 +652,11 @@ def validate_chunk(chunk: Mapping[str, Any], manifest: Mapping[str, Any], task: 
         objective=item.get("objective")
         if item["success"] and (not isinstance(objective,(int,float)) or not math.isfinite(float(objective))):
             raise ExecutionError("successful start lacks a finite objective")
+        if item["success"] and manifest["fit"]["model"] in EXPLORATORY_COMPOSITION_MODELS:
+            _validate_objective_components(item)
+            direct = item.get("direct_fit")
+            if isinstance(direct, Mapping) and direct.get("success") is True:
+                _validate_objective_components(direct)
     _finite_json(records); return digest
 
 def execute_task(manifest: Mapping[str, Any], task_index: int, *, runner: Runner = default_runner) -> dict[str, Any]:
@@ -626,6 +708,7 @@ def result_path(manifest: Mapping[str, Any]) -> Path:
 
 def _diagnostic(record: Mapping[str, Any]) -> dict[str, Any]:
     keys = ("start_index", "start_id", "success", "status", "message", "objective",
+            "objective_components",
             "coordinates", "iterations", "function_evaluations", "boundary_contacts",
             "direct_equivalence")
     return {key: _without_runtime(record[key]) for key in keys if key in record}

@@ -6,7 +6,7 @@ from typing import Any, Hashable, Iterator, Literal, Mapping, Sequence
 import numpy as np
 ModelName = Literal[
     'C0', 'J0', 'JH', 'M0', 'M1', 'M1-PhiE', 'M1-PsiE', 'M2',
-    'M2-KN', 'M2-KD', 'M2-KND', 'M3', 'M4',
+    'M2-KN', 'M2-KD', 'M2-KND', 'M3', 'M4', 'M5', 'M6',
 ]
 N_SCALE = 100000000.0
 D_SCALE = 1000000000.0
@@ -19,7 +19,12 @@ PRIMARY_MODELS: tuple[ModelName, ...] = ('M0', 'M1', 'M2')
 LITERATURE_MODELS: tuple[ModelName, ...] = ('C0', 'J0', 'JH')
 EXPLORATORY_INTERACTION_MODELS: tuple[ModelName, ...] = ('M2-KN', 'M2-KD', 'M2-KND')
 EXPLORATORY_EXPOSURE_MODELS: tuple[ModelName, ...] = ('M3', 'M4')
+EXPLORATORY_COMPOSITION_MODELS: tuple[ModelName, ...] = ('M5', 'M6')
 EXPLORATORY_M1_ABLATION_MODELS: tuple[ModelName, ...] = ('M1-PhiE', 'M1-PsiE')
+M5_M6_REGULARIZATION_SCHEMA = 'stage1_m5_m6_ridge/v1'
+M5_M6_PHI_ENDPOINT_SCALE = 0.05
+M5_M6_PSI_ENDPOINT_SCALE = 0.05
+M5_M6_GAMMA_N_SCALE = 0.10
 JOINT_MOE_E_START = 2.0732
 JOINT_MOE_E_MAX = 290.4521
 D16_ADAPTIVE_PROTOCOL = 'stage1_fit_d16_adaptive_starts/v1'
@@ -38,8 +43,11 @@ OUTER_PARAMETER_NAMES: dict[ModelName, tuple[str, ...]] = {
     'M2-KND': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega', 'phi_e1', 'phi_e32', 'psi_e1', 'psi_e32', 'gamma_n', 'gamma_d'),
     'M3': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega', 'phi_e1', 'phi_e32', 'psi_e1', 'psi_e32', 'tau_other_u'),
     'M4': ('alpha_e1', 'alpha_e32', 'beta_e1', 'beta_e32', 'delta', 'omega', 'phi_e1', 'phi_e32', 'psi_e1', 'psi_e32', 'tau_transfer_u', 'tau_other_u')}
+OUTER_PARAMETER_NAMES['M5'] = OUTER_PARAMETER_NAMES['M2-KN']
+OUTER_PARAMETER_NAMES['M6'] = (*OUTER_PARAMETER_NAMES['M2-KN'],
+    'eta_family', 'eta_script', 'gamma_other')
 ParameterKind = Literal['positive', 'signed', 'nonnegative']
-PARAMETER_KINDS: dict[str, ParameterKind] = {'alpha_e1': 'positive', 'alpha_e32': 'positive', 'beta_e1': 'positive', 'beta_e32': 'positive', 'delta': 'signed', 'omega': 'signed', 'phi_e1': 'signed', 'phi_e32': 'signed', 'psi_e1': 'signed', 'psi_e32': 'signed', 'gamma_n': 'signed', 'gamma_d': 'signed', 'tau_transfer_u': 'nonnegative', 'tau_other_u': 'nonnegative'}
+PARAMETER_KINDS: dict[str, ParameterKind] = {'alpha_e1': 'positive', 'alpha_e32': 'positive', 'beta_e1': 'positive', 'beta_e32': 'positive', 'delta': 'signed', 'omega': 'signed', 'phi_e1': 'signed', 'phi_e32': 'signed', 'psi_e1': 'signed', 'psi_e32': 'signed', 'gamma_n': 'signed', 'gamma_d': 'signed', 'tau_transfer_u': 'nonnegative', 'tau_other_u': 'nonnegative', 'eta_family': 'nonnegative', 'eta_script': 'nonnegative', 'gamma_other': 'nonnegative'}
 
 @dataclass(frozen=True)
 class SharedParameters:
@@ -58,11 +66,72 @@ class SharedParameters:
     gamma_d: float = 0.0
     tau_transfer: float = 0.0
     tau_other: float = 0.0
+    eta_family: float = 0.0
+    eta_script: float = 0.0
+    gamma_other: float = 0.0
 
     def as_dict(self) -> dict[str, float]:
         # Preserve the registered M0--M2 serialization exactly.  The executor
         # adds transfer weights only for explicitly exploratory M3/M4 records.
         return {name: float(getattr(self, name)) for name in ('alpha_0', 'alpha_1', 'beta_0', 'beta_1', 'delta', 'omega', 'phi_0', 'phi_1', 'psi_0', 'psi_1', 'gamma_n', 'gamma_d')}
+
+@dataclass(frozen=True)
+class M5M6Regularization:
+    """Manifest-bound ridge contract shared by M5 and M6."""
+    strength: float
+    m2_reference_objective: float
+    schema_version: str = M5_M6_REGULARIZATION_SCHEMA
+    phi_endpoint_scale: float = M5_M6_PHI_ENDPOINT_SCALE
+    psi_endpoint_scale: float = M5_M6_PSI_ENDPOINT_SCALE
+    gamma_n_scale: float = M5_M6_GAMMA_N_SCALE
+
+    def __post_init__(self) -> None:
+        values = (self.strength, self.m2_reference_objective,
+            self.phi_endpoint_scale, self.psi_endpoint_scale, self.gamma_n_scale)
+        if self.schema_version != M5_M6_REGULARIZATION_SCHEMA:
+            raise ValueError('M5/M6 regularization schema changed')
+        if not all(math.isfinite(float(value)) for value in values):
+            raise ValueError('M5/M6 regularization values must be finite')
+        if self.strength < 0.0 or self.m2_reference_objective <= 0.0:
+            raise ValueError('M5/M6 ridge lambda must be non-negative and the M2 reference objective positive')
+        if (self.phi_endpoint_scale != M5_M6_PHI_ENDPOINT_SCALE
+                or self.psi_endpoint_scale != M5_M6_PSI_ENDPOINT_SCALE
+                or self.gamma_n_scale != M5_M6_GAMMA_N_SCALE):
+            raise ValueError('M5/M6 ridge scales changed')
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, Any]) -> 'M5M6Regularization':
+        required = {'schema_version', 'lambda', 'm2_reference_objective',
+            'phi_endpoint_scale', 'psi_endpoint_scale', 'gamma_n_scale'}
+        if not isinstance(value, Mapping) or set(value) != required:
+            raise ValueError('M5/M6 regularization keys changed')
+        numeric = required - {'schema_version'}
+        if any(isinstance(value[name], bool) or not isinstance(value[name], (int, float))
+                for name in numeric):
+            raise ValueError('M5/M6 regularization values must be JSON numbers')
+        return cls(strength=float(value['lambda']),
+            m2_reference_objective=float(value['m2_reference_objective']),
+            schema_version=str(value['schema_version']),
+            phi_endpoint_scale=float(value['phi_endpoint_scale']),
+            psi_endpoint_scale=float(value['psi_endpoint_scale']),
+            gamma_n_scale=float(value['gamma_n_scale']))
+
+    def as_dict(self) -> dict[str, float | str]:
+        return {'schema_version': self.schema_version, 'lambda': self.strength,
+            'm2_reference_objective': self.m2_reference_objective,
+            'phi_endpoint_scale': self.phi_endpoint_scale,
+            'psi_endpoint_scale': self.psi_endpoint_scale,
+            'gamma_n_scale': self.gamma_n_scale}
+
+@dataclass(frozen=True)
+class ObjectiveComponents:
+    data_fit: float
+    regularization: float
+    total: float
+
+    def as_dict(self) -> dict[str, float]:
+        return {'data_fit': float(self.data_fit),
+            'regularization': float(self.regularization), 'total': float(self.total)}
 
 def _validate_model(model: str) -> ModelName:
     if model not in OUTER_PARAMETER_NAMES:
@@ -127,7 +196,7 @@ def shared_from_outer(model: str, values: Mapping[str, float] | Sequence[float] 
     tau_other = ATLAS_TRANSFER_TAU_SCALE * float(p.get('tau_other_u', 0.0))
     if checked_model == 'M3':
         tau_transfer = tau_other
-    return SharedParameters(alpha_0=alpha_0, alpha_1=alpha_1, beta_0=beta_0, beta_1=beta_1, delta=float(p.get('delta', 0.0)), omega=float(p.get('omega', 0.0)), phi_0=phi_0, phi_1=phi_1, psi_0=psi_0, psi_1=psi_1, gamma_n=float(p.get('gamma_n', 0.0)), gamma_d=float(p.get('gamma_d', 0.0)), tau_transfer=tau_transfer, tau_other=tau_other)
+    return SharedParameters(alpha_0=alpha_0, alpha_1=alpha_1, beta_0=beta_0, beta_1=beta_1, delta=float(p.get('delta', 0.0)), omega=float(p.get('omega', 0.0)), phi_0=phi_0, phi_1=phi_1, psi_0=psi_0, psi_1=psi_1, gamma_n=float(p.get('gamma_n', 0.0)), gamma_d=float(p.get('gamma_d', 0.0)), tau_transfer=tau_transfer, tau_other=tau_other, eta_family=float(p.get('eta_family', 0.0)), eta_script=float(p.get('eta_script', 0.0)), gamma_other=float(p.get('gamma_other', 0.0)))
 
 def outer_from_shared(model: str, parameters: SharedParameters) -> np.ndarray:
     """Return endpoint coordinates for a nested warm start or round-trip test."""
@@ -136,8 +205,45 @@ def outer_from_shared(model: str, parameters: SharedParameters) -> np.ndarray:
     beta_e1, beta_e32 = endpoints_from_line(parameters.beta_0, parameters.beta_1)
     phi_e1, phi_e32 = endpoints_from_line(parameters.phi_0, parameters.phi_1)
     psi_e1, psi_e32 = endpoints_from_line(parameters.psi_0, parameters.psi_1)
-    lookup = {'alpha_e1': alpha_e1, 'alpha_e32': alpha_e32, 'beta_e1': beta_e1, 'beta_e32': beta_e32, 'delta': parameters.delta, 'omega': parameters.omega, 'phi_e1': phi_e1, 'phi_e32': phi_e32, 'psi_e1': psi_e1, 'psi_e32': psi_e32, 'gamma_n': parameters.gamma_n, 'gamma_d': parameters.gamma_d, 'tau_transfer_u': parameters.tau_transfer / ATLAS_TRANSFER_TAU_SCALE, 'tau_other_u': parameters.tau_other / ATLAS_TRANSFER_TAU_SCALE}
+    lookup = {'alpha_e1': alpha_e1, 'alpha_e32': alpha_e32, 'beta_e1': beta_e1, 'beta_e32': beta_e32, 'delta': parameters.delta, 'omega': parameters.omega, 'phi_e1': phi_e1, 'phi_e32': phi_e32, 'psi_e1': psi_e1, 'psi_e32': psi_e32, 'gamma_n': parameters.gamma_n, 'gamma_d': parameters.gamma_d, 'tau_transfer_u': parameters.tau_transfer / ATLAS_TRANSFER_TAU_SCALE, 'tau_other_u': parameters.tau_other / ATLAS_TRANSFER_TAU_SCALE, 'eta_family': parameters.eta_family, 'eta_script': parameters.eta_script, 'gamma_other': parameters.gamma_other}
     return np.asarray([lookup[name] for name in outer_parameter_names(checked_model)], dtype=np.float64)
+
+def regularization_objective_and_gradient(model: str, values: Any,
+    regularization: M5M6Regularization | None) -> tuple[float, np.ndarray]:
+    """Return the locked M5/M6 ridge value and outer-coordinate gradient."""
+    checked_model = _validate_model(model)
+    coordinates = _coordinates(checked_model, values)
+    if checked_model not in EXPLORATORY_COMPOSITION_MODELS:
+        if regularization is not None:
+            raise ValueError(f'{checked_model} does not accept M5/M6 regularization')
+        return (0.0, np.zeros_like(coordinates, dtype=np.float64))
+    if not isinstance(regularization, M5M6Regularization):
+        raise ValueError(f'{checked_model} requires manifest-bound M5/M6 regularization')
+    names = outer_parameter_names(checked_model)
+    lookup = dict(zip(names, coordinates.tolist()))
+    phi_difference = lookup['phi_e32'] - lookup['phi_e1']
+    psi_difference = lookup['psi_e32'] - lookup['psi_e1']
+    gamma_n = lookup['gamma_n']
+    bracket = ((phi_difference / regularization.phi_endpoint_scale) ** 2
+        + (psi_difference / regularization.psi_endpoint_scale) ** 2
+        + (gamma_n / regularization.gamma_n_scale) ** 2)
+    prefactor = regularization.strength * regularization.m2_reference_objective / 2.0
+    objective = float(prefactor * bracket)
+    gradient = np.zeros_like(coordinates, dtype=np.float64)
+    phi_derivative = (regularization.strength * regularization.m2_reference_objective
+        * phi_difference / (regularization.phi_endpoint_scale ** 2))
+    psi_derivative = (regularization.strength * regularization.m2_reference_objective
+        * psi_difference / (regularization.psi_endpoint_scale ** 2))
+    gamma_derivative = (regularization.strength * regularization.m2_reference_objective
+        * gamma_n / (regularization.gamma_n_scale ** 2))
+    gradient[names.index('phi_e1')] = -phi_derivative
+    gradient[names.index('phi_e32')] = phi_derivative
+    gradient[names.index('psi_e1')] = -psi_derivative
+    gradient[names.index('psi_e32')] = psi_derivative
+    gradient[names.index('gamma_n')] = gamma_derivative
+    if not math.isfinite(objective) or not np.isfinite(gradient).all():
+        raise FloatingPointError('M5/M6 regularization overflowed')
+    return (objective, gradient)
 
 def data_column(model: str) -> Literal['D_t', 'D_total']:
     """Return the frozen data predictor for one registered form."""
@@ -183,6 +289,41 @@ def effective_exposure_data(model: str, parameters: SharedParameters, D_target: 
         raise FloatingPointError('effective exposure is non-finite or non-positive')
     return np.asarray(result, dtype=np.float64)
 
+def composition_exposure_coordinates(parameters: SharedParameters, D_target: Any,
+    D_family: Any, D_script: Any, D_other: Any,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Return M6 effective data and its three immutable log coordinates."""
+    try:
+        target, family, script, other = tuple(np.asarray(item, dtype=np.float64)
+            for item in np.broadcast_arrays(D_target, D_family, D_script, D_other))
+    except ValueError as error:
+        raise ValueError('M6 exposure components must be broadcast-compatible') from error
+    if (not all(np.isfinite(item).all() for item in (target, family, script, other))
+            or np.any(target <= 0.0)
+            or any(np.any(item < 0.0) for item in (family, script, other))):
+        raise ValueError('M6 target exposure must be positive and composition exposures non-negative')
+    if not (math.isfinite(parameters.eta_family)
+            and 0.0 <= parameters.eta_family <= 1.0
+            and math.isfinite(parameters.eta_script)
+            and 0.0 <= parameters.eta_script <= 1.0
+            and math.isfinite(parameters.gamma_other)
+            and 0.0 <= parameters.gamma_other <= 0.5):
+        raise ValueError('M6 composition parameters lie outside their locked bounds')
+    log_family = np.asarray(np.log1p(family / target), dtype=np.float64)
+    log_script = np.asarray(np.log1p(script / target), dtype=np.float64)
+    denominator = target + family + script
+    if not np.isfinite(denominator).all() or np.any(denominator <= 0.0):
+        raise FloatingPointError('M6 capacity-composition denominator overflowed')
+    log_other = np.asarray(np.log1p(other / denominator), dtype=np.float64)
+    effective = np.asarray(target * np.exp(
+        np.float64(parameters.eta_family) * log_family
+        + np.float64(parameters.eta_script) * log_script), dtype=np.float64)
+    if (not all(np.isfinite(item).all()
+            for item in (log_family, log_script, log_other, effective))
+            or np.any(effective <= 0.0)):
+        raise FloatingPointError('M6 exposure transformation overflowed')
+    return (effective, log_family, log_script, log_other)
+
 def transformed_experts(experts: Any) -> np.ndarray:
     """Joint-MoE's published saturating expert-count transformation."""
     e = np.asarray(experts, dtype=np.float64)
@@ -224,7 +365,7 @@ def effective_exponents(parameters: SharedParameters, experts: Any, language_cou
     log_e = expert_log_coordinate(model, experts)
     alpha = np.asarray(parameters.alpha_0 + parameters.alpha_1 * log_e, dtype=np.float64)
     beta = np.asarray(parameters.beta_0 + parameters.beta_1 * log_e, dtype=np.float64)
-    if model in EXPLORATORY_INTERACTION_MODELS:
+    if model in EXPLORATORY_INTERACTION_MODELS + EXPLORATORY_COMPOSITION_MODELS:
         if language_counts is None:
             raise ValueError('exploratory interaction exponents require language counts')
         coordinate = multilingual_k_coordinate(language_counts)
@@ -248,20 +389,36 @@ def _predictor_arrays(N: Any, D: Any, E: Any, K: Any) -> tuple[np.ndarray, np.nd
         raise ValueError('N, D, E, and K must be strictly positive')
     return broadcast
 
-def predictor_terms(model: str, parameters: SharedParameters, N: Any, D: Any, E: Any, K: Any, *, n_scale: float=N_SCALE, d_scale: float=D_SCALE) -> tuple[np.ndarray, np.ndarray]:
+def predictor_terms(model: str, parameters: SharedParameters, N: Any, D: Any, E: Any, K: Any,
+    *, n_scale: float=N_SCALE, d_scale: float=D_SCALE,
+    D_family: Any | None=None, D_script: Any | None=None,
+    D_other: Any | None=None) -> tuple[np.ndarray, np.ndarray]:
     """Return one registered law's unit-coefficient capacity and data terms."""
     checked_model = _validate_model(model)
     if not (math.isfinite(n_scale) and n_scale > 0.0):
         raise ValueError('n_scale must be finite and positive')
     if not (math.isfinite(d_scale) and d_scale > 0.0):
         raise ValueError('d_scale must be finite and positive')
-    n, d, e, k = _predictor_arrays(N, D, E, K)
+    composition_log_other: np.ndarray | None = None
+    if checked_model == 'M6':
+        if D_family is None or D_script is None or D_other is None:
+            raise ValueError('M6 requires family, script, and other exposure')
+        effective_d, _, _, composition_log_other = composition_exposure_coordinates(
+            parameters, D, D_family, D_script, D_other)
+        n, d, e, k = _predictor_arrays(N, effective_d, E, K)
+    else:
+        if D_family is not None or D_script is not None or D_other is not None:
+            raise ValueError(f'{checked_model} does not accept M6 composition exposure')
+        n, d, e, k = _predictor_arrays(N, D, E, K)
     log_n = np.log(n / np.float64(n_scale))
     log_d = np.log(d / np.float64(d_scale))
     log_e = expert_log_coordinate(checked_model, e)
     log_k = np.log(k)
     alpha, beta, phi, psi = effective_exponents(parameters, e, k, model=checked_model)
     log_capacity = parameters.delta * log_e + phi * log_k - alpha * log_n
+    if composition_log_other is not None:
+        log_capacity = np.asarray(log_capacity + np.float64(parameters.gamma_other)
+            * np.broadcast_to(composition_log_other, log_capacity.shape), dtype=np.float64)
     log_data = parameters.omega * log_e + psi * log_k - beta * log_d
     capacity = np.asarray(np.exp(log_capacity), dtype=np.float64)
     data = np.asarray(np.exp(log_data), dtype=np.float64)
@@ -269,14 +426,29 @@ def predictor_terms(model: str, parameters: SharedParameters, N: Any, D: Any, E:
         raise FloatingPointError('model predictor terms overflowed')
     return (capacity, data)
 
-def predictor_terms_and_jacobian(model: str, values: Mapping[str, float] | Sequence[float] | np.ndarray, N: Any, D: Any, E: Any, K: Any, *, n_scale: float=N_SCALE, d_scale: float=D_SCALE, D_transfer: Any | None=None, D_other: Any | None=None) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+def predictor_terms_and_jacobian(model: str, values: Mapping[str, float] | Sequence[float] | np.ndarray, N: Any, D: Any, E: Any, K: Any, *, n_scale: float=N_SCALE, d_scale: float=D_SCALE, D_transfer: Any | None=None, D_other: Any | None=None, D_family: Any | None=None, D_script: Any | None=None) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Return terms and analytic derivatives with respect to outer endpoints."""
     checked_model = _validate_model(model)
     coordinates = _coordinates(checked_model, values)
     parameters = shared_from_outer(checked_model, coordinates)
-    effective_d = effective_exposure_data(checked_model, parameters, D, D_transfer, D_other)
-    n, d, e, k = _predictor_arrays(N, effective_d, E, K)
-    capacity, data = predictor_terms(checked_model, parameters, n, d, e, k, n_scale=n_scale, d_scale=d_scale)
+    composition_coordinates: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
+    if checked_model == 'M6':
+        if D_family is None or D_script is None or D_other is None:
+            raise ValueError('M6 requires family, script, and other exposure')
+        effective_d, log_family, log_script, log_other = composition_exposure_coordinates(
+            parameters, D, D_family, D_script, D_other)
+        n, d, e, k = _predictor_arrays(N, effective_d, E, K)
+        capacity, data = predictor_terms(checked_model, parameters, N, D, E, K,
+            n_scale=n_scale, d_scale=d_scale, D_family=D_family,
+            D_script=D_script, D_other=D_other)
+        composition_coordinates = tuple(np.broadcast_to(item, capacity.shape)
+            for item in (log_family, log_script, log_other))
+    else:
+        if D_family is not None or D_script is not None:
+            raise ValueError(f'{checked_model} does not accept M6 composition exposure')
+        effective_d = effective_exposure_data(checked_model, parameters, D, D_transfer, D_other)
+        n, d, e, k = _predictor_arrays(N, effective_d, E, K)
+        capacity, data = predictor_terms(checked_model, parameters, n, d, e, k, n_scale=n_scale, d_scale=d_scale)
     shape = capacity.shape
     flat_n = np.log(n / np.float64(n_scale)).reshape(-1)
     flat_d = np.log(d / np.float64(d_scale)).reshape(-1)
@@ -312,6 +484,17 @@ def predictor_terms_and_jacobian(model: str, values: Mapping[str, float] | Seque
             capacity_log_jac[:, column] = -multilingual_k_coordinate(k).reshape(-1) * flat_n
         elif name == 'gamma_d':
             data_log_jac[:, column] = -multilingual_k_coordinate(k).reshape(-1) * flat_d
+        elif name == 'eta_family':
+            assert composition_coordinates is not None
+            beta = effective_exponents(parameters, e, k, model=checked_model)[1].reshape(-1)
+            data_log_jac[:, column] = -beta * composition_coordinates[0].reshape(-1)
+        elif name == 'eta_script':
+            assert composition_coordinates is not None
+            beta = effective_exponents(parameters, e, k, model=checked_model)[1].reshape(-1)
+            data_log_jac[:, column] = -beta * composition_coordinates[1].reshape(-1)
+        elif name == 'gamma_other':
+            assert composition_coordinates is not None
+            capacity_log_jac[:, column] = composition_coordinates[2].reshape(-1)
         elif name in {'tau_transfer_u', 'tau_other_u'}:
             transfer = np.asarray(D_transfer, dtype=np.float64)
             other = np.asarray(D_other, dtype=np.float64)
@@ -327,9 +510,11 @@ def predictor_terms_and_jacobian(model: str, values: Mapping[str, float] | Seque
     data_jac = data.reshape(-1, 1) * data_log_jac
     return (capacity, data, capacity_jac.reshape(shape + (len(names),)), data_jac.reshape(shape + (len(names),)))
 
-def predict(model: str, parameters: SharedParameters, N: Any, D: Any, E: Any, K: Any, L_inf: Any, A: Any, B: Any, *, n_scale: float=N_SCALE, d_scale: float=D_SCALE) -> np.ndarray:
+def predict(model: str, parameters: SharedParameters, N: Any, D: Any, E: Any, K: Any, L_inf: Any, A: Any, B: Any, *, n_scale: float=N_SCALE, d_scale: float=D_SCALE, D_family: Any | None=None, D_script: Any | None=None, D_other: Any | None=None) -> np.ndarray:
     """Evaluate one registered model with already-aligned nuisance coefficients."""
-    capacity, data = predictor_terms(model, parameters, N, D, E, K, n_scale=n_scale, d_scale=d_scale)
+    capacity, data = predictor_terms(model, parameters, N, D, E, K,
+        n_scale=n_scale, d_scale=d_scale, D_family=D_family,
+        D_script=D_script, D_other=D_other)
     floor, coefficient_a, coefficient_b = np.broadcast_arrays(np.asarray(L_inf, dtype=np.float64), np.asarray(A, dtype=np.float64), np.asarray(B, dtype=np.float64), capacity)[:3]
     if not all((np.isfinite(value).all() for value in (floor, coefficient_a, coefficient_b))):
         raise ValueError('language coefficients must be finite')
@@ -682,13 +867,22 @@ class ProjectedProblem:
     physical_floors: np.ndarray
     D_transfer: np.ndarray | None = None
     D_other: np.ndarray | None = None
+    D_family: np.ndarray | None = None
+    D_script: np.ndarray | None = None
+    regularization: M5M6Regularization | None = None
 
     def __post_init__(self) -> None:
         arrays = {name: np.asarray(value, dtype=np.float64) for name, value in (('y', self.y), ('weights', self.weights), ('N', self.N), ('D', self.D), ('E', self.E), ('K', self.K), ('physical_floors', self.physical_floors))}
-        if (self.D_transfer is None) != (self.D_other is None):
-            raise ValueError('provide both transfer and remainder exposure, or neither')
-        if self.D_transfer is not None and self.D_other is not None:
+        if self.D_transfer is not None:
+            if self.D_other is None or self.D_family is not None or self.D_script is not None:
+                raise ValueError('provide exactly the M3/M4 or M6 exposure component set')
             arrays['D_transfer'] = np.asarray(self.D_transfer, dtype=np.float64)
+            arrays['D_other'] = np.asarray(self.D_other, dtype=np.float64)
+        elif any(item is not None for item in (self.D_family, self.D_script, self.D_other)):
+            if any(item is None for item in (self.D_family, self.D_script, self.D_other)):
+                raise ValueError('provide family, script, and other exposure together')
+            arrays['D_family'] = np.asarray(self.D_family, dtype=np.float64)
+            arrays['D_script'] = np.asarray(self.D_script, dtype=np.float64)
             arrays['D_other'] = np.asarray(self.D_other, dtype=np.float64)
         size = arrays['y'].size
         if size == 0 or any((value.ndim != 1 or value.size != size for value in arrays.values())):
@@ -697,8 +891,10 @@ class ProjectedProblem:
             raise ValueError('projected problem arrays must be finite')
         if any((np.any(arrays[name] <= 0.0) for name in ('N', 'D', 'E', 'K'))):
             raise ValueError('N, D, E, and K must be strictly positive')
-        if any(np.any(arrays[name] < 0.0) for name in ('D_transfer', 'D_other') if name in arrays):
-            raise ValueError('transfer and remainder exposure must be non-negative')
+        if any(np.any(arrays[name] < 0.0)
+                for name in ('D_transfer', 'D_family', 'D_script', 'D_other')
+                if name in arrays):
+            raise ValueError('non-target exposure components must be non-negative')
         if np.any(arrays['weights'] < 0.0) or not arrays['weights'].sum() > 0.0:
             raise ValueError('weights must be non-negative with positive total')
         identifiers = tuple((str(value) for value in self.language_ids))
@@ -714,13 +910,19 @@ class ProjectedProblem:
         for name, value in arrays.items():
             object.__setattr__(self, name, np.asarray(value, dtype=np.float64))
         object.__setattr__(self, 'language_ids', identifiers)
+        if self.regularization is not None and not isinstance(
+                self.regularization, M5M6Regularization):
+            if not isinstance(self.regularization, Mapping):
+                raise ValueError('regularization must be an M5M6Regularization contract')
+            object.__setattr__(self, 'regularization',
+                M5M6Regularization.from_mapping(self.regularization))
 
     @classmethod
-    def from_arrays(cls, *, y: Any, weights: Any, N: Any, D: Any, E: Any, K: Any, language_ids: Sequence[str], physical_floors: Any | None=None, unigram_nll: Any | None=None, D_transfer: Any | None=None, D_other: Any | None=None) -> 'ProjectedProblem':
+    def from_arrays(cls, *, y: Any, weights: Any, N: Any, D: Any, E: Any, K: Any, language_ids: Sequence[str], physical_floors: Any | None=None, unigram_nll: Any | None=None, D_transfer: Any | None=None, D_other: Any | None=None, D_family: Any | None=None, D_script: Any | None=None, regularization: M5M6Regularization | Mapping[str, Any] | None=None) -> 'ProjectedProblem':
         if (physical_floors is None) == (unigram_nll is None):
             raise ValueError('provide exactly one of physical_floors or unigram_nll')
         floors = np.asarray(physical_floors, dtype=np.float64) if physical_floors is not None else -np.asarray(unigram_nll, dtype=np.float64)
-        return cls(y=np.asarray(y, dtype=np.float64), weights=np.asarray(weights, dtype=np.float64), N=np.asarray(N, dtype=np.float64), D=np.asarray(D, dtype=np.float64), E=np.asarray(E, dtype=np.float64), K=np.asarray(K, dtype=np.float64), language_ids=tuple(language_ids), physical_floors=floors, D_transfer=None if D_transfer is None else np.asarray(D_transfer, dtype=np.float64), D_other=None if D_other is None else np.asarray(D_other, dtype=np.float64))
+        return cls(y=np.asarray(y, dtype=np.float64), weights=np.asarray(weights, dtype=np.float64), N=np.asarray(N, dtype=np.float64), D=np.asarray(D, dtype=np.float64), E=np.asarray(E, dtype=np.float64), K=np.asarray(K, dtype=np.float64), language_ids=tuple(language_ids), physical_floors=floors, D_transfer=None if D_transfer is None else np.asarray(D_transfer, dtype=np.float64), D_other=None if D_other is None else np.asarray(D_other, dtype=np.float64), D_family=None if D_family is None else np.asarray(D_family, dtype=np.float64), D_script=None if D_script is None else np.asarray(D_script, dtype=np.float64), regularization=regularization)
 
 @dataclass(frozen=True)
 class StartPoint:
@@ -770,6 +972,7 @@ class ProjectedEvaluation:
     objective: float
     prediction: np.ndarray
     profile: ProfileSolution
+    objective_components: ObjectiveComponents | None = None
 
 @dataclass(frozen=True)
 class ProjectedStartResult:
@@ -787,6 +990,7 @@ class ProjectedStartResult:
     iterations: int
     function_evaluations: int
     boundary_contacts: tuple[BoundaryContact, ...]
+    objective_components: ObjectiveComponents | None = None
 
 @dataclass(frozen=True)
 class EquivalenceResult:
@@ -812,6 +1016,7 @@ class DirectFitResult:
     language_coefficients: dict[str, dict[str, float]]
     iterations: int
     function_evaluations: int
+    objective_components: ObjectiveComponents | None = None
 
 @dataclass(frozen=True)
 class DirectCheckResult:
@@ -842,7 +1047,12 @@ def start_at(model: str, start_index: int) -> StartPoint:
         remainder, digits[position] = divmod(remainder, 3)
     starts_by_kind = {'positive': POSITIVE_START_VALUES, 'signed': SIGNED_START_VALUES,
         'nonnegative': NONNEGATIVE_START_VALUES}
-    values = np.asarray([starts_by_kind[kind][digit] for kind, digit in zip(kinds, digits)], dtype=np.float64)
+    values = np.asarray([
+        ((0.0, 0.03, 0.10)
+            if name in {'eta_family', 'eta_script', 'gamma_other'}
+            else starts_by_kind[kind])[digit]
+        for name, kind, digit in zip(outer_parameter_names(model), kinds, digits)
+    ], dtype=np.float64)
     return StartPoint(start_id=f'grid:{start_index:06d}', start_index=start_index, values=values)
 
 def d16_adaptive_tiers(model: str) -> tuple[int, ...]:
@@ -911,7 +1121,11 @@ def nested_warm_start(target_model: str, source: SharedParameters) -> StartPoint
 
 def initial_bounds(model: str) -> tuple[OuterBound, ...]:
     limits = {'positive': (0.01, 2.0), 'signed': (-1.0, 1.0), 'nonnegative': (0.0, 1.0)}
-    return tuple(OuterBound(name=name, lower=limits[kind][0], upper=limits[kind][1], kind=kind)
+    coordinate_limits = {'eta_family': (0.0, 1.0), 'eta_script': (0.0, 1.0),
+        'gamma_other': (0.0, 0.5)}
+    return tuple(OuterBound(name=name,
+        lower=coordinate_limits.get(name, limits[kind])[0],
+        upper=coordinate_limits.get(name, limits[kind])[1], kind=kind)
         for name, kind in zip(outer_parameter_names(model), outer_parameter_kinds(model)))
 
 def boundary_contacts(values: Any, bounds: Sequence[OuterBound], *, relative_width: float=BOUNDARY_RELATIVE_WIDTH) -> tuple[BoundaryContact, ...]:
@@ -958,6 +1172,14 @@ def expand_contacted_bounds(bounds: Sequence[OuterBound], contacts: Sequence[Bou
         if bound.kind == 'signed':
             radius = 2.0 * max(abs(bound.lower), abs(bound.upper))
             updated = OuterBound(bound.name, -radius, radius, bound.kind, bound.expansions + 1)
+        elif bound.name in {'eta_family', 'eta_script', 'gamma_other'}:
+            # These scientific coordinates have frozen physical intervals;
+            # a contacted upper cap is non-identification, not an invitation
+            # to reuse the M3/M4 tau expansion rule.
+            expanded.append(bound)
+            if 'upper' in sides:
+                nonidentified.append(bound.name)
+            continue
         elif bound.kind == 'nonnegative':
             # Zero is the meaningful nested null and is never expanded.  The
             # only allowed upper expansion maps tau=0.03 to the frozen 0.1 cap.
@@ -996,12 +1218,33 @@ def deterministic_local_perturbations(center: Any, bounds: Sequence[OuterBound],
 def evaluate_projected(model: str, coordinates: Any, problem: ProjectedProblem, delta: float | None) -> ProjectedEvaluation:
     values = np.asarray(coordinates, dtype=np.float64)
     shared = shared_from_outer(model, values)
-    effective_d = effective_exposure_data(model, shared, problem.D, problem.D_transfer, problem.D_other)
-    capacity, data = predictor_terms(model, shared, problem.N, effective_d, problem.E, problem.K)
+    if model in EXPLORATORY_COMPOSITION_MODELS:
+        regularization_objective, _ = regularization_objective_and_gradient(
+            model, values, problem.regularization)
+        if model == 'M6':
+            capacity, data = predictor_terms(model, shared, problem.N, problem.D,
+                problem.E, problem.K, D_family=problem.D_family,
+                D_script=problem.D_script, D_other=problem.D_other)
+        else:
+            capacity, data = predictor_terms(model, shared, problem.N, problem.D,
+                problem.E, problem.K)
+    else:
+        if problem.regularization is not None:
+            raise ValueError(f'{model} does not accept M5/M6 regularization')
+        effective_d = effective_exposure_data(model, shared, problem.D, problem.D_transfer, problem.D_other)
+        capacity, data = predictor_terms(model, shared, problem.N, effective_d, problem.E, problem.K)
     profile = solve_all_languages(y=problem.y, capacity=capacity, data=data, weights=problem.weights, language_ids=problem.language_ids, physical_floors=problem.physical_floors, delta=delta, require_success=True)
     if not math.isfinite(profile.objective) or not np.isfinite(profile.prediction).all():
         raise ProjectedOptimizationError('profiled evaluation is non-finite')
-    return ProjectedEvaluation(coordinates=values.copy(), shared_parameters=shared, objective=profile.objective, prediction=profile.prediction, profile=profile)
+    if model in EXPLORATORY_COMPOSITION_MODELS:
+        total = float(profile.objective + regularization_objective)
+        components = ObjectiveComponents(data_fit=profile.objective,
+            regularization=regularization_objective, total=total)
+        return ProjectedEvaluation(coordinates=values.copy(), shared_parameters=shared,
+            objective=total, prediction=profile.prediction, profile=profile,
+            objective_components=components)
+    return ProjectedEvaluation(coordinates=values.copy(), shared_parameters=shared,
+        objective=profile.objective, prediction=profile.prediction, profile=profile)
 
 def _coerce_start(model: str, start: StartPoint | Sequence[float] | np.ndarray) -> StartPoint:
     if isinstance(start, StartPoint):
@@ -1036,7 +1279,7 @@ def run_projected_start(model: str, start: StartPoint | Sequence[float] | np.nda
         result = minimize(objective, point.values, method='L-BFGS-B', jac=None, bounds=scipy_bounds, options={'ftol': float(ftol), 'gtol': float(gtol), 'maxiter': int(maximum_iterations), 'maxls': 50})
         final = evaluate_projected(model, result.x, problem, delta)
         contacts = boundary_contacts(result.x, active_bounds)
-        return ProjectedStartResult(model=model, start_id=point.start_id, start_index=point.start_index, success=bool(result.success), status=int(result.status), message=str(result.message), objective=final.objective, coordinates=np.asarray(result.x, dtype=np.float64), shared_parameters=final.shared_parameters, prediction=final.prediction, profile=final.profile, iterations=int(result.nit), function_evaluations=int(result.nfev), boundary_contacts=contacts)
+        return ProjectedStartResult(model=model, start_id=point.start_id, start_index=point.start_index, success=bool(result.success), status=int(result.status), message=str(result.message), objective=final.objective, coordinates=np.asarray(result.x, dtype=np.float64), shared_parameters=final.shared_parameters, prediction=final.prediction, profile=final.profile, iterations=int(result.nit), function_evaluations=int(result.nfev), boundary_contacts=contacts, objective_components=final.objective_components)
     except (InnerSolveError, ProjectedOptimizationError, FloatingPointError) as error:
         return ProjectedStartResult(model=model, start_id=point.start_id, start_index=point.start_index, success=False, status=-1, message=f'outer evaluation rejected: {error}', objective=None, coordinates=point.values.copy(), shared_parameters=None, prediction=None, profile=None, iterations=0, function_evaluations=len(cache), boundary_contacts=())
 
@@ -1111,7 +1354,8 @@ def _direct_objective_gradient(values: np.ndarray, *, model: str, problem: Proje
     with np.errstate(over='ignore', invalid='ignore', divide='ignore'):
         capacity, data, capacity_jac, data_jac = predictor_terms_and_jacobian(model, outer,
             problem.N, problem.D, problem.E, problem.K,
-            D_transfer=problem.D_transfer, D_other=problem.D_other)
+            D_transfer=problem.D_transfer, D_other=problem.D_other,
+            D_family=problem.D_family, D_script=problem.D_script)
     if not all((np.isfinite(item).all() for item in (capacity, data, capacity_jac, data_jac))):
         return rejected()
     identifiers = np.asarray(problem.language_ids, dtype=str)
@@ -1148,7 +1392,7 @@ def _direct_objective_gradient(values: np.ndarray, *, model: str, problem: Proje
     residual = prediction - problem.y
     losses, score = loss_and_score(residual, delta)
     weighted_score = problem.weights * score
-    objective = float(np.dot(problem.weights, losses))
+    data_fit_objective = float(np.dot(problem.weights, losses))
     flat_capacity_jac = capacity_jac.reshape(problem.y.size, outer_size)
     flat_data_jac = data_jac.reshape(problem.y.size, outer_size)
     gradient = np.empty_like(values)
@@ -1158,6 +1402,15 @@ def _direct_objective_gradient(values: np.ndarray, *, model: str, problem: Proje
         gradient[base] = float(np.sum(weighted_score[indices] * d_floor_dc[indices]))
         gradient[base + 1] = float(np.sum(weighted_score[indices] * coefficient_a[indices] * capacity[indices]))
         gradient[base + 2] = float(np.sum(weighted_score[indices] * coefficient_b[indices] * data[indices]))
+    if model in EXPLORATORY_COMPOSITION_MODELS:
+        regularization_objective, regularization_gradient = regularization_objective_and_gradient(
+            model, outer, problem.regularization)
+        objective = float(data_fit_objective + regularization_objective)
+        gradient[:outer_size] += regularization_gradient
+    else:
+        if problem.regularization is not None:
+            raise ValueError(f'{model} does not accept M5/M6 regularization')
+        objective = data_fit_objective
     if not (math.isfinite(objective) and np.isfinite(gradient).all()):
         return rejected()
     return (objective, gradient, prediction, coefficient_records)
@@ -1176,9 +1429,19 @@ def _run_direct_once(projected: ProjectedStartResult, problem: ProjectedProblem,
         objective, gradient, _, _ = _direct_objective_gradient(values, model=model, problem=problem, languages=languages, delta=delta)
         return (objective, gradient)
     result = minimize(value_and_gradient, start, method='L-BFGS-B', jac=True, bounds=scipy_bounds, options={'ftol': OUTER_FTOL, 'gtol': OUTER_GTOL, 'maxiter': int(maximum_iterations), 'maxls': 50})
-    objective, _, prediction, coefficients = _direct_objective_gradient(np.asarray(result.x, dtype=np.float64), model=model, problem=problem, languages=languages, delta=delta)
+    final_values = np.asarray(result.x, dtype=np.float64)
+    objective, _, prediction, coefficients = _direct_objective_gradient(final_values,
+        model=model, problem=problem, languages=languages, delta=delta)
     outer = np.asarray(result.x[:outer_size], dtype=np.float64)
-    direct = DirectFitResult(success=bool(result.success), status=int(result.status), message=str(result.message), objective=objective, prediction=prediction, outer_coordinates=outer, shared_parameters=shared_from_outer(model, outer), language_coefficients=coefficients, iterations=int(result.nit), function_evaluations=int(result.nfev))
+    components = None
+    if model in EXPLORATORY_COMPOSITION_MODELS and math.isfinite(objective):
+        regularization_objective, _ = regularization_objective_and_gradient(
+            model, outer, problem.regularization)
+        data_fit_objective = weighted_objective(
+            prediction - problem.y, problem.weights, delta)
+        components = ObjectiveComponents(data_fit=data_fit_objective,
+            regularization=regularization_objective, total=objective)
+    direct = DirectFitResult(success=bool(result.success), status=int(result.status), message=str(result.message), objective=objective, prediction=prediction, outer_coordinates=outer, shared_parameters=shared_from_outer(model, outer), language_coefficients=coefficients, iterations=int(result.nit), function_evaluations=int(result.nfev), objective_components=components)
     return (direct, np.asarray(result.x, dtype=np.float64))
 
 def direct_joint_check(projected: ProjectedStartResult, problem: ProjectedProblem, *, delta: float | None, bounds: Sequence[OuterBound] | None=None, maximum_iterations: int=OUTER_MAX_ITERATIONS) -> DirectCheckResult:

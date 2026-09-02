@@ -180,6 +180,61 @@ workload, and claim boundary are recorded in
 `docs/stage1_m3_m4_continuous_internal_validation.md`; its generated artifacts
 remain ignored.
 
+## Composition-aware M5/M6 screen
+
+`m6_composition.py` owns the loss-blind family/script/remainder component
+construction. `m5_m6.py` owns the exploratory campaign facade. M5 is the
+11-parameter M2-KN form under a manifest-bound ridge penalty; M6 adds three
+bounded composition coordinates for 14 outer parameters. The facade freezes
+one component snapshot, uses the eight best successful exact-fold M2-KN
+screen attempts as anchors, and plans every model/fold/lambda cell as a
+separate review-only manifest.
+
+```bash
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.m5_m6 inspect --profile PROFILE
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.m5_m6 prepare --profile PROFILE
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.m5_m6 plan-screen --profile PROFILE
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.m5_m6 emit-slurm --index SCREEN_INDEX
+```
+
+The locked screen contains 42 manifests, 4,704 starts, and 2,352 two-fit CPU
+tasks. The lambda grid is `0, 0.01, 0.03, 0.1, 0.3, 1, 3`; BLAS is fixed to
+one thread. The CLI emits scripts but never submits them. Basin/direct audits
+and the final report enforce strict observed thresholds against M2's
+equal-fold RMSE (`0.05066808`) and M1's K200 RMSE (`0.05441795`). A pass only
+authorizes a separately frozen confirmation campaign; it is not confirmation.
+The full contract and runbook are in
+`docs/stage1_m5_m6_exploratory_screen.md`, and the canonical profile is
+`configs/stage1_fit/slurm_cpu_otus_m5_m6_v1.json`.
+
+## Winner-only M6 nested internal validation
+
+`m6_nested.py` owns a separate review-only facade for the screen-selected M6
+at lambda `0.01`. It reuses the exact historical nested memberships, M0 scale
+decisions, and M2 comparators under a new source-bound reuse receipt; it does
+not modify the shared fitter, execution layer, or M5/M6 screen facade. Twelve
+inner M6 fits perform M2-versus-M6 paired one-standard-error selection without
+outer scores. After the inner report is sealed, four robust 216-start outer M6
+fits support the primary nested procedure and a secondary fixed-M6 diagnostic.
+
+Four separable exact-membership M1 outer fits use the full 6,561-start grid and
+are mandatory for the final K200 gate. All M6 and M1 candidate fits require
+strict basin, direct, positivity, boundary, and full-rank audits. This remains
+post-selection same-data internal sensitivity; registered M2 stays
+authoritative until a fresh prospective panel. The frozen contract, 30,164-fit
+workload, and submission barriers are documented in
+`docs/stage1_m6_nested_internal_validation.md`; the canonical profile is
+`configs/stage1_fit/slurm_cpu_otus_m6_nested_v1.json`.
+
+The completed run selected M6 in all four inner loops and passed both K200
+gates, reducing K200 RMSE by 2.62% versus M2 and 5.00% versus exact-membership
+M1. Its 0.51% aggregate RMSE reduction versus M2 missed the frozen paired-p90
+gate, so the final decision is `retain_registered_m2`. A disclosed
+post-observation numerical amendment resolved one marginal inner basin without
+changing the retained fit or any score; the original failed audit remains
+preserved. M6 is therefore a prospective-confirmation candidate, not a
+confirmed replacement.
+
 ## Otus production profile
 
 `configs/stage1_fit/slurm_cpu_otus.json` is the definitive CPU execution
