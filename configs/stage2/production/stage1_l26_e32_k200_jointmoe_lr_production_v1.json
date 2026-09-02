@@ -218,7 +218,16 @@
     "production_authorized": true,
     "reason": "Fresh corrected-LR calibration, health, checkpoint-resume, immutable-input, and exact physical-anchor gates passed, and explicit trunk submission approval was given. Authorization becomes effective only after this amendment is committed, a clean campaign-path diff is confirmed, and that commit is source-sealed in the launch receipt.",
     "launch_condition": "Commit the profile, contract, runbook, and focused test amendment together; verify clean campaign paths; dry-run the amended trunk and cooldown; then source-seal the exact commit before submitting the trunk.",
-    "trunk_must_precede_cooldown": true,
+    "trunk_must_precede_cooldown_execution": true,
+    "cooldown_queue_submission_may_precede_trunk_completion": true,
+    "cooldown_pre_submission": {
+      "authorized": true,
+      "required_dependency_type": "afterok",
+      "execution_gate": "The sealed trunk Slurm job must exit 0 after the stable step-217233 full-state checkpoint audit passes.",
+      "parent_revalidation": "Before its first optimizer update, cooldown independently audits the exact parent at step 217233 and consumed_samples 26829184.",
+      "manual_intermediate_performance_gate_required": false,
+      "launch_contract": "configs/stage2/production/stage1_l26_e32_k200_jointmoe_lr_cooldown_launch_v1.json"
+    },
     "cooldown_parent": "the audited stable endpoint from this fresh trunk only",
     "historical_run_role": "prediction target and descriptive one-seed comparator; not a checkpoint parent and not an independent replicate of nested readouts"
   }

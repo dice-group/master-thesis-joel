@@ -25,8 +25,11 @@ The formal contract is
 Fresh calibration and explicit trunk approval are now sealed. Production
 authorization becomes effective after the resulting profile/contract amendment
 is committed, both production profiles pass a fresh dry-run, and that exact
-commit is recorded in the launch source seal. Cooldown remains unauthorized
-until the stable trunk endpoint passes its full-state audit.
+commit is recorded in the launch source seal. Dependency-gated cooldown
+pre-submission is explicitly authorized: it may be queued before trunk
+completion only with `afterok:<sealed-trunk-job-id>`. Execution remains blocked
+until the trunk exits successfully after its stable endpoint full-state audit,
+and cooldown re-audits that exact parent before its first optimizer update.
 
 ## Training timeline
 
@@ -75,8 +78,11 @@ is retained only as explicitly excluded failure evidence.
    readout list and cooldown parent segment to the emitted plan.
 6. Re-hash the K200 manifest and tokenizer, verify a fresh output namespace,
    dry-run the amended trunk and cooldown, and obtain explicit launch approval.
-7. Submit the trunk. Submit cooldown only after the trunk's stable endpoint
-   passes the full-state audit.
+7. Submit the trunk. The cooldown may then be pre-submitted with an
+   `afterok:<sealed-trunk-job-id>` dependency and the dedicated source-locked
+   launcher. Slurm releases it only after the trunk exits successfully; the
+   cooldown runner independently re-audits the exact stable parent before any
+   update.
 
 Historical throughput is useful context, not a hard acceptance threshold. A
 short profile, startup receipt, or successful dry-run never authorizes the long
@@ -115,11 +121,13 @@ Submission is split into two explicit groups:
    GBS32, GBS64, and checkpoint/resume. Each profile is a separate Slurm job;
    a failure blocks the remaining gate evaluation.
 2. **Production submission:** commit the accepted amendment, dry-run and
-   source-seal that exact commit, then submit the trunk. Submit cooldown only
-   after the trunk stable endpoint and its full-state audit are complete.
+   source-seal that exact commit, then submit the trunk. The cooldown may be
+   queued in advance only through the dedicated launcher and its exact
+   `afterok` dependency; it cannot execute before the audited trunk succeeds.
 
 Remove only `--dry-run` after the relevant profile's production gates are
-closed. Trunk is conditionally authorized as above; cooldown is not yet.
+closed. The trunk is already launched; cooldown pre-submission is authorized
+only through the source-locked `afterok` launcher below.
 
 After the calibration receipt exists, select the physical checkpoint with:
 
@@ -139,10 +147,21 @@ checkpoint audit. The selected target is inserted into
 `training.train.batch_policy.readout_horizons_tokens`; the cooldown parent must
 then point to the final regenerated trunk segment.
 
-The final submission commands use the same pipeline invocation without
-`--dry-run`, first with the trunk profile and later with the cooldown profile.
-Before each two-node launch, record the allocation holder or submitted job,
-allocated nodes, chosen node subset, and the eight-H100 GPU count.
+The trunk uses the same pipeline invocation without `--dry-run`. Prepare and,
+after review, submit the cooldown with:
+
+```bash
+scripts/slurm/submit_stage1_l26_e32_jointmoe_lr_cooldown.sh plan
+scripts/slurm/submit_stage1_l26_e32_jointmoe_lr_cooldown.sh submit
+```
+
+The launcher keeps the scheduler dependency outside the scientific profile,
+verifies the sealed source/config/data surface at job start, and writes
+separate submission/start receipts without credentials. Before each two-node
+launch, record the holder or submitted job, allocated nodes (when assigned),
+chosen node subset, and the eight-H100 GPU count. Intermediate readout metrics
+are nested observations, not manual continuation gates or optional-stopping
+decisions.
 
 ## Claim boundary
 

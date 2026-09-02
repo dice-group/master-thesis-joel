@@ -25,6 +25,20 @@ from typing import Any, Protocol, Sequence
 LOGGER = logging.getLogger("proof_pipeline")
 
 
+def _write_private_text(path: Path, text: str) -> None:
+    """Atomically write a file that may contain submitted environment secrets."""
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 class Executor(Protocol):
     """
         Minimal contract every executor backend must satisfy
@@ -330,7 +344,7 @@ class SlurmExecutor:
         script_root = script_dir if script_dir is not None else log_path.parent
         script_root.mkdir(parents=True, exist_ok=True)
         script_path = script_root / log_path.with_suffix(".sbatch.sh").name
-        script_path.write_text(script, encoding="utf-8")
+        _write_private_text(script_path, script)
 
         LOGGER.info("[SBATCH] Submitting %s", script_path)
         try:

@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -190,6 +191,29 @@ class MegatronBridgeRuntimeEnvTest(unittest.TestCase):
         self.assertNotIn(
             'export PATH="/usr/local/bin:/usr/bin:/bin"', inherited_script
         )
+
+    def test_submitted_sbatch_script_is_written_owner_only(self) -> None:
+        from multilingual_megatron.pipeline.executor import SlurmExecutor
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            log_path = root / "private.log"
+            with patch(
+                "multilingual_megatron.pipeline.executor.subprocess.run",
+                return_value=SimpleNamespace(stdout="12345\n"),
+            ):
+                job_id = SlurmExecutor().submit(
+                    ["/bin/true"],
+                    {"WANDB_API_KEY": "test-secret"},
+                    False,
+                    log_path,
+                    script_dir=root,
+                )
+
+            script_path = root / "private.sbatch.sh"
+            self.assertEqual(job_id, "12345")
+            self.assertEqual(script_path.stat().st_mode & 0o777, 0o600)
+            self.assertIn("test-secret", script_path.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from copy import deepcopy
 from pathlib import Path
@@ -23,6 +26,13 @@ SYSTEMS_PATH = REPO_ROOT / "configs/stage2/l26_e32/winner_pp4_ep2_mbs8_v1.json"
 JOINTMOE_LR_CONTRACT_PATH = (
     REPO_ROOT
     / "configs/stage2/production/stage1_l26_e32_k200_jointmoe_lr_production_v1.json"
+)
+JOINTMOE_LR_COOLDOWN_LAUNCH_PATH = (
+    REPO_ROOT
+    / "configs/stage2/production/stage1_l26_e32_k200_jointmoe_lr_cooldown_launch_v1.json"
+)
+JOINTMOE_LR_COOLDOWN_LAUNCHER_PATH = (
+    REPO_ROOT / "scripts/slurm/submit_stage1_l26_e32_jointmoe_lr_cooldown.sh"
 )
 JOINTMOE_LR_PROFILE_NAMES = (
     "stage1_l26_e32_k200_jointmoe_lr_smoke_v1",
@@ -219,6 +229,9 @@ class Stage1L26E32JointMoELRResubmissionTests(unittest.TestCase):
 
         cls.contract = json.loads(
             JOINTMOE_LR_CONTRACT_PATH.read_text(encoding="utf-8")
+        )
+        cls.cooldown_launch = json.loads(
+            JOINTMOE_LR_COOLDOWN_LAUNCH_PATH.read_text(encoding="utf-8")
         )
         cls.bundle = load_pipeline_config_bundle(REPO_ROOT / "configs/pipeline")
         cls.profiles = {
@@ -432,6 +445,76 @@ class Stage1L26E32JointMoELRResubmissionTests(unittest.TestCase):
             "source-seal",
             self.contract["release_policy"]["launch_condition"].lower(),
         )
+
+    def test_cooldown_presubmission_is_dependency_gated_and_source_locked(self) -> None:
+        policy = self.contract["release_policy"]
+        presubmit = policy["cooldown_pre_submission"]
+        launch = self.cooldown_launch
+
+        self.assertTrue(policy["trunk_must_precede_cooldown_execution"])
+        self.assertTrue(policy["cooldown_queue_submission_may_precede_trunk_completion"])
+        self.assertTrue(presubmit["authorized"])
+        self.assertEqual(presubmit["required_dependency_type"], "afterok")
+        self.assertFalse(presubmit["manual_intermediate_performance_gate_required"])
+        self.assertEqual(launch["scheduler"]["dependency"], "afterok:2758779")
+        self.assertTrue(
+            launch["runtime_gates"][
+                "cooldown_parent_full_state_reaudited_before_first_update"
+            ]
+        )
+        self.assertEqual(launch["trunk"]["stable_parent_step"], 217_233)
+        self.assertEqual(launch["trunk"]["stable_parent_consumed_samples"], 26_829_184)
+        self.assertEqual(launch["cooldown"]["expected_final_step"], 269_634)
+        self.assertNotIn(
+            "2758779",
+            json.dumps(
+                self.profiles[
+                    "stage1_l26_e32_k200_jointmoe_lr_cooldown_production_v1"
+                ]
+            ),
+        )
+
+        for item in launch["source_lock"]["files"]:
+            path = REPO_ROOT / item["path"]
+            self.assertTrue(path.is_file(), item["path"])
+            self.assertEqual(
+                hashlib.sha256(path.read_bytes()).hexdigest(),
+                item["sha256"],
+                item["path"],
+            )
+
+        launcher = JOINTMOE_LR_COOLDOWN_LAUNCHER_PATH.read_text(encoding="utf-8")
+        launch_sha = hashlib.sha256(
+            JOINTMOE_LR_COOLDOWN_LAUNCH_PATH.read_bytes()
+        ).hexdigest()
+        self.assertIn(f'expected_launch_contract_sha256="{launch_sha}"', launcher)
+        self.assertIn('--dependency="${dependency}"', launcher)
+        self.assertIn("--export=WANDB_API_KEY", launcher)
+        self.assertNotIn("WANDB_API_KEY=", launcher)
+        self.assertIn('if ! mkdir "${submission_guard}"', launcher)
+        self.assertIn('scontrol" show job "${job_id}" -o', launcher)
+        self.assertIn("logs/attempts/${attempt_id}/slurm", launcher)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            spooled = Path(tmp) / "slurm_script"
+            spooled.write_text(launcher, encoding="utf-8")
+            spooled.chmod(0o700)
+            env = dict(os.environ)
+            env.update(
+                {
+                    "SLURM_JOB_ID": "999999",
+                    "SLURM_SUBMIT_DIR": str(REPO_ROOT),
+                }
+            )
+            completed = subprocess.run(
+                [str(spooled), "self-test-spooled-root"],
+                cwd=tmp,
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        self.assertEqual(completed.stdout.strip(), str(REPO_ROOT))
 
     def test_lr_formula_sources_and_inference_scope_are_auditable(self) -> None:
         from multilingual_megatron.pipeline.stages.sampling.tools.multilingual_moe_scaling import (

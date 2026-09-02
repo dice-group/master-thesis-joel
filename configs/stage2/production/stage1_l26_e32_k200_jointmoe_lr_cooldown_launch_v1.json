@@ -1,0 +1,150 @@
+{
+  "schema": "stage1_l26_e32_cooldown_launch/v1",
+  "schema_version": 1,
+  "id": "stage1_l26_e32_k200_jointmoe_lr_cooldown_launch_v1",
+  "status": "dependency_gated_presubmission_authorized",
+  "purpose": "Queue the already-planned final WSD cooldown without introducing a manual checkpoint-selection gate or allowing mutable source to execute silently.",
+  "authorization": {
+    "mode": "dependency_gated_presubmission",
+    "authorized_by_user": true,
+    "authorization_date": "2026-09-02",
+    "manual_intermediate_performance_gate_required": false
+  },
+  "trunk": {
+    "job_id": 2758779,
+    "source_commit": "a05bf91b7b33d4cfd707cb932b66862043765d24",
+    "source_seal": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/preflight/production_launch_source_seal.json",
+    "required_terminal_state": "COMPLETED",
+    "required_exit_code": "0:0",
+    "stable_parent_checkpoint_root": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/trunk/runs/stage1_l26_e32_k200_jointmoe_lr_trunk/segments/06_gbs128/checkpoints",
+    "stable_parent_step": 217233,
+    "stable_parent_consumed_samples": 26829184,
+    "stable_parent_executable_tokens": 54946168832
+  },
+  "cooldown": {
+    "profile": "stage1_l26_e32_k200_jointmoe_lr_cooldown_production_v1",
+    "attempt_id": "20260902-jointmoe-lr-cooldown-afterok2758779-v1",
+    "seed": 1234,
+    "global_batch_size": 128,
+    "micro_batch_size": 8,
+    "peak_learning_rate": 0.00010017337354820424,
+    "final_learning_rate": 0.0,
+    "expected_final_step": 269634,
+    "expected_final_consumed_samples": 33536512,
+    "nominal_final_tokens": 68682514430,
+    "executable_final_tokens": 68682776576,
+    "wandb_project": "thesis_stage_2"
+  },
+  "scheduler": {
+    "dependency": "afterok:2758779",
+    "dependency_is_submission_layer_only": true,
+    "partition": "gpu_h100",
+    "account": "hpc-prf-merlin",
+    "nodes": 2,
+    "tasks_per_node": 1,
+    "h100_gpus_per_node": 4,
+    "h100_gpu_count": 8,
+    "cpus_per_task": 128,
+    "memory_per_node": "512G",
+    "time_limit": "48:00:00",
+    "reservation": null,
+    "requested_nodelist": null
+  },
+  "runtime_gates": {
+    "trunk_success_releases_job": true,
+    "cooldown_parent_full_state_reaudited_before_first_update": true,
+    "source_and_data_hashes_rechecked_at_job_start": true,
+    "bridge_and_megatron_commits_rechecked_at_job_start": true,
+    "atomic_one_shot_submission_guard": true,
+    "source_drift_policy": "fail_closed",
+    "partial_checkpoint_policy": "resume only after the existing full-state audit passes"
+  },
+  "source_lock": {
+    "preparation_base_commit": "d49d1ebc5bd328760b8e8185110dadf2f518661f",
+    "pipeline_python_tree_sha256": "a4675c65f885b1290bb87433c9fd59acdecd94e3df5bc66a68cc7b2727059b93",
+    "pipeline_config_tree_sha256": "438948ae5bb3f7fa1d8485cb7b2998c026838f8721d15460c6735fd3d046ef55",
+    "bridge_commit": "f79fe71e2093e65db3917d9e2ebed66456d4a3f2",
+    "megatron_lm_commit": "d0b3b775498a8ae6870075f1a5fc32bc260aa1b3",
+    "committed_paths": [
+      "scripts/slurm/submit_stage1_l26_e32_jointmoe_lr_cooldown.sh",
+      "configs/stage2/production/stage1_l26_e32_k200_jointmoe_lr_cooldown_launch_v1.json",
+      "configs/stage2/production/stage1_l26_e32_k200_jointmoe_lr_production_v1.json",
+      "configs/stage2/README.md",
+      "configs/pipeline/profiles/stage1_l26_e32_k200_jointmoe_lr_production.json",
+      "configs/pipeline/profiles/stage1_l26_e32_k200_production.json",
+      "docs/stage1_l26_e32_jointmoe_lr_resubmission.md",
+      "src/multilingual_megatron/repo.py",
+      "src/multilingual_megatron/pipeline",
+      "tests/test_megatron_bridge_runtime_env.py",
+      "tests/test_stage1_l26_e32_production_contract.py"
+    ],
+    "files": [
+      {
+        "path": "configs/pipeline/profiles/stage1_l26_e32_k200_jointmoe_lr_production.json",
+        "sha256": "b57907d26c0514c1ebad34b9bbafd1d0479ff9249494f02a315aacbd3c0fc501",
+        "role": "cooldown_profile"
+      },
+      {
+        "path": "configs/pipeline/profiles/stage1_l26_e32_k200_production.json",
+        "sha256": "0386d91d16d43a83f263309ad120c80a5b799b192d7bc3cb888fa87d155eb9eb",
+        "role": "frozen_production_recipe"
+      },
+      {
+        "path": "configs/stage2/production/stage1_l26_e32_k200_jointmoe_lr_production_v1.json",
+        "sha256": "451db2ec891f8efeb42e87e2d0a774609e2e95a685030053dd06ad29ec9d7457",
+        "role": "scientific_contract"
+      },
+      {
+        "path": "configs/stage2/architectures/stage1_l26_e32_v1.json",
+        "sha256": "5fafa18bd307a3b54abccf0371e9cf18a0fc638524bee06d9ddeda9ef13a8f13",
+        "role": "architecture_authority"
+      },
+      {
+        "path": "configs/stage2/l26_e32/winner_pp4_ep2_mbs8_v1.json",
+        "sha256": "e4a10ea2202d7be7e4c6236f366232295c46a18509b366ac3cf3a8e278f895ea",
+        "role": "systems_authority"
+      },
+      {
+        "path": "configs/language_groupings/200_languages_grouping.json",
+        "sha256": "44fdad625e7dda6f20bfc9dee1c8927044871e46229fc1ca487e23b453bedcdd",
+        "role": "language_inventory"
+      },
+      {
+        "path": "src/multilingual_megatron/repo.py",
+        "sha256": "322453dfe6d2353c45747b777a2f8aa8e475d39130b0e38a7602314c2c1cb183",
+        "role": "repository_root_resolution"
+      },
+      {
+        "path": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/preflight/production_launch_source_seal.json",
+        "sha256": "41b013d24be45ec0fe5490520f7743510f0bac6570ecbcb9a7f8d29cf80d64fc",
+        "role": "trunk_launch_authority"
+      },
+      {
+        "path": "outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3/corpus/tokenized/tiers/K200/megatron_data_manifest.json",
+        "sha256": "feb0a43aa5d8b9842d5fb2d3d41924cef5ed6a425c5a8a712522f76ca0a342f6",
+        "role": "frozen_k200_manifest"
+      },
+      {
+        "path": "outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3/corpus/tokenizer/sp_unigram_64k/tokenizer.model",
+        "sha256": "54a25a061df0cfba143ca8af3380e4d6c4caccf2ea1c80d25ff011c407c187e8",
+        "role": "frozen_tokenizer"
+      }
+    ]
+  },
+  "security": {
+    "credential_transport": "Slurm named environment export",
+    "credentials_embedded_in_script_or_receipt": false,
+    "tracked_launcher_mode": "0755",
+    "environment_embedding_generated_batch_scripts_required_mode": "0600"
+  },
+  "observability": {
+    "slurm_log": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/cooldown/logs/attempts/20260902-jointmoe-lr-cooldown-afterok2758779-v1/slurm/cooldown-%j.slurm.log",
+    "submission_receipt": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/preflight/cooldown_submission_receipt_job<job_id>.json",
+    "start_receipt": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/preflight/cooldown_start_receipt_job<job_id>.json",
+    "credentials_recorded": false
+  },
+  "commands": {
+    "plan": "scripts/slurm/submit_stage1_l26_e32_jointmoe_lr_cooldown.sh plan",
+    "submit": "scripts/slurm/submit_stage1_l26_e32_jointmoe_lr_cooldown.sh submit"
+  }
+}
