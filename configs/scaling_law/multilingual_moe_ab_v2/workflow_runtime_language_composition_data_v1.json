@@ -1,0 +1,17 @@
+{
+  "inherits": {
+    "spec_path": "workflow_runtime.json",
+    "spec_sha256": "d2345195cf739afff028af543113e2b7bef2e08b8c87671f4cf9c5de5f1e06c9"
+  },
+  "output_root": "outputs/pipeline_runs/stage1_language_composition_data_v1",
+  "workflow_attempt_id": "stage1_language_composition_data_v1",
+  "workflow_job_prefix": "lcdata1",
+  "data": {
+    "mode": "adopt_k12_migration",
+    "sealed_corpus_root": {"__delete__": true},
+    "adoption_predecessor_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3",
+    "runtime_env": {
+      "TMPDIR": "/dev/shm"
+    }
+  }
+}

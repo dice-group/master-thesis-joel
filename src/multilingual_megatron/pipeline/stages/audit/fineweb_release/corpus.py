@@ -174,6 +174,85 @@ def _audit_sampling_plan(
         tier_totals[tier] = target
         for language, quota in exposures.items():
             maximum_quota[language] = max(maximum_quota[language], int(quota))
+    composition_arms = plan.get("composition_arms", {})
+    _require(
+        isinstance(composition_arms, dict),
+        "sampling-plan composition_arms must be an object when present",
+    )
+    for arm_name, raw in sorted(composition_arms.items()):
+        _require(isinstance(raw, dict), f"sampling-plan composition arm is invalid: {arm_name}")
+        languages = raw.get("languages")
+        _require(
+            isinstance(languages, list)
+            and len(languages) == 12
+            and len(languages) == len(set(languages))
+            and set(languages).issubset(language_sets["K200"]),
+            f"sampling-plan composition arm membership is invalid: {arm_name}",
+        )
+        _require(
+            raw.get("language_set_sha256") == language_set_sha256(languages),
+            f"sampling-plan composition arm membership hash mismatch: {arm_name}",
+        )
+        _require(
+            raw.get("alpha") == EXPECTED_ALPHA
+            and raw.get("availability_basis")
+            == "estimated_train_tokens_after_fineweb2_rehydration",
+            f"sampling-plan composition arm availability contract mismatch: {arm_name}",
+        )
+        availability = raw.get("availability_tokens")
+        probabilities = raw.get("probabilities")
+        exposures = raw.get("target_exposure_tokens")
+        language_keys = set(languages)
+        _require(
+            isinstance(availability, dict)
+            and isinstance(probabilities, dict)
+            and isinstance(exposures, dict)
+            and set(availability) == language_keys
+            and set(probabilities) == language_keys
+            and set(exposures) == language_keys,
+            f"sampling-plan composition arm coverage mismatch: {arm_name}",
+        )
+        _require(
+            all(
+                int(availability[language])
+                == int(physical[language]["estimated_train_rehydrated_tokens"])
+                for language in languages
+            ),
+            f"sampling-plan composition arm availability differs: {arm_name}",
+        )
+        recomputed = alpha_probabilities(
+            {language: int(availability[language]) for language in languages},
+            alpha=EXPECTED_ALPHA,
+        )
+        _require(
+            math.isclose(
+                math.fsum(float(value) for value in probabilities.values()),
+                1.0,
+                rel_tol=0.0,
+                abs_tol=1e-12,
+            )
+            and all(
+                math.isclose(
+                    float(probabilities[language]),
+                    recomputed[language],
+                    rel_tol=0.0,
+                    abs_tol=1e-15,
+                )
+                for language in languages
+            ),
+            f"sampling-plan composition arm probabilities differ: {arm_name}",
+        )
+        target = sum(int(value) for value in exposures.values())
+        _require(
+            raw.get("target_train_tokens") == EXPECTED_TRAIN_TOKENS
+            and target == EXPECTED_TRAIN_TOKENS
+            and exposures
+            == largest_remainder_quotas(EXPECTED_TRAIN_TOKENS, recomputed),
+            f"sampling-plan composition arm exposure differs: {arm_name}",
+        )
+        tier_totals[f"composition:{arm_name}"] = target
+        for language, quota in exposures.items():
+            maximum_quota[language] = max(maximum_quota[language], int(quota))
     for language, raw in physical.items():
         _require(
             isinstance(raw, dict), f"sampling-plan physical pool is invalid: {language}"
@@ -855,9 +934,21 @@ def _audit_corpus_release(
         )
         exposure = raw.get("exposure_pass_audit")
         _require(isinstance(exposure, dict), f"exposure-pass audit missing: {language}")
+        exposure_groups = dict(plan["tiers"])
+        composition_arms = plan.get("composition_arms", {})
+        _require(
+            isinstance(composition_arms, dict),
+            "sampling-plan composition_arms must be an object when present",
+        )
+        exposure_groups.update(
+            {
+                f"composition:{name}": payload
+                for name, payload in composition_arms.items()
+            }
+        )
         expected_tiers = {
             tier
-            for tier, tier_payload in plan["tiers"].items()
+            for tier, tier_payload in exposure_groups.items()
             if language in tier_payload["languages"]
         }
         _require(
@@ -867,7 +958,7 @@ def _audit_corpus_release(
         for tier in expected_tiers:
             row = exposure[tier]
             exposure_tokens = int(
-                plan["tiers"][tier]["target_exposure_tokens"][language]
+                exposure_groups[tier]["target_exposure_tokens"][language]
             )
             _require(
                 row.get("target_exposure_tokens") == exposure_tokens

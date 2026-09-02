@@ -111,6 +111,19 @@ def _verify_delta_bootstrap_identity(
         raise K12MigrationError("delta release belongs to another bootstrap delta")
 
 
+def _refresh_exposure_pass_audit(
+    payload: dict[str, Any], *, plan: Mapping[str, Any], language: str
+) -> None:
+    """Bind release metadata to every exposure group in the full plan."""
+
+    train = payload.get("train")
+    if not isinstance(train, dict):
+        raise K12MigrationError(f"{language}: release payload lacks train metadata")
+    payload["exposure_pass_audit"] = _expected_exposure_audit(
+        plan, language, int(train.get("selected_tokens", 0))
+    )
+
+
 def _verify_cross_root_tokenizer_contract(
     *,
     predecessor_tokenizer: Any,
@@ -400,10 +413,7 @@ def release_merge_worker(
             raise K12MigrationError(
                 f"{language}: reused language physical contract changed"
             )
-        selected = int(payload["train"]["selected_tokens"])
-        payload["exposure_pass_audit"] = _expected_exposure_audit(
-            full_plan, language, selected
-        )
+    _refresh_exposure_pass_audit(payload, plan=full_plan, language=language)
     _validate_language_against_plan(
         language, payload, full_plan, require_exposure=True
     )

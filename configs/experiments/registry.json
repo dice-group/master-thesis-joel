@@ -1,6 +1,6 @@
 {
   "schema": "multilingual_megatron_experiment_registry/v1",
-  "updated_at": "2026-08-30",
+  "updated_at": "2026-08-31",
   "experiments": [
     {
       "id": "pipeline_smoke",
@@ -92,6 +92,37 @@
       ],
       "verification_suite": null,
       "summary": "Completed predecessor workflow retained for lineage and recovery, not routine execution."
+    },
+    {
+      "id": "stage1_language_composition_selection",
+      "title": "Stage 1 K12 language-composition selection",
+      "stage": "stage1",
+      "kind": "release",
+      "lifecycle": "sealed",
+      "authority_paths": [
+        "configs/scaling_law/multilingual_moe_ab_v2/language_composition_selection_v2.json",
+        "configs/language_groupings/thesis_fw2_v2_k012_compact.json",
+        "configs/language_groupings/thesis_fw2_v2_k012_diverse.json",
+        "result_analysis/language_composition_selection_v2/selection_manifest.json",
+        "docs/language_composition_selection_decisions.md"
+      ],
+      "verification_suite": "stage1_science",
+      "summary": "Hash-pinned K196 four-axis constrained extrema defining the compact and diverse K12 arms."
+    },
+    {
+      "id": "stage1_language_composition_v1",
+      "title": "Stage 1 K12 language-composition sensitivity study",
+      "stage": "stage1",
+      "kind": "experiment",
+      "lifecycle": "active",
+      "authority_paths": [
+        "configs/scaling_law/multilingual_moe_ab_v2/study_spec_language_composition_v1.json",
+        "configs/scaling_law/multilingual_moe_ab_v2/workflow_runtime_language_composition_data_v1.json",
+        "configs/scaling_law/multilingual_moe_ab_v2/workflow_runtime_language_composition_v1.json",
+        "docs/stage1_language_composition_protocol.md"
+      ],
+      "verification_suite": "stage1_science",
+      "summary": "Predeclared three-seed B-ladder composition sensitivity study with common data, K196 evaluation, bounded smokes, and fail-closed production authorization."
     },
     {
       "id": "stage2_l26_e32",

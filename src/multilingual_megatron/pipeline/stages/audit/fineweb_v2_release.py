@@ -77,7 +77,7 @@ from multilingual_megatron.pipeline.stages.audit.fineweb_release.integrity impor
     _audit_embedded_paths,
     _cached_sha256,
     _is_predecessor_provenance_path,
-    _load_k12_adoption,
+    _load_k12_adoption_lineage,
     _load_object,
     _require,
     _require_sha256,
@@ -93,6 +93,7 @@ from multilingual_megatron.pipeline.stages.audit.fineweb_release.integrity impor
 from multilingual_megatron.pipeline.stages.audit.fineweb_release.source import (
     _audit_materialized_inventory_selection,
     _audit_source_materialization,
+    _is_adopted_equal_hash_source_lock,
     _load_language_contract,
 )
 from multilingual_megatron.pipeline.stages.audit.fineweb_release.retention import (
@@ -145,7 +146,9 @@ def audit_fineweb_v2_release(
         spec, language_sets, language_map_hashes = _load_language_contract(
             repo_root=repo_root, study_spec_path=study_spec_path
         )
-        adoption = _load_k12_adoption(release_root)
+        adoption, allowed_provenance_roots = _load_k12_adoption_lineage(
+            release_root
+        )
         allowed_predecessor_root = (
             Path(str(adoption["predecessor_root"])).resolve()
             if adoption is not None
@@ -166,6 +169,9 @@ def audit_fineweb_v2_release(
                     "seal_payload_sha256"
                 ],
                 "embedded_path_exception": "provenance_only",
+                "verified_provenance_roots": [
+                    str(path) for path in allowed_provenance_roots
+                ],
             }
             if adoption is not None
             else {"enabled": False}
@@ -294,8 +300,9 @@ def audit_fineweb_v2_release(
             sentence_path=sentence_path,
             sentence_manifest=sentence_manifest,
             expected_model_prefix=(
-                Path(str(adoption["tokenizer_model_prefix_exception"]))
-                if adoption is not None
+                allowed_provenance_roots[-1]
+                / "corpus/tokenizer/sp_unigram_64k/tokenizer"
+                if allowed_provenance_roots
                 else None
             ),
         )
@@ -372,6 +379,13 @@ def audit_fineweb_v2_release(
                 payloads_for_path_audit,
                 release_root=release_root,
                 allowed_predecessor_root=allowed_predecessor_root,
+                allowed_provenance_roots=allowed_provenance_roots,
+                allowed_provenance_paths={
+                    Path(value)
+                    for value in checks["source_materialization"].get(
+                        "verified_provenance_paths", []
+                    )
+                },
             ),
             "v1_paths_detected": 0,
             "other_pipeline_release_paths_detected": 0,
@@ -380,6 +394,9 @@ def audit_fineweb_v2_release(
                 if allowed_predecessor_root is not None
                 else None
             ),
+            "allowed_provenance_roots": [
+                str(path) for path in allowed_provenance_roots
+            ],
         }
     except (ReleaseAuditError, ValueError, KeyError, TypeError, OSError) as exc:
         errors.append(str(exc))

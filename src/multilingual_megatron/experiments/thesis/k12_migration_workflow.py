@@ -25,6 +25,9 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 from multilingual_megatron.experiments.thesis import migrate_ab_v2_k12_corpus as migration
+from multilingual_megatron.experiments.thesis.ab_v2.common import (
+    _load_object as _load_inherited_object,
+)
 from multilingual_megatron.pipeline.executor import SlurmExecutor
 from multilingual_megatron.pipeline.stages.sampling.fineweb_v2_policy import (
     canonical_json_sha256,
@@ -602,7 +605,9 @@ def build_manifest(
         pass
     else:
         raise K12MigrationWorkflowError("successor root may not be inside predecessor root")
-    runtime = _load_object(runtime_path, label="A/B-v2 runtime")
+    # Runtime overlays use the same hash-pinned inheritance contract as the
+    # training workflows.  Full historical runtime files resolve identically.
+    runtime = _load_inherited_object(runtime_path)
     data = runtime.get("data")
     if not isinstance(data, dict) or data.get("mode") != "adopt_k12_migration":
         raise K12MigrationWorkflowError("runtime data.mode must be adopt_k12_migration")
@@ -867,7 +872,13 @@ def _completion_path(
         return paths.incremental_bootstrap / "paths_preflight_summary.json"
     if action == "acquisition_worker":
         assert task is not None
-        return paths.incremental_bootstrap / ACQUISITION_LANGUAGES[task] / "bootstrap_report.json"
+        raw_languages = manifest.get("contract", {}).get(
+            "acquisition_languages", ACQUISITION_LANGUAGES
+        )
+        languages = tuple(str(value) for value in raw_languages)
+        if task < 0 or task >= len(languages):
+            raise K12MigrationWorkflowError("acquisition task index is out of range")
+        return paths.incremental_bootstrap / languages[task] / "bootstrap_report.json"
     if action == "acquisition_merge":
         return paths.incremental_bootstrap / "bootstrap_manifest.json"
     if action in {"bootstrap_copy_worker", "release_copy_worker"}:
@@ -980,6 +991,31 @@ def _verify_copy_worker_bundle(
             raise K12MigrationWorkflowError("parallel-copy worker is misbound or shares predecessor inodes")
 
 
+def _manifest_acquisition_languages(manifest: Mapping[str, Any]) -> tuple[str, ...]:
+    raw = manifest.get("contract", {}).get(
+        "acquisition_languages", ACQUISITION_LANGUAGES
+    )
+    if (
+        not isinstance(raw, (list, tuple))
+        or not raw
+        or any(not isinstance(value, str) or not value for value in raw)
+        or len(raw) != len(set(raw))
+    ):
+        raise K12MigrationWorkflowError(
+            "manifest acquisition_languages must be unique non-empty strings"
+        )
+    return tuple(str(value) for value in raw)
+
+
+def _manifest_finalizer_workers(manifest: Mapping[str, Any]) -> int:
+    raw = manifest.get("contract", {}).get("finalizer_workers", FINALIZER_WORKERS)
+    if not isinstance(raw, int) or isinstance(raw, bool) or raw <= 0:
+        raise K12MigrationWorkflowError(
+            "manifest finalizer_workers must be a positive integer"
+        )
+    return raw
+
+
 def _verify_completion_artifact(
     manifest: Mapping[str, Any], row: Mapping[str, Any], task: int | None
 ) -> dict[str, Any]:
@@ -1013,17 +1049,19 @@ def _verify_completion_artifact(
         if payload.get("status") != "complete":
             raise K12MigrationWorkflowError(f"{action} migration receipt is incomplete")
     elif action == "acquisition_preflight":
+        acquisition_languages = _manifest_acquisition_languages(manifest)
         if (
-            payload.get("languages") != list(ACQUISITION_LANGUAGES)
+            payload.get("languages") != list(acquisition_languages)
             or payload.get("language_map_sha256") != sha256_file(_language_map(200))
             or payload.get("language_selection_map_sha256")
             != sha256_file(_paths_from_manifest(manifest).acquisition_map)
         ):
             raise K12MigrationWorkflowError("acquisition preflight coverage changed")
     elif action == "acquisition_merge":
+        acquisition_languages = _manifest_acquisition_languages(manifest)
         provenance = payload.get("provenance")
         if (
-            set(payload.get("languages", {})) != set(ACQUISITION_LANGUAGES)
+            set(payload.get("languages", {})) != set(acquisition_languages)
             or not isinstance(provenance, dict)
             or provenance.get("language_map_sha256") != sha256_file(_language_map(200))
             or provenance.get("language_selection_map_sha256")
@@ -1034,8 +1072,14 @@ def _verify_completion_artifact(
         if payload.get("status") != "complete" or int(payload.get("rank", -1)) != task:
             raise K12MigrationWorkflowError("parallel finalizer receipt is invalid")
     elif action == "finalizer_merge":
-        if payload.get("ready") is not True or len(payload.get("languages", {})) != 15:
-            raise K12MigrationWorkflowError("delta release is not a ready 15-language release")
+        finalizer_workers = _manifest_finalizer_workers(manifest)
+        if (
+            payload.get("ready") is not True
+            or len(payload.get("languages", {})) != finalizer_workers
+        ):
+            raise K12MigrationWorkflowError(
+                "delta release language count differs from finalizer_workers"
+            )
     elif action == "tokenize_worker":
         if int(payload.get("rank", -1)) != task:
             raise K12MigrationWorkflowError("tokenization rank result is misbound")
@@ -1336,7 +1380,8 @@ def _run_action(
         return
     if action == "acquisition_worker":
         assert task is not None
-        language_root = paths.incremental_bootstrap / ACQUISITION_LANGUAGES[task]
+        acquisition_languages = _manifest_acquisition_languages(manifest)
+        language_root = paths.incremental_bootstrap / acquisition_languages[task]
         partials = [
             language_root / name
             for name in ("train.jsonl", "validation_reserve.jsonl", "calibration.jsonl")
@@ -1348,7 +1393,7 @@ def _run_action(
         )
         _quarantine_owned_partials(
             manifest,
-            label=f"acquisition_{ACQUISITION_LANGUAGES[task]}",
+            label=f"acquisition_{acquisition_languages[task]}",
             candidates=partials,
         )
         _run_command([*_bootstrap_args(manifest), "--language-index", str(task)])
@@ -1384,6 +1429,7 @@ def _run_action(
         )
         return
     if action == "finalizer_prepare":
+        finalizer_workers = _manifest_finalizer_workers(manifest)
         _run_command(
             [
                 sys.executable,
@@ -1397,12 +1443,13 @@ def _run_action(
                 "--work-root",
                 str(paths.finalizer_work),
                 "--workers",
-                str(FINALIZER_WORKERS),
+                str(finalizer_workers),
             ]
         )
         return
     if action == "finalizer_worker":
         assert task is not None
+        finalizer_workers = _manifest_finalizer_workers(manifest)
         rank_parent = paths.finalizer_work / "ranks" / f"rank_{task:03d}"
         _quarantine_owned_partials(
             manifest,
@@ -1429,7 +1476,7 @@ def _run_action(
                 "--rank",
                 str(task),
                 "--workers",
-                str(FINALIZER_WORKERS),
+                str(finalizer_workers),
                 "--tokenization-workers",
                 "2",
                 "--index-work-root",
@@ -1653,27 +1700,37 @@ def _run_storage_preflight(
     stats = os.statvfs(paths.successor)
     available = int(stats.f_bavail * stats.f_frsize)
     total = int(stats.f_blocks * stats.f_frsize)
+    available_inodes = int(stats.f_favail)
+    total_inodes = int(stats.f_files)
     estimate = manifest["storage_estimate"]
     required = int(estimate["required_available_bytes_at_preflight"])
+    required_inodes = int(estimate.get("required_available_inodes_at_preflight", 0))
+    passed = available >= required and available_inodes >= required_inodes
     result: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "workflow_id": WORKFLOW_ID,
-        "status": "passed" if available >= required else "failed",
-        "go_no_go": "go" if available >= required else "hold",
+        "status": "passed" if passed else "failed",
+        "go_no_go": "go" if passed else "hold",
         "filesystem": {
             "path": str(paths.successor),
             "available_bytes": available,
             "total_bytes": total,
+            "available_inodes": available_inodes,
+            "total_inodes": total_inodes,
         },
         "storage_estimate": estimate,
         "required_available_bytes": required,
         "remaining_bytes_after_reservation": available - required,
+        "required_available_inodes": required_inodes,
+        "remaining_inodes_after_reservation": available_inodes - required_inodes,
     }
     result["payload_sha256"] = _canonical_hash(result)
-    if available < required:
+    if not passed:
         _atomic_json(paths.control / "storage_preflight_last_failure.json", result)
         raise K12MigrationWorkflowError(
-            f"migration storage preflight failed: available={available} required={required}"
+            "migration storage preflight failed: "
+            f"bytes available={available} required={required}; "
+            f"inodes available={available_inodes} required={required_inodes}"
         )
     _write_frozen_json(_completion_path(manifest, row, None), result)
 
@@ -1799,8 +1856,12 @@ def _resource_executor(manifest: Mapping[str, Any], resource: str) -> SlurmExecu
     )
 
 
-def _runner_command(manifest_path: Path, job_id: str, python: str) -> list[str]:
-    return [python, "-m", MODULE, "execute", "--manifest", str(manifest_path), "--job-id", job_id]
+def _runner_command(
+    manifest_path: Path, job_id: str, python: str, *, module: str = MODULE
+) -> list[str]:
+    """Build a worker command, allowing experiment-owned workflow facades."""
+
+    return [python, "-m", module, "execute", "--manifest", str(manifest_path), "--job-id", job_id]
 
 
 def _job_environment(manifest: Mapping[str, Any]) -> dict[str, str]:
@@ -1817,15 +1878,16 @@ def _job_environment(manifest: Mapping[str, Any]) -> dict[str, str]:
 
 
 def _load_state(path: Path, manifest: Mapping[str, Any]) -> dict[str, Any]:
+    workflow_id = str(manifest.get("workflow_id", WORKFLOW_ID))
     if not path.exists():
         return {
             "schema_version": SCHEMA_VERSION,
-            "workflow_id": WORKFLOW_ID,
+            "workflow_id": workflow_id,
             "manifest_sha256": manifest["manifest_sha256"],
             "jobs": {},
         }
     state = _load_object(path, label="K12 migration submission state")
-    if state.get("manifest_sha256") != manifest["manifest_sha256"] or state.get("workflow_id") != WORKFLOW_ID:
+    if state.get("manifest_sha256") != manifest["manifest_sha256"] or state.get("workflow_id") != workflow_id:
         raise K12MigrationWorkflowError("submission state belongs to another migration plan")
     if not isinstance(state.get("jobs"), dict):
         raise K12MigrationWorkflowError("submission state jobs must be an object")
@@ -2052,12 +2114,13 @@ def submit_workflow(
     query_states: Callable[[Sequence[str]], Mapping[str, str]] = _query_slurm_states,
     query_pending_reasons: Callable[[Sequence[str]], Mapping[str, str]] = _query_pending_reasons,
     cancel_jobs: Callable[[Sequence[str]], None] = _cancel_stale_dependency_jobs,
+    validate_manifest_fn: Callable[..., None] = validate_manifest,
 ) -> dict[str, Any]:
     if os.environ.get("SLURM_JOB_ID"):
         raise K12MigrationWorkflowError("refusing nested Slurm submission from an allocation")
     manifest_path = manifest_path.resolve()
     manifest = _load_object(manifest_path, label="migration launch manifest")
-    validate_manifest(manifest, verify_fixed_inputs=True)
+    validate_manifest_fn(manifest, verify_fixed_inputs=True)
     output = Path(str(manifest["output_root"])).resolve()
     state_path = output / "control" / "k12_migration" / STATE_NAME
     state = _load_state(state_path, manifest)
@@ -2114,7 +2177,12 @@ def submit_workflow(
             f"{job_id}.%A_%a.log" if row.get("array") else f"{job_id}.%j.log"
         )
         kwargs = {
-            "cmd": _runner_command(manifest_path, job_id, python),
+            "cmd": _runner_command(
+                manifest_path,
+                job_id,
+                python,
+                module=str(manifest.get("worker_module", MODULE)),
+            ),
             "env": _job_environment(manifest),
             "dry_run": dry_run,
             "log_path": log,
@@ -2148,7 +2216,10 @@ def submit_workflow(
 
 
 def status(
-    manifest_path: Path, *, verify_fixed_inputs: bool = True
+    manifest_path: Path,
+    *,
+    verify_fixed_inputs: bool = True,
+    validate_manifest_fn: Callable[..., None] = validate_manifest,
 ) -> dict[str, Any]:
     """Report receipt-backed migration completion.
 
@@ -2159,7 +2230,7 @@ def status(
     """
 
     manifest = _load_object(manifest_path.resolve(), label="migration launch manifest")
-    validate_manifest(manifest, verify_fixed_inputs=verify_fixed_inputs)
+    validate_manifest_fn(manifest, verify_fixed_inputs=verify_fixed_inputs)
     state_path = Path(str(manifest["output_root"])) / "control" / "k12_migration" / STATE_NAME
     state = _load_state(state_path, manifest)
     rows = []
@@ -2173,7 +2244,7 @@ def status(
             }
         )
     return {
-        "workflow_id": WORKFLOW_ID,
+        "workflow_id": manifest["workflow_id"],
         "manifest_sha256": manifest["manifest_sha256"],
         "complete": all(row["evidence_complete"] for row in rows),
         "jobs": rows,

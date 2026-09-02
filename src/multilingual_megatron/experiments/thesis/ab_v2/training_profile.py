@@ -219,6 +219,7 @@ def _profile_payload(
     sentinel: bool = False,
     sentinel_global_batch_size: int | None = None,
     sentinel_lr_warmup_steps: int | None = None,
+    variant_arguments: Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, Any], str]:
     # The inherited historical profile contains stale CUDA 13, /tmp, offline,
     # sample, tokenizer-training, async-checkpoint, and signal settings.  The
@@ -398,6 +399,7 @@ def _profile_payload(
         k=k,
         role=role,
         d_tokens=d_tokens,
+        arguments=dict(variant_arguments or {}),
     )
     if not isinstance(profile, dict):
         raise WorkflowError("workflow variant returned an invalid training profile")
@@ -410,7 +412,8 @@ def _profile_payload(
                 "K": k,
                 "role": role,
                 "D": d_tokens,
-            }
+                **dict(variant_arguments or {}),
+            },
         },
         runtime,
     )

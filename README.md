@@ -159,6 +159,13 @@ The central Stage 2 status and production handoff index is
 [`docs/stage2_status.md`](docs/stage2_status.md). It links the track-specific
 contracts, receipts, and next gates.
 
+The Stage 1 language-composition side study has separate canonical records for
+the [sealed K12 selection](docs/language_composition_selection_decisions.md)
+and the
+[data, training, and authorization protocol](docs/stage1_language_composition_protocol.md).
+The current long-smoke attempt is blocked on input-performance stability; it is
+not production authorization.
+
 The [experiment lifecycle](docs/experiment_lifecycle.md) defines what is
 actively maintained, immutable scientific evidence, or retained historical
 provenance. Its registry also selects the narrow maintained test surface for

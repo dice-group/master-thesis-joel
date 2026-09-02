@@ -29,6 +29,13 @@ TRAINING_CALIBRATION_TSV_NAME = "training_calibration.tsv"
 TRAINING_CALIBRATIONS_NAME = "training_calibrations.json"
 SEGMENT_PLAN_NAME = "segment_plan.json"
 
+PRESPLIT_TRAINING_MANIFEST_PURPOSES = frozenset(
+    {
+        "nested_K_training_with_global_validation",
+        "language_composition_K12_training_with_global_K196_validation",
+    }
+)
+
 
 def _combined_prefix_for_partition(prefix: str) -> str | None:
     marker = "_text_document"
@@ -119,15 +126,15 @@ def _write_bounded_megatron_manifest(data_manifest: Path, output_dir: Path, max_
 
 
 def _requires_presplit_train_only_mode(data_manifest: Path) -> bool:
-    """Return true for the frozen A/B-v2 manifests and validate their train view."""
+    """Return true for frozen pre-split manifests and validate their train view."""
 
     if not data_manifest.is_file():
         return False
     payload = json.loads(data_manifest.read_text(encoding="utf-8"))
     if payload.get("schema") != "fineweb_ab_v2_megatron_data/v1":
         return False
-    if payload.get("purpose") != "nested_K_training_with_global_validation":
-        raise SystemExit("A/B-v2 training requires a nested-K training data manifest")
+    if payload.get("purpose") not in PRESPLIT_TRAINING_MANIFEST_PURPOSES:
+        raise SystemExit("A/B-v2 training requires a recognized pre-split training data manifest")
     splits = payload.get("splits")
     train = splits.get("train") if isinstance(splits, dict) else None
     if not isinstance(train, dict) or not train.get("prefixes"):
