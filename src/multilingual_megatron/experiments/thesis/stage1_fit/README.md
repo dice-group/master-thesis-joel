@@ -120,6 +120,33 @@ The generic `plan` command is intentionally review-only and requires
 `--review-only`; a shortened grid can therefore never become a candidate, final,
 or D16 report input.
 
+## One-submit harmonized baseline refit
+
+`baseline_refit.py` is the thin facade for the CPU-only C0/M0/J0/M1/M2
+primary-holdout refit.  It submits one static Slurm dependency graph from the
+login node: M0-OLS scale fits; parallel C0/M0/J0 robust fits; M1; M2; and the
+mandatory reduction, numerical-audit, reproduction, and reporting gates.  The
+scientific parent chain is unchanged, but no ordinary wave requires manual
+inspection or a second submission.
+
+```bash
+conda run -n bridge-train env PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit inspect --profile configs/stage1_fit/slurm_cpu_otus_baseline_refit_v1.json
+conda run -n bridge-train env PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit submit --profile configs/stage1_fit/slurm_cpu_otus_baseline_refit_v1.json
+conda run -n bridge-train env PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit status --profile configs/stage1_fit/slurm_cpu_otus_baseline_refit_v1.json
+```
+
+Submission is refused from inside a Slurm allocation and unless every workflow
+source file is committed.  The 18 arrays and five fail-closed gates are all
+submitted by the single `submit` command.  Later arrays resolve immutable
+manifests written by their audited parent gate.  An execution, lineage, or
+numerical-audit failure blocks descendants; a scientifically valid null result
+still finalizes normally and reports `strict_baseline_win=false`.
+The final gate first requires numerical equivalence with the historical
+M0/M1/M2 result and then writes `reports/primary_baseline_comparison.json` and
+its Markdown table.  The strict win requires lower M2 RMSE than C0, M0, and J0
+on every primary fold plus positive paired-bootstrap support for every
+aggregate baseline-minus-M2 difference.
+
 ## Exploratory M2 K-interaction sidecar
 
 `interaction.py` owns the bounded post-hoc M2-KN/M2-KD/M2-KND screen.  It uses
