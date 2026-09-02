@@ -232,8 +232,19 @@ M1. Its 0.51% aggregate RMSE reduction versus M2 missed the frozen paired-p90
 gate, so the final decision is `retain_registered_m2`. A disclosed
 post-observation numerical amendment resolved one marginal inner basin without
 changing the retained fit or any score; the original failed audit remains
-preserved. M6 is therefore a prospective-confirmation candidate, not a
-confirmed replacement.
+preserved. That frozen gate decision does not invalidate post-hoc M6
+development or prevent reporting its same-axis results prominently; it must be
+labelled as post-registration rather than preregistered confirmation.
+
+Repository ownership is deliberate. `m6_nested.py` is the only general nested
+campaign facade. `m6_nested_amendment.py` is the one-shot executor for the
+single disclosed numerical remediation, and `m6_nested_amended.py` is its
+lineage-checking report consumer; neither is an alternative general campaign.
+The completed artifacts bind these source bytes, which are preserved by Git
+commit `eed285937c21949b79e7e03e7e893d238f581374`. Do not consolidate or
+refactor these evidence sources in place when interpreting that run. Any
+future reusable cleanup must use a new versioned implementation and prove
+numerical parity without rewriting the sealed evidence lineage.
 
 ## Otus production profile
 

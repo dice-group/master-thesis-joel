@@ -144,6 +144,15 @@ canonical embedded hash). The result supports M6 as a strong candidate for a
 fresh prospective panel, especially for K200, but it does not establish M6 as
 the replacement for registered M2.
 
+The repository has one general nested campaign facade: `m6_nested.py`.
+`m6_nested_amendment.py` is a frozen, evidence-specific executor for the one
+failed numerical cell, while `m6_nested_amended.py` only consumes its accepted
+lineage and emits the amended report/disclosure. They are not competing
+general implementations. Because the completed artifacts bind their source
+bytes, the fitted version is preserved by Git commit
+`eed285937c21949b79e7e03e7e893d238f581374`. Future reusable cleanup must be a
+new versioned workflow and cannot retroactively replace these evidence sources.
+
 ## Workload and execution graph
 
 The canonical profile is
@@ -174,6 +183,8 @@ Use the repository environment explicitly:
 ```bash
 PYTHON=/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python
 MODULE=multilingual_megatron.experiments.thesis.stage1_fit.m6_nested
+AMENDMENT_MODULE=multilingual_megatron.experiments.thesis.stage1_fit.m6_nested_amendment
+AMENDED_MODULE=multilingual_megatron.experiments.thesis.stage1_fit.m6_nested_amended
 PROFILE=configs/stage1_fit/slurm_cpu_otus_m6_nested_v1.json
 
 env PYTHONPATH=src:. "$PYTHON" -m "$MODULE" inspect --profile "$PROFILE"
@@ -203,16 +214,38 @@ env PYTHONPATH=src:. "$PYTHON" -m "$MODULE" emit-slurm --index INNER_AUDIT_INDEX
 env PYTHONPATH=src:. "$PYTHON" -m "$MODULE" status --index INNER_AUDIT_INDEX
 env PYTHONPATH=src:. "$PYTHON" -m "$MODULE" reduce-index --index INNER_AUDIT_INDEX
 env PYTHONPATH=src:. "$PYTHON" -m "$MODULE" audit --index INNER_INDEX --audit-index INNER_AUDIT_INDEX
+```
+
+For a healthy original audit, seal the normal inner report with:
+
+```bash
 env PYTHONPATH=src:. "$PYTHON" -m "$MODULE" inner-report --index INNER_INDEX --audit INNER_AUDIT
 ```
 
-Only now plan the four outer M6 fits. Execute/reduce them and their audits using
-the same `emit-slurm`, `status`, `reduce-index`, `plan-audits`, and `audit`
-commands:
+The completed run instead preserved the original failed audit and used the
+single disclosed amendment branch below. The `plan` command emits but does not
+submit its three-task Slurm script. This branch is one-shot and refuses a
+second plan for the same failed audit:
 
 ```bash
-env PYTHONPATH=src:. "$PYTHON" -m "$MODULE" plan-outer --profile "$PROFILE" \
-  --anchor-index ANCHOR_INDEX --inner-report INNER_REPORT
+env PYTHONPATH=src:. "$PYTHON" -m "$AMENDMENT_MODULE" plan \
+  --index INNER_INDEX --audit-index INNER_AUDIT_INDEX --failed-audit INNER_AUDIT
+# Submit the returned script through the authorized scheduler workflow.
+env PYTHONPATH=src:. "$PYTHON" -m "$AMENDMENT_MODULE" status --plan AMENDMENT_PLAN
+env PYTHONPATH=src:. "$PYTHON" -m "$AMENDMENT_MODULE" finalize --plan AMENDMENT_PLAN
+env PYTHONPATH=src:. "$PYTHON" -m "$AMENDED_MODULE" inner-report \
+  --index INNER_INDEX --failed-audit INNER_AUDIT --acceptance AMENDMENT_ACCEPTANCE
+```
+
+Only now plan the four outer M6 fits. A healthy original audit uses
+`$MODULE plan-outer`; the completed amended lineage must use the following
+source-bound consumer. Execute/reduce the resulting fits and audits with the
+same `$MODULE` `emit-slurm`, `status`, `reduce-index`, `plan-audits`, and
+`audit` commands:
+
+```bash
+env PYTHONPATH=src:. "$PYTHON" -m "$AMENDED_MODULE" plan-outer --profile "$PROFILE" \
+  --anchor-index ANCHOR_INDEX --inner-report AMENDED_INNER_REPORT
 ```
 
 Plan and execute the M1 audits after its base index has reduced. The final
@@ -222,6 +255,9 @@ report refuses to run without both exact bound audit artifacts:
 env PYTHONPATH=src:. "$PYTHON" -m "$MODULE" final-report \
   --index OUTER_INDEX --audit OUTER_AUDIT \
   --m1-index M1_INDEX --m1-audit M1_AUDIT
+env PYTHONPATH=src:. "$PYTHON" -m "$AMENDED_MODULE" final-disclosure \
+  --final-report FINAL_REPORT --outer-index OUTER_INDEX \
+  --inner-report AMENDED_INNER_REPORT
 ```
 
 Retain scheduler job IDs and submission receipts outside this facade.
