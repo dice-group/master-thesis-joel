@@ -59,6 +59,23 @@ def _load_language_contract(
     return spec, language_sets, file_hashes
 
 
+def _is_adopted_equal_hash_source_lock(
+    *,
+    materialized: Path,
+    expected: Path,
+    materialized_sha256: str,
+    adoption_enabled: bool,
+) -> bool:
+    """Accept a historical source-lock locator only for verified adoption."""
+
+    return (
+        materialized != expected
+        and adoption_enabled
+        and materialized.name == expected.name
+        and materialized_sha256 == sha256_file(expected)
+    )
+
+
 def _audit_source_materialization(
     *,
     repo_root: Path,
@@ -76,16 +93,23 @@ def _audit_source_materialization(
     source_lock = _resolve_file(
         repo_root, manifest.get("source_lock_path"), label="source lock"
     )
+    source_lock_sha256 = sha256_file(source_lock)
     _require(
-        sha256_file(source_lock) == manifest.get("source_lock_sha256"),
+        source_lock_sha256 == manifest.get("source_lock_sha256"),
         "source-lock file hash mismatch",
     )
     spec_ref = spec.get("data_policy", {}).get("source_lock", {})
     expected_source_lock = _resolve_file(
         repo_root, spec_ref.get("path"), label="spec source lock"
     )
+    adopted_equal_hash_path = _is_adopted_equal_hash_source_lock(
+        materialized=source_lock,
+        expected=expected_source_lock,
+        materialized_sha256=source_lock_sha256,
+        adoption_enabled=allowed_predecessor_root is not None,
+    )
     _require(
-        source_lock == expected_source_lock,
+        source_lock == expected_source_lock or adopted_equal_hash_path,
         "materialized source lock differs from the study spec",
     )
     _require(
@@ -113,6 +137,9 @@ def _audit_source_materialization(
     )
     resolved_artifact_paths: dict[str, str] = {}
     predecessor_provenance_artifacts: list[str] = []
+    verified_provenance_paths: list[str] = []
+    if adopted_equal_hash_path:
+        verified_provenance_paths.append(str(source_lock))
     for name, raw in artifacts.items():
         _require(isinstance(raw, dict), f"source artifact {name} is invalid")
         artifact_path, predecessor_provenance = _resolve_source_artifact_for_audit(
@@ -125,13 +152,23 @@ def _audit_source_materialization(
         resolved_artifact_paths[name] = str(artifact_path)
         if predecessor_provenance:
             predecessor_provenance_artifacts.append(name)
+            original = Path(str(raw["path"]))
+            if not original.is_absolute():
+                original = path.parent / original
+            verified_provenance_paths.append(str(original.resolve()))
     return manifest, {
         "manifest_file_sha256": sha256_file(path),
         "manifest_payload_sha256": payload_hash,
         "source_lock_sha256": manifest["source_lock_sha256"],
+        "source_lock_path": str(source_lock),
+        "expected_source_lock_path": str(expected_source_lock),
+        "source_lock_path_exception": (
+            "adopted_equal_hash_provenance" if adopted_equal_hash_path else None
+        ),
         "artifact_count": len(artifacts),
         "resolved_artifact_paths": resolved_artifact_paths,
         "predecessor_provenance_artifacts": predecessor_provenance_artifacts,
+        "verified_provenance_paths": sorted(verified_provenance_paths),
     }
 
 def _audit_materialized_inventory_selection(

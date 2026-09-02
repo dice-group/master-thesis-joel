@@ -6,6 +6,7 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from multilingual_megatron.pipeline.stages.audit.fineweb_v2_release import (
     EXPECTED_TRAIN_TOKENS,
@@ -16,6 +17,8 @@ from multilingual_megatron.pipeline.stages.audit.fineweb_v2_release import (
     _audit_materialized_inventory_selection,
     _resolve_source_artifact_for_audit,
     _audit_sampling_plan,
+    _is_adopted_equal_hash_source_lock,
+    _load_k12_adoption_lineage,
     _sealed_stat,
     _verify_predecessor_seal_stats,
     _verify_prefix,
@@ -43,12 +46,66 @@ def _write(path: Path, payload: object) -> None:
 
 
 class FineWebV2ReleaseAuditTest(unittest.TestCase):
+    def test_adoption_lineage_returns_every_verified_predecessor_root(self) -> None:
+        release = Path("/release").resolve()
+        predecessor = Path("/predecessor").resolve()
+        ancestor = Path("/ancestor").resolve()
+        with patch(
+            "multilingual_megatron.pipeline.stages.audit.fineweb_release."
+            "integrity._load_k12_adoption",
+            side_effect=[
+                {"predecessor_root": str(predecessor)},
+                {"predecessor_root": str(ancestor)},
+                None,
+            ],
+        ):
+            adoption, roots = _load_k12_adoption_lineage(release)
+        self.assertEqual(adoption, {"predecessor_root": str(predecessor)})
+        self.assertEqual(roots, (predecessor, ancestor))
+
+    def test_adopted_source_lock_allows_only_equal_hash_provenance_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            expected = root / "current" / "source-lock.json"
+            materialized = root / "predecessor" / "source-lock.json"
+            expected.parent.mkdir()
+            materialized.parent.mkdir()
+            expected.write_text("same bytes\n", encoding="utf-8")
+            materialized.write_text("same bytes\n", encoding="utf-8")
+            observed = sha256_file(materialized)
+            self.assertTrue(
+                _is_adopted_equal_hash_source_lock(
+                    materialized=materialized,
+                    expected=expected,
+                    materialized_sha256=observed,
+                    adoption_enabled=True,
+                )
+            )
+            self.assertFalse(
+                _is_adopted_equal_hash_source_lock(
+                    materialized=materialized,
+                    expected=expected,
+                    materialized_sha256=observed,
+                    adoption_enabled=False,
+                )
+            )
+            expected.write_text("different\n", encoding="utf-8")
+            self.assertFalse(
+                _is_adopted_equal_hash_source_lock(
+                    materialized=materialized,
+                    expected=expected,
+                    materialized_sha256=observed,
+                    adoption_enabled=True,
+                )
+            )
+
     def test_k12_source_artifact_uses_equal_hash_successor_mirror(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "outputs" / "pipeline_runs"
             predecessor = root / "h100_ab_v2_attempt7"
+            lineage_ancestor = root / "h100_ab_v2_attempt6"
             successor = root / "h100_ab_v2_k12_fixed_lr_attempt3"
-            old = predecessor / "corpus" / "source_lock" / "inventory.csv"
+            old = lineage_ancestor / "corpus" / "source_lock" / "inventory.csv"
             mirror = successor / "corpus" / "source_lock" / "inventory.csv"
             old.parent.mkdir(parents=True)
             mirror.parent.mkdir(parents=True)
@@ -73,6 +130,46 @@ class FineWebV2ReleaseAuditTest(unittest.TestCase):
                     label="source artifact inventory",
                     allowed_predecessor_root=predecessor,
                 )
+
+    def test_embedded_path_audit_accepts_only_exact_verified_lineage_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "outputs" / "pipeline_runs"
+            predecessor = root / "predecessor"
+            ancestor_path = root / "ancestor" / "corpus" / "source.json"
+            successor = root / "successor"
+            ancestor_path.parent.mkdir(parents=True)
+            ancestor_path.write_text("{}\n", encoding="utf-8")
+            payloads = {
+                "source_materialization": {
+                    "source_lock_path": str(ancestor_path),
+                }
+            }
+            with self.assertRaisesRegex(
+                ReleaseAuditError, "points to another pipeline release"
+            ):
+                _audit_embedded_paths(
+                    payloads,
+                    release_root=successor,
+                    allowed_predecessor_root=predecessor,
+                )
+            self.assertEqual(
+                _audit_embedded_paths(
+                    payloads,
+                    release_root=successor,
+                    allowed_predecessor_root=predecessor,
+                    allowed_provenance_roots=(root / "ancestor",),
+                ),
+                1,
+            )
+            self.assertEqual(
+                _audit_embedded_paths(
+                    payloads,
+                    release_root=successor,
+                    allowed_predecessor_root=predecessor,
+                    allowed_provenance_paths={ancestor_path},
+                ),
+                1,
+            )
 
     def _bootstrap_row(
         self,

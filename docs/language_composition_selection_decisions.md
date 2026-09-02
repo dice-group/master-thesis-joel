@@ -2,13 +2,21 @@
 
 Date: 2026-08-30
 
-Status: **selection contract implemented, cleanly replayed, and independently
-verified; corpus construction and model training remain unauthorized**
+Status: **selection and corpus sealed; bounded smokes completed but failed the
+performance-stability gate; production is not authorized**
 
 This is the canonical decision and handoff for the language-composition arm of
 the multilingual MoE scaling study. It replaces the provisional K50/V1
 selector and the exploratory approach notes. The sealed evidence is
 `result_analysis/language_composition_selection_v2/selection_manifest.json`.
+The downstream data, training, evaluation, and authorization contract is
+`docs/stage1_language_composition_protocol.md`.
+
+The selection is not the current blocker. Its receipt, both grouping files,
+and all seven recorded selector-source hashes still match. The active blocker
+is the downstream real-data throughput gate documented in the side-study
+protocol; do not change or rerun the selector while diagnosing that systems
+issue.
 
 ## Decision
 
@@ -187,11 +195,7 @@ selection authority.
 
 ## Maintenance-branch integration
 
-This feature branch predates the curated-suite and experiment-registry files
-on `origin/maintenance/modular-pipeline`. During integration, add
-`tests.test_language_composition_selection` to `tests/suites/stage1_science.txt`
-and register `stage1_language_composition_selection` as a sealed Stage 1
-release using this spec, availability projection, decision record, and sealed
-manifest as its authority paths. A clean target-branch overlay with those two
-hooks passes the focused tests, repository-maintenance tests, curated-suite
-validation, and full repository-config validation.
+The feature is implemented on top of `origin/maintenance/modular-pipeline`.
+The sealed selector and active side-study workflow are registered in the
+experiment lifecycle registry, and their focused tests are part of the
+maintained Stage 1 science suite.

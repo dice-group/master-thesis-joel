@@ -54,6 +54,7 @@ from .training import (
     _run_training_job,
     _run_validation_job,
 )
+from .variant import active_variant
 
 
 def _bootstrap_base_args(
@@ -415,7 +416,9 @@ def execute_job(
     elif job["action"] == "final_summary":
         _run_final_summary(manifest, job, paths)
     else:
-        raise WorkflowError(f"unimplemented A/B-v2 workflow action: {job['action']}")
+        handler = active_variant().custom_action_handler
+        if handler is None or handler(manifest, job, paths, runtime) is not True:
+            raise WorkflowError(f"unimplemented A/B-v2 workflow action: {job['action']}")
 
     if _is_h100_resource(job["resource"]):
         # Close the preflight-to-use window before any successful H100 receipt

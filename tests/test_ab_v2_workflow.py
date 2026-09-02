@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -54,6 +55,7 @@ from multilingual_megatron.experiments.thesis.ab_v2.gate_sentinel import (
 from multilingual_megatron.experiments.thesis.ab_v2.jobs import (
     _training_contract_arguments,
 )
+from multilingual_megatron.experiments.thesis.ab_v2.policy import AB_VARIANT
 from multilingual_megatron.experiments.thesis.ab_v2.runner import (
     _direct_command,
     _run_presplit_tokenization,
@@ -83,6 +85,7 @@ from multilingual_megatron.experiments.thesis.ab_v2.training_profile import (
     _peak_lr_for_job,
     _profile_payload,
 )
+from multilingual_megatron.experiments.thesis.ab_v2.variant import variant_scope
 from multilingual_megatron.experiments.thesis.ab_v2_workflow import (
     DEFAULT_RUNTIME,
     DEFAULT_SPEC,
@@ -487,6 +490,12 @@ class AbV2WorkflowTest(unittest.TestCase):
                                 "stage": "sentinel",
                                 "resource": "cpu",
                             },
+                            {
+                                "job_id": "custom_sentinel_gate",
+                                "action": "custom_sentinel_gate",
+                                "stage": "sentinel",
+                                "resource": "cpu",
+                            },
                         ],
                     }
                 )
@@ -505,6 +514,7 @@ class AbV2WorkflowTest(unittest.TestCase):
                             "sentinel_train": {"slurm_job_id": "444"},
                             "sentinel_eval": {"slurm_job_id": "555"},
                             "sentinel_gate": {"slurm_job_id": "666"},
+                            "custom_sentinel_gate": {"slurm_job_id": "777"},
                         },
                     }
                 )
@@ -532,13 +542,21 @@ class AbV2WorkflowTest(unittest.TestCase):
                     "444": {"state": "FAILED", "exit_code": "1:0"},
                     "555": {"state": "CANCELLED", "exit_code": "0:0"},
                     "666": {"state": "CANCELLED", "exit_code": "0:0"},
+                    "777": {"state": "CANCELLED", "exit_code": "0:0"},
                 },
             ):
-                archive = _archive_terminal_sentinel_startup_attempt_for_replan(
-                    output_root=root,
-                    manifest_path=manifest_path,
-                    state_path=state_path,
+                variant = replace(
+                    AB_VARIANT,
+                    sentinel_startup_recovery_actions=frozenset(
+                        {"custom_sentinel_gate"}
+                    ),
                 )
+                with variant_scope(variant):
+                    archive = _archive_terminal_sentinel_startup_attempt_for_replan(
+                        output_root=root,
+                        manifest_path=manifest_path,
+                        state_path=state_path,
+                    )
             supersession = json.loads((archive / "supersession.json").read_text())
             self.assertEqual(
                 supersession["reason"],
@@ -980,8 +998,10 @@ class AbV2WorkflowTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             paths = Paths(Path(tmp) / "workflow", data_root=Path(tmp) / "source")
             manifest = {"data_materialization": {"mode": "reuse_sealed_k12"}}
+            observed_environment: dict[str, str] = {}
 
-            def fake_run(command: list[str]) -> None:
+            def fake_run(command: list[str], *, env: dict[str, str]) -> None:
+                observed_environment.update(env)
                 output = Path(command[command.index("--output") + 1])
                 payload = {"pass": True, "status": "passed"}
                 payload["report_payload_sha256"] = _payload_sha256(payload)
@@ -1003,6 +1023,15 @@ class AbV2WorkflowTest(unittest.TestCase):
                     {"bridge_python_executable": "python"},
                 )
             self.assertEqual(verify.call_count, 2)
+            self.assertEqual(
+                observed_environment["PYTHONPATH"].split(os.pathsep)[0],
+                str(
+                    (
+                        Path(__file__).resolve().parents[1]
+                        / "external/Megatron-Bridge/3rdparty/Megatron-LM"
+                    ).resolve()
+                ),
+            )
 
     def test_retry_refuses_to_mutate_an_already_sealed_corpus(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

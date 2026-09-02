@@ -19,6 +19,7 @@ from .common import (
 )
 from .scheduler_accounting import _query_states
 from .scheduler_state import _normalized_slurm_state
+from .variant import active_variant
 
 
 def _archive_terminal_pre_gpu_attempt_for_replan(
@@ -210,7 +211,7 @@ def _archive_terminal_sentinel_startup_attempt_for_replan(
         "per_language_eval",
         "sentinel_gate",
         "checkpoint_prune",
-    }
+    } | set(active_variant().sentinel_startup_recovery_actions)
     if any(
         str(planned_jobs[job_id].get("action", "")) not in pilot_actions | sentinel_actions
         for job_id in state_jobs

@@ -759,38 +759,44 @@ class TrainingPipelineTest(unittest.TestCase):
                 "prefixes": ["train-prefix"],
                 "weights": [1.0],
             }
-            manifest_path.write_text(
-                json.dumps(
-                    {
-                        "schema": "fineweb_ab_v2_megatron_data/v1",
-                        "purpose": "nested_K_training_with_global_validation",
-                        "prefixes": train["prefixes"],
-                        "weights": train["weights"],
-                        "splits": {
-                            "train": train,
-                            "validation": {"prefixes": ["validation-prefix"]},
-                        },
-                    }
-                ),
-                encoding="utf-8",
+            purposes = (
+                "nested_K_training_with_global_validation",
+                "language_composition_K12_training_with_global_K196_validation",
             )
+            for purpose in purposes:
+                with self.subTest(purpose=purpose):
+                    manifest_path.write_text(
+                        json.dumps(
+                            {
+                                "schema": "fineweb_ab_v2_megatron_data/v1",
+                                "purpose": purpose,
+                                "prefixes": train["prefixes"],
+                                "weights": train["weights"],
+                                "splits": {
+                                    "train": train,
+                                    "validation": {"prefixes": ["validation-prefix"]},
+                                },
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
 
-            cmd, _env = build_training_cmd(
-                repo_root=REPO_ROOT,
-                env={},
-                output_dir=root / "run",
-                run_cfg={"id": "run_a", "tokenizer_id": "tok_a"},
-                common={"backend": "megatron_bridge", "dataset": "llm-pretrain"},
-                language_map_path=root / "language_map.json",
-                tokenized_path=tokenized_dir,
-                run_name="run-a",
-            )
-            overrides = [
-                cmd[index + 1]
-                for index, value in enumerate(cmd)
-                if value == "--extra-override"
-            ]
-            self.assertIn("dataset.split=100,0,0", overrides)
+                    cmd, _env = build_training_cmd(
+                        repo_root=REPO_ROOT,
+                        env={},
+                        output_dir=root / f"run-{purpose}",
+                        run_cfg={"id": "run_a", "tokenizer_id": "tok_a"},
+                        common={"backend": "megatron_bridge", "dataset": "llm-pretrain"},
+                        language_map_path=root / "language_map.json",
+                        tokenized_path=tokenized_dir,
+                        run_name="run-a",
+                    )
+                    overrides = [
+                        cmd[index + 1]
+                        for index, value in enumerate(cmd)
+                        if value == "--extra-override"
+                    ]
+                    self.assertIn("dataset.split=100,0,0", overrides)
 
             with self.assertRaisesRegex(SystemExit, "forbids an internal Bridge re-split"):
                 build_training_cmd(

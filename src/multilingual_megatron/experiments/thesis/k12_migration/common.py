@@ -257,8 +257,19 @@ def _expected_exposure_audit(
     if physical_tokens <= 0:
         raise K12MigrationError(f"{language}: physical train token count must be positive")
     audit: dict[str, Any] = {}
-    for tier in sorted(plan["tiers"]):
-        target = _tier_exposure(plan, tier, language)
+    exposure_groups = dict(plan["tiers"])
+    composition_arms = plan.get("composition_arms", {})
+    if composition_arms:
+        if not isinstance(composition_arms, dict):
+            raise K12MigrationError("sampling plan composition_arms must be an object")
+        exposure_groups.update(
+            {f"composition:{name}": payload for name, payload in composition_arms.items()}
+        )
+    for tier in sorted(exposure_groups):
+        exposure = exposure_groups[tier].get("target_exposure_tokens")
+        if not isinstance(exposure, dict):
+            raise K12MigrationError(f"sampling plan {tier} lacks target_exposure_tokens")
+        target = exposure.get(language)
         if target is None:
             continue
         audit[tier] = {

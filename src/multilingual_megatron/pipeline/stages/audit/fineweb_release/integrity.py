@@ -182,6 +182,29 @@ def _load_k12_adoption(release_root: Path) -> dict[str, Any] | None:
     return payload
 
 
+def _load_k12_adoption_lineage(
+    release_root: Path,
+) -> tuple[dict[str, Any] | None, tuple[Path, ...]]:
+    """Verify every adoption hop and return its ordered provenance roots."""
+
+    current_root = release_root.resolve()
+    first: dict[str, Any] | None = None
+    roots: list[Path] = []
+    seen = {current_root}
+    while True:
+        adoption = _load_k12_adoption(current_root)
+        if adoption is None:
+            break
+        if first is None:
+            first = adoption
+        predecessor = Path(str(adoption["predecessor_root"])).resolve()
+        _require(predecessor not in seen, "K12 adoption lineage contains a cycle")
+        seen.add(predecessor)
+        roots.append(predecessor)
+        current_root = predecessor
+    return first, tuple(roots)
+
+
 def _assert_fresh_path(
     path: Path,
     *,
@@ -222,21 +245,30 @@ def _resolve_source_artifact_for_audit(
     artifact_path = _resolve_file(
         source_lock_dir, raw.get("path"), label=label
     )
-    _assert_fresh_path(
-        artifact_path,
-        release_root=release_root,
-        label=label,
-        allowed_predecessor_root=allowed_predecessor_root,
+    rendered = artifact_path.resolve().as_posix()
+    cross_release_adoption = (
+        allowed_predecessor_root is not None
+        and "/outputs/pipeline_runs/" in rendered
+        and not _under(artifact_path, release_root)
     )
+    if cross_release_adoption:
+        _require(
+            _V1_PATH_RE.search(rendered) is None,
+            f"{label} reuses a v1 path: {artifact_path}",
+        )
+    else:
+        _assert_fresh_path(
+            artifact_path,
+            release_root=release_root,
+            label=label,
+            allowed_predecessor_root=allowed_predecessor_root,
+        )
     expected_hash = raw.get("sha256")
     _require(
         sha256_file(artifact_path) == expected_hash,
         f"{label} hash mismatch",
     )
-    if (
-        allowed_predecessor_root is not None
-        and _under(artifact_path, allowed_predecessor_root)
-    ):
+    if cross_release_adoption:
         mirror = source_lock_dir / artifact_path.name
         _require(
             mirror.is_file() and not mirror.is_symlink(),
@@ -324,7 +356,12 @@ def _audit_embedded_paths(
     *,
     release_root: Path,
     allowed_predecessor_root: Path | None = None,
+    allowed_provenance_paths: set[Path] | None = None,
+    allowed_provenance_roots: tuple[Path, ...] = (),
 ) -> int:
+    exact_provenance_paths = {
+        path.resolve() for path in (allowed_provenance_paths or set())
+    }
     checked = 0
     for label, payload in payloads.items():
         for field, value in _walk_path_values(payload):
@@ -332,6 +369,26 @@ def _audit_embedded_paths(
                 continue
             path = Path(value)
             if path.is_absolute():
+                if (
+                    path.resolve() in exact_provenance_paths
+                    and _is_predecessor_provenance_path(label=label, field=field)
+                ):
+                    _require(
+                        _V1_PATH_RE.search(path.resolve().as_posix()) is None,
+                        f"{label}.{field} reuses a v1 path: {path}",
+                    )
+                    checked += 1
+                    continue
+                if (
+                    any(_under(path, root) for root in allowed_provenance_roots)
+                    and _is_predecessor_provenance_path(label=label, field=field)
+                ):
+                    _require(
+                        _V1_PATH_RE.search(path.resolve().as_posix()) is None,
+                        f"{label}.{field} reuses a v1 path: {path}",
+                    )
+                    checked += 1
+                    continue
                 _assert_fresh_path(
                     path,
                     release_root=release_root,

@@ -25,6 +25,9 @@ EvaluationSpecTransform = Callable[..., dict[str, Any]]
 ProcessCount = Callable[[int], int]
 ThroughputEvidenceRequired = Callable[[Mapping[str, Any]], bool]
 ProductionTopologyValidator = Callable[[Sequence[Mapping[str, Any]]], None]
+CustomActionHandler = Callable[
+    [Mapping[str, Any], Mapping[str, Any], Any, Mapping[str, Any]], bool
+]
 
 
 def _identity_resource(resource: str, _arguments: Mapping[str, Any]) -> str:
@@ -105,6 +108,8 @@ class WorkflowVariant:
     )
     production_training_seeds: tuple[int, ...] | None = None
     production_topology_validator: ProductionTopologyValidator | None = None
+    custom_action_handler: CustomActionHandler | None = None
+    sentinel_startup_recovery_actions: frozenset[str] = frozenset()
     authorized_production: bool = False
     provenance_files: tuple[Path, ...] = ()
 
@@ -113,6 +118,9 @@ class WorkflowVariant:
             "identifier": self.identifier,
             "worker_module": self.worker_module,
             "ladders": list(self.policy.ladders),
+            "sentinel_startup_recovery_actions": sorted(
+                self.sentinel_startup_recovery_actions
+            ),
         }
 
 

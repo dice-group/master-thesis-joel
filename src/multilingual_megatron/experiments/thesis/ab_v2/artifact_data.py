@@ -348,14 +348,19 @@ def _run_reuse_sealed_data_verify(
     _atomic_json(paths.control / "data_reuse_evidence.json", evidence)
 
 
-def _run_data_audit(manifest: Mapping[str, Any], paths: Paths) -> None:
+def _run_data_audit(
+    manifest: Mapping[str, Any],
+    paths: Paths,
+    *,
+    study_spec_path: Path = DEFAULT_SPEC,
+) -> None:
     from multilingual_megatron.pipeline.stages.audit.fineweb_v2_release import (
         write_release_audit,
     )
 
     report = write_release_audit(
         repo_root=REPO_ROOT,
-        study_spec_path=_abs(DEFAULT_SPEC),
+        study_spec_path=_abs(study_spec_path),
         release_root=paths.root,
         output_path=paths.control / "data_audit.json",
     )
@@ -373,6 +378,27 @@ def _run_megatron_data_smoke(
     """Open every K tier and validation prefix with Megatron's real reader."""
 
     _verify_workflow_data(manifest, paths)
+    megatron_lm = (
+        REPO_ROOT / "external/Megatron-Bridge/3rdparty/Megatron-LM"
+    ).resolve()
+    indexed_reader = megatron_lm / "megatron/core/datasets/indexed_dataset.py"
+    if not indexed_reader.is_file():
+        raise WorkflowError(
+            f"Megatron indexed-dataset reader is missing: {indexed_reader}"
+        )
+    environment = dict(os.environ)
+    megatron_lm_path = str(megatron_lm)
+    existing_pythonpath = [
+        value
+        for value in environment.get("PYTHONPATH", "").split(os.pathsep)
+        if value
+    ]
+    environment["PYTHONPATH"] = os.pathsep.join(
+        [
+            megatron_lm_path,
+            *[value for value in existing_pythonpath if value != megatron_lm_path],
+        ]
+    )
     output = paths.control / "megatron_data_smoke.json"
     _run(
         [
@@ -383,7 +409,8 @@ def _run_megatron_data_smoke(
             str(paths.tokenized),
             "--output",
             str(output),
-        ]
+        ],
+        env=environment,
     )
     report = _load_object(output)
     expected = report.get("report_payload_sha256")

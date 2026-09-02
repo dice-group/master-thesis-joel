@@ -90,6 +90,7 @@ def _run_training_job(
             selected_lr_warmup_steps=(
                 PRESCRIBED_LR_SCHEDULE_WARMUP_STEPS if is_schedule_probe else None
             ),
+            variant_arguments=args,
         )
     else:
         ladder = str(args["ladder"])
@@ -116,6 +117,7 @@ def _run_training_job(
             parent_checkpoint_root=parent,
             model_seed=int(args["model_seed"]),
             dataset_random_seed=int(args["dataset_random_seed"]),
+            variant_arguments=args,
         )
     result.update({"job_id": job["job_id"], "peak_lr": peak_lr, "arguments": args})
     _atomic_json(job_root / "result.json", result)
@@ -144,6 +146,7 @@ def _execute_training_role(
     parent_checkpoint_root: str | None,
     model_seed: int | None = None,
     dataset_random_seed: int | None = None,
+    variant_arguments: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     config, run_id = _profile_payload(
         base=base,
@@ -160,6 +163,7 @@ def _execute_training_role(
         parent_checkpoint_root=parent_checkpoint_root,
         model_seed=model_seed,
         dataset_random_seed=dataset_random_seed,
+        variant_arguments=variant_arguments,
     )
     config_path = job_root / "resolved_pipeline_config.json"
     _atomic_json(config_path, config)
@@ -224,6 +228,7 @@ def _execute_training_role(
     end_to_end_seconds = time.perf_counter() - started
     if not math.isfinite(end_to_end_seconds) or end_to_end_seconds <= 0:
         raise WorkflowError(f"invalid training end-to-end runtime under {job_root}")
+    data_manifest = _resolved_profile_data_manifest(config, runtime)
     result = {
         "schema_version": 1,
         "status": "complete",
@@ -241,6 +246,8 @@ def _execute_training_role(
         "expected_consumed_samples": expected_consumed_samples,
         "training_health": training_health,
         "end_to_end_seconds": end_to_end_seconds,
+        "data_manifest": str(data_manifest),
+        "data_manifest_sha256": _file_sha256(data_manifest),
     }
     if result["segment_plan"] and Path(str(result["segment_plan"])).is_file():
         result["segment_plan_sha256"] = _file_sha256(Path(str(result["segment_plan"])))
@@ -252,6 +259,28 @@ from .training_health import (
     _resolve_segment_plan_path,
     _training_health_for_segment_plan,
 )
+
+
+def _resolved_profile_data_manifest(
+    config: Mapping[str, Any], runtime: Mapping[str, Any]
+) -> Path:
+    profiles = config.get("profiles")
+    profile = (
+        profiles.get(_workflow_profile_name(runtime))
+        if isinstance(profiles, Mapping)
+        else None
+    )
+    training = profile.get("training") if isinstance(profile, Mapping) else None
+    runs = training.get("runs") if isinstance(training, Mapping) else None
+    if not isinstance(runs, list) or len(runs) != 1 or not isinstance(runs[0], Mapping):
+        raise WorkflowError("resolved training profile lacks exactly one run")
+    path = Path(str(runs[0].get("data_manifest", ""))).resolve()
+    expected_hash = runs[0].get("data_manifest_sha256")
+    if not path.is_file() or _file_sha256(path) != expected_hash:
+        raise WorkflowError("resolved training data manifest identity changed")
+    return path
+
+
 def _execute_sentinel_profile(**kwargs: Any) -> dict[str, Any]:
     from multilingual_megatron.pipeline.stages.training.checkpoint_state import (
         inspect_full_state_checkpoint,
@@ -288,6 +317,7 @@ def _execute_sentinel_profile(**kwargs: Any) -> dict[str, Any]:
             if selected_lr_warmup_steps is not None
             else None
         ),
+        variant_arguments=kwargs.get("variant_arguments"),
     )
     # Performance experiments may supply explicit, recorded implementation
     # overrides without changing the frozen A/B-v2 runtime.  Production callers
@@ -403,12 +433,7 @@ def _execute_sentinel_profile(**kwargs: Any) -> dict[str, Any]:
     end_to_end_seconds = time.perf_counter() - started
     if not math.isfinite(end_to_end_seconds) or end_to_end_seconds <= 0:
         raise WorkflowError("sentinel end-to-end runtime measurement is invalid")
-    tier_manifest = (
-        kwargs["paths"].tokenized
-        / "tiers"
-        / f"K{int(kwargs['k'])}"
-        / "megatron_data_manifest.json"
-    ).resolve()
+    tier_manifest = _resolved_profile_data_manifest(config, runtime)
     return {
         "schema_version": 1,
         "status": "complete",
@@ -478,7 +503,21 @@ def _run_validation_job(
     runtime: Mapping[str, Any],
 ) -> None:
     args = dict(job["arguments"])
-    training_result_path = paths.jobs / str(args["training_job_id"]) / "result.json"
+    external_result = args.get("external_training_result")
+    if external_result is None:
+        training_result_path = paths.jobs / str(args["training_job_id"]) / "result.json"
+    else:
+        if not isinstance(external_result, Mapping) or set(external_result) != {
+            "path",
+            "sha256",
+        }:
+            raise WorkflowError("external training result must contain path and sha256")
+        training_result_path = _abs(str(external_result["path"]))
+        if (
+            not training_result_path.is_file()
+            or _file_sha256(training_result_path) != external_result["sha256"]
+        ):
+            raise WorkflowError("external training result identity changed")
     training_result = _load_object(training_result_path)
     job_root = paths.jobs / str(job["job_id"])
     job_root.mkdir(parents=True, exist_ok=True)
