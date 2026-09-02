@@ -338,7 +338,10 @@ def summarize_phase(profile: dict[str, Any], phase_name: str) -> dict[str, Any]:
             )
         ),
         "effective_precision": phase.get("overrides", {}).get(
-            "mixed_precision", profile["semantically_frozen_values"].get("mixed_precision")
+            "mixed_precision",
+            profile.get("semantically_frozen_values", {}).get(
+                "mixed_precision", profile.get("frozen_contract", {}).get("precision")
+            ),
         ),
         "log_files": [str(path) for path in logs],
     }

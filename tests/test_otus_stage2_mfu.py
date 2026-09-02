@@ -442,6 +442,22 @@ class OtusStage2MfuTests(unittest.TestCase):
             self.assertFalse(metrics["distinct_subgroup"])
             self.assertFalse(metrics["managed_deepep_communicator"])
 
+    def test_train_summary_supports_frozen_contract_precision_schema(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            profile = dict(self.profile)
+            profile["campaign_root"] = directory
+            name = "vpp2_hot_stage_p2p_overlap_startup24"
+            logs = Path(directory) / name / "logs"
+            logs.mkdir(parents=True)
+            (logs / "node.log").write_text(
+                "startup failed before updates\n", encoding="utf-8"
+            )
+
+            metrics = mfu.summarize_phase(profile, name)
+
+            self.assertFalse(metrics["valid"])
+            self.assertEqual(metrics["effective_precision"], "bf16_fp32_adam")
+
     def test_deepep_full_model_startup_is_dependency_gated_and_unprofiled(self) -> None:
         name = "deepep_ep8_owned_comm_startup24"
         phase = self.profile["phases"][name]
