@@ -1,1 +1,1 @@
-"""Stage 1 benchmark protocol, request freezing, replay, and reporting."""
+"""Stage 1 benchmark protocol, replay, analysis, and visualization."""

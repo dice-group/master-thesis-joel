@@ -770,6 +770,26 @@ def status(profile_path: Path) -> Path:
     return output
 
 
+def analyze(profile_path: Path) -> Path:
+    """Build the experiment-owned, seed-aware scientific analysis bundle."""
+
+    from multilingual_megatron.experiments.thesis.stage1_benchmarking.analysis import (
+        write_scientific_analysis_bundle,
+    )
+
+    return write_scientific_analysis_bundle(profile_path)
+
+
+def visualize(profile_path: Path) -> Path:
+    """Render the optional, deterministic benchmark-scaling figure bundle."""
+
+    from multilingual_megatron.experiments.thesis.stage1_benchmarking.analysis_plots import (
+        write_benchmark_scaling_visualizations,
+    )
+
+    return write_benchmark_scaling_visualizations(profile_path)
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", required=True)
@@ -782,6 +802,8 @@ def _parser() -> argparse.ArgumentParser:
     subparsers.add_parser("estimate-runtime")
     subparsers.add_parser("status")
     subparsers.add_parser("report")
+    subparsers.add_parser("analyze")
+    subparsers.add_parser("visualize")
     return parser
 
 
@@ -800,6 +822,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         output = write_runtime_estimate(load_campaign_profile(profile_path))
     elif args.command == "status":
         output = status(profile_path)
+    elif args.command == "analyze":
+        output = analyze(profile_path)
+    elif args.command == "visualize":
+        output = visualize(profile_path)
     else:
         output = report(profile_path)
     print(output)
@@ -813,10 +839,12 @@ if __name__ == "__main__":
 __all__ = [
     "BENCHMARK_ORDER",
     "aggregate",
+    "analyze",
     "load_campaign_profile",
     "preflight",
     "prepare",
     "report",
     "status",
+    "visualize",
     "write_runtime_estimate",
 ]

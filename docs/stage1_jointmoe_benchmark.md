@@ -193,3 +193,74 @@ to `comparison_report.json`, it writes normalized CSV and JSONL tables under
 The table manifest records row counts, columns, paths, and SHA-256 hashes. Raw
 per-request likelihood scores remain available in the per-model `scores/`
 directories for later margin or onset analyses.
+
+## Scientific all-readout analysis bundle
+
+After `report` succeeds for all 508 readouts, build the maintained seed-aware
+result bundle:
+
+```bash
+PYTHONPATH=src:external/lm-evaluation-harness:. \
+  "$LM_EVAL_PYTHON" \
+  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  --profile "$PROFILE" analyze
+```
+
+The command fails closed on source hashes, canonical table row counts, frozen
+request choice counts, the common-English request intersection, submission/job
+identity, trajectory count, and the replicated B panel. It writes
+`scientific_analysis_v1/manifest.json` under the campaign output root, plus:
+
+- checkpoint-level scores with chance baselines derived from the frozen
+  multiple-choice requests;
+- one-row-per-trajectory learning-curve summaries and discrete post-hoc
+  threshold-crossing brackets;
+- all 82 endpoints and the canonical 64-cell final grid;
+- 54 three-seed B cell summaries with mean, sample SD, and range;
+- matched seed-wise E32-minus-E1, K200-minus-K12, and common-English
+  K200-minus-K1 contrasts with direction stability; and
+- a machine-readable integrity receipt, initial findings JSON, and bounded
+  initial Markdown analysis.
+
+The primary six-task composite remains within-request-set only. Cross-`K`
+comparisons involving `K=1` use the four exact benchmark-language requests
+that are byte-identical across the English and multilingual manifests. The
+threshold grid and trajectory slopes are descriptive; they are not capability
+onset estimates or independent replications. No significance tests are emitted
+from the three-seed panel, and no contamination audit is claimed.
+
+## Benchmark-scaling figures
+
+Render the optional paper-ready visualization extension from the sealed
+scientific bundle with the Bridge environment, which provides Matplotlib:
+
+```bash
+PYTHONPATH=src:external/lm-evaluation-harness:. \
+  conda run -n bridge-train python \
+  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  --profile "$PROFILE" visualize
+```
+
+This writes PNG and vector PDF versions of the absolute-score grid, the
+within-trajectory change-from-0.5B grid, and the slope heatmap under
+`scientific_analysis_v1/figures/`. The same command also renders the compact
+paper views: task signal and learning, the bounded B-seed task curves, the
+four-panel full-grid compute curves, and the chance-adjusted slope map. The
+adjacent CSV/JSONL tables contain the exact plotted values.
+`visualization_manifest.json` seals the source-analysis manifest, every
+implementation module, table, and figure by SHA-256.
+
+The plots retain the experimental hierarchy: ribbons are observed min--max
+ranges over the three independent B seeds only for
+`E={1,16,32}, K={1,12,200}`. Every other curve is explicitly single-seed and
+descriptive; readout checkpoints are not treated as replications.
+
+The benchmark analysis has one experiment-owned command and focused modules
+under `stage1_benchmarking/`. `analysis.py` is the stable orchestration facade;
+`analysis_artifacts.py`, `analysis_scores.py`, `analysis_replication.py`, and
+`analysis_reporting.py` respectively own artifact contracts, score
+derivations, bounded seed comparisons, and reports. For visualization,
+`analysis_plots.py` owns the sealed bundle, `visualization_data.py` owns pure
+plot-table derivations, and `visualization_plots.py` plus `paper_plots.py` own
+the audit and compact renderers. There is no duplicate paper-only analysis
+command.
