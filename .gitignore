@@ -57,6 +57,9 @@ result_analysis/stage1_m4_tau_profile_expanded_v1/
 result_analysis/stage1_m5_m6_v1/
 result_analysis/stage1_m6_nested_v1/
 
+# Regenerable primary multilingual-pressure tables and figures.
+result_analysis/stage1_multilingual_pressure/outputs/
+
 # Regenerable root-level Slurm stdout from local analysis arrays.
 /slurm-*.out
 
