@@ -6,7 +6,9 @@ from unittest.mock import patch
 
 import numpy as np
 
-from multilingual_megatron.experiments.thesis.stage1_fit import m5_m6 as m5_m6_module
+from multilingual_megatron.experiments.thesis.stage1_fit.m5_m6_workflow import (
+    campaign as m5_m6_campaign,
+)
 from multilingual_megatron.experiments.thesis.stage1_fit.fit import (
     EXPLORATORY_COMPOSITION_MODELS,
     M5M6Regularization,
@@ -211,9 +213,9 @@ class Stage1M5M6CampaignTest(unittest.TestCase):
             "manifest_sha256": "manifest",
             "membership": {"membership_sha256": "membership"},
         }
-        with patch.object(m5_m6_module, "read_json", side_effect=(result, receipt)), \
-                patch.object(m5_m6_module, "_sealed", side_effect=lambda value, _: value), \
-                patch.object(m5_m6_module, "load_manifest", return_value=manifest) as loader:
+        with patch.object(m5_m6_campaign, "read_json", side_effect=(result, receipt)), \
+                patch.object(m5_m6_campaign, "_sealed", side_effect=lambda value, _: value), \
+                patch.object(m5_m6_campaign, "load_manifest", return_value=manifest) as loader:
             loaded_result, loaded_manifest = _reduced_current_exploratory(
                 Path("/tmp/current-m5-m6-result.json"))
         self.assertIs(loaded_result, result)

@@ -8,6 +8,10 @@ from unittest.mock import patch
 import numpy as np
 
 from multilingual_megatron.experiments.thesis.stage1_fit.execution import source_sha256
+from multilingual_megatron.experiments.thesis.stage1_fit.m6_nested_workflow import (
+    amendment_contracts,
+    amendment_execution,
+)
 from multilingual_megatron.experiments.thesis.stage1_fit.m6_nested_amendment import (
     CLAIM_BOUNDARY,
     EXPECTED_STARTS,
@@ -93,9 +97,8 @@ class Stage1M6NestedAmendmentTest(unittest.TestCase):
         }
         manifest = {"fit": {"bounds": [{}]}}
         start = {"start_index": 0, "start_id": "basin:0"}
-        with patch(
-                "multilingual_megatron.experiments.thesis.stage1_fit."
-                "m6_nested_amendment.nested._record_prediction",
+        with patch.object(
+                amendment_execution, "_record_prediction",
                 return_value=np.asarray([1.0])):
             _validate_record(record, expected_start=start, manifest=manifest,
                 expected_languages={"eng_Latn"})
@@ -148,48 +151,32 @@ class Stage1M6NestedAmendmentTest(unittest.TestCase):
             return object()
 
         common = (
-            patch("multilingual_megatron.experiments.thesis.stage1_fit."
-                "m6_nested_amendment._load_plan", return_value=plan),
-            patch("multilingual_megatron.experiments.thesis.stage1_fit."
-                "m6_nested_amendment._thread_environment", return_value=thread),
-            patch("multilingual_megatron.experiments.thesis.stage1_fit."
-                "m6_nested_amendment._scheduler_environment", return_value=scheduler),
-            patch("multilingual_megatron.experiments.thesis.stage1_fit."
-                "m6_nested_amendment.runtime_provenance", return_value=provenance),
-            patch("multilingual_megatron.experiments.thesis.stage1_fit."
-                "m6_nested_amendment.load_manifest", return_value=manifest),
-            patch("multilingual_megatron.experiments.thesis.stage1_fit."
-                "m6_nested_amendment.load_problem",
+            patch.object(amendment_execution, "_load_plan", return_value=plan),
+            patch.object(amendment_execution, "_thread_environment", return_value=thread),
+            patch.object(amendment_execution, "_scheduler_environment", return_value=scheduler),
+            patch.object(amendment_execution, "runtime_provenance", return_value=provenance),
+            patch.object(amendment_execution, "load_manifest", return_value=manifest),
+            patch.object(amendment_execution, "load_problem",
                 return_value=SimpleNamespace(language_ids=("eng_Latn",))),
-            patch("multilingual_megatron.experiments.thesis.stage1_fit."
-                "m6_nested_amendment._scientific_contract",
+            patch.object(amendment_execution, "_scientific_contract",
                 return_value=plan["scientific_contract"]),
-            patch("multilingual_megatron.experiments.thesis.stage1_fit."
-                "m6_nested_amendment._claim_path", return_value=claim_path),
-            patch("multilingual_megatron.experiments.thesis.stage1_fit."
-                "m6_nested_amendment._task_path", return_value=task_path),
-            patch("multilingual_megatron.experiments.thesis.stage1_fit."
-                "m6_nested_amendment._binding", return_value={"bound": True}),
-            patch("multilingual_megatron.experiments.thesis.stage1_fit."
-                "m6_nested_amendment._fit_record", return_value={"success": True}),
-            patch("multilingual_megatron.experiments.thesis.stage1_fit."
-                "m6_nested_amendment._validate_record"),
+            patch.object(amendment_execution, "_claim_path", return_value=claim_path),
+            patch.object(amendment_execution, "_task_path", return_value=task_path),
+            patch.object(amendment_execution, "_binding", return_value={"bound": True}),
+            patch.object(amendment_execution, "_fit_record", return_value={"success": True}),
+            patch.object(amendment_execution, "_validate_record"),
         )
         with common[0], common[1], common[2], common[3], common[4], common[5], \
                 common[6], common[7], common[8], common[9], common[10], common[11], \
-                patch("multilingual_megatron.experiments.thesis.stage1_fit."
-                    "m6_nested_amendment.write_json_once", side_effect=write_once), \
-                patch("multilingual_megatron.experiments.thesis.stage1_fit."
-                    "m6_nested_amendment.run_projected_start", side_effect=optimize):
+                patch.object(amendment_execution, "write_json_once", side_effect=write_once), \
+                patch.object(amendment_execution, "run_projected_start", side_effect=optimize):
             run_task(Path("/plan"), 0)
         self.assertEqual(order, ["claim", "optimizer", "task"])
 
         with common[0], common[1], common[2], common[3], common[4], common[5], \
                 common[6], common[7], common[8], common[9], common[10], common[11], \
-                patch("multilingual_megatron.experiments.thesis.stage1_fit."
-                    "m6_nested_amendment.write_json_once", return_value=False), \
-                patch("multilingual_megatron.experiments.thesis.stage1_fit."
-                    "m6_nested_amendment.run_projected_start") as optimizer:
+                patch.object(amendment_execution, "write_json_once", return_value=False), \
+                patch.object(amendment_execution, "run_projected_start") as optimizer:
             with self.assertRaises(M6NestedAmendmentError):
                 run_task(Path("/plan"), 0)
         optimizer.assert_not_called()
@@ -202,12 +189,10 @@ class Stage1M6NestedAmendmentTest(unittest.TestCase):
         predictions = [np.asarray([0.0]), np.asarray([0.0]),
             np.asarray([2.0 * PREDICTION_ABSOLUTE_TOLERANCE]),
             np.asarray([3.0 * PREDICTION_ABSOLUTE_TOLERANCE])]
-        with patch(
-                "multilingual_megatron.experiments.thesis.stage1_fit."
-                "m6_nested_amendment.nested._records", return_value=records), \
-                patch(
-                    "multilingual_megatron.experiments.thesis.stage1_fit."
-                    "m6_nested_amendment.nested._record_prediction",
+        with patch.object(
+                amendment_contracts, "_records", return_value=records), \
+                patch.object(
+                    amendment_contracts, "_record_prediction",
                     side_effect=predictions):
             checks = _original_checks(retained=retained, base_manifest={},
                 basin_result={}, basin_manifest={})
@@ -226,9 +211,7 @@ class Stage1M6NestedAmendmentTest(unittest.TestCase):
                 "maximum_absolute_prediction": PREDICTION_ABSOLUTE_TOLERANCE},
             "starts": [{}, {}, {}],
         }
-        with patch(
-                "multilingual_megatron.experiments.thesis.stage1_fit."
-                "m6_nested_amendment._sealed", return_value=changed):
+        with patch.object(amendment_contracts, "_sealed", return_value=changed):
             with self.assertRaises(M6NestedAmendmentError):
                 _load_plan(Path("/not-read"))
 

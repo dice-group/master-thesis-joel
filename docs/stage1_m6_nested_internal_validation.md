@@ -145,13 +145,21 @@ fresh prospective panel, especially for K200, but it does not establish M6 as
 the replacement for registered M2.
 
 The repository has one general nested campaign facade: `m6_nested.py`.
-`m6_nested_amendment.py` is a frozen, evidence-specific executor for the one
+`m6_nested_amendment.py` is the evidence-specific one-shot executor for the
 failed numerical cell, while `m6_nested_amended.py` only consumes its accepted
 lineage and emits the amended report/disclosure. They are not competing
-general implementations. Because the completed artifacts bind their source
-bytes, the fitted version is preserved by Git commit
-`eed285937c21949b79e7e03e7e893d238f581374`. Future reusable cleanup must be a
-new versioned workflow and cannot retroactively replace these evidence sources.
+general implementations. These public modules are now thin command and import
+facades; cohesive implementation ownership is split across
+`m5_m6_workflow/` and `m6_nested_workflow/`, with fail-closed source-bundle
+verification before new receipts or plans are written.
+
+The completed artifacts still bind the original fitted source bytes, preserved
+by Git commit `eed285937c21949b79e7e03e7e893d238f581374`. They must be
+interpreted or reproduced from that commit. The modular maintenance successor
+was checked for exact deterministic formula, grid, regularization, gate,
+Slurm, and CLI parity, but it is not claimed to have generated the completed
+artifacts and cannot replace their sealed lineage. Any future execution must
+create a new source-bound receipt and output lineage.
 
 ## Workload and execution graph
 

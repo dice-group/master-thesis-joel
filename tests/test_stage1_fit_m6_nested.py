@@ -9,6 +9,11 @@ from multilingual_megatron.experiments.thesis.stage1_fit.fit import (
     start_count,
 )
 from multilingual_megatron.experiments.thesis.stage1_fit.interaction import _seal
+from multilingual_megatron.experiments.thesis.stage1_fit.m6_nested_workflow import (
+    contracts as nested_contracts,
+    reporting as nested_reporting,
+    state as nested_state,
+)
 from multilingual_megatron.experiments.thesis.stage1_fit.m6_nested import (
     ALL_MEMBERSHIPS,
     ANCHOR_COUNT,
@@ -113,26 +118,23 @@ class Stage1M6NestedTest(unittest.TestCase):
         profile = {"inputs": {name: {"path": f"/{name}"}
             for name in ("screen_index", "screen_audit", "screen_report")}}
         values = _screen_values()
-        with patch("multilingual_megatron.experiments.thesis.stage1_fit.m6_nested.read_json",
-                side_effect=values):
+        with patch.object(nested_contracts, "read_json", side_effect=values):
             screen, audit, report = _screen_contract(profile)
         self.assertEqual(report["selected_candidate"], "M6@lambda=0.01")
         self.assertEqual(audit["screen_index_sha256"], screen["index_sha256"])
 
         for values in (_screen_values(candidate="M6@lambda=0.03"),
                 _screen_values(healthy=False)):
-            with patch("multilingual_megatron.experiments.thesis.stage1_fit.m6_nested.read_json",
-                    side_effect=values):
+            with patch.object(nested_contracts, "read_json", side_effect=values):
                 with self.assertRaises(M6NestedError):
                     _screen_contract(profile)
 
     def test_historical_parent_loader_never_requires_current_source(self) -> None:
         manifest = {"manifest_sha256": "manifest"}
-        with patch("multilingual_megatron.experiments.thesis.stage1_fit.m6_nested.load_manifest",
+        with patch.object(nested_contracts, "load_manifest",
                 return_value=manifest) as loader, \
-                patch("multilingual_megatron.experiments.thesis.stage1_fit.m6_nested.result_path",
-                    return_value=Path("/result")), \
-                patch("multilingual_megatron.experiments.thesis.stage1_fit.m6_nested._reduced_exploratory",
+                patch.object(nested_contracts, "result_path", return_value=Path("/result")), \
+                patch.object(nested_contracts, "_reduced_exploratory",
                     return_value=({"selected": {}}, manifest)):
             _historical_result(Path("/manifest"))
         loader.assert_called_once_with(Path("/manifest"), require_current_provenance=False)
@@ -156,10 +158,9 @@ class Stage1M6NestedTest(unittest.TestCase):
         }, "audit_sha256")
         profile = {"inputs": {"nested_inner_report": {"path": "/inner-report"},
             "nested_outer_audit": {"path": "/outer-audit"}}}
-        with patch("multilingual_megatron.experiments.thesis.stage1_fit.m6_nested._historical_index",
+        with patch.object(nested_contracts, "_historical_index",
                 side_effect=(inner_index, outer_index)), \
-                patch("multilingual_megatron.experiments.thesis.stage1_fit.m6_nested.read_json",
-                    side_effect=(inner, outer)):
+                patch.object(nested_contracts, "read_json", side_effect=(inner, outer)):
             self.assertEqual(_historical_health(profile), (inner, outer))
 
         failed = dict(outer)
@@ -167,10 +168,9 @@ class Stage1M6NestedTest(unittest.TestCase):
         failed["items"] = [dict(item) for item in failed["items"]]
         failed["items"][0]["status"] = "failed"
         failed = _seal(failed, "audit_sha256")
-        with patch("multilingual_megatron.experiments.thesis.stage1_fit.m6_nested._historical_index",
+        with patch.object(nested_contracts, "_historical_index",
                 side_effect=(inner_index, outer_index)), \
-                patch("multilingual_megatron.experiments.thesis.stage1_fit.m6_nested.read_json",
-                    side_effect=(inner, failed)):
+                patch.object(nested_contracts, "read_json", side_effect=(inner, failed)):
             with self.assertRaises(M6NestedError):
                 _historical_health(profile)
 
@@ -179,11 +179,11 @@ class Stage1M6NestedTest(unittest.TestCase):
         component = _seal({"source_input_sha256": "rows"}, "receipt_sha256")
         profile = {"inputs": {"nested_memberships": {"path": "/memberships"},
             "component_receipt": {"path": "/component"}}}
-        with patch("multilingual_megatron.experiments.thesis.stage1_fit.m6_nested.read_json",
+        with patch.object(nested_contracts, "read_json",
                 side_effect=(memberships, component)):
             self.assertEqual(_historical_input_sha(profile), "rows")
         wrong = _seal({"source_input_sha256": "other"}, "receipt_sha256")
-        with patch("multilingual_megatron.experiments.thesis.stage1_fit.m6_nested.read_json",
+        with patch.object(nested_contracts, "read_json",
                 side_effect=(memberships, wrong)):
             with self.assertRaises(M6NestedError):
                 _historical_input_sha(profile)
@@ -209,28 +209,23 @@ class Stage1M6NestedTest(unittest.TestCase):
                 "audit_sha256": audit["audit_sha256"]},
         }, "report_sha256")
         profile = {"profile_path": "/profile", "profile_file_sha256": "profile-file"}
-        with patch("multilingual_megatron.experiments.thesis.stage1_fit.m6_nested.read_json",
-                side_effect=(report, audit)), \
-                patch("multilingual_megatron.experiments.thesis.stage1_fit.m6_nested.sha256_file",
+        with patch.object(nested_state, "read_json", side_effect=(report, audit)), \
+                patch.object(nested_state, "sha256_file",
                     side_effect=lambda path: {"/inner": "inner-file", "/anchors": "anchor-file",
                         "/audit": "audit-file"}[str(path)]), \
                 patch("pathlib.Path.is_file", return_value=True), \
-                patch("multilingual_megatron.experiments.thesis.stage1_fit.m6_nested._index",
-                    side_effect=(inner_index, anchors)), \
-                patch("multilingual_megatron.experiments.thesis.stage1_fit.m6_nested._audit_map"):
+                patch.object(nested_state, "_index", side_effect=(inner_index, anchors)), \
+                patch.object(nested_state, "_audit_map"):
             self.assertEqual(_inner_report(Path("/report"), profile), report)
 
         mismatched = dict(report)
         mismatched.pop("report_sha256")
         mismatched["confirmation_receipt"] = {**receipt, "receipt_sha256": "other"}
         mismatched = _seal(mismatched, "report_sha256")
-        with patch("multilingual_megatron.experiments.thesis.stage1_fit.m6_nested.read_json",
-                return_value=mismatched), \
-                patch("multilingual_megatron.experiments.thesis.stage1_fit.m6_nested.sha256_file",
-                    return_value="inner-file"), \
+        with patch.object(nested_state, "read_json", return_value=mismatched), \
+                patch.object(nested_state, "sha256_file", return_value="inner-file"), \
                 patch("pathlib.Path.is_file", return_value=True), \
-                patch("multilingual_megatron.experiments.thesis.stage1_fit.m6_nested._index",
-                    return_value=inner_index):
+                patch.object(nested_state, "_index", return_value=inner_index):
             with self.assertRaises(M6NestedError):
                 _inner_report(Path("/report"), profile)
 
@@ -249,7 +244,7 @@ class Stage1M6NestedTest(unittest.TestCase):
     def test_k200_metric_narrows_trajectories_and_languages(self) -> None:
         membership = {"test_trajectory_ids": ["A:E1:K1", "A:E1:K200", "A:E32:K200"],
             "score_languages": ["all"]}
-        with patch("multilingual_megatron.experiments.thesis.stage1_fit.m6_nested._metric",
+        with patch.object(nested_reporting, "_metric",
                 return_value={"rows": 1}) as metric:
             result = _k200_common_metric("frame", membership, {"selected": True}, "M6",
                 common_languages=("deu_Latn", "eng_Latn", "eng_Latn"))

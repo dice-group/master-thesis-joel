@@ -18,6 +18,10 @@ from multilingual_megatron.experiments.thesis.stage1_fit import (
 from multilingual_megatron.experiments.thesis.stage1_fit import (
     m6_nested_amendment as amendment,
 )
+from multilingual_megatron.experiments.thesis.stage1_fit.m6_nested_workflow import (
+    amended_planning,
+    amended_reporting,
+)
 
 
 def _write(path: Path, payload: dict) -> None:
@@ -158,15 +162,16 @@ class Stage1M6NestedAmendedTest(unittest.TestCase):
 
             index = {"index_sha256": "index"}
             base_result = {"selected": {"objective": 1.0}}
-            with patch.object(amendment, "_load_plan", return_value=plan), \
-                    patch.object(nested, "_index", return_value=index), \
-                    patch.object(nested, "_current_result",
+            with patch.object(amended_reporting.amendment, "_load_plan", return_value=plan), \
+                    patch.object(amended_reporting.nested_state, "_index", return_value=index), \
+                    patch.object(amended_reporting.nested_state, "_current_result",
                         return_value=(base_result, {})), \
-                    patch.object(amended, "load_manifest", return_value={}), \
-                    patch.object(amended, "load_problem",
+                    patch.object(amended_reporting, "load_manifest", return_value={}), \
+                    patch.object(amended_reporting, "load_problem",
                         return_value=SimpleNamespace(language_ids=("eng_Latn",))), \
-                    patch.object(amendment, "_validated_task", side_effect=tasks), \
-                    patch.object(nested, "_record_prediction",
+                    patch.object(amended_reporting.amendment_execution,
+                        "_validated_task", side_effect=tasks), \
+                    patch.object(amended_reporting, "_record_prediction",
                         return_value=np.asarray([0.0])):
                 observed = amended.validate_acceptance(acceptance_path,
                     expected_index=index, expected_failed_audit=failed_path)
@@ -233,25 +238,30 @@ class Stage1M6NestedAmendedTest(unittest.TestCase):
             return {"manifest_sha256": f"manifest-{manifest_counter['value']}",
                 "tasks": [{} for _ in range(108)]}
 
-        with patch.object(nested, "load_profile", return_value=profile), \
-                patch.object(nested, "_index", return_value=anchors), \
-                patch.object(amended, "_inner_report", return_value=inner), \
-                patch.object(nested, "_confirmation_receipt", return_value=receipt), \
-                patch.object(nested, "_historical_bundle", return_value=bundle), \
-                patch.object(nested, "_anchor_result", return_value={}), \
-                patch.object(nested, "composition_starts",
+        with patch.object(amended_planning.nested_contracts,
+                "load_profile", return_value=profile), \
+                patch.object(amended_planning.nested_state, "_index", return_value=anchors), \
+                patch.object(amended_planning, "_inner_report", return_value=inner), \
+                patch.object(amended_planning.nested_contracts,
+                    "_confirmation_receipt", return_value=receipt), \
+                patch.object(amended_planning.nested_contracts,
+                    "_historical_bundle", return_value=bundle), \
+                patch.object(amended_planning.nested_state, "_anchor_result", return_value={}), \
+                patch.object(amended_planning, "composition_starts",
                     return_value=[SimpleNamespace() for _ in range(216)]), \
-                patch.object(amended, "build_manifest", side_effect=build), \
-                patch.object(amended, "load_manifest", return_value={}), \
-                patch.object(amended, "result_path", return_value=Path("/anchor-result")), \
-                patch.object(nested, "_bind_campaign", side_effect=lambda value, **_: value), \
-                patch.object(amended, "_bind_outer_amendment",
+                patch.object(amended_planning, "build_manifest", side_effect=build), \
+                patch.object(amended_planning, "load_manifest", return_value={}), \
+                patch.object(amended_planning, "result_path", return_value=Path("/anchor-result")), \
+                patch.object(amended_planning.nested_contracts,
+                    "_bind_campaign", side_effect=lambda value, **_: value), \
+                patch.object(amended_planning, "_bind_outer_amendment",
                     side_effect=lambda value, **_: value), \
-                patch.object(amended, "write_manifest", return_value=Path("/manifest")), \
-                patch.object(amended, "_file_binding",
+                patch.object(amended_planning, "write_manifest", return_value=Path("/manifest")), \
+                patch.object(amended_planning, "_file_binding",
                     return_value={"path": "/bound", "file_sha256": "file",
                         "index_sha256": "anchors"}), \
-                patch.object(nested, "_write_index", return_value=Path("/outer-index")) as writer:
+                patch.object(amended_planning.nested_state,
+                    "_write_index", return_value=Path("/outer-index")) as writer:
             result = amended.plan_outer(Path("/profile"), Path("/anchors"),
                 Path("/inner-report"))
         self.assertEqual((len(result["manifests"]["M6"]), result["starts"],
@@ -291,10 +301,12 @@ class Stage1M6NestedAmendedTest(unittest.TestCase):
             inner = {"report_sha256": "inner",
                 "original_failed_numerical_audit": {"audit_sha256": "failed"},
                 "numerical_amendment_acceptance": {"acceptance_sha256": "accepted"}}
-            with patch.object(nested, "_index", return_value=outer), \
-                    patch.object(nested, "load_profile", return_value={}), \
-                    patch.object(amended, "_inner_report", return_value=inner), \
-                    patch.object(amended, "_file_binding",
+            with patch.object(amended_reporting.nested_state,
+                    "_index", return_value=outer), \
+                    patch.object(amended_reporting.nested_contracts,
+                        "load_profile", return_value={}), \
+                    patch.object(amended_reporting, "_inner_report", return_value=inner), \
+                    patch.object(amended_reporting, "_file_binding",
                         return_value={"path": "/bound", "file_sha256": "file",
                             "report_sha256": "report"}):
                 disclosure = amended.build_final_disclosure(final_path,

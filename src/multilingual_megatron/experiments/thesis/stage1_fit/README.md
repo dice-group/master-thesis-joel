@@ -1,7 +1,8 @@
 # Stage 1 scaling-law fitter
 
 This experiment-layer package implements the frozen D1--D16 Stage 1 contract in
-eight reviewable modules. It reads either the sealed historical
+a stable core plus explicitly owned analysis sidecars. It reads either the
+sealed historical
 `stage1_abcd_v1` release or an explicitly hash-bound `--release-contract`, and
 writes only to a separate output root. D17 literature-form comparisons are executable;
 the remaining analysis-choice sensitivities stay explicitly pending.
@@ -22,6 +23,12 @@ the remaining analysis-choice sensitivities stay explicitly pending.
   narrowly failed historical nested-warm audit; it never replaces audit v1.
 - `report.py`: candidate-selection, literature-comparison, and execution reports.
 - `cli.py`: thin command routing; it never submits Slurm jobs.
+- `m5_m6_workflow/`: composition-screen contracts, campaign state, numerical
+  audits, and reporting behind the thin `m5_m6.py` public facade.
+- `m6_nested_workflow/`: nested-validation contracts, state, planning, audits,
+  reporting, and the one-shot amendment behind the three thin M6 facades.
+- `workflow_source.py`: fail-closed source-bundle verification shared only by
+  those modular M5/M6 workflows.
 
 ## Minimal execution path
 
@@ -236,15 +243,25 @@ preserved. That frozen gate decision does not invalidate post-hoc M6
 development or prevent reporting its same-axis results prominently; it must be
 labelled as post-registration rather than preregistered confirmation.
 
-Repository ownership is deliberate. `m6_nested.py` is the only general nested
-campaign facade. `m6_nested_amendment.py` is the one-shot executor for the
-single disclosed numerical remediation, and `m6_nested_amended.py` is its
-lineage-checking report consumer; neither is an alternative general campaign.
-The completed artifacts bind these source bytes, which are preserved by Git
-commit `eed285937c21949b79e7e03e7e893d238f581374`. Do not consolidate or
-refactor these evidence sources in place when interpreting that run. Any
-future reusable cleanup must use a new versioned implementation and prove
-numerical parity without rewriting the sealed evidence lineage.
+Repository ownership is deliberate. The stable public commands are thin
+facades: `m5_m6.py` routes the screen, `m6_nested.py` routes the only general
+nested campaign, `m6_nested_amendment.py` routes the one-shot numerical
+remediation, and `m6_nested_amended.py` routes its lineage-checking consumer.
+The cohesive implementations live under `m5_m6_workflow/` and
+`m6_nested_workflow/`: contracts own scientific constants and lineage,
+planning/campaign modules own manifests and execution state, and analysis,
+audit, and reporting modules own numerical checks and reports. The facades
+contain no second implementation. `workflow_source.py` verifies each complete
+implementation bundle before a receipt or plan can bind its entrypoint.
+
+The completed artifacts bind the original fitted source bytes, preserved by
+Git commit `eed285937c21949b79e7e03e7e893d238f581374`. Interpret or reproduce
+those sealed artifacts from that commit; the modular source is a maintenance
+successor and is not claimed to have generated them. Its formulas, start
+grids and IDs, regularization, gates, Slurm rendering, and CLI contract were
+checked for exact deterministic parity with the fitted commit. A future run
+from the modular source must create a new source-bound receipt and output
+lineage rather than rewriting the completed evidence.
 
 ## Otus production profile
 
