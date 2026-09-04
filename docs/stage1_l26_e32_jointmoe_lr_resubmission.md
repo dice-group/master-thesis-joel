@@ -124,10 +124,13 @@ Submission is split into two explicit groups:
    source-seal that exact commit, then submit the trunk. The cooldown may be
    queued in advance only through the dedicated launcher and its exact
    `afterok` dependency; it cannot execute before the audited trunk succeeds.
+   If the scheduler no longer accepts a new dependency after the trunk has
+   completed, the launcher must instead prove that exact job is
+   `COMPLETED|0:0` immediately before direct submission.
 
 Remove only `--dry-run` after the relevant profile's production gates are
-closed. The trunk is already launched; cooldown pre-submission is authorized
-only through the source-locked `afterok` launcher below.
+closed. Trunk job `2758779` is complete; the source-locked launcher below now
+requires its exact successful terminal accounting record before submission.
 
 After the calibration receipt exists, select the physical checkpoint with:
 
@@ -155,11 +158,11 @@ scripts/slurm/submit_stage1_l26_e32_jointmoe_lr_cooldown.sh plan
 scripts/slurm/submit_stage1_l26_e32_jointmoe_lr_cooldown.sh submit
 ```
 
-The launcher keeps the scheduler dependency outside the scientific profile,
-materializes the exact submission commit plus pinned Bridge and Megatron-LM
-commits before `sbatch`, and executes only that verified snapshot. Later commits
-in the shared checkout therefore cannot alter or block the queued job. The
-submission and start receipts record the executed commit and snapshot hash
+The launcher verifies trunk job `2758779` as `COMPLETED|0:0`, materializes the
+exact submission commit plus pinned Bridge and Megatron-LM commits before
+`sbatch`, and executes only that verified snapshot. Later commits in the shared
+checkout therefore cannot alter or block the queued job. The submission and
+start receipts record the parent proof, executed commit, and snapshot hash
 without credentials.
 
 Cooldown job `2793367` failed closed before pipeline execution on 2026-09-04
@@ -168,6 +171,11 @@ the checkout had advanced. It performed no optimizer update and did not touch
 the stable parent checkpoint. The replacement attempt is
 `20260904-jointmoe-lr-cooldown-retry1-commit-snapshot-v1`; the failed log remains
 the immutable negative receipt.
+
+The first snapshot-backed submission call at 2026-09-04 14:50:40 was rejected
+by Slurm before a job ID existed because the completed parent was no longer a
+valid new dependency target. No workload ran. The launcher therefore uses the
+equivalent post-completion gate above and submits without a stale dependency.
 
 Before each two-node
 launch, record the holder or submitted job, allocated nodes (when assigned),

@@ -23,7 +23,7 @@ cd "${repo_root}"
 readonly script_path="${repo_root}/scripts/slurm/submit_stage1_l26_e32_jointmoe_lr_cooldown.sh"
 readonly launch_contract_relative="configs/stage2/production/stage1_l26_e32_k200_jointmoe_lr_cooldown_launch_v1.json"
 readonly launch_contract="${repo_root}/${launch_contract_relative}"
-readonly expected_launch_contract_sha256="cfd27a0991242bd372a0f30449ce892d8997bbf82ca5933c4ab738af7fec0c6b"
+readonly expected_launch_contract_sha256="48f0ae982e10af77721cc3f706e75423dfb919d56ebbe6e29bc557651d4b9e01"
 readonly runtime_python="/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python"
 readonly conda_base="/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3"
 readonly module_init="/etc/profile.d/z00_lmod.sh"
@@ -36,13 +36,14 @@ readonly attempt_id="20260904-jointmoe-lr-cooldown-retry1-commit-snapshot-v1"
 readonly slurm_log_root="${cooldown_root}/logs/attempts/${attempt_id}/slurm"
 readonly submission_guard="${receipt_root}/cooldown_submission_retry1_once.lock"
 SOURCE_SNAPSHOT_ROOT=""
+TRUNK_TERMINAL=""
 
 usage() {
   cat <<'EOF'
 usage: submit_stage1_l26_e32_jointmoe_lr_cooldown.sh {plan|submit|run}
 
 plan    Verify the prepared source lock and print the exact safe command.
-submit  Snapshot the committed source, require WANDB_API_KEY, then submit once.
+submit  Verify the completed trunk, snapshot committed source, then submit once.
 run     Internal Slurm entry point; do not invoke manually.
 EOF
 }
@@ -261,12 +262,28 @@ verify_fresh_submission_namespace() {
   fi
 }
 
+verify_completed_trunk() {
+  local trunk_job_id expected_state expected_exit accounting accounting_exit
+  trunk_job_id="$(jq -r '.trunk.job_id' "${launch_contract}")"
+  expected_state="$(jq -r '.trunk.required_terminal_state' "${launch_contract}")"
+  expected_exit="$(jq -r '.trunk.required_exit_code' "${launch_contract}")"
+  [[ -x "${slurm_bin}/sacct" ]] || die "sacct is unavailable: ${slurm_bin}/sacct"
+
+  set +e
+  accounting="$("${slurm_bin}/sacct" -X -j "${trunk_job_id}" \
+    --format=JobIDRaw,State,ExitCode -n -P 2>&1)"
+  accounting_exit=$?
+  set -e
+  (( accounting_exit == 0 )) || die "unable to verify terminal trunk ${trunk_job_id}: ${accounting}"
+  TRUNK_TERMINAL="$(awk -F '|' -v job="${trunk_job_id}" \
+    '$1 == job {print $2 "|" $3; exit}' <<<"${accounting}")"
+  [[ "${TRUNK_TERMINAL}" == "${expected_state}|${expected_exit}" ]] \
+    || die "trunk ${trunk_job_id} is not ${expected_state}|${expected_exit}: ${TRUNK_TERMINAL:-missing}"
+}
+
 build_sbatch_command() {
-  local dependency
-  dependency="$(jq -r '.scheduler.dependency' "${launch_contract}")"
   SBATCH_COMMAND=(
     "${slurm_bin}/sbatch" --parsable
-    --dependency="${dependency}"
     --partition="$(jq -r '.scheduler.partition' "${launch_contract}")"
     --account="$(jq -r '.scheduler.account' "${launch_contract}")"
     --nodes="$(jq -r '.scheduler.nodes' "${launch_contract}")"
@@ -286,8 +303,9 @@ build_sbatch_command() {
 
 print_plan() {
   build_sbatch_command
-  printf 'Cooldown: afterok trunk 2758779 -> step 217233 parent -> final step 269634.\n'
+  printf 'Cooldown: verify trunk 2758779 COMPLETED|0:0 -> step 217233 parent -> final step 269634.\n'
   printf 'Resources: 2 nodes, 8 H100, 48:00:00; no reservation or nodelist.\n'
+  printf 'Scheduler gate: direct submission only after a fresh sacct terminal-state check.\n'
   printf 'Command:\n'
   printf ' %q' "${SBATCH_COMMAND[@]}"
   printf '\n'
@@ -305,6 +323,7 @@ submit_job() {
   committed_source_is_clean || die "locked launch paths must be tracked, committed, and clean"
   [[ -n "${WANDB_API_KEY:-}" ]] || die "WANDB_API_KEY is required but is never written to the script or receipts"
   [[ -x "${slurm_bin}/sbatch" ]] || die "sbatch is unavailable: ${slurm_bin}/sbatch"
+  verify_completed_trunk
 
   local source_commit source_snapshot_manifest_sha
   source_commit="$(git rev-parse HEAD)"
@@ -319,8 +338,7 @@ submit_job() {
   fi
   chmod 700 "${submission_guard}"
 
-  local intent intent_tmp dependency
-  dependency="$(jq -r '.scheduler.dependency' "${launch_contract}")"
+  local intent intent_tmp
   intent="${submission_guard}/intent.json"
   intent_tmp="${intent}.tmp"
   jq -n \
@@ -328,7 +346,7 @@ submit_job() {
     --arg source_commit "${source_commit}" \
     --arg source_snapshot_root "${SOURCE_SNAPSHOT_ROOT}" \
     --arg source_snapshot_manifest_sha256 "${source_snapshot_manifest_sha}" \
-    --arg dependency "${dependency}" \
+    --arg trunk_terminal "${TRUNK_TERMINAL}" \
     --arg launch_contract_sha256 "${expected_launch_contract_sha256}" \
     '{schema: "stage1_l26_e32_cooldown_submission_intent/v2",
       status: "submitting",
@@ -337,7 +355,8 @@ submit_job() {
       execution_source_policy: "immutable_submission_commit_snapshot",
       source_snapshot_root: $source_snapshot_root,
       source_snapshot_manifest_sha256: $source_snapshot_manifest_sha256,
-      dependency: $dependency,
+      scheduler_dependency: null,
+      parent_gate: {mode: "terminal_parent_verified_before_submission", observed: $trunk_terminal},
       launch_contract_sha256: $launch_contract_sha256}' > "${intent_tmp}"
   chmod 600 "${intent_tmp}"
   mv "${intent_tmp}" "${intent}"
@@ -395,7 +414,7 @@ submit_job() {
 
   local submitted_at script_sha script_mode receipt temporary
   local observed_state observed_reason observed_dependency observed_nodes observed_cpus observed_tres scheduler_verified
-  local dependency_valid node_count_valid trunk_terminal
+  local dependency_valid node_count_valid
   submitted_at="$(date --iso-8601=seconds)"
   script_sha="$(sha256_file "${script_path}")"
   script_mode="$(stat -c '%a' "${script_path}")"
@@ -405,12 +424,9 @@ submit_job() {
   observed_nodes="$(sed -n 's/.* NumNodes=\([^ ]*\).*/\1/p' <<<"${scheduler_snapshot}")"
   observed_cpus="$(sed -n 's/.* NumCPUs=\([^ ]*\).*/\1/p' <<<"${scheduler_snapshot}")"
   observed_tres="$(sed -n 's/.* TresPerNode=\([^ ]*\).*/\1/p' <<<"${scheduler_snapshot}")"
-  trunk_terminal="$("${slurm_bin}/sacct" -X -j 2758779 --format=State,ExitCode -n -P | head -n 1)"
   dependency_valid=false
-  if [[ "${observed_dependency}" == afterok:2758779* ]]; then
-    dependency_valid=true
-  elif [[ "${observed_dependency}" == "(null)" || "${observed_dependency}" == "null" ]] \
-    && [[ "${trunk_terminal}" == "COMPLETED|0:0" ]]; then
+  if [[ -z "${observed_dependency}" || "${observed_dependency}" == "(null)" || "${observed_dependency}" == "null" ]] \
+    && [[ "${TRUNK_TERMINAL}" == "COMPLETED|0:0" ]]; then
     dependency_valid=true
   fi
   node_count_valid=false
@@ -429,7 +445,6 @@ submit_job() {
   jq -n \
     --arg submitted_at "${submitted_at}" \
     --argjson job_id "${job_id}" \
-    --arg dependency "${dependency}" \
     --arg source_commit "${source_commit}" \
     --arg source_snapshot_root "${SOURCE_SNAPSHOT_ROOT}" \
     --arg source_snapshot_manifest_sha256 "${source_snapshot_manifest_sha}" \
@@ -442,15 +457,16 @@ submit_job() {
     --arg observed_nodes "${observed_nodes}" \
     --arg observed_cpus "${observed_cpus}" \
     --arg observed_tres_per_node "${observed_tres}" \
-    --arg trunk_terminal "${trunk_terminal}" \
+    --arg trunk_terminal "${TRUNK_TERMINAL}" \
     --argjson dependency_valid "${dependency_valid}" \
     --argjson node_count_valid "${node_count_valid}" \
     --argjson scheduler_verified "${scheduler_verified}" \
     '{schema: "stage1_l26_e32_cooldown_submission_receipt/v1",
-      status: (if $scheduler_verified then "submitted_dependency_gated" else "submitted_scheduler_verification_failed" end),
+      status: (if $scheduler_verified then "submitted_terminal_parent_gated" else "submitted_scheduler_verification_failed" end),
       submitted_at: $submitted_at,
       job_id: $job_id,
-      dependency: $dependency,
+      scheduler_dependency: null,
+      parent_gate: {mode: "terminal_parent_verified_before_submission", observed: $trunk_terminal},
       source_commit: $source_commit,
       execution_source_policy: "immutable_submission_commit_snapshot",
       source_snapshot_root: $source_snapshot_root,
@@ -474,7 +490,7 @@ submit_job() {
   mv "${temporary}" "${receipt}"
   [[ "${scheduler_verified}" == "true" ]] \
     || die "job ${job_id} was submitted but scheduler verification failed; duplicate submission remains locked"
-  printf 'Submitted cooldown job %s with %s\nReceipt: %s\n' "${job_id}" "${dependency}" "${receipt}"
+  printf 'Submitted cooldown job %s after verifying trunk %s\nReceipt: %s\n' "${job_id}" "${TRUNK_TERMINAL}" "${receipt}"
 }
 
 run_job() {
@@ -483,12 +499,15 @@ run_job() {
   [[ -n "${WANDB_API_KEY:-}" ]] || die "WANDB_API_KEY was not transported into the allocation"
   export PATH="/usr/local/bin:/usr/bin:/bin"
 
-  local intent source_commit execution_root snapshot_manifest_sha expected_snapshot_manifest_sha
+  local intent source_commit execution_root snapshot_manifest_sha expected_snapshot_manifest_sha parent_terminal
   intent="${submission_guard}/intent.json"
   [[ -f "${intent}" ]] || die "submission intent is missing: ${intent}"
   source_commit="$(jq -r '.source_commit' "${intent}")"
   execution_root="$(jq -r '.source_snapshot_root' "${intent}")"
   expected_snapshot_manifest_sha="$(jq -r '.source_snapshot_manifest_sha256' "${intent}")"
+  parent_terminal="$(jq -r '.parent_gate.observed' "${intent}")"
+  [[ "${parent_terminal}" == "COMPLETED|0:0" ]] \
+    || die "submission intent lacks the successful terminal-parent proof"
   [[ "${execution_root}" == "${source_snapshot_store}/${source_commit}" ]] \
     || die "submission snapshot path is not bound to the submission commit"
   verify_submission_snapshot "${execution_root}" "${source_commit}"
@@ -526,6 +545,7 @@ run_job() {
     --arg checkout_commit_at_start "${checkout_commit_at_start}" \
     --arg execution_root "${execution_root}" \
     --arg source_snapshot_manifest_sha256 "${snapshot_manifest_sha}" \
+    --arg parent_terminal "${parent_terminal}" \
     --arg launch_contract_sha256 "${expected_launch_contract_sha256}" \
     '{schema: "stage1_l26_e32_cooldown_start_receipt/v2",
       status: "submission_commit_snapshot_verified_starting",
@@ -534,7 +554,8 @@ run_job() {
       allocated_nodes: $nodes,
       chosen_node_subset: $nodes,
       h100_gpu_count: 8,
-      dependency: "afterok:2758779",
+      scheduler_dependency: null,
+      parent_gate: {mode: "terminal_parent_verified_before_submission", observed: $parent_terminal},
       trunk_job_id: 2758779,
       source_commit: $source_commit,
       checkout_commit_at_start: $checkout_commit_at_start,

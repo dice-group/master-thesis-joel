@@ -446,7 +446,7 @@ class Stage1L26E32JointMoELRResubmissionTests(unittest.TestCase):
             self.contract["release_policy"]["launch_condition"].lower(),
         )
 
-    def test_cooldown_presubmission_is_dependency_gated_and_source_locked(self) -> None:
+    def test_cooldown_retry_is_terminal_parent_gated_and_source_locked(self) -> None:
         policy = self.contract["release_policy"]
         presubmit = policy["cooldown_pre_submission"]
         launch = self.cooldown_launch
@@ -456,7 +456,15 @@ class Stage1L26E32JointMoELRResubmissionTests(unittest.TestCase):
         self.assertTrue(presubmit["authorized"])
         self.assertEqual(presubmit["required_dependency_type"], "afterok")
         self.assertFalse(presubmit["manual_intermediate_performance_gate_required"])
-        self.assertEqual(launch["scheduler"]["dependency"], "afterok:2758779")
+        self.assertEqual(
+            launch["scheduler"]["authorized_presubmission_dependency"],
+            "afterok:2758779",
+        )
+        self.assertIsNone(launch["scheduler"]["effective_dependency"])
+        self.assertEqual(
+            launch["scheduler"]["parent_gate"]["mode"],
+            "terminal_parent_verified_before_submission",
+        )
         self.assertTrue(
             launch["runtime_gates"][
                 "cooldown_parent_full_state_reaudited_before_first_update"
@@ -497,7 +505,9 @@ class Stage1L26E32JointMoELRResubmissionTests(unittest.TestCase):
             JOINTMOE_LR_COOLDOWN_LAUNCH_PATH.read_bytes()
         ).hexdigest()
         self.assertIn(f'expected_launch_contract_sha256="{launch_sha}"', launcher)
-        self.assertIn('--dependency="${dependency}"', launcher)
+        self.assertNotIn("--dependency=", launcher)
+        self.assertIn("verify_completed_trunk", launcher)
+        self.assertIn("--format=JobIDRaw,State,ExitCode", launcher)
         self.assertIn("--export=WANDB_API_KEY", launcher)
         self.assertNotIn("WANDB_API_KEY=", launcher)
         self.assertIn('if ! mkdir "${submission_guard}"', launcher)

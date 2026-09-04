@@ -5,7 +5,7 @@
   "status": "retry_authorized_with_submission_commit_snapshot",
   "purpose": "Run the already-planned final WSD cooldown from an immutable snapshot of the submission commit, without introducing a manual checkpoint-selection gate or allowing later checkout changes to alter execution.",
   "authorization": {
-    "mode": "dependency_gated_presubmission",
+    "mode": "terminal_parent_gated_postcompletion_submission",
     "authorized_by_user": true,
     "authorization_date": "2026-09-04",
     "manual_intermediate_performance_gate_required": false
@@ -36,8 +36,16 @@
     "wandb_project": "thesis_stage_2"
   },
   "scheduler": {
-    "dependency": "afterok:2758779",
-    "dependency_is_submission_layer_only": true,
+    "effective_dependency": null,
+    "authorized_presubmission_dependency": "afterok:2758779",
+    "dependency_omission_reason": "Slurm rejected a new dependency on the already-completed parent; the launcher instead requires a fresh exact COMPLETED|0:0 accounting receipt before sbatch.",
+    "parent_gate": {
+      "mode": "terminal_parent_verified_before_submission",
+      "job_id": 2758779,
+      "required_state": "COMPLETED",
+      "required_exit_code": "0:0",
+      "verified_at_every_submit": true
+    },
     "partition": "gpu_h100",
     "account": "hpc-prf-merlin",
     "nodes": 2,
@@ -51,7 +59,7 @@
     "requested_nodelist": null
   },
   "runtime_gates": {
-    "trunk_success_releases_job": true,
+    "trunk_success_required_before_submission": true,
     "cooldown_parent_full_state_reaudited_before_first_update": true,
     "source_and_data_hashes_rechecked_at_job_start": true,
     "bridge_and_megatron_commits_materialized_from_their_git_objects": true,
@@ -70,11 +78,18 @@
     "failure_stage": "pre_execution_source_gate",
     "failure_reason": "The mutable checkout advanced after queue submission, changing the aggregate pipeline hash before any cooldown code or checkpoint load ran.",
     "parent_checkpoint_untouched": true,
-    "replacement_policy": "Materialize and verify the exact submission commit before sbatch, then execute only that snapshot."
+    "replacement_policy": "Materialize and verify the exact submission commit before sbatch, then execute only that snapshot.",
+    "snapshot_retry_submission_rejection": {
+      "failed_at": "2026-09-04T14:50:40+02:00",
+      "slurm_job_created": false,
+      "reason": "Job dependency problem: the scheduler no longer accepted a new afterok dependency on completed job 2758779.",
+      "resolution": "Require a fresh sacct COMPLETED|0:0 proof for job 2758779 immediately before direct submission."
+    }
   },
   "source_lock": {
     "preparation_base_commit": "d49d1ebc5bd328760b8e8185110dadf2f518661f",
     "retry_preparation_base_commit": "092ac6fd28423d4ca68c3e2f6f5fbbd0c5bc4277",
+    "terminal_gate_fix_base_commit": "22eaa0d001b03ad69915aebb5d6b22faee75a2d6",
     "pipeline_python_tree_sha256": "90ef7026d6e2702b78370b2cb4791af8cc3711e6d4cbb229c1b5a97d07e318c5",
     "pipeline_config_tree_sha256": "438948ae5bb3f7fa1d8485cb7b2998c026838f8721d15460c6735fd3d046ef55",
     "bridge_commit": "f79fe71e2093e65db3917d9e2ebed66456d4a3f2",
