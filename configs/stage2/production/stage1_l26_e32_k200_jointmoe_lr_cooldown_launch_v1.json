@@ -2,12 +2,12 @@
   "schema": "stage1_l26_e32_cooldown_launch/v1",
   "schema_version": 1,
   "id": "stage1_l26_e32_k200_jointmoe_lr_cooldown_launch_v1",
-  "status": "dependency_gated_presubmission_authorized",
-  "purpose": "Queue the already-planned final WSD cooldown without introducing a manual checkpoint-selection gate or allowing mutable source to execute silently.",
+  "status": "retry_authorized_with_submission_commit_snapshot",
+  "purpose": "Run the already-planned final WSD cooldown from an immutable snapshot of the submission commit, without introducing a manual checkpoint-selection gate or allowing later checkout changes to alter execution.",
   "authorization": {
     "mode": "dependency_gated_presubmission",
     "authorized_by_user": true,
-    "authorization_date": "2026-09-02",
+    "authorization_date": "2026-09-04",
     "manual_intermediate_performance_gate_required": false
   },
   "trunk": {
@@ -23,7 +23,7 @@
   },
   "cooldown": {
     "profile": "stage1_l26_e32_k200_jointmoe_lr_cooldown_production_v1",
-    "attempt_id": "20260902-jointmoe-lr-cooldown-afterok2758779-v1",
+    "attempt_id": "20260904-jointmoe-lr-cooldown-retry1-commit-snapshot-v1",
     "seed": 1234,
     "global_batch_size": 128,
     "micro_batch_size": 8,
@@ -54,14 +54,28 @@
     "trunk_success_releases_job": true,
     "cooldown_parent_full_state_reaudited_before_first_update": true,
     "source_and_data_hashes_rechecked_at_job_start": true,
-    "bridge_and_megatron_commits_rechecked_at_job_start": true,
+    "bridge_and_megatron_commits_materialized_from_their_git_objects": true,
     "atomic_one_shot_submission_guard": true,
-    "source_drift_policy": "fail_closed",
+    "execution_source_policy": "immutable snapshot materialized before submission from the recorded submission commit and pinned submodule commits",
+    "mutable_checkout_after_submission_is_executed": false,
+    "source_drift_policy": "later checkout changes cannot alter or block the snapshotted job",
     "partial_checkpoint_policy": "resume only after the existing full-state audit passes"
+  },
+  "retry_history": {
+    "superseded_job_id": 2793367,
+    "terminal_state": "FAILED",
+    "exit_code": "2:0",
+    "started_at": "2026-09-04T12:36:36+02:00",
+    "ended_at": "2026-09-04T12:37:06+02:00",
+    "failure_stage": "pre_execution_source_gate",
+    "failure_reason": "The mutable checkout advanced after queue submission, changing the aggregate pipeline hash before any cooldown code or checkpoint load ran.",
+    "parent_checkpoint_untouched": true,
+    "replacement_policy": "Materialize and verify the exact submission commit before sbatch, then execute only that snapshot."
   },
   "source_lock": {
     "preparation_base_commit": "d49d1ebc5bd328760b8e8185110dadf2f518661f",
-    "pipeline_python_tree_sha256": "a4675c65f885b1290bb87433c9fd59acdecd94e3df5bc66a68cc7b2727059b93",
+    "retry_preparation_base_commit": "092ac6fd28423d4ca68c3e2f6f5fbbd0c5bc4277",
+    "pipeline_python_tree_sha256": "90ef7026d6e2702b78370b2cb4791af8cc3711e6d4cbb229c1b5a97d07e318c5",
     "pipeline_config_tree_sha256": "438948ae5bb3f7fa1d8485cb7b2998c026838f8721d15460c6735fd3d046ef55",
     "bridge_commit": "f79fe71e2093e65db3917d9e2ebed66456d4a3f2",
     "megatron_lm_commit": "d0b3b775498a8ae6870075f1a5fc32bc260aa1b3",
@@ -138,7 +152,8 @@
     "environment_embedding_generated_batch_scripts_required_mode": "0600"
   },
   "observability": {
-    "slurm_log": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/cooldown/logs/attempts/20260902-jointmoe-lr-cooldown-afterok2758779-v1/slurm/cooldown-%j.slurm.log",
+    "slurm_log": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/cooldown/logs/attempts/20260904-jointmoe-lr-cooldown-retry1-commit-snapshot-v1/slurm/cooldown-%j.slurm.log",
+    "source_snapshot": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/preflight/source_snapshots/<submission_commit>/submission_source_manifest.json",
     "submission_receipt": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/preflight/cooldown_submission_receipt_job<job_id>.json",
     "start_receipt": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/preflight/cooldown_start_receipt_job<job_id>.json",
     "credentials_recorded": false

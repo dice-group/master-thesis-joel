@@ -156,8 +156,20 @@ scripts/slurm/submit_stage1_l26_e32_jointmoe_lr_cooldown.sh submit
 ```
 
 The launcher keeps the scheduler dependency outside the scientific profile,
-verifies the sealed source/config/data surface at job start, and writes
-separate submission/start receipts without credentials. Before each two-node
+materializes the exact submission commit plus pinned Bridge and Megatron-LM
+commits before `sbatch`, and executes only that verified snapshot. Later commits
+in the shared checkout therefore cannot alter or block the queued job. The
+submission and start receipts record the executed commit and snapshot hash
+without credentials.
+
+Cooldown job `2793367` failed closed before pipeline execution on 2026-09-04
+because the original launcher compared its seal with the mutable checkout after
+the checkout had advanced. It performed no optimizer update and did not touch
+the stable parent checkpoint. The replacement attempt is
+`20260904-jointmoe-lr-cooldown-retry1-commit-snapshot-v1`; the failed log remains
+the immutable negative receipt.
+
+Before each two-node
 launch, record the holder or submitted job, allocated nodes (when assigned),
 chosen node subset, and the eight-H100 GPU count. Intermediate readout metrics
 are nested observations, not manual continuation gates or optional-stopping

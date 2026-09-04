@@ -465,6 +465,15 @@ class Stage1L26E32JointMoELRResubmissionTests(unittest.TestCase):
         self.assertEqual(launch["trunk"]["stable_parent_step"], 217_233)
         self.assertEqual(launch["trunk"]["stable_parent_consumed_samples"], 26_829_184)
         self.assertEqual(launch["cooldown"]["expected_final_step"], 269_634)
+        self.assertEqual(
+            launch["cooldown"]["attempt_id"],
+            "20260904-jointmoe-lr-cooldown-retry1-commit-snapshot-v1",
+        )
+        self.assertEqual(launch["retry_history"]["superseded_job_id"], 2_793_367)
+        self.assertTrue(launch["retry_history"]["parent_checkpoint_untouched"])
+        self.assertFalse(
+            launch["runtime_gates"]["mutable_checkout_after_submission_is_executed"]
+        )
         self.assertNotIn(
             "2758779",
             json.dumps(
@@ -494,6 +503,11 @@ class Stage1L26E32JointMoELRResubmissionTests(unittest.TestCase):
         self.assertIn('if ! mkdir "${submission_guard}"', launcher)
         self.assertIn('scontrol" show job "${job_id}" -o', launcher)
         self.assertIn("logs/attempts/${attempt_id}/slurm", launcher)
+        self.assertIn('git archive --format=tar "${source_commit}" -- src configs', launcher)
+        self.assertIn('verify_submission_snapshot "${execution_root}"', launcher)
+        self.assertIn('cd "${execution_root}"', launcher)
+        self.assertIn("immutable_submission_commit_snapshot", launcher)
+        self.assertIn('"${observed_nodes}" == "2-2"', launcher)
 
         with tempfile.TemporaryDirectory() as tmp:
             spooled = Path(tmp) / "slurm_script"

@@ -21,8 +21,9 @@ repo_root="$(resolve_repo_root)"
 cd "${repo_root}"
 
 readonly script_path="${repo_root}/scripts/slurm/submit_stage1_l26_e32_jointmoe_lr_cooldown.sh"
-readonly launch_contract="${repo_root}/configs/stage2/production/stage1_l26_e32_k200_jointmoe_lr_cooldown_launch_v1.json"
-readonly expected_launch_contract_sha256="615e039f8a14cf3dbff1f8aee7dc865a6d24156e9ff7e53506e93a8db112489f"
+readonly launch_contract_relative="configs/stage2/production/stage1_l26_e32_k200_jointmoe_lr_cooldown_launch_v1.json"
+readonly launch_contract="${repo_root}/${launch_contract_relative}"
+readonly expected_launch_contract_sha256="cfd27a0991242bd372a0f30449ce892d8997bbf82ca5933c4ab738af7fec0c6b"
 readonly runtime_python="/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python"
 readonly conda_base="/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3"
 readonly module_init="/etc/profile.d/z00_lmod.sh"
@@ -30,16 +31,18 @@ readonly slurm_bin="/opt/software/slurm/25.11.5-1/bin"
 readonly output_root="${repo_root}/outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1"
 readonly cooldown_root="${output_root}/cooldown"
 readonly receipt_root="${output_root}/preflight"
-readonly attempt_id="20260902-jointmoe-lr-cooldown-afterok2758779-v1"
+readonly source_snapshot_store="${receipt_root}/source_snapshots"
+readonly attempt_id="20260904-jointmoe-lr-cooldown-retry1-commit-snapshot-v1"
 readonly slurm_log_root="${cooldown_root}/logs/attempts/${attempt_id}/slurm"
-readonly submission_guard="${receipt_root}/cooldown_submission_once.lock"
+readonly submission_guard="${receipt_root}/cooldown_submission_retry1_once.lock"
+SOURCE_SNAPSHOT_ROOT=""
 
 usage() {
   cat <<'EOF'
 usage: submit_stage1_l26_e32_jointmoe_lr_cooldown.sh {plan|submit|run}
 
 plan    Verify the prepared source lock and print the exact safe command.
-submit  Require committed locked paths and WANDB_API_KEY, then submit once.
+submit  Snapshot the committed source, require WANDB_API_KEY, then submit once.
 run     Internal Slurm entry point; do not invoke manually.
 EOF
 }
@@ -64,6 +67,137 @@ tracked_tree_sha256() {
       done \
     | sha256sum \
     | awk '{print $1}'
+}
+
+filesystem_tree_sha256() {
+  local root="$1"
+  local path="$2"
+  (
+    cd "${root}"
+    find "${path}" -type f \( \
+      -name '*.py' -o -name '*.json' -o -name '*.yaml' -o -name '*.yml' \
+    \) -print \
+      | LC_ALL=C sort \
+      | while IFS= read -r file; do sha256sum "${file}"; done \
+      | sha256sum \
+      | awk '{print $1}'
+  )
+}
+
+verify_submission_snapshot() {
+  local snapshot_root="$1"
+  local source_commit="$2"
+  local snapshot_contract="${snapshot_root}/${launch_contract_relative}"
+  local snapshot_manifest="${snapshot_root}/submission_source_manifest.json"
+  [[ -f "${snapshot_contract}" ]] || die "submission snapshot lacks launch contract"
+  [[ -f "${snapshot_manifest}" ]] || die "submission snapshot lacks source manifest"
+  [[ -L "${snapshot_root}/outputs" ]] || die "submission snapshot lacks outputs link"
+  [[ "$(readlink -f "${snapshot_root}/outputs")" == "${repo_root}/outputs" ]] \
+    || die "submission snapshot outputs link is invalid"
+
+  jq -e \
+    --arg source_commit "${source_commit}" \
+    --arg bridge_commit "$(jq -r '.source_lock.bridge_commit' "${snapshot_contract}")" \
+    --arg megatron_lm_commit "$(jq -r '.source_lock.megatron_lm_commit' "${snapshot_contract}")" \
+    '.schema == "stage1_l26_e32_submission_source_snapshot/v1"
+      and .source_commit == $source_commit
+      and .bridge_commit == $bridge_commit
+      and .megatron_lm_commit == $megatron_lm_commit' \
+    "${snapshot_manifest}" >/dev/null \
+    || die "submission snapshot manifest mismatch"
+
+  [[ "$(sha256_file "${snapshot_contract}")" == "${expected_launch_contract_sha256}" ]] \
+    || die "submission snapshot launch contract hash mismatch"
+
+  local relative expected actual
+  while IFS=$'\t' read -r relative expected; do
+    [[ -f "${snapshot_root}/${relative}" ]] \
+      || die "submission snapshot lacks locked file: ${relative}"
+    actual="$(sha256_file "${snapshot_root}/${relative}")"
+    [[ "${actual}" == "${expected}" ]] \
+      || die "submission snapshot source-lock mismatch: ${relative}"
+  done < <(jq -r '.source_lock.files[] | [.path, .sha256] | @tsv' "${snapshot_contract}")
+
+  expected="$(jq -r '.source_lock.pipeline_python_tree_sha256' "${snapshot_contract}")"
+  actual="$(filesystem_tree_sha256 "${snapshot_root}" src/multilingual_megatron/pipeline)"
+  [[ "${actual}" == "${expected}" ]] || die "submission snapshot pipeline hash mismatch"
+
+  expected="$(jq -r '.source_lock.pipeline_config_tree_sha256' "${snapshot_contract}")"
+  actual="$(filesystem_tree_sha256 "${snapshot_root}" configs/pipeline)"
+  [[ "${actual}" == "${expected}" ]] || die "submission snapshot config hash mismatch"
+}
+
+materialize_submission_snapshot() {
+  local source_commit="$1"
+  local snapshot_root="${source_snapshot_store}/${source_commit}"
+  if [[ -d "${snapshot_root}" ]]; then
+    verify_submission_snapshot "${snapshot_root}" "${source_commit}"
+    SOURCE_SNAPSHOT_ROOT="${snapshot_root}"
+    return
+  fi
+  [[ ! -e "${snapshot_root}" ]] || die "invalid submission snapshot path: ${snapshot_root}"
+
+  command -v tar >/dev/null || die "tar is unavailable"
+  git cat-file -e "${source_commit}^{commit}" \
+    || die "submission commit is unavailable: ${source_commit}"
+
+  mkdir -p "${source_snapshot_store}"
+  local temporary
+  temporary="$(mktemp -d "${source_snapshot_store}/.${source_commit}.tmp.XXXXXX")"
+  git archive --format=tar "${source_commit}" -- src configs \
+    | tar -xf - -C "${temporary}"
+
+  local snapshot_contract bridge_commit megatron_lm_commit
+  snapshot_contract="${temporary}/${launch_contract_relative}"
+  [[ "$(sha256_file "${snapshot_contract}")" == "${expected_launch_contract_sha256}" ]] \
+    || die "archived launch contract hash mismatch"
+  bridge_commit="$(jq -r '.source_lock.bridge_commit' "${snapshot_contract}")"
+  megatron_lm_commit="$(jq -r '.source_lock.megatron_lm_commit' "${snapshot_contract}")"
+
+  [[ "$(git ls-tree "${source_commit}" external/Megatron-Bridge | awk '{print $3}')" == "${bridge_commit}" ]] \
+    || die "submission commit Bridge gitlink mismatch"
+  git -C "${repo_root}/external/Megatron-Bridge" cat-file -e "${bridge_commit}^{commit}" \
+    || die "sealed Bridge commit is unavailable"
+  [[ "$(git -C "${repo_root}/external/Megatron-Bridge" ls-tree "${bridge_commit}" 3rdparty/Megatron-LM | awk '{print $3}')" == "${megatron_lm_commit}" ]] \
+    || die "sealed Bridge commit Megatron-LM gitlink mismatch"
+  git -C "${repo_root}/external/Megatron-Bridge/3rdparty/Megatron-LM" \
+    cat-file -e "${megatron_lm_commit}^{commit}" \
+    || die "sealed Megatron-LM commit is unavailable"
+
+  mkdir -p "${temporary}/external/Megatron-Bridge"
+  git -C "${repo_root}/external/Megatron-Bridge" \
+    archive --format=tar "${bridge_commit}" \
+    | tar -xf - -C "${temporary}/external/Megatron-Bridge"
+  mkdir -p "${temporary}/external/Megatron-Bridge/3rdparty/Megatron-LM"
+  git -C "${repo_root}/external/Megatron-Bridge/3rdparty/Megatron-LM" \
+    archive --format=tar "${megatron_lm_commit}" \
+    | tar -xf - -C "${temporary}/external/Megatron-Bridge/3rdparty/Megatron-LM"
+  ln -s "${repo_root}/outputs" "${temporary}/outputs"
+
+  jq -n \
+    --arg source_commit "${source_commit}" \
+    --arg source_tree "$(git rev-parse "${source_commit}^{tree}")" \
+    --arg bridge_commit "${bridge_commit}" \
+    --arg bridge_tree "$(git -C "${repo_root}/external/Megatron-Bridge" rev-parse "${bridge_commit}^{tree}")" \
+    --arg megatron_lm_commit "${megatron_lm_commit}" \
+    --arg megatron_lm_tree "$(git -C "${repo_root}/external/Megatron-Bridge/3rdparty/Megatron-LM" rev-parse "${megatron_lm_commit}^{tree}")" \
+    --arg created_at "$(date --iso-8601=seconds)" \
+    '{schema: "stage1_l26_e32_submission_source_snapshot/v1",
+      source_commit: $source_commit,
+      source_tree: $source_tree,
+      bridge_commit: $bridge_commit,
+      bridge_tree: $bridge_tree,
+      megatron_lm_commit: $megatron_lm_commit,
+      megatron_lm_tree: $megatron_lm_tree,
+      created_at: $created_at,
+      execution_policy: "immutable_submission_commit_snapshot",
+      mutable_checkout_after_submission_is_not_executed: true}' \
+    > "${temporary}/submission_source_manifest.json"
+
+  find "${temporary}" -type f -exec chmod a-w {} +
+  mv "${temporary}" "${snapshot_root}"
+  verify_submission_snapshot "${snapshot_root}" "${source_commit}"
+  SOURCE_SNAPSHOT_ROOT="${snapshot_root}"
 }
 
 verify_source_lock() {
@@ -171,6 +305,12 @@ submit_job() {
   committed_source_is_clean || die "locked launch paths must be tracked, committed, and clean"
   [[ -n "${WANDB_API_KEY:-}" ]] || die "WANDB_API_KEY is required but is never written to the script or receipts"
   [[ -x "${slurm_bin}/sbatch" ]] || die "sbatch is unavailable: ${slurm_bin}/sbatch"
+
+  local source_commit source_snapshot_manifest_sha
+  source_commit="$(git rev-parse HEAD)"
+  materialize_submission_snapshot "${source_commit}"
+  source_snapshot_manifest_sha="$(sha256_file "${SOURCE_SNAPSHOT_ROOT}/submission_source_manifest.json")"
+
   mkdir -p "${slurm_log_root}" "${receipt_root}"
   build_sbatch_command
 
@@ -179,20 +319,24 @@ submit_job() {
   fi
   chmod 700 "${submission_guard}"
 
-  local intent intent_tmp source_commit dependency
-  source_commit="$(git rev-parse HEAD)"
+  local intent intent_tmp dependency
   dependency="$(jq -r '.scheduler.dependency' "${launch_contract}")"
   intent="${submission_guard}/intent.json"
   intent_tmp="${intent}.tmp"
   jq -n \
     --arg claimed_at "$(date --iso-8601=seconds)" \
     --arg source_commit "${source_commit}" \
+    --arg source_snapshot_root "${SOURCE_SNAPSHOT_ROOT}" \
+    --arg source_snapshot_manifest_sha256 "${source_snapshot_manifest_sha}" \
     --arg dependency "${dependency}" \
     --arg launch_contract_sha256 "${expected_launch_contract_sha256}" \
-    '{schema: "stage1_l26_e32_cooldown_submission_intent/v1",
+    '{schema: "stage1_l26_e32_cooldown_submission_intent/v2",
       status: "submitting",
       claimed_at: $claimed_at,
       source_commit: $source_commit,
+      execution_source_policy: "immutable_submission_commit_snapshot",
+      source_snapshot_root: $source_snapshot_root,
+      source_snapshot_manifest_sha256: $source_snapshot_manifest_sha256,
       dependency: $dependency,
       launch_contract_sha256: $launch_contract_sha256}' > "${intent_tmp}"
   chmod 600 "${intent_tmp}"
@@ -251,6 +395,7 @@ submit_job() {
 
   local submitted_at script_sha script_mode receipt temporary
   local observed_state observed_reason observed_dependency observed_nodes observed_cpus observed_tres scheduler_verified
+  local dependency_valid node_count_valid trunk_terminal
   submitted_at="$(date --iso-8601=seconds)"
   script_sha="$(sha256_file "${script_path}")"
   script_mode="$(stat -c '%a' "${script_path}")"
@@ -260,10 +405,22 @@ submit_job() {
   observed_nodes="$(sed -n 's/.* NumNodes=\([^ ]*\).*/\1/p' <<<"${scheduler_snapshot}")"
   observed_cpus="$(sed -n 's/.* NumCPUs=\([^ ]*\).*/\1/p' <<<"${scheduler_snapshot}")"
   observed_tres="$(sed -n 's/.* TresPerNode=\([^ ]*\).*/\1/p' <<<"${scheduler_snapshot}")"
+  trunk_terminal="$("${slurm_bin}/sacct" -X -j 2758779 --format=State,ExitCode -n -P | head -n 1)"
+  dependency_valid=false
+  if [[ "${observed_dependency}" == afterok:2758779* ]]; then
+    dependency_valid=true
+  elif [[ "${observed_dependency}" == "(null)" || "${observed_dependency}" == "null" ]] \
+    && [[ "${trunk_terminal}" == "COMPLETED|0:0" ]]; then
+    dependency_valid=true
+  fi
+  node_count_valid=false
+  if [[ "${observed_nodes}" == "2" || "${observed_nodes}" == "2-2" ]]; then
+    node_count_valid=true
+  fi
   scheduler_verified=false
   if (( scheduler_exit == 0 )) \
-    && [[ "${observed_dependency}" == afterok:2758779* ]] \
-    && [[ "${observed_nodes}" == "2" ]] \
+    && [[ "${dependency_valid}" == "true" ]] \
+    && [[ "${node_count_valid}" == "true" ]] \
     && [[ "${observed_tres}" == *"gres/gpu:h100:4"* ]]; then
     scheduler_verified=true
   fi
@@ -274,6 +431,8 @@ submit_job() {
     --argjson job_id "${job_id}" \
     --arg dependency "${dependency}" \
     --arg source_commit "${source_commit}" \
+    --arg source_snapshot_root "${SOURCE_SNAPSHOT_ROOT}" \
+    --arg source_snapshot_manifest_sha256 "${source_snapshot_manifest_sha}" \
     --arg launch_contract_sha256 "${expected_launch_contract_sha256}" \
     --arg launcher_sha256 "${script_sha}" \
     --arg launcher_mode "${script_mode}" \
@@ -283,6 +442,9 @@ submit_job() {
     --arg observed_nodes "${observed_nodes}" \
     --arg observed_cpus "${observed_cpus}" \
     --arg observed_tres_per_node "${observed_tres}" \
+    --arg trunk_terminal "${trunk_terminal}" \
+    --argjson dependency_valid "${dependency_valid}" \
+    --argjson node_count_valid "${node_count_valid}" \
     --argjson scheduler_verified "${scheduler_verified}" \
     '{schema: "stage1_l26_e32_cooldown_submission_receipt/v1",
       status: (if $scheduler_verified then "submitted_dependency_gated" else "submitted_scheduler_verification_failed" end),
@@ -290,6 +452,9 @@ submit_job() {
       job_id: $job_id,
       dependency: $dependency,
       source_commit: $source_commit,
+      execution_source_policy: "immutable_submission_commit_snapshot",
+      source_snapshot_root: $source_snapshot_root,
+      source_snapshot_manifest_sha256: $source_snapshot_manifest_sha256,
       launch_contract_sha256: $launch_contract_sha256,
       launcher_sha256: $launcher_sha256,
       launcher_mode: $launcher_mode,
@@ -299,7 +464,10 @@ submit_job() {
         state: $observed_state,
         reason: $observed_reason,
         dependency: $observed_dependency,
+        dependency_valid: $dependency_valid,
+        trunk_terminal: $trunk_terminal,
         nodes: $observed_nodes,
+        node_count_valid: $node_count_valid,
         cpus: $observed_cpus,
         tres_per_node: $observed_tres_per_node},
       credentials_recorded: false}' > "${temporary}"
@@ -314,7 +482,19 @@ run_job() {
     || die "run is only valid inside the submitted Slurm allocation"
   [[ -n "${WANDB_API_KEY:-}" ]] || die "WANDB_API_KEY was not transported into the allocation"
   export PATH="/usr/local/bin:/usr/bin:/bin"
-  verify_source_lock
+
+  local intent source_commit execution_root snapshot_manifest_sha expected_snapshot_manifest_sha
+  intent="${submission_guard}/intent.json"
+  [[ -f "${intent}" ]] || die "submission intent is missing: ${intent}"
+  source_commit="$(jq -r '.source_commit' "${intent}")"
+  execution_root="$(jq -r '.source_snapshot_root' "${intent}")"
+  expected_snapshot_manifest_sha="$(jq -r '.source_snapshot_manifest_sha256' "${intent}")"
+  [[ "${execution_root}" == "${source_snapshot_store}/${source_commit}" ]] \
+    || die "submission snapshot path is not bound to the submission commit"
+  verify_submission_snapshot "${execution_root}" "${source_commit}"
+  snapshot_manifest_sha="$(sha256_file "${execution_root}/submission_source_manifest.json")"
+  [[ "${snapshot_manifest_sha}" == "${expected_snapshot_manifest_sha}" ]] \
+    || die "submission snapshot manifest hash mismatch"
 
   export SLURM_EXPORT_ENV=ALL
   [[ -r "${module_init}" ]] || die "unreadable Lmod init: ${module_init}"
@@ -327,12 +507,14 @@ run_job() {
   source "${conda_base}/etc/profile.d/conda.sh"
   conda activate "$(dirname "$(dirname "${runtime_python}")")"
   set -u
-  export PYTHONPATH="${repo_root}/src:${repo_root}:${repo_root}/external/Megatron-Bridge/src"
+  export PYTHONPATH="${execution_root}/src:${execution_root}:${execution_root}/external/Megatron-Bridge/src:${execution_root}/external/Megatron-Bridge/3rdparty/Megatron-LM"
   export PYTHONUNBUFFERED=1
+  export PYTHONDONTWRITEBYTECODE=1
 
-  local nodes_json start_receipt temporary
+  local nodes_json start_receipt temporary checkout_commit_at_start
   nodes_json="$("${slurm_bin}/scontrol" show hostnames "${SLURM_JOB_NODELIST}" | jq -Rsc 'split("\n") | map(select(length > 0))')"
   [[ "$(jq 'length' <<<"${nodes_json}")" == "2" ]] || die "expected exactly two allocated nodes"
+  checkout_commit_at_start="$(git -C "${repo_root}" rev-parse HEAD 2>/dev/null || printf 'unavailable')"
   mkdir -p "${receipt_root}"
   start_receipt="${receipt_root}/cooldown_start_receipt_job${SLURM_JOB_ID}.json"
   temporary="${start_receipt}.tmp"
@@ -340,10 +522,13 @@ run_job() {
     --arg started_at "$(date --iso-8601=seconds)" \
     --argjson job_id "${SLURM_JOB_ID}" \
     --argjson nodes "${nodes_json}" \
-    --arg source_commit_at_start "$(git rev-parse HEAD)" \
+    --arg source_commit "${source_commit}" \
+    --arg checkout_commit_at_start "${checkout_commit_at_start}" \
+    --arg execution_root "${execution_root}" \
+    --arg source_snapshot_manifest_sha256 "${snapshot_manifest_sha}" \
     --arg launch_contract_sha256 "${expected_launch_contract_sha256}" \
-    '{schema: "stage1_l26_e32_cooldown_start_receipt/v1",
-      status: "source_lock_passed_starting",
+    '{schema: "stage1_l26_e32_cooldown_start_receipt/v2",
+      status: "submission_commit_snapshot_verified_starting",
       started_at: $started_at,
       job_id: $job_id,
       allocated_nodes: $nodes,
@@ -351,12 +536,17 @@ run_job() {
       h100_gpu_count: 8,
       dependency: "afterok:2758779",
       trunk_job_id: 2758779,
-      source_commit_at_start: $source_commit_at_start,
+      source_commit: $source_commit,
+      checkout_commit_at_start: $checkout_commit_at_start,
+      execution_root: $execution_root,
+      execution_source_policy: "immutable_submission_commit_snapshot",
+      source_snapshot_manifest_sha256: $source_snapshot_manifest_sha256,
       launch_contract_sha256: $launch_contract_sha256,
       locked_surface_valid: true,
       credentials_recorded: false}' > "${temporary}"
   mv "${temporary}" "${start_receipt}"
 
+  cd "${execution_root}"
   exec "${runtime_python}" -m multilingual_megatron.pipeline \
     --config configs/pipeline \
     --profile stage1_l26_e32_k200_jointmoe_lr_cooldown_production_v1 \
