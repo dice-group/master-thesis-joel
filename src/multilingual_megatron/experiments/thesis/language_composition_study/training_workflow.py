@@ -80,6 +80,10 @@ from .training_contracts import (
     validate_study_spec,
 )
 from .training_jobs import build_jobs, validate_topology
+from .production_smoke_evidence import (
+    EVIDENCE_GATE_JOB_ID,
+    fixed_input_paths as production_smoke_fixed_input_paths,
+)
 
 
 WORKFLOW_MODULE = (
@@ -110,7 +114,7 @@ VARIANT = WorkflowVariant(
     production_topology_validator=validate_topology,
     custom_action_handler=custom_action_handler,
     sentinel_startup_recovery_actions=frozenset(
-        {"language_composition_smoke_gate"}
+        {"language_composition_smoke_gate", EVIDENCE_GATE_JOB_ID}
     ),
     authorized_production=True,
     provenance_files=(
@@ -120,6 +124,7 @@ VARIANT = WorkflowVariant(
         Path(__file__).with_name("training_actions.py"),
         Path(__file__).with_name("training_contracts.py"),
         Path(__file__).with_name("training_jobs.py"),
+        Path(__file__).with_name("production_smoke_evidence.py"),
     ),
 )
 
@@ -341,11 +346,65 @@ def _fixed_inputs(
     for descriptor in smoke_reference["experts"].values():
         additions.add(Path(str(descriptor["result"]["path"])).resolve())
         additions.add(Path(str(descriptor["receipt"]["path"])).resolve())
+    production_smoke_evidence = runtime["language_composition"].get(
+        "production_smoke_evidence"
+    )
+    if isinstance(production_smoke_evidence, Mapping):
+        additions.update(
+            production_smoke_fixed_input_paths(production_smoke_evidence)
+        )
     for path in additions:
         if path.is_symlink() or not path.is_file():
             raise WorkflowError(f"language-composition fixed input is missing: {path}")
         fixed[_rel_or_abs(path)] = _file_sha256(path)
     return dict(sorted(fixed.items()))
+
+
+def _reuses_production_smokes(runtime: Mapping[str, Any]) -> bool:
+    return isinstance(
+        runtime["language_composition"].get("production_smoke_evidence"), Mapping
+    )
+
+
+def _role_counts(runtime: Mapping[str, Any]) -> dict[str, int]:
+    reused = _reuses_production_smokes(runtime)
+    counts = {
+        "data_preflights": 3,
+        "bounded_smokes": 0 if reused else 4,
+        "smoke_and_authorization_gates": 2,
+        "smoke_cleanup": 0 if reused else 1,
+        "new_training_trunks": 18,
+        "new_cooldown_branches": 108,
+        "new_arm_evaluations": 108,
+        "reference_reevaluations": 54,
+        "trajectory_cleanups": 18,
+        "summaries": 1,
+    }
+    if reused:
+        counts["reused_bounded_smokes"] = 4
+    return counts
+
+
+def _authorization_declaration(runtime: Mapping[str, Any]) -> dict[str, Any]:
+    reused = _reuses_production_smokes(runtime)
+    return {
+        "status": "not_authorized_at_plan_time",
+        "authorization_file": runtime["language_composition"][
+            "production_authorization_file"
+        ],
+        "gate_job": "language_composition_authorization_gate",
+        "policy": (
+            "immutable attempt-3 smokes are reused with one explicitly disclosed "
+            "timing-CV boundary; no production job may run until the evidence gate "
+            "and a hash-bound authorization both pass"
+            if reused
+            else (
+                "four smokes are authorized; no production job may run until an "
+                "explicit authorization binds this manifest, data seal, and passed "
+                "smoke gate"
+            )
+        ),
+    }
 
 
 def _refresh_manifest(
@@ -419,32 +478,11 @@ def build_manifest(
             "spec_path": str(spec_path),
             "runtime_path": str(runtime_path),
             "jobs": jobs,
-            "role_counts": {
-                "data_preflights": 3,
-                "bounded_smokes": 4,
-                "smoke_and_authorization_gates": 2,
-                "smoke_cleanup": 1,
-                "new_training_trunks": 18,
-                "new_cooldown_branches": 108,
-                "new_arm_evaluations": 108,
-                "reference_reevaluations": 54,
-                "trajectory_cleanups": 18,
-                "summaries": 1,
-            },
+            "role_counts": _role_counts(runtime),
             "language_composition_design": _raw_design(spec_path),
             "reference_reuse": references,
             "smoke_reference_evidence": smoke_reference,
-            "production_authorization": {
-                "status": "not_authorized_at_plan_time",
-                "authorization_file": runtime["language_composition"][
-                    "production_authorization_file"
-                ],
-                "gate_job": "language_composition_authorization_gate",
-                "policy": (
-                    "four smokes are authorized; no production job may run until an "
-                    "explicit authorization binds this manifest, data seal, and passed smoke gate"
-                ),
-            },
+            "production_authorization": _authorization_declaration(runtime),
             "claim_boundary": (
                 "three independent seeds; nested horizons and language rows are descriptive, "
                 "not significance replicates"
@@ -493,46 +531,27 @@ def validate_manifest(
     if not isinstance(jobs, list):
         raise WorkflowError("language-composition manifest lacks jobs")
     validate_topology(jobs)
-    expected_roles = {
-        "data_preflights": 3,
-        "bounded_smokes": 4,
-        "smoke_and_authorization_gates": 2,
-        "smoke_cleanup": 1,
-        "new_training_trunks": 18,
-        "new_cooldown_branches": 108,
-        "new_arm_evaluations": 108,
-        "reference_reevaluations": 54,
-        "trajectory_cleanups": 18,
-        "summaries": 1,
-    }
+    runtime_path = Path(str(payload["runtime_path"])).resolve()
+    runtime = validate_runtime(runtime_path, require_data=True)
+    reused_smokes = _reuses_production_smokes(runtime)
+    expected_roles = _role_counts(runtime)
     if payload.get("role_counts") != expected_roles:
         raise WorkflowError("language-composition role counts drifted")
     if payload.get("language_composition_design") != _raw_design(
         Path(str(payload["spec_path"])).resolve()
     ):
         raise WorkflowError("language-composition manifest design drifted")
-    runtime_path = Path(str(payload["runtime_path"])).resolve()
-    runtime = validate_runtime(runtime_path, require_data=True)
-    if payload.get("production_authorization") != {
-        "status": "not_authorized_at_plan_time",
-        "authorization_file": runtime["language_composition"][
-            "production_authorization_file"
-        ],
-        "gate_job": "language_composition_authorization_gate",
-        "policy": (
-            "four smokes are authorized; no production job may run until an "
-            "explicit authorization binds this manifest, data seal, and passed smoke gate"
-        ),
-    }:
+    if payload.get("production_authorization") != _authorization_declaration(runtime):
         raise WorkflowError("language-composition authorization declaration drifted")
-    if payload.get("stage_counts") != {
+    expected_stage_counts = {
         "data": 2,
         "production": 145,
-        "sentinel": 6,
+        "sentinel": 1 if reused_smokes else 6,
         "storage": 1,
         "summary": 1,
         "validation": 162,
-    }:
+    }
+    if payload.get("stage_counts") != expected_stage_counts:
         raise WorkflowError("language-composition stage counts drifted")
     references = reference_results(runtime)
     if payload.get("reference_reuse") != references:
@@ -543,7 +562,8 @@ def validate_manifest(
     if (
         estimate.get("go_no_go") != "go"
         or estimate.get("gpu_hour_limit") is not None
-        or estimate.get("training_jobs_counted") != 130
+        or estimate.get("training_jobs_counted")
+        != (126 if reused_smokes else 130)
         or estimate.get("evaluation_jobs_counted") != 162
         or estimate.get("validation_language_counts_by_K") != {"K196": 196}
     ):
@@ -552,7 +572,7 @@ def validate_manifest(
         raise WorkflowError("language-composition storage estimate drifted")
     phase_slots = payload.get("staged_submission", {}).get("phase_submit_slots")
     if not isinstance(phase_slots, Mapping) or (
-        int(phase_slots.get("sentinel", -1)) != 6
+        int(phase_slots.get("sentinel", -1)) != (1 if reused_smokes else 6)
         or int(phase_slots.get("production", -1)) != 308
     ):
         raise WorkflowError("language-composition submission phases drifted")
@@ -561,8 +581,9 @@ def validate_manifest(
     return {
         **result,
         "design_id": DESIGN_ID,
-        "jobs": 317,
-        "authorized_smoke_gpu_jobs": 4,
+        "jobs": 312 if reused_smokes else 317,
+        "authorized_smoke_gpu_jobs": 0 if reused_smokes else 4,
+        "reused_smoke_gpu_jobs": 4 if reused_smokes else 0,
         "production_gpu_jobs": 288,
         "production_authorized": False,
         "complete_trajectories_after_run": 27,
@@ -570,7 +591,7 @@ def validate_manifest(
     }
 
 
-SMOKE_JOB_IDS = (
+FRESH_SMOKE_JOB_IDS = (
     "storage_preflight",
     "data_reuse_gate",
     "data_megatron_reader_smoke",
@@ -581,6 +602,18 @@ SMOKE_JOB_IDS = (
     "language_composition_smoke_gate",
     "retention_prune_sentinels",
 )
+
+
+def _preproduction_job_ids(manifest: Mapping[str, Any]) -> tuple[str, ...]:
+    job_ids = {str(row["job_id"]) for row in manifest.get("jobs", [])}
+    if EVIDENCE_GATE_JOB_ID in job_ids:
+        return (
+            "storage_preflight",
+            "data_reuse_gate",
+            "data_megatron_reader_smoke",
+            EVIDENCE_GATE_JOB_ID,
+        )
+    return FRESH_SMOKE_JOB_IDS
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -630,12 +663,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps(validate_manifest(manifest), indent=2, sort_keys=True))
             return 0
         if args.command == "submit-smokes":
+            preproduction_job_ids = _preproduction_job_ids(manifest)
             state = _api.submit_workflow(
                 manifest_path=manifest_path,
                 retry_failed=args.retry_failed,
                 dry_run=args.dry_run,
                 through_stage=None,
-                selected_job_ids=SMOKE_JOB_IDS,
+                selected_job_ids=preproduction_job_ids,
                 variant=VARIANT,
                 validate_manifest_fn=validate_manifest,
             )
@@ -648,10 +682,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 _paths_for_manifest(manifest),
                 validate_runtime(Path(str(manifest["runtime_path"])), require_data=True),
             )
+            preproduction_job_ids = set(_preproduction_job_ids(manifest))
             selected = [
                 str(row["job_id"])
                 for row in manifest["jobs"]
-                if str(row["job_id"]) not in SMOKE_JOB_IDS
+                if str(row["job_id"]) not in preproduction_job_ids
             ]
             state = _api.submit_workflow(
                 manifest_path=manifest_path,

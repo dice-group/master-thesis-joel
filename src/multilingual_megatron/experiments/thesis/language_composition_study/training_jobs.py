@@ -24,6 +24,10 @@ from .contracts import (
     SMOKE_STEADY_STATE_WINDOW_OBSERVATIONS,
     SMOKE_TOKENS,
 )
+from .production_smoke_evidence import (
+    EVIDENCE_GATE_FILENAME,
+    EVIDENCE_GATE_JOB_ID,
+)
 
 
 ARMS = ("compact", "diverse")
@@ -75,7 +79,8 @@ def build_jobs(
             raise WorkflowError(f"production template lacks {job_id}") from exc
 
     smoke_ids: list[str] = []
-    smoke = runtime["language_composition"]["smoke"]
+    composition = runtime["language_composition"]
+    smoke = composition["smoke"]
     if (
         int(smoke["tokens"]) != SMOKE_TOKENS
         or int(smoke["global_batch_size"]) != SMOKE_GLOBAL_BATCH_SIZE
@@ -90,101 +95,125 @@ def build_jobs(
         != {"1": 329_906.87, "32": 203_559.56}
     ):
         raise WorkflowError("language-composition smoke runtime drifted")
-    for arm in ARMS:
-        for experts in SMOKE_EXPERTS:
-            job_id = f"smoke_{arm}_b_e{experts}_s1234"
-            micro, data_parallel, accumulation = _batch_layout(
-                runtime,
-                ladder="B",
-                experts=experts,
-                global_batch_size=SMOKE_GLOBAL_BATCH_SIZE,
-            )
-            jobs.append(
-                {
-                    "job_id": job_id,
-                    "stage": "sentinel",
-                    "action": "training_sentinel",
-                    "resource": "h100",
-                    "dependencies": ["data_megatron_reader_smoke"],
-                    "array": None,
-                    "arguments": {
-                        "ladder": "B",
-                        "experts": experts,
-                        "K": 12,
-                        "tokens": SMOKE_TOKENS,
-                        "sentinel_kind": "language_composition_long_real_data",
-                        "global_batch_size": SMOKE_GLOBAL_BATCH_SIZE,
-                        "micro_batch_size": micro,
-                        "data_parallel_size": data_parallel,
-                        "gradient_accumulation_steps": accumulation,
-                        "composition_arm": arm,
-                        "language_composition_design_id": DESIGN_ID,
-                        **_training_contract(
-                            template_by_id, experts=experts, seed=1234
-                        ),
-                    },
-                    "outputs": _output(paths, job_id, "result.json"),
-                    "gpu_tokens": SMOKE_TOKENS,
-                }
-            )
-            smoke_ids.append(job_id)
-    jobs.append(
-        {
-            "job_id": "language_composition_smoke_gate",
-            "stage": "sentinel",
-            "action": "language_composition_smoke_gate",
-            "resource": "cpu",
-            "dependencies": smoke_ids,
-            "array": None,
-            "arguments": {
-                "smoke_jobs": smoke_ids,
-                "minimum_reference_throughput_fraction": smoke[
-                    "minimum_reference_throughput_fraction"
+    production_smoke_evidence = composition.get("production_smoke_evidence")
+    if isinstance(production_smoke_evidence, Mapping):
+        jobs.append(
+            {
+                "job_id": EVIDENCE_GATE_JOB_ID,
+                "stage": "sentinel",
+                "action": EVIDENCE_GATE_JOB_ID,
+                "resource": "cpu",
+                "dependencies": ["data_megatron_reader_smoke"],
+                "array": None,
+                "arguments": dict(production_smoke_evidence),
+                "outputs": [
+                    _rel_or_abs(paths.control / EVIDENCE_GATE_FILENAME)
                 ],
-                "reference_median_tokens_per_second": dict(
-                    smoke["reference_median_tokens_per_second"]
-                ),
-                "steady_state_window_observations": smoke[
-                    "steady_state_window_observations"
-                ],
-                "maximum_step_time_cv_pct": smoke[
-                    "maximum_step_time_cv_pct"
-                ],
-            },
-            "outputs": [
-                _rel_or_abs(paths.control / "language_composition_smoke_gate.json")
-            ],
-            "gpu_tokens": 0,
-        }
-    )
-    jobs.append(
-        {
-            "job_id": "retention_prune_sentinels",
-            "stage": "sentinel",
-            "action": "checkpoint_prune",
-            "resource": "cpu",
-            "dependencies": ["language_composition_smoke_gate"],
-            "array": None,
-            "arguments": {
-                "source_jobs": smoke_ids,
-                "evidence_jobs": ["language_composition_smoke_gate"],
-                "retention_scope": "four language-composition real-data smoke checkpoints",
-            },
-            "outputs": [
-                _rel_or_abs(
-                    paths.control / "prune" / "retention_prune_sentinels.json"
+                "gpu_tokens": 0,
+            }
+        )
+        authorization_dependency = EVIDENCE_GATE_JOB_ID
+    else:
+        for arm in ARMS:
+            for experts in SMOKE_EXPERTS:
+                job_id = f"smoke_{arm}_b_e{experts}_s1234"
+                micro, data_parallel, accumulation = _batch_layout(
+                    runtime,
+                    ladder="B",
+                    experts=experts,
+                    global_batch_size=SMOKE_GLOBAL_BATCH_SIZE,
                 )
-            ],
-            "gpu_tokens": 0,
-        }
-    )
+                jobs.append(
+                    {
+                        "job_id": job_id,
+                        "stage": "sentinel",
+                        "action": "training_sentinel",
+                        "resource": "h100",
+                        "dependencies": ["data_megatron_reader_smoke"],
+                        "array": None,
+                        "arguments": {
+                            "ladder": "B",
+                            "experts": experts,
+                            "K": 12,
+                            "tokens": SMOKE_TOKENS,
+                            "sentinel_kind": "language_composition_long_real_data",
+                            "global_batch_size": SMOKE_GLOBAL_BATCH_SIZE,
+                            "micro_batch_size": micro,
+                            "data_parallel_size": data_parallel,
+                            "gradient_accumulation_steps": accumulation,
+                            "composition_arm": arm,
+                            "language_composition_design_id": DESIGN_ID,
+                            **_training_contract(
+                                template_by_id, experts=experts, seed=1234
+                            ),
+                        },
+                        "outputs": _output(paths, job_id, "result.json"),
+                        "gpu_tokens": SMOKE_TOKENS,
+                    }
+                )
+                smoke_ids.append(job_id)
+        jobs.append(
+            {
+                "job_id": "language_composition_smoke_gate",
+                "stage": "sentinel",
+                "action": "language_composition_smoke_gate",
+                "resource": "cpu",
+                "dependencies": smoke_ids,
+                "array": None,
+                "arguments": {
+                    "smoke_jobs": smoke_ids,
+                    "minimum_reference_throughput_fraction": smoke[
+                        "minimum_reference_throughput_fraction"
+                    ],
+                    "reference_median_tokens_per_second": dict(
+                        smoke["reference_median_tokens_per_second"]
+                    ),
+                    "steady_state_window_observations": smoke[
+                        "steady_state_window_observations"
+                    ],
+                    "maximum_step_time_cv_pct": smoke[
+                        "maximum_step_time_cv_pct"
+                    ],
+                },
+                "outputs": [
+                    _rel_or_abs(
+                        paths.control / "language_composition_smoke_gate.json"
+                    )
+                ],
+                "gpu_tokens": 0,
+            }
+        )
+        jobs.append(
+            {
+                "job_id": "retention_prune_sentinels",
+                "stage": "sentinel",
+                "action": "checkpoint_prune",
+                "resource": "cpu",
+                "dependencies": ["language_composition_smoke_gate"],
+                "array": None,
+                "arguments": {
+                    "source_jobs": smoke_ids,
+                    "evidence_jobs": ["language_composition_smoke_gate"],
+                    "retention_scope": (
+                        "four language-composition real-data smoke checkpoints"
+                    ),
+                },
+                "outputs": [
+                    _rel_or_abs(
+                        paths.control / "prune" / "retention_prune_sentinels.json"
+                    )
+                ],
+                "gpu_tokens": 0,
+            }
+        )
+        authorization_dependency = "retention_prune_sentinels"
     jobs.append(
         {
             "job_id": "language_composition_authorization_gate",
             "stage": "production",
             "action": "language_composition_authorization_gate",
             "resource": "cpu",
-            "dependencies": ["retention_prune_sentinels"],
+            "dependencies": [authorization_dependency],
             "array": None,
             "arguments": {
                 "authorization_file": runtime["language_composition"][
@@ -390,8 +419,9 @@ def build_jobs(
 
 def validate_topology(jobs: Sequence[Mapping[str, Any]]) -> None:
     by_id = {str(row["job_id"]): row for row in jobs}
+    reuses_smoke_evidence = EVIDENCE_GATE_JOB_ID in by_id
     expected_counts = {
-        "smokes": 4,
+        "smokes": 0 if reuses_smoke_evidence else 4,
         "trunks": 18,
         "branches": 108,
         "new_evaluations": 108,
@@ -414,10 +444,27 @@ def validate_topology(jobs: Sequence[Mapping[str, Any]]) -> None:
             for job_id in by_id
         ),
     }
-    if observed != expected_counts or len(jobs) != 317:
+    expected_job_count = 312 if reuses_smoke_evidence else 317
+    if observed != expected_counts or len(jobs) != expected_job_count:
         raise WorkflowError(
             f"language-composition topology cardinality drifted: {observed}"
         )
+    authorization = by_id.get("language_composition_authorization_gate", {})
+    if reuses_smoke_evidence:
+        evidence_gate = by_id[EVIDENCE_GATE_JOB_ID]
+        if (
+            evidence_gate.get("action") != EVIDENCE_GATE_JOB_ID
+            or evidence_gate.get("resource") != "cpu"
+            or evidence_gate.get("dependencies") != ["data_megatron_reader_smoke"]
+            or "language_composition_smoke_gate" in by_id
+            or "retention_prune_sentinels" in by_id
+            or authorization.get("dependencies") != [EVIDENCE_GATE_JOB_ID]
+        ):
+            raise WorkflowError(
+                "language-composition reused smoke-evidence topology drifted"
+            )
+    elif authorization.get("dependencies") != ["retention_prune_sentinels"]:
+        raise WorkflowError("language-composition smoke dependency drifted")
     if any(
         row.get("action") == "production_train"
         and row.get("arguments", {}).get("composition_arm") == "reference"

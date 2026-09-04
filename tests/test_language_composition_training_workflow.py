@@ -18,6 +18,7 @@ from multilingual_megatron.experiments.thesis.ab_v2.training import (
 )
 from multilingual_megatron.experiments.thesis.language_composition_study import (
     contracts,
+    production_smoke_evidence,
     training_actions,
     training_contracts,
     training_jobs,
@@ -117,7 +118,7 @@ class LanguageCompositionTrainingWorkflowTest(unittest.TestCase):
         cls.runtime_path = (
             REPO_ROOT
             / "configs/scaling_law/multilingual_moe_ab_v2/"
-            "workflow_runtime_language_composition_v1.json"
+            "workflow_runtime_language_composition_v1_attempt3.json"
         )
         cls.spec_path = (
             REPO_ROOT
@@ -175,6 +176,77 @@ class LanguageCompositionTrainingWorkflowTest(unittest.TestCase):
         self.assertEqual(
             resolved["data"]["sealed_corpus_root"],
             self.runtime["data"]["sealed_corpus_root"],
+        )
+
+    def test_attempt2_runtime_remains_explicitly_valid(self) -> None:
+        attempt2 = (
+            REPO_ROOT
+            / "configs/scaling_law/multilingual_moe_ab_v2/"
+            "workflow_runtime_language_composition_v1.json"
+        )
+        resolved = training_contracts.validate_runtime(
+            attempt2, require_data=False
+        )
+        self.assertEqual(
+            resolved["workflow_attempt_id"],
+            "stage1_language_composition_v1_attempt2",
+        )
+
+    def test_attempt3_diagnostic_source_is_runtime_owned(self) -> None:
+        source = self.runtime["language_composition"]["diagnostic_source_manifest"]
+        self.assertEqual(
+            source,
+            "/scratch/hpc-prf-merlin/joel/megatron_bridge/language_composition/"
+            "outputs/pipeline_runs/stage1_language_composition_v1_attempt2/"
+            "control/launch_manifest.json",
+        )
+
+    def test_release_runtime_discloses_the_exact_attempt3_boundary(self) -> None:
+        release_path = (
+            REPO_ROOT
+            / "configs/scaling_law/multilingual_moe_ab_v2/"
+            "workflow_runtime_language_composition_v1_release1.json"
+        )
+        release = training_contracts.validate_runtime(
+            release_path, require_data=False
+        )
+        evidence = release["language_composition"]["production_smoke_evidence"]
+        self.assertEqual(
+            evidence["decision"],
+            production_smoke_evidence.DECISION,
+        )
+        self.assertEqual(
+            tuple(evidence["waived_errors"]),
+            production_smoke_evidence.ALLOWED_WAIVED_ERRORS,
+        )
+
+    def test_release_dag_reuses_smokes_without_new_gpu_sentinels(self) -> None:
+        release_path = (
+            REPO_ROOT
+            / "configs/scaling_law/multilingual_moe_ab_v2/"
+            "workflow_runtime_language_composition_v1_release1.json"
+        )
+        release = training_contracts.validate_runtime(
+            release_path, require_data=False
+        )
+        jobs = training_jobs.build_jobs(
+            template_jobs=_template_jobs(),
+            runtime=release,
+            output_root=REPO_ROOT
+            / "outputs/pipeline_runs/test_language_composition_release",
+            references=_references(),
+        )
+        training_jobs.validate_topology(jobs)
+        self.assertEqual(len(jobs), 312)
+        by_id = {row["job_id"]: row for row in jobs}
+        self.assertFalse(any(job_id.startswith("smoke_") for job_id in by_id))
+        self.assertEqual(
+            by_id["language_composition_authorization_gate"]["dependencies"],
+            [production_smoke_evidence.EVIDENCE_GATE_JOB_ID],
+        )
+        self.assertEqual(
+            by_id[production_smoke_evidence.EVIDENCE_GATE_JOB_ID]["dependencies"],
+            ["data_megatron_reader_smoke"],
         )
 
     def test_exact_dag_has_six_storage_safe_waves(self) -> None:
@@ -303,6 +375,77 @@ class LanguageCompositionTrainingWorkflowTest(unittest.TestCase):
             authorization["authorized_scope"] = "broader scope"
             _atomic_json(authorization_path, authorization)
             with self.assertRaisesRegex(WorkflowError, "absent, invalid, or out of scope"):
+                verify_authorization(manifest, paths, runtime)
+
+    def test_disclosed_boundary_authorization_is_exactly_hash_bound(self) -> None:
+        with TemporaryDirectory() as temporary:
+            paths = Paths(Path(temporary))
+            paths.control.mkdir(parents=True)
+            evidence_path = (
+                paths.control
+                / production_smoke_evidence.EVIDENCE_GATE_FILENAME
+            )
+            evidence_gate = {
+                "status": production_smoke_evidence.DECISION,
+                "decision": production_smoke_evidence.DECISION,
+                "payload_sha256": "e" * 64,
+            }
+            _atomic_json(evidence_path, evidence_gate)
+            manifest = {
+                "manifest_sha256": "m" * 64,
+                "data_materialization": {
+                    "sealed_corpus": {"data_seal_sha256": "d" * 64}
+                },
+            }
+            authorization_path = paths.control / "authorization.json"
+            smoke_evidence = {
+                "source_manifest_payload_sha256": "s" * 64,
+                "source_smoke_gate_file_sha256": "f" * 64,
+                "source_smoke_gate_payload_sha256": "g" * 64,
+                "waived_errors": list(
+                    production_smoke_evidence.ALLOWED_WAIVED_ERRORS
+                ),
+                "rationale": "explicit test boundary",
+                "authorized_by": "test-reviewer",
+            }
+            authorization = {
+                "schema": production_smoke_evidence.AUTHORIZATION_SCHEMA,
+                "decision": production_smoke_evidence.DECISION,
+                "design_id": "stage1_language_composition_v1",
+                "manifest_sha256": manifest["manifest_sha256"],
+                "data_seal_sha256": "d" * 64,
+                "smoke_evidence_gate_sha256": _file_sha256(evidence_path),
+                "smoke_evidence_gate_payload_sha256": "e" * 64,
+                "source_manifest_payload_sha256": "s" * 64,
+                "source_smoke_gate_sha256": "f" * 64,
+                "source_smoke_gate_payload_sha256": "g" * 64,
+                "waived_errors": smoke_evidence["waived_errors"],
+                "waiver_rationale": smoke_evidence["rationale"],
+                "authorized_scope": (
+                    "18 new trajectories and 162 K196 evaluations"
+                ),
+                "authorized_by": "test-reviewer",
+                "authorized_at_utc": "2026-09-04T00:00:00Z",
+            }
+            authorization["authorization_sha256"] = _payload_sha256(
+                authorization
+            )
+            _atomic_json(authorization_path, authorization)
+            runtime = {
+                "language_composition": {
+                    "production_authorization_file": str(authorization_path),
+                    "production_smoke_evidence": smoke_evidence,
+                }
+            }
+            verified = verify_authorization(manifest, paths, runtime)
+            self.assertEqual(
+                verified["decision"], production_smoke_evidence.DECISION
+            )
+            authorization["waived_errors"] = []
+            _atomic_json(authorization_path, authorization)
+            with self.assertRaisesRegex(
+                WorkflowError, "absent, invalid, or out of scope"
+            ):
                 verify_authorization(manifest, paths, runtime)
 
     def test_malformed_e32_smoke_fails_closed_without_attribute_error(self) -> None:

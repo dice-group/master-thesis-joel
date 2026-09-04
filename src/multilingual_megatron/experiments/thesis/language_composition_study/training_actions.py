@@ -43,6 +43,12 @@ from .contracts import (
     SMOKE_TOKENS,
 )
 from .data_artifacts import ARM_MANIFEST_RELATIVE, COHORTS_RELATIVE
+from .production_smoke_evidence import (
+    AUTHORIZATION_SCHEMA as DISCLOSED_BOUNDARY_AUTHORIZATION_SCHEMA,
+    DECISION as DISCLOSED_BOUNDARY_DECISION,
+    EVIDENCE_GATE_FILENAME,
+    run_evidence_gate,
+)
 
 
 AUTHORIZATION_SCHEMA = "stage1_language_composition_authorization/v1"
@@ -276,8 +282,74 @@ def verify_authorization(
     candidate = dict(authorization)
     embedded = candidate.pop("authorization_sha256", None)
     smoke_path = paths.control / "language_composition_smoke_gate.json"
-    smoke = _load_object(smoke_path)
     sealed = manifest.get("data_materialization", {}).get("sealed_corpus")
+    disclosed = runtime["language_composition"].get("production_smoke_evidence")
+    if isinstance(disclosed, Mapping):
+        evidence_path = paths.control / EVIDENCE_GATE_FILENAME
+        evidence_gate = _load_object(evidence_path)
+        expected_keys = {
+            "schema",
+            "decision",
+            "design_id",
+            "manifest_sha256",
+            "data_seal_sha256",
+            "smoke_evidence_gate_sha256",
+            "smoke_evidence_gate_payload_sha256",
+            "source_manifest_payload_sha256",
+            "source_smoke_gate_sha256",
+            "source_smoke_gate_payload_sha256",
+            "waived_errors",
+            "waiver_rationale",
+            "authorized_scope",
+            "authorized_by",
+            "authorized_at_utc",
+            "authorization_sha256",
+        }
+        if (
+            embedded != _payload_sha256(candidate)
+            or set(authorization) != expected_keys
+            or authorization.get("schema")
+            != DISCLOSED_BOUNDARY_AUTHORIZATION_SCHEMA
+            or authorization.get("decision") != DISCLOSED_BOUNDARY_DECISION
+            or authorization.get("design_id") != DESIGN_ID
+            or authorization.get("manifest_sha256")
+            != manifest.get("manifest_sha256")
+            or not isinstance(sealed, Mapping)
+            or authorization.get("data_seal_sha256")
+            != sealed.get("data_seal_sha256")
+            or authorization.get("smoke_evidence_gate_sha256")
+            != _file_sha256(evidence_path)
+            or authorization.get("smoke_evidence_gate_payload_sha256")
+            != evidence_gate.get("payload_sha256")
+            or evidence_gate.get("status") != DISCLOSED_BOUNDARY_DECISION
+            or evidence_gate.get("decision") != DISCLOSED_BOUNDARY_DECISION
+            or authorization.get("source_manifest_payload_sha256")
+            != disclosed.get("source_manifest_payload_sha256")
+            or authorization.get("source_smoke_gate_sha256")
+            != disclosed.get("source_smoke_gate_file_sha256")
+            or authorization.get("source_smoke_gate_payload_sha256")
+            != disclosed.get("source_smoke_gate_payload_sha256")
+            or authorization.get("waived_errors") != disclosed.get("waived_errors")
+            or authorization.get("waiver_rationale") != disclosed.get("rationale")
+            or authorization.get("authorized_scope")
+            != "18 new trajectories and 162 K196 evaluations"
+            or authorization.get("authorized_by") != disclosed.get("authorized_by")
+            or not str(authorization.get("authorized_at_utc", "")).endswith("Z")
+        ):
+            raise WorkflowError(
+                "production authorization is absent, invalid, or out of scope"
+            )
+        return {
+            "path": str(authorization_path),
+            "file_sha256": _file_sha256(authorization_path),
+            "authorization_sha256": embedded,
+            "decision": authorization["decision"],
+            "waived_errors": list(authorization["waived_errors"]),
+            "authorized_by": authorization["authorized_by"],
+            "authorized_at_utc": authorization["authorized_at_utc"],
+        }
+
+    smoke = _load_object(smoke_path)
     if (
         embedded != _payload_sha256(candidate)
         or authorization.get("schema") != AUTHORIZATION_SCHEMA
@@ -515,6 +587,8 @@ def custom_action_handler(
     action = str(job["action"])
     if action == "language_composition_smoke_gate":
         _run_smoke_gate(manifest, job, paths)
+    elif action == "language_composition_smoke_evidence_gate":
+        run_evidence_gate(manifest, job, paths)
     elif action == "language_composition_authorization_gate":
         _run_authorization_gate(manifest, paths, runtime)
     elif action == "language_composition_summary":

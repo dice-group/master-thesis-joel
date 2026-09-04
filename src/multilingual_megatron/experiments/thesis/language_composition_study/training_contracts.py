@@ -41,6 +41,7 @@ from .data_artifacts import (
     COHORTS_RELATIVE,
     K196_VALIDATION_RELATIVE,
 )
+from .production_smoke_evidence import validate_evidence_config
 
 
 DEFAULT_SPEC = Path(
@@ -49,11 +50,40 @@ DEFAULT_SPEC = Path(
 )
 DEFAULT_RUNTIME = Path(
     "configs/scaling_law/multilingual_moe_ab_v2/"
-    "workflow_runtime_language_composition_v1.json"
+    "workflow_runtime_language_composition_v1_attempt3.json"
 )
 DEFAULT_OUTPUT = Path(
-    "outputs/pipeline_runs/stage1_language_composition_v1_attempt2"
+    "outputs/pipeline_runs/stage1_language_composition_v1_attempt3"
 )
+RUNTIME_ATTEMPTS = {
+    "stage1_language_composition_v1_attempt2": {
+        "runtime_filename": "workflow_runtime_language_composition_v1.json",
+        "output_root": "outputs/pipeline_runs/stage1_language_composition_v1_attempt2",
+        "workflow_job_prefix": "lcomp1a2",
+        "production_authorization_file": (
+            "outputs/pipeline_runs/stage1_language_composition_v1_attempt2/control/"
+            "production_authorization.json"
+        ),
+    },
+    "stage1_language_composition_v1_attempt3": {
+        "runtime_filename": "workflow_runtime_language_composition_v1_attempt3.json",
+        "output_root": "outputs/pipeline_runs/stage1_language_composition_v1_attempt3",
+        "workflow_job_prefix": "lcomp1a3",
+        "production_authorization_file": (
+            "outputs/pipeline_runs/stage1_language_composition_v1_attempt3/control/"
+            "production_authorization.json"
+        ),
+    },
+    "stage1_language_composition_v1_release1": {
+        "runtime_filename": "workflow_runtime_language_composition_v1_release1.json",
+        "output_root": "outputs/pipeline_runs/stage1_language_composition_v1_release1",
+        "workflow_job_prefix": "lcomp1r1",
+        "production_authorization_file": (
+            "outputs/pipeline_runs/stage1_language_composition_v1_release1/control/"
+            "production_authorization.json"
+        ),
+    },
+}
 PARENT_SPEC_SHA256 = (
     "9cb33c326755e9e45fa8f70a32200a2c2067c2bad2b7cbd82b56e8940924e80e"
 )
@@ -279,11 +309,13 @@ def validate_runtime(runtime_path: Path, *, require_data: bool = True) -> dict[s
     if _file_sha256(parent) != PARENT_RUNTIME_SHA256:
         raise WorkflowError("language-composition parent runtime changed")
     resolved = _load_object(runtime_path)
+    attempt_id = str(resolved.get("workflow_attempt_id", ""))
+    attempt = RUNTIME_ATTEMPTS.get(attempt_id)
     if (
-        resolved.get("output_root") != str(DEFAULT_OUTPUT)
-        or resolved.get("workflow_attempt_id")
-        != "stage1_language_composition_v1_attempt2"
-        or resolved.get("workflow_job_prefix") != "lcomp1a2"
+        attempt is None
+        or runtime_path.name != attempt["runtime_filename"]
+        or resolved.get("output_root") != attempt["output_root"]
+        or resolved.get("workflow_job_prefix") != attempt["workflow_job_prefix"]
         or resolved.get("gpu_hour_limit") is not None
         or resolved.get("seeds")
         != {
@@ -334,12 +366,27 @@ def validate_runtime(runtime_path: Path, *, require_data: bool = True) -> dict[s
     }:
         raise WorkflowError("language-composition storage runtime drifted")
     composition = resolved.get("language_composition")
-    if not isinstance(composition, Mapping) or set(composition) != {
+    required_composition_keys = {
         "reference_sources",
         "smoke",
         "production_authorization_file",
-    }:
+    }
+    if attempt_id == "stage1_language_composition_v1_attempt3":
+        required_composition_keys.add("diagnostic_source_manifest")
+    if attempt_id == "stage1_language_composition_v1_release1":
+        required_composition_keys.add("production_smoke_evidence")
+    if not isinstance(composition, Mapping) or set(composition) != required_composition_keys:
         raise WorkflowError("language-composition runtime contract is incomplete")
+    diagnostic_source_manifest = composition.get("diagnostic_source_manifest")
+    if attempt_id == "stage1_language_composition_v1_attempt3" and (
+        not isinstance(diagnostic_source_manifest, str) or not diagnostic_source_manifest
+    ):
+        raise WorkflowError("language-composition diagnostic source is not configured")
+    production_smoke_evidence = composition.get("production_smoke_evidence")
+    if attempt_id == "stage1_language_composition_v1_release1":
+        validate_evidence_config(
+            production_smoke_evidence, require_files=require_data
+        )
     smoke = composition.get("smoke")
     if smoke != {
         "tokens": SMOKE_TOKENS,
@@ -355,10 +402,9 @@ def validate_runtime(runtime_path: Path, *, require_data: bool = True) -> dict[s
             "1": 329_906.87,
             "32": 203_559.56,
         },
-    } or composition.get("production_authorization_file") != (
-        "outputs/pipeline_runs/stage1_language_composition_v1_attempt2/control/"
-        "production_authorization.json"
-    ):
+    } or composition.get("production_authorization_file") != attempt[
+        "production_authorization_file"
+    ]:
         raise WorkflowError("language-composition smoke or authorization runtime drifted")
     references = composition.get("reference_sources")
     if not isinstance(references, Mapping) or set(references) != {
