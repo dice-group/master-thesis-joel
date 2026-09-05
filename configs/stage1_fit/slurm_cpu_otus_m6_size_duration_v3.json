@@ -1,0 +1,18 @@
+{
+  "schema_version": "stage1_m6_size_duration/v1",
+  "protocol": "frozen-v1",
+  "output_root": "result_analysis/stage1_m6_size_duration_v3",
+  "python_executable": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",
+  "partition": "normal",
+  "account": "hpc-prf-merlin",
+  "memory": "4G",
+  "time_limit": "01:00:00",
+  "numerical_parent_audit": {
+    "path": "result_analysis/stage1_m6_size_duration_v2/reports/report.json",
+    "file_sha256": "7214642441fdfb37555fdcb54a28ceca2f893226046a2df84a05e2a22215791c"
+  },
+  "diagnostics_profile": {
+    "path": "configs/stage1_fit/extrapolation_diagnostics_v1.json",
+    "file_sha256": "4285cdf73bb6d8bab3e74c23b1e165199ff95b42945b1d669056af294a6a7181"
+  }
+}

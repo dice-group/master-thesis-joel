@@ -39,6 +39,13 @@ def fixture():
 
 
 class ModelTest(unittest.TestCase):
+    def test_scaled_optimizer_stopping_remains_stricter_than_acceptance(self):
+        self.assertEqual(m.OUTER_SETTINGS["gtol"]/m.OBJECTIVE_SCALE, m.OPTIMIZER_UNSCALED_GTOL)
+        self.assertLess(m.OPTIMIZER_UNSCALED_GTOL, p.PROTOCOL["gradient_tolerance"])
+        self.assertEqual(p.PROTOCOL["gradient_tolerance"], 1e-8)
+        self.assertEqual(p.PROTOCOL["objective_tolerance"], 1e-6)
+        self.assertEqual(p.PROTOCOL["prediction_tolerance"], 1e-4)
+
     def test_inner_refinement_preserves_huber_and_kkt_contract(self):
         problem, x, _ = fixture()
         profile = m.Profile(problem, .05)

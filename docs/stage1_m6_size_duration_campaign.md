@@ -147,3 +147,28 @@ The six failed-version pilot attempts are additional numerical-development
 overhead, not counted as six extra scientific replicates or silently reused.
 
 Campaign results and execution receipts will be linked here after completion.
+
+### v3: scaled optimizer stopping correction
+
+The complete v2 grid (`2870982`) retained 142 successful starts and two
+line-search failures. Its 12 audits (`2871069`) yielded ten healthy checks;
+K200 basin task 8 and direct task 11 returned `ABNORMAL` at effectively
+unchanged solutions. Their prediction differences were 0 and 1.78e-15, relative
+objective differences 0 and 1.33e-15, and normalized outer KKT about 1.20e-10.
+They failed on the optimizer success flag, not the frozen numerical tolerances.
+The blocked v2 report is preserved and has **no heldout scores**.
+
+The original optimizer requested `gtol=1e-10` on a 10000x scaled objective:
+effectively 1e-14 in the unscaled objective, substantially stricter than its
+declared acceptance certificate. v3 uses `gtol=1e-5` scaled, or **1e-9 unscaled**,
+still ten times stricter than the unchanged **1e-8 acceptance threshold**.
+Objective agreement (1e-6 relative), prediction agreement (1e-4 absolute),
+inner KKT requirement (1e-9), bounds, ridge, data, start coordinates, and
+scientific gates are unchanged. Optimizer success flags are not waived.
+
+The v3 profile binds the blocked report and all 12 prior audits and verifies
+that each prior failure is precisely this stationary line-search case. It
+reruns the complete unchanged 144-start grid and 12 audits in `_v3`, avoiding
+an implicit replacement of selected results. v1/v2 compute remains disclosed
+as numerical-development overhead. Active profile:
+`configs/stage1_fit/slurm_cpu_otus_m6_size_duration_v3.json`.

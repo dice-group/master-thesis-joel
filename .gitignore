@@ -61,6 +61,7 @@ result_analysis/stage1_m6_nested_v1/
 result_analysis/stage1_extrapolation_diagnostics_v1/
 result_analysis/stage1_m6_size_duration_v1/
 result_analysis/stage1_m6_size_duration_v2/
+result_analysis/stage1_m6_size_duration_v3/
 
 # Regenerable primary multilingual-pressure tables and figures.
 result_analysis/stage1_multilingual_pressure/outputs/

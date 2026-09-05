@@ -208,6 +208,27 @@ def prepare(profile_path):
         if parent["protocol"] != PROTOCOL:
             raise ValueError("numerical repair cannot change the scientific protocol")
         bindings += [binding(gate_path), binding(parent_path)]
+    if "numerical_parent_audit" in profile:
+        blocked_path = diagnosis.bound_file(profile["numerical_parent_audit"])
+        blocked = read_sealed(blocked_path)
+        parent_path = blocked_path.parent.parent/"plan.json"
+        parent = read_sealed(parent_path)
+        if blocked["status"] != "numerically_blocked" or blocked["heldout_scores_computed"] \
+                or blocked["plan_sha256"] != parent["sha256"] or parent["protocol"] != PROTOCOL:
+            raise ValueError("audit repair must preserve an exact unscored numerical parent and protocol")
+        bindings += [binding(blocked_path), binding(parent_path)]
+        for task_id, digest in enumerate(blocked["audit_sha256"]):
+            audit_path = parent_path.parent/"audits"/f"{task_id:02d}.json"
+            audit = read_sealed(audit_path)
+            if audit["sha256"] != digest or audit["plan_sha256"] != parent["sha256"]:
+                raise ValueError("parent numerical audit changed")
+            if audit["status"] != "healthy":
+                eq = audit["equivalence"]
+                if not audit["health"]["healthy"] or eq["relative_objective_difference"] > 1e-6 \
+                        or eq["maximum_absolute_prediction_difference"] > 1e-4 \
+                        or audit["result"]["optimizer_success"] or audit["result"]["status"] != 2:
+                    raise ValueError("repair is restricted to stationary line-search termination failures")
+            bindings.append(binding(audit_path))
     for fold in FOLDS:
         manifest_path = Path(index["manifests"]["M6"]["0.01"][fold])
         result, manifest = campaign._campaign_result(manifest_path, index)

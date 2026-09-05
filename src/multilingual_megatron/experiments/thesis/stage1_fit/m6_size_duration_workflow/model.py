@@ -13,11 +13,17 @@ from scipy.optimize import minimize
 
 from .. import fit
 from ..baseline_refit_workflow.recovery_numerics import (
-    OBJECTIVE_SCALE, OUTER_SETTINGS,
+    OBJECTIVE_SCALE, OUTER_SETTINGS as ORIGINAL_OUTER_SETTINGS,
 )
 from .numerics import solve_language
 
 MODEL = "M6-ND"
+# The optimizer sees a 10000x scaled objective. A 1e-9 unscaled stopping
+# threshold is ten times stricter than the frozen 1e-8 KKT acceptance check.
+# The original 1e-10 scaled setting demanded 1e-14 unscaled and could produce
+# line-search failure at an already stationary solution. Do not waive flags.
+OPTIMIZER_UNSCALED_GTOL = 1e-9
+OUTER_SETTINGS = dict(ORIGINAL_OUTER_SETTINGS, gtol=OBJECTIVE_SCALE*OPTIMIZER_UNSCALED_GTOL)
 ZETA_STARTS = (0., .01, .03, .1, .3, .5)
 NULL_CONTACTS = {"zeta", "eta_family", "eta_script", "gamma_other"}
 
