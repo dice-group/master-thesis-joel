@@ -172,3 +172,26 @@ reruns the complete unchanged 144-start grid and 12 audits in `_v3`, avoiding
 an implicit replacement of selected results. v1/v2 compute remains disclosed
 as numerical-development overhead. Active profile:
 `configs/stage1_fit/slurm_cpu_otus_m6_size_duration_v3.json`.
+
+### Same-optimizer M6 null control
+
+Before opening any M6-ND heldout scores, a training-only diagnostic re-solved
+M6's nuisance coefficients at its retained shared coefficients. The maximum
+training prediction changes were 6.95e-5 (largest size), 9.88e-4 (E32), and
+3.21e-5 (K200). The objectives changed by only 1.84e-12, 2.58e-10, and 6.16e-13,
+respectively; these are not heldout improvement estimates.
+
+To separate an equation benefit from numerical polishing, the source-bound
+`m6_null_control.py` sidecar refits the **original M6 equation** with the same
+conditioned solver and corrected stopping. ζ is fixed exactly to zero and
+there are 14 free shared parameters. It uses the same eight original M6
+anchors per fold, followed by three basin checks and a direct check: 24 fit
+starts plus 12 numerical checks. Every original data, weight, bound, exposure,
+Huber-scale and λ contract is unchanged. The local Jacobian must have rank 14;
+the objective/prediction/KKT thresholds remain unchanged.
+
+This supplementary comparison is frozen before candidate heldout scoring,
+preserves the original headline thresholds, and reports both retained M6 and
+same-optimizer M6 scores. It runs as three single-CPU tasks after the main grid,
+not on top of the 12-task grid cap. No baseline result or historical audit is
+overwritten. Artifacts live under the active campaign's `null_control/`.
