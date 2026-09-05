@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from ..campaign import audit_path, scientific_result
 from ..data import sha256_file
@@ -210,7 +210,11 @@ def build_comparison_report(
     candidate_report_path: Path,
     reproduction_report_path: Path,
     results: Mapping[str, Mapping[str, Path]],
+    result_loader: Callable[[Path], Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    # A versioned recovery may supply a validator for a narrowly amended
+    # numerical audit. Ordinary reports still require scientific_result.
+    load_result = scientific_result if result_loader is None else result_loader
     input_receipt = Path(str(workflow["inputs"]["input_receipt"]["path"]))
     holdouts_path = Path(str(workflow["inputs"]["holdouts"]["path"]))
     frame, receipt, input_binding = _snapshot(input_receipt)
@@ -230,7 +234,7 @@ def build_comparison_report(
             raise BaselineRefitError(f"{model} result matrix is incomplete")
         for fold in FOLDS:
             path = results[model][fold]
-            result = scientific_result(path)
+            result = load_result(path)
             _validate_result(result=result, input_sha256=input_sha,
                 membership=memberships[fold], model=model, fold_id=fold)
             loaded[model][fold] = result
@@ -252,6 +256,8 @@ def build_comparison_report(
                 "file_sha256": sha256_file(path),
                 "result_sha256": result["result_sha256"],
                 "audit": _report_binding(audit_path(result, output_root=Path(str(workflow["output_root"])))),
+                **({"audit_amendment": result["audit_amendment"]}
+                   if "audit_amendment" in result else {}),
             })
     for fold in FOLDS:
         scale = _scale_parent(loaded["M0"][fold])

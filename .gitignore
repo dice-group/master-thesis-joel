@@ -48,6 +48,7 @@ result_analysis/.stage1_abcd_jointmoe_x1_v1.building-*/
 result_analysis/stage1_abcd_jointmoe_x1_v1/
 result_analysis/stage1_scaling_fit_jointmoe_x1_v1/
 result_analysis/stage1_scaling_fit_baseline_refit_v1/
+result_analysis/stage1_scaling_fit_baseline_recovery_v1/
 result_analysis/stage1_jointmoe_x1_interaction_diagnostics_v1/
 result_analysis/stage1_m2_k_interaction_v1/
 result_analysis/stage1_m15_interaction_ablation_v1/
