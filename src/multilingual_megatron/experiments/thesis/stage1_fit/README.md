@@ -186,6 +186,51 @@ committed source; no pretraining run or full optimizer-grid rerun is implied.
 The recovered report remains internal validation on already inspected
 holdouts, not a new prospective test of a law developed from their residuals.
 
+### Largest-model residual diagnosis
+
+`extrapolation_diagnostics.py` is a diagnostic-only reader with pure descriptive
+statistics in `extrapolation_analysis.py`. It validates the recovered baselines
+and fixed M6 at lambda 0.01, reproduces training objectives and test scores,
+then writes labelled residuals, exact-support size contrasts, learning-curve
+secants, exposure panels and release-bound training telemetry. It never fits,
+selects, submits jobs, changes a historical audit, or reclassifies inspected
+holdouts as confirmation. Missing telemetry is disclosed, not imputed as healthy.
+
+```bash
+PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 python -m multilingual_megatron.experiments.thesis.stage1_fit.extrapolation_diagnostics --profile configs/stage1_fit/extrapolation_diagnostics_v1.json --dry-run
+```
+
+Omit `--dry-run` to write a new create-only output root. Analysis source bytes
+are recorded even if uncommitted; this is not a formal fitting/finalization
+receipt. The interpretation, M6 source-replay limitation and two proposed
+candidate forms are documented in
+`docs/stage1_extrapolation_diagnosis_2026-09-05.md`.
+
+### M6 size-duration extension
+
+`m6_size_duration.py` is the thin CLI for the isolated
+`m6_size_duration_workflow/` package. It tests one shared ζ multiplying M6's
+data term by `(N / 1e8)**zeta`, with ζ in `[0, .5]`; ζ = 0 exactly nests M6.
+It does not add a model to the historical registry or alter accepted baselines.
+
+The frozen campaign has 144 fitting starts (including a six-start pilot) and
+12 numerical checks, with training-only selection and a separate E32
+matched-exposure pressure report. The v1 pilot's numerical failure is preserved;
+v2 adds an accuracy-preserving inner refinement, and v3 corrects scaled optimizer
+stopping under the identical scientific protocol and acceptance thresholds.
+See `docs/stage1_m6_size_duration_campaign.md` for the function,
+thresholds, source-provenance rules, submission stages, and results.
+
+```bash
+PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 python -m multilingual_megatron.experiments.thesis.stage1_fit.m6_size_duration --plan result_analysis/stage1_m6_size_duration_v3/plan.json verify
+```
+
+All results remain development evidence on already inspected holdouts; the
+registered retained law is not automatically changed by this campaign.
+`m6_null_control.py` supplies a separately frozen original-M6 comparison using
+the same optimizer with ζ fixed exactly to zero, so numerical polishing is
+not mistaken for an equation improvement.
+
 ## Exploratory M2 K-interaction sidecar
 
 `interaction.py` owns the bounded post-hoc M2-KN/M2-KD/M2-KND screen.  It uses

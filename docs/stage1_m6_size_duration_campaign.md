@@ -1,5 +1,10 @@
 # M6 size-duration development campaign
 
+**Completed:** see [results and conclusions](stage1_m6_size_duration_results_2026-09-05.md).
+The final v3 candidate and same-optimizer M6 control pass their numerical audits.
+The candidate improves all primary scores but fails the frozen no-tail-regression
+gate. Earlier numerical failures are preserved, not overwritten.
+
 This campaign tests **one shared extra parameter**, not a new training recipe:
 
 \[
@@ -146,7 +151,7 @@ The fallback is tested against the original objective and records its use.
 The six failed-version pilot attempts are additional numerical-development
 overhead, not counted as six extra scientific replicates or silently reused.
 
-Campaign results and execution receipts will be linked here after completion.
+Final results and execution receipts are linked in the results document above.
 
 ### v3: scaled optimizer stopping correction
 
