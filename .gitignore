@@ -58,6 +58,8 @@ result_analysis/stage1_m4_tau_profile_v1/
 result_analysis/stage1_m4_tau_profile_expanded_v1/
 result_analysis/stage1_m5_m6_v1/
 result_analysis/stage1_m6_nested_v1/
+result_analysis/stage1_extrapolation_diagnostics_v1/
+result_analysis/stage1_m6_size_duration_v1/
 
 # Regenerable primary multilingual-pressure tables and figures.
 result_analysis/stage1_multilingual_pressure/outputs/
