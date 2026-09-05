@@ -1,0 +1,13 @@
+{
+  "schema_version": "stage1_baseline_recovery_profile/v1",
+  "workflow_manifest": "result_analysis/stage1_scaling_fit_baseline_refit_v1/control/baseline_refit/workflow_manifest.json",
+  "target_manifest": "result_analysis/stage1_scaling_fit_baseline_refit_v1/manifests/baseline-refit-robust-J0-largest_N_act-69c633062c44335aa8da.json",
+  "output_root": "result_analysis/stage1_scaling_fit_baseline_recovery_v1",
+  "python_executable": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",
+  "partition": "normal",
+  "account": "hpc-prf-merlin",
+  "audit_memory": "4G",
+  "audit_time_limit": "00:30:00",
+  "completion_memory": "32G",
+  "completion_time_limit": "02:00:00"
+}
