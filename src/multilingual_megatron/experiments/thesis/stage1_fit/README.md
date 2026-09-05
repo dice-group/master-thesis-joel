@@ -147,6 +147,45 @@ its Markdown table.  The strict win requires lower M2 RMSE than C0, M0, and J0
 on every primary fold plus positive paired-bootstrap support for every
 aggregate baseline-minus-M2 difference.
 
+### Recovery of the JointMoE largest-size numerical audit
+
+The separate recovery profile is
+`configs/stage1_fit/slurm_cpu_otus_baseline_recovery_v1.json`; its output root is
+`result_analysis/stage1_scaling_fit_baseline_recovery_v1/`. It does not overwrite
+the original failed numerical audit or the blocked static workflow gates.
+
+The first `recovery_audit` retry tightened the original outer stopping criteria
+but failed. `refit_audit` then froze a conditioned, analytic-gradient numerical
+refinement of the same three best original grid basins. The convex per-language
+regressions retain the exact Huber objective and bounds; normalizing their
+weights and design columns improves conditioning. All three refined solutions
+must agree at the original relative-objective `1e-6` and absolute-prediction
+`1e-4` tolerances, be stationary, not worsen the original training objective,
+and pass the independent direct-joint and finite-difference gradient checks.
+No held-out score chooses the starts or numerical settings. The new
+coefficients live in `numerical_refit/result.json`, with their own result hash;
+they must not be presented as certification of the old coefficients.
+
+`recovery collect-original` completes missing ordinary reductions and audits
+from existing full-grid chunks. `recovery prepare` requires the other fourteen
+ordinary cells plus the conditioned J0 audit to be accepted before preparing
+final comparison generation. The finalizer rechecks historical M0/M1/M2
+reproduction and keeps the original strict baseline-win rule. It uses an
+explicit, target-specific result validator; generic `scientific_result` does
+not waive the old failure.
+
+Read-only verification commands (through the `bridge-train` environment):
+
+```bash
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow.refit_audit verify --plan result_analysis/stage1_scaling_fit_baseline_recovery_v1/numerical_refit/plan.json
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow.recovery verify --plan result_analysis/stage1_scaling_fit_baseline_recovery_v1/control/recovery_plan.json
+```
+
+Formal fitting and finalization require a single-threaded Slurm CPU job and
+committed source; no pretraining run or full optimizer-grid rerun is implied.
+The recovered report remains internal validation on already inspected
+holdouts, not a new prospective test of a law developed from their residuals.
+
 ## Exploratory M2 K-interaction sidecar
 
 `interaction.py` owns the bounded post-hoc M2-KN/M2-KD/M2-KND screen.  It uses

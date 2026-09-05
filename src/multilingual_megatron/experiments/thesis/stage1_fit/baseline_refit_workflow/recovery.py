@@ -1,6 +1,6 @@
 """Finish a blocked baseline refit without overwriting its failed receipts.
 
-One explicit J0 amendment is accepted by this consumer only. Other cells
+One explicit J0 numerical refit is accepted by this consumer only. Other cells
 retain their ordinary immutable numerical audits. Reports live in the
 separate recovery root and preserve the original baseline decision rule.
 """
@@ -26,9 +26,10 @@ from .contracts import (
 from .planning import manifest_path_for_job
 from . import recovery_audit as amendment
 
-PROTOCOL = "stage1_baseline_refit_recovery/v1"
+PROTOCOL = "stage1_baseline_refit_recovery/v2"
 MODULE = "multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow.recovery"
-SOURCE_FILES = ("recovery.py", "recovery_audit.py", "reporting.py")
+SOURCE_FILES = ("recovery.py", "recovery_audit.py", "refit_audit.py", "recovery_numerics.py",
+                "recovery_diagnostics.py", "reporting.py")
 
 
 def _resolve(value: str) -> Path:
@@ -76,6 +77,7 @@ def _original_workflow(path: Path) -> dict[str, Any]:
 
 
 def prepare(profile_path: Path, *, audit_job_id: str) -> Path:
+    from . import refit_audit
     profile = json.loads(profile_path.read_text())
     if profile.get("schema_version") != "stage1_baseline_recovery_profile/v1" \
             or not audit_job_id.isdigit():
@@ -83,8 +85,16 @@ def prepare(profile_path: Path, *, audit_job_id: str) -> Path:
     workflow_path = _resolve(profile["workflow_manifest"])
     workflow = _original_workflow(workflow_path)
     output = _resolve(profile["output_root"])
-    audit_plan_path = output / "audit_amendment" / "plan.json"
-    audit_plan = amendment.load_plan(audit_plan_path)
+    audit_plan_path = output / "numerical_refit" / "plan.json"
+    audit_plan = refit_audit.load_plan(audit_plan_path)
+    refit_audit.validate_acceptance(audit_plan_path)
+    ordinary_path = output / "receipts" / "ordinary_audits.json"
+    ordinary = execution.read_json(ordinary_path)
+    verify_seal(ordinary, "receipt_sha256", label="ordinary audit collection")
+    if ordinary.get("status") != "collected" or len(ordinary.get("cells", [])) != 15 \
+            or any(v["status"] != "complete" for v in ordinary["cells"]
+                   if (v["model"], v["fold"]) != ("J0", "largest_N_act")):
+        raise BaselineRefitError("the other fourteen ordinary audits must be accepted before finalization")
     expected = manifest_path_for_job(workflow, "grid.robust.J0.largest_N_act")
     if audit_plan["grid_manifest"] != amendment.binding(expected, "manifest_sha256"):
         raise BaselineRefitError("J0 amendment belongs to another baseline workflow")
@@ -101,13 +111,15 @@ def prepare(profile_path: Path, *, audit_job_id: str) -> Path:
     plan = seal({"schema_version": PROTOCOL, "protocol": PROTOCOL,
         "workflow": amendment.binding(workflow_path, "workflow_sha256"),
         "original_gates": gates, "manifests": manifests,
+        "ordinary_audits": amendment.binding(ordinary_path, "receipt_sha256"),
         "audit_plan": amendment.binding(audit_plan_path, "plan_sha256"),
         "audit_job_id": audit_job_id, "source": _sources(),
         "profile": {"path": str(profile_path.resolve()), "file_sha256": sha256_file(profile_path)},
         "output_root": str(output), "fitter_provenance": execution.runtime_provenance(),
         "policy": {"overwrite_original_artifacts": False, "new_grid_search": False,
                    "amended_cell": "J0/largest_N_act", "changed_tolerances": False,
-                   "changed_selection_rule": False, "heldout_metrics_select_audit_starts": False},
+                   "changed_selection_rule": False, "heldout_metrics_select_audit_starts": False,
+                   "amended_coefficients_have_new_result": True},
     }, "plan_sha256")
     path = output / "control" / "recovery_plan.json"
     execution.write_json_once(path, plan)
@@ -134,7 +146,8 @@ def load_plan(path: Path, *, live: bool = True) -> tuple[dict[str, Any], dict[st
     if plan.get("schema_version") != PROTOCOL or plan.get("protocol") != PROTOCOL \
             or plan.get("policy") != {"overwrite_original_artifacts": False, "new_grid_search": False,
                 "amended_cell": "J0/largest_N_act", "changed_tolerances": False,
-                "changed_selection_rule": False, "heldout_metrics_select_audit_starts": False}:
+                "changed_selection_rule": False, "heldout_metrics_select_audit_starts": False,
+                "amended_coefficients_have_new_result": True}:
         raise BaselineRefitError("baseline recovery protocol changed")
     _validate_sources(plan["source"], live=live)
     if live and not execution._current_provenance_matches(plan["fitter_provenance"]):
@@ -147,17 +160,19 @@ def load_plan(path: Path, *, live: bool = True) -> tuple[dict[str, Any], dict[st
     for value in plan["manifests"].values():
         amendment.bound(value, "manifest_sha256")
     amendment.bound(plan["audit_plan"], "plan_sha256")
+    amendment.bound(plan["ordinary_audits"], "receipt_sha256")
     return plan, workflow
 
 
 def amended_result_loader(plan: Mapping[str, Any]):
-    evidence = amendment.validate_acceptance(Path(plan["audit_plan"]["path"]))
-    target = Path(evidence["original_result"]["path"]).resolve()
+    from . import refit_audit
+    evidence = refit_audit.validate_acceptance(Path(plan["audit_plan"]["path"]))
+    target = Path(evidence["refined_result"]["path"]).resolve()
 
     def load(path: Path) -> Mapping[str, Any]:
         if path.resolve() != target:
             return campaign.scientific_result(path)
-        _, result = amendment.bound(evidence["original_result"], "result_sha256")
+        _, result = amendment.bound(evidence["refined_result"], "result_sha256")
         campaign._completion_receipt(result)
         return {**result, "audit_amendment": evidence}
 
@@ -165,6 +180,7 @@ def amended_result_loader(plan: Mapping[str, Any]):
 
 
 def complete(path: Path) -> dict[str, Any]:
+    from . import refit_audit
     plan, workflow = load_plan(path)
     if not os.environ.get("SLURM_JOB_ID") or any(os.environ.get(k) != "1" for k in amendment.THREADS):
         raise BaselineRefitError("recovery completion requires a Slurm CPU allocation and single-threaded BLAS")
@@ -173,6 +189,8 @@ def complete(path: Path) -> dict[str, Any]:
         return verify(path)
     load_result = amended_result_loader(plan)
     results = reporting.result_matrix(workflow)
+    evidence = refit_audit.validate_acceptance(Path(plan["audit_plan"]["path"]))
+    results["J0"]["largest_N_act"] = Path(evidence["refined_result"]["path"])
     for model in MODELS:
         for fold in FOLDS:
             key = f"{model}/{fold}"
@@ -216,15 +234,20 @@ def complete(path: Path) -> dict[str, Any]:
     comparison_path = output / "reports" / "primary_baseline_comparison.json"
     execution.write_json_once(comparison_path, comparison)
     execution.write_text_once(output / "reports" / "primary_baseline_comparison.md",
-        reporting._markdown(comparison) + "\nCompleted under an explicit J0 strict-basin amendment; "
+        reporting._markdown(comparison) + "\nCompleted using a separately audited, conditioned J0 numerical refit; "
         "the original failed audit and blocked workflow gates are preserved.\n")
+    from . import recovery_diagnostics
+    diagnostics_path = output / "reports" / "residual_diagnostics.json"
+    execution.write_json_once(diagnostics_path,
+        recovery_diagnostics.build(comparison_path, results, load_result))
     load_plan(path)  # all original inputs and receipts must still be unchanged
     final = seal({"schema_version": PROTOCOL, "status": "complete",
         "plan": amendment.binding(path, "plan_sha256"),
-        "audit_amendment": amendment.validate_acceptance(Path(plan["audit_plan"]["path"])),
+        "audit_amendment": evidence,
         "reports": {"candidate": amendment.binding(candidate_path, "report_sha256"),
                     "reproduction": amendment.binding(reproduction_path, "report_sha256"),
-                    "comparison": amendment.binding(comparison_path, "report_sha256")},
+                    "comparison": amendment.binding(comparison_path, "report_sha256"),
+                    "residual_diagnostics": amendment.binding(diagnostics_path, "report_sha256")},
         "strict_baseline_win": comparison["strict_baseline_win"],
         "original_failed_receipts_preserved": True,
         "job_id": os.environ["SLURM_JOB_ID"]}, "receipt_sha256")

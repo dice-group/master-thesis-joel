@@ -7,11 +7,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
+import pandas as pd
 
 from multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow import recovery_audit as a
 from multilingual_megatron.experiments.thesis.stage1_fit.execution import write_json_once
 from multilingual_megatron.experiments.thesis.stage1_fit import fit
 from multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow import recovery_numerics as n
+from multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow.recovery_diagnostics import summary
+from multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow import recovery, refit_audit
 
 
 class BaselineRecoveryAuditTest(unittest.TestCase):
@@ -111,6 +114,18 @@ class ConditionedProfileTest(unittest.TestCase):
         self.assertLessEqual(conditioned.objective, original.objective + 1e-14)
         self.assertLess(conditioned.gradient_infinity_norm, 1e-9)
 
+    def test_active_floor_retains_original_constraint(self):
+        problem = self.problem()
+        cap, data = problem.capacity + 10, problem.data + 10
+        y = -2 + .3 * cap + .7 * data
+        bounded = fit.LanguageProblem(y, cap, data, problem.weights, 0, float(y.min()))
+        solution = n.solve_language(bounded, .08)
+        self.assertGreater(solution.L_inf, 0)
+        self.assertLess(solution.L_inf, 1e-6)
+        self.assertTrue(solution.floor_saturated)
+        self.assertGreater(solution.A, 0)
+        self.assertGreater(solution.B, 0)
+
     def test_profile_analytic_gradient_matches_difference(self):
         from scipy.optimize._numdiff import approx_derivative
         rng = np.random.default_rng(12)
@@ -129,6 +144,36 @@ class ConditionedProfileTest(unittest.TestCase):
         expected = approx_derivative(lambda c: profiler.evaluate(c)[0].objective,
             coordinates, method="3-point", abs_step=1e-6)
         np.testing.assert_allclose(gradient, expected, rtol=1e-3, atol=1e-8)
+
+
+class RecoveryResidualTest(unittest.TestCase):
+    def test_summary_weights_trajectories_not_rows(self):
+        rows = pd.DataFrame({"trajectory_id": ["a", "a", "b"],
+            "residual": [1., 1., 3.], "squared_error": [1., 1., 9.]})
+        actual = summary(rows)
+        self.assertAlmostEqual(actual["rmse"], np.sqrt(5))
+        self.assertAlmostEqual(actual["mean_prediction_minus_observed"], 2)
+        self.assertEqual(actual["trajectories"], 2)
+
+
+class RecoveryResultLoaderTest(unittest.TestCase):
+    def test_only_new_refined_result_gets_explicit_amendment(self):
+        evidence = {"refined_result": {"path": "/tmp/refined.json"},
+                    "original_result": {"path": "/tmp/original.json"}}
+        with patch.object(refit_audit, "validate_acceptance", return_value=evidence), \
+                patch.object(a, "bound", return_value=(Path("/tmp/refined.json"), {"result_sha256": "new"})), \
+                patch.object(recovery.campaign, "_completion_receipt"), \
+                patch.object(recovery.campaign, "scientific_result", return_value={"ordinary": True}) as ordinary:
+            loader = recovery.amended_result_loader({"audit_plan": {"path": "/tmp/plan.json"}})
+            self.assertEqual(loader(Path("/tmp/refined.json"))["audit_amendment"], evidence)
+            self.assertEqual(loader(Path("/tmp/original.json")), {"ordinary": True})
+            self.assertEqual(loader(Path("/tmp/another-cell.json")), {"ordinary": True})
+            self.assertEqual(ordinary.call_count, 2)
+
+    def test_failed_refinement_cannot_produce_loader(self):
+        with patch.object(refit_audit, "validate_acceptance", side_effect=a.BaselineRefitError("not accepted")):
+            with self.assertRaisesRegex(a.BaselineRefitError, "not accepted"):
+                recovery.amended_result_loader({"audit_plan": {"path": "/tmp/plan.json"}})
 
 
 if __name__ == "__main__":

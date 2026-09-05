@@ -342,6 +342,9 @@ def _report_binding(path: Path) -> dict[str, str]:
 
 
 def _markdown(report: Mapping[str, Any]) -> str:
+    labels = {"C0": "Chinchilla-form (C0)", "M0": "ATLAS count/capacity-form (M0)",
+              "J0": "JointMoE-form (J0)", "M1": "Our expert-dependent law (M1)",
+              "M2": "Our expert-language interaction law (M2)"}
     lines = [
         "# Stage 1 harmonized primary baseline comparison",
         "",
@@ -349,26 +352,25 @@ def _markdown(report: Mapping[str, Any]) -> str:
         "",
         "All models use the same adjusted loss, target-language exposure, trajectory weights,",
         "primary memberships, and fold-specific robust scale. The independent unit is a trajectory.",
+        "These are harmonized literature forms; the ATLAS row is not its full adaptive-transfer/repetition model.",
         "",
-        "| Fold | Model | RMSE | R2 |",
-        "|---|---|---:|---:|",
+        "| Law | Largest active size | E32 | K200, common languages | Equal-fold mean RMSE |",
+        "|---|---:|---:|---:|---:|",
     ]
-    for fold in FOLDS:
-        for model in MODELS:
-            metric = report["primary_metrics"][model][fold]
-            r2 = metric["trajectory_balanced_r2"]
-            lines.append(
-                f"| {fold} | {model} | {metric['trajectory_balanced_rmse']:.8f} | "
-                + ("NA" if r2 is None else f"{r2:.8f}") + " |"
-            )
+    for model in MODELS:
+        values = [report["primary_metrics"][model][fold]["trajectory_balanced_rmse"] for fold in FOLDS]
+        lines.append(f"| {labels[model]} | " + " | ".join(f"{v:.8f}" for v in values)
+                     + f" | {sum(values) / len(values):.8f} |")
     lines.extend(("", "## M2 versus literature baselines", "",
+        "Paired p10/p90 bounds form an 80% trajectory-bootstrap interval for baseline RMSE minus M2 RMSE.",
+        "Positive differences favor M2. These are descriptive internal-validation intervals, not new prospective tests.", "",
         "| Baseline | Aggregate improvement | Paired p10 | Paired p90 | Supported |",
         "|---|---:|---:|---:|---|"))
     for baseline in BASELINES:
         row = report["pairwise_baseline_minus_m2"][baseline]
         lower, upper = row["bootstrap_difference_percentiles_10_90"]
         lines.append(
-            f"| {baseline} | {row['observed_percent_improvement']:.4f}% | "
+            f"| {labels[baseline]} | {row['observed_percent_improvement']:.4f}% | "
             f"{lower:.8f} | {upper:.8f} | {str(bool(row['paired_support'])).lower()} |"
         )
     lines.append("")
