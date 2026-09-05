@@ -128,4 +128,22 @@ or proof that the paper will be accepted. No faithful ATLAS refit is claimed by
 this campaign. C0/J0 are literature-derived comparators; M1/M2/M6 are developed
 study laws. A decision-changing success would motivate a fresh confirmation.
 
+## Numerical pilot repair (same scientific protocol)
+
+The v1 source commit `9ebd30a` and job `2870935` are preserved. Its pilot gate
+blocked: one of six starts succeeded; five stopped at trial points with inner
+normalized KKT residuals between 1.4e-9 and 4.1e-9, exceeding the unchanged
+1e-9 requirement. No heldout scores were computed. All three Slurm tasks exited
+normally because they successfully recorded those failed optimizer attempts.
+
+The v2 profile is `configs/stage1_fit/slurm_cpu_otus_m6_size_duration_v2.json`;
+its output root ends in `_v2`. It binds the failed pilot and verifies identical
+protocol and all 144 start identities/coordinates. The only solver change is
+an inner fallback: bounded iteratively reweighted least squares refines the
+**same convex Huber objective** to normalized KKT ≤ 1e-10 if the original inner
+solver fails. Original weights, bounds, ridge and outer settings are untouched.
+The fallback is tested against the original objective and records its use.
+The six failed-version pilot attempts are additional numerical-development
+overhead, not counted as six extra scientific replicates or silently reused.
+
 Campaign results and execution receipts will be linked here after completion.

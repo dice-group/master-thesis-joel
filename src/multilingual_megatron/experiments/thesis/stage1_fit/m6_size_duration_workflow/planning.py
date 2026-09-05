@@ -197,6 +197,17 @@ def prepare(profile_path):
     predictions, evidence, _ = diagnosis.collect_predictions(dp, paths)
     index = campaign._index(paths["m6_index"])
     folds, anchors, bindings = {}, {}, [binding(p) for p in paths.values()]+[binding(dp_path)]
+    parent = None
+    if "numerical_parent_pilot" in profile:
+        gate_path = diagnosis.bound_file(profile["numerical_parent_pilot"])
+        gate = read_sealed(gate_path)
+        parent_path = gate_path.parent/"plan.json"
+        parent = read_sealed(parent_path)
+        if gate["status"] != "blocked" or gate["heldout_scores_computed"] or gate["plan_sha256"] != parent["sha256"]:
+            raise ValueError("numerical parent must be an exact blocked, unscored pilot")
+        if parent["protocol"] != PROTOCOL:
+            raise ValueError("numerical repair cannot change the scientific protocol")
+        bindings += [binding(gate_path), binding(parent_path)]
     for fold in FOLDS:
         manifest_path = Path(index["manifests"]["M6"]["0.01"][fold])
         result, manifest = campaign._campaign_result(manifest_path, index)
@@ -212,6 +223,8 @@ def prepare(profile_path):
     checks = preflight(folds)
     tasks = tasks_for(anchors)
     validate_tasks(tasks)
+    if parent is not None and tasks != parent["tasks"]:
+        raise ValueError("numerical repair changed frozen start coordinates or IDs")
     output.mkdir(parents=True)
     (output/"logs").mkdir()
     # Exact accepted baseline predictions are frozen, not recomputed by workers.

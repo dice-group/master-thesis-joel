@@ -13,8 +13,9 @@ from scipy.optimize import minimize
 
 from .. import fit
 from ..baseline_refit_workflow.recovery_numerics import (
-    OBJECTIVE_SCALE, OUTER_SETTINGS, solve_language,
+    OBJECTIVE_SCALE, OUTER_SETTINGS,
 )
+from .numerics import solve_language
 
 MODEL = "M6-ND"
 ZETA_STARTS = (0., .01, .03, .1, .3, .5)
@@ -50,6 +51,7 @@ class Profile:
         self.problem, self.delta = problem, delta
         ids = np.asarray(problem.language_ids)
         self.groups = [(name, np.flatnonzero(ids == name)) for name in sorted(set(ids))]
+        self.fallback_solves = 0
 
     def inner_problem(self, indices, cap, data):
         p = self.problem
@@ -64,6 +66,7 @@ class Profile:
         coefficients = []
         for name, indices in self.groups:
             solution = solve_language(self.inner_problem(indices, cap, data), self.delta, language=name)
+            self.fallback_solves += int(solution.message.startswith("IRLS refinement"))
             prediction[indices] = solution.prediction
             jacobian[indices] = solution.A * cj[indices] + solution.B * dj[indices]
             coefficients.append({k: getattr(solution, k) for k in (
@@ -76,6 +79,7 @@ class Profile:
 
     def run(self, coordinates, bounds):
         began = time.monotonic()
+        initial_fallbacks = self.fallback_solves
         def objective(x):
             value, gradient, _, _ = self.evaluate(x)
             return OBJECTIVE_SCALE * value["objective"], OBJECTIVE_SCALE * gradient
@@ -87,6 +91,7 @@ class Profile:
             "status": int(result.status), "message": str(result.message), "iterations": int(result.nit),
             "function_evaluations": int(result.nfev), "projected_gradient_inf": kkt,
             "runtime_seconds": time.monotonic()-began,
+            "inner_fallback_solves": self.fallback_solves-initial_fallbacks,
             "boundary_contacts": [asdict(c) for c in fit.boundary_contacts(result.x, bounds)]}
 
 

@@ -13,6 +13,7 @@ from scipy.optimize._numdiff import approx_derivative
 
 from multilingual_megatron.experiments.thesis.stage1_fit import fit
 from multilingual_megatron.experiments.thesis.stage1_fit.m6_size_duration_workflow import model as m, planning as p, execution as e, reporting as r
+from multilingual_megatron.experiments.thesis.stage1_fit.m6_size_duration_workflow import numerics
 
 
 def fixture():
@@ -38,6 +39,26 @@ def fixture():
 
 
 class ModelTest(unittest.TestCase):
+    def test_inner_refinement_preserves_huber_and_kkt_contract(self):
+        problem, x, _ = fixture()
+        profile = m.Profile(problem, .05)
+        cap, data, _, _ = m.terms(x, problem)
+        for name, indices in profile.groups:
+            inner = profile.inner_problem(indices, cap, data)
+            original = numerics.original_solve(inner, .05, language=name)
+            refined = numerics.refine_language(inner, .05, language=name)
+            self.assertLessEqual(refined.objective, original.objective+1e-13)
+            np.testing.assert_allclose(refined.prediction, original.prediction, atol=1e-8, rtol=0)
+            with patch.object(numerics, "original_solve", side_effect=fit.InnerSolveError("KKT")):
+                recovered = numerics.solve_language(inner, .05, language=name)
+            np.testing.assert_array_equal(recovered.prediction, refined.prediction)
+            weights = inner.weights/inner.weights.sum()
+            scales = np.sqrt(np.sum(weights[:, None]*inner.design**2, axis=0))
+            values = np.array([refined.L_inf, refined.A, refined.B])
+            gradient = fit.language_objective_and_gradient(values, inner, .05)[1]/(scales*inner.weights.sum())
+            lower, upper = (b*scales for b in inner.strict_bounds)
+            self.assertLessEqual(np.max(np.abs(values*scales-np.clip(values*scales-gradient, lower, upper))), 1e-10)
+
     def test_exact_null_terms_jacobian_and_penalty(self):
         problem, x, _ = fixture()
         x[-1] = 0
