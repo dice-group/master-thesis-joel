@@ -1,0 +1,23 @@
+{
+  "output_root": "result_analysis/stage1_atlas_comparison_v8_parallel",
+  "parent_plan": "result_analysis/stage1_m6_size_duration_v3/plan.json",
+  "historical_report": "result_analysis/stage1_m6_size_duration_v3/reports/report.json",
+  "diagnostic_profile": "configs/stage1_fit/extrapolation_diagnostics_v1.json",
+  "corpus_manifest": "outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3/corpus/release_32b/corpus_manifest.json",
+  "model_configs": "result_analysis/stage1_abcd_jointmoe_x1_v1/tables/model_configs.parquet",
+  "family_metadata": "configs/data_sources/fineweb2-language-distribution.csv",
+  "parent_comparison_plan": "result_analysis/stage1_atlas_comparison_v7_native/plan.json",
+  "prior_accounting": [
+    "result_analysis/stage1_atlas_comparison_v1/execution/slurm_accounting.json",
+    "result_analysis/stage1_atlas_comparison_v2/execution/slurm_accounting.json",
+    "result_analysis/stage1_atlas_comparison_v3/execution/slurm_accounting.json",
+    "result_analysis/stage1_atlas_comparison_v5_native/execution/slurm_accounting.json",
+    "result_analysis/stage1_atlas_comparison_v6_native/execution/slurm_accounting.json",
+    "result_analysis/stage1_atlas_comparison_v7_native/execution/slurm_accounting.json"
+  ],
+  "authorization": "2026-09-06 user explicitly requested highly parallel cluster execution; 128 array jobs x 8 CPUs, at most 1024 concurrent CPUs, 13 minutes per job; preserve the 250 CPU-core-hour total cap and all scientific settings and completed receipts; no GPU training or conference submission",
+  "python_executable": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",
+  "partition": "normal",
+  "account": "hpc-prf-merlin",
+  "memory": "8G"
+}

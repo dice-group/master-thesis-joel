@@ -23,8 +23,8 @@ Trajectory-balanced RMSE, nats per validation token; lower is better.
 
 | Law | Largest model | E32 | K200, common languages | Equal-fold mean |
 |---|---:|---:|---:|---:|
-| Chinchilla-style total-token control C0 | 0.072498 | 0.114016 | 0.099944 | 0.095486 |
-| Audited JointMoE J0 | 0.050989 | 0.039888 | 0.060004 | 0.050294 |
+| Chinchilla-form target-token control C0 | 0.072498 | 0.114016 | 0.099944 | 0.095486 |
+| Audited harmonized JointMoE J0 | 0.050989 | 0.039888 | 0.060004 | 0.050294 |
 | Retained study law M2 | 0.058594 | 0.038299 | 0.055112 | 0.050668 |
 | Original M6, λ = 0.01 | 0.057949 | 0.037903 | 0.053042 | 0.049631 |
 | Same-optimizer M6, ζ fixed to zero | 0.057946 | 0.037903 | 0.053041 | 0.049630 |
@@ -32,6 +32,12 @@ Trajectory-balanced RMSE, nats per validation token; lower is better.
 
 M0 and M1 are also included in the complete machine-readable comparison; neither
 beats the extension on these primary scores. No faithful ATLAS refit is claimed.
+
+Label correction (2026-09-06): C0 was previously described here as total-token;
+the fitter and original comparison use D_t. J0 uses D_t and raw log(E), not
+the published transformed-expert/total-token JH sensitivity. Numerical scores
+and immutable historical receipts are unchanged. The expanded comparison is
+specified in `docs/stage1_atlas_comparison.md`.
 
 Relative to original M6, RMSE drops **26.84% overall**, **39.33% on largest-size
 extrapolation**, **20.27% on E32**, and **17.89% on K200**. Largest-size RMSE is

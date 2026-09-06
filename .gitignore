@@ -62,9 +62,37 @@ result_analysis/stage1_extrapolation_diagnostics_v1/
 result_analysis/stage1_m6_size_duration_v1/
 result_analysis/stage1_m6_size_duration_v2/
 result_analysis/stage1_m6_size_duration_v3/
+result_analysis/stage1_atlas_full_pilot_v*/
+result_analysis/stage1_atlas_comparison_v*/
+result_analysis/stage1_atlas_recovery_lab_v*/
+result_analysis/stage1_size_duration_ablations_v1/
+
+# Compact, immutable final fitting evidence; bulk inputs/receipts stay external.
+!result_analysis/stage1_atlas_comparison_v10_consolidated/
+result_analysis/stage1_atlas_comparison_v10_consolidated/*
+!result_analysis/stage1_atlas_comparison_v10_consolidated/reports/
+result_analysis/stage1_atlas_comparison_v10_consolidated/reports/*
+!result_analysis/stage1_atlas_comparison_v10_consolidated/reports/report.json
+!result_analysis/stage1_atlas_comparison_v10_consolidated/reports/model_status.csv
+!result_analysis/stage1_atlas_recovery_lab_v6/
+result_analysis/stage1_atlas_recovery_lab_v6/*
+!result_analysis/stage1_atlas_recovery_lab_v6/completion.json
+!result_analysis/stage1_atlas_recovery_lab_v6/decision.json
+!result_analysis/stage1_atlas_recovery_lab_v6/slurm_accounting.json
+!result_analysis/stage1_atlas_recovery_lab_v6/post_completion_validation.json
+
+# Retired implementation recovery: small source bundle and provenance only.
+result_analysis/stage1_atlas_history_v1/*
+!result_analysis/stage1_atlas_history_v1/manifest.json
+!result_analysis/stage1_atlas_history_v1/retired_sources.tar.gz
 
 # Regenerable primary multilingual-pressure tables and figures.
+result_analysis/stage1_joint_story_v1/
 result_analysis/stage1_multilingual_pressure/outputs/
+
+# Historical reviewer export: retain provenance, not generated tables/binaries.
+result_analysis/stage1_reviewer_revision_v1/*
+!result_analysis/stage1_reviewer_revision_v1/manifest.json
 
 # Regenerable root-level Slurm stdout from local analysis arrays.
 /slurm-*.out

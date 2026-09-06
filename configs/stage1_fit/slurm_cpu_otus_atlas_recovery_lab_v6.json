@@ -1,0 +1,10 @@
+{
+  "output_root": "result_analysis/stage1_atlas_recovery_lab_v6",
+  "parent_plan": "result_analysis/stage1_atlas_comparison_v10_consolidated/plan.json",
+  "mode": "precision", "tasks": [1247,3152,16348,18826,22548,23771],
+  "selection": "training-only coverage of unfinished low-loss minima, precision-sensitive gradients, independent-solver disagreement, upper repetition bound, and active effective-exposure constraints; both parameter mappings and all folds; no heldout-score selection",
+  "cores": 6, "minutes": 20, "memory": "8G",
+  "account": "hpc-prf-merlin", "partition": "normal",
+  "python_executable": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",
+  "authorization": "User approved one more bounded precision/coordinate recovery pass. This pilot is capped at 2 allocated core-hours; prior workstream cost 90.776667 of 250 authorized core-hours. No new equation, no relaxed acceptance threshold, no GPU training."
+}
