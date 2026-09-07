@@ -132,20 +132,20 @@ the proposed runs and record it; a different initialization would need its own
 LR check. Neither std is known to be optimal for these small shapes.
 [DeepSeek report, section 4.2][ds-report], [released config][ds-config]
 
-**Precision must be resolved after overrides.** The current DeepSeek recipe
-default has `grad_reduce_in_fp32=false`, while the saved optimization command
-sets `mixed_precision=bf16_mixed`, which overwrites it to true. CPU config
-resolution confirmed this discrepancy. Set it explicitly to true for the
-proposed final run and archive the resolved model/optimizer/DDP configuration.
-BF16 Adam moments remain a separate choice; they are not changed by that alias.
-This is not a reproduction of the vendor's complete FP8 system.
+**Precision is explicit in both configuration paths.** The September 8 fix
+sets `grad_reduce_in_fp32=true` in both the DeepSeek recipe's mixed-precision
+and DDP settings. The prepared optimized preflight also sets both fields,
+avoiding dependence on the `bf16_mixed` alias. Archive the resolved
+model/optimizer/DDP configuration for each run. BF16 Adam moments remain a
+separate choice and still require update/recovery checks. This is not a
+reproduction of the vendor's complete FP8 system.
 
 ## Tokenizers and data
 
 Train lexical vocabularies on the same **100,000,000 ordered training-only
 sentences**; preserve each family's processing graph and reserved-token IDs.
-Qwen and Nemotron's definitive artifacts exist; DeepSeek training is still
-required. Use the pinned published DeepSeek tokenizer only as the processing
+Qwen and Nemotron's definitive artifacts exist; DeepSeek's pilot passed and
+its full training is running (see the current status page). Use the pinned published DeepSeek tokenizer only as the processing
 and ID specification, never as a fallback pretrained lexical vocabulary.
 The BPE training settings are minimum frequency 2, full byte alphabet, no BPE
 dropout, fixed corpus order and 64 CPU threads. Native normalization and special
@@ -231,6 +231,26 @@ to plain RoPE will not pass that runtime. Start with **unfused plain RoPE** and
 a consistent updated runtime check, or implement and verify a plain-RoPE fusion.
 Do not bypass the check while still claiming the old kernel is validated.
 Re-measure throughput after this correction. [DeepSeek report, section 4.3][ds-report]
+
+The September 8 preparation implements the unfused option in
+`configs/stage2/deepseek_v3_mla_moe/native_preflight_v1.json`. It disables both
+the YaRN-only kernel and its kernel-presence requirement, preserves the other
+optimized kernels, and selects the locally trained tokenizer. Generate it with:
+
+```bash
+conda run -n bridge-train env PYTHONPATH=src:. python -m \
+  multilingual_megatron.experiments.thesis.stage2_deepseek_preflight \
+  --config configs/stage2/deepseek_v3_mla_moe/native_preflight_v1.json \
+  --output outputs/stage2_preparation_20260907/deepseek_plain_rope_preflight_v1
+```
+
+The command uses the clean preserved source snapshot, checks its hashes and
+creates a new profile without submitting a job. The original optimization
+checkout has additional uncommitted edits and is not the executable source
+for this profile. The prepared 142-update mock-data check is only a startup
+preflight; it does not replace the native-data gradient, recovery, evaluator
+and timing checks or the 2048-update LR probes. Its output includes the exact
+replay-script path; run that script's `--check` before any GPU launch.
 
 Qwen keeps the released-base RoPE frequency 1,000,000 from initialization.
 The report uses 10,000 before long-context extension; our choice is therefore
@@ -331,6 +351,16 @@ model, not that many independent questions. `configs/benchmarks/stage2_final_v1.
 and the `stage2_benchmarks` command prepare the existing checkpoints' scoring
 specifications; final Qwen/DeepSeek/baseline checkpoints are added when available.
 
+The current development set contains NFC-normalized documents; compute both
+NLL and the UTF-8 byte denominator on that same normalized text for every
+family. Label the metric accordingly. The September 8 evaluator fixes retain
+all checkpoint parameters while disabling training-only MTP computation for
+main-next-token scoring. Training CUDA graphs are disabled for these inference
+batches. Optional routing diagnostics are collected only when requested;
+otherwise no zero-drop claim is recorded. Requested diagnostics check the
+actual main-decoder expert layers, allowing DeepSeek's dense prefix and
+Nemotron's hybrid blocks. Small-batch GPU scoring parity is still required.
+
 The main comparison should show **quality versus actual allocated GPU-hours**,
 with byte-normalized learning curves, per-task scores and per-language/resource
 results. Native-token NLL is a within-family diagnostic. Keep identical raw
@@ -347,13 +377,13 @@ if that claim is desired. Never drop failed task/language cells silently.
 | Both shapes | Defensible near the declared target; no evidence of a shape error or a globally optimal width/depth/expert combination | Keep both; confirm actual DeepSeek provider counts |
 | MTP-inclusive size matching | Suitable for the current training-recipe question; not identical inference capacity | Report both counts. Only reconsider L28 if the research objective changes to inference-only matching |
 | Qwen one-node balancing | Known partition dependence; actual impact on convergence is unknown | Same-topology fused/reference comparison and three-rate LR recalibration |
-| DeepSeek optimized plain RoPE | Known incompatibility in saved runtime | Validated unfused path or tested plain-RoPE fusion, then new timing |
+| DeepSeek optimized plain RoPE | Unfused plain-RoPE preflight prepared from the preserved runtime | GPU parity/recovery checks, then native-data timing |
 | Initialization and tiny-scale coefficients | Base values have sources; residual scaling, fixed MTP/bias schedules and their small-model optimality are study choices | Keep declared convention; monitor calibration; do not label exact vendor reproduction |
 | DeepSeek LR | Published 2.2e-4 is a candidate, not a validated scaled-model LR | Complete the three specified probes |
-| Precision | Default recipe and saved profile disagree on gradient reduction | Explicit FP32 reduction in the final resolved profile; BF16 moment update/recovery check |
+| Precision | FP32 gradient reduction explicit in recipe and preflight | BF16 moment update/recovery check and archive final resolved profile |
 | Exact training duration | New 69B target fixed at 263,220 updates; 500-hour token horizon remains unknown | Real-data timing, branch/overhead forecast and separate endpoint cost ledgers |
 | Shared exposure / Nemotron comparison | Same source pool, not identical ordered raw documents or proven equal training costs | Exposure and cost ledgers; locate LR receipt or disclose inherited LR |
-| Final evaluator | CPU preparation exists; new-family GPU scoring still unverified | Main-head, mask/padding, tokenizer and checkpoint-load checks |
+| Final evaluator | Routing-layout, optional-diagnostic and main-head setup fixes implemented; GPU scoring still unverified | Main-head, mask/padding, tokenizer and checkpoint-load checks |
 
 The remaining author-level clarification is only needed if the intended claim
 is **isolated architecture effects** or **identical inference-only size**. The

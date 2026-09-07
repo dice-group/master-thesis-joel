@@ -7,6 +7,7 @@ Nothing here is passed to the model or used to compute loss or routing.
 from __future__ import annotations
 
 from contextvars import ContextVar
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -44,8 +45,33 @@ def validate_routing_topology(model_config: Any) -> None:
         raise ValueError(f"routing v2 requires no graphs or attention-only graphs, got {scope!r}")
 
 
-def wrap_routing_forward_step(forward_step: Any, *, expected_layers: int) -> Any:
+def expected_router_layers(model_config: Any) -> frozenset[int]:
+    """Return main-decoder router IDs, including sparse and hybrid layouts."""
+    layers = int(model_config.num_layers)
+    pattern = getattr(model_config, "hybrid_override_pattern", None) or getattr(
+        model_config, "hybrid_layer_pattern", None
+    )
+    if pattern is not None:
+        if not isinstance(pattern, str):
+            raise ValueError("hybrid layer pattern must be a string")
+        # Bridge appends /-separated MTP blocks when finalizing Nemotron.
+        pattern = pattern.split("/", 1)[0]
+        if len(pattern) != layers:
+            raise ValueError("hybrid layer pattern must describe every decoder layer")
+        return frozenset(i for i, block in enumerate(pattern) if block == "E")
+    frequency = getattr(model_config, "moe_layer_freq", 1)
+    if isinstance(frequency, int) and not isinstance(frequency, bool) and frequency > 0:
+        return frozenset(range(0, layers, frequency))
+    if isinstance(frequency, (list, tuple)) and len(frequency) == layers and all(
+        value in (0, 1) for value in frequency
+    ):
+        return frozenset(i for i, value in enumerate(frequency) if value)
+    raise ValueError("unsupported MoE layer frequency for routing diagnostics")
+
+
+def wrap_routing_forward_step(forward_step: Any, *, expected_layers: int | Collection[int]) -> Any:
     """Wrap a state-bound Bridge callable; reject deferred execution and reuse."""
+    expected = set(range(expected_layers)) if isinstance(expected_layers, int) else set(expected_layers)
 
     def wrapped(data_iterator, model, return_schedule_plan=False):
         if return_schedule_plan:
@@ -74,7 +100,7 @@ def wrap_routing_forward_step(forward_step: Any, *, expected_layers: int) -> Any
         token = CURRENT_BATCH.set(None)
         try:
             result = forward_step(IteratorProxy(), model, return_schedule_plan=False)
-            if len(batches) != 1 or batches[0].observed_layers != set(range(expected_layers)):
+            if len(batches) != 1 or batches[0].observed_layers != expected:
                 raise ValueError("missing or unexpected router layers in diagnostic forward")
             return result
         finally:

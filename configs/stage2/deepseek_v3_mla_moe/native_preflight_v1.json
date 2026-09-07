@@ -1,0 +1,32 @@
+{
+  "schema": "stage2_deepseek_native_preflight/v1",
+  "source_repo": "outputs/stage2_preparation_20260907/sources/deepseek",
+  "base_profile": "outputs/stage2_preparation_20260907/sources/deepseek/configs/stage2/deepseek_v3_mla_moe/best_throughput/profile.json",
+  "base_profile_sha256": "f5d882fc7ab734dc71c7d96228d0fbc44d80a5d27823e6a932d71854ae68c2fb",
+  "recipe_overrides": {
+    "model.rope_type": "rope",
+    "model.apply_rope_fusion": "false",
+    "model.rotary_scaling_factor": "1",
+    "model.rotary_base": "10000",
+    "model.mscale": "1.0",
+    "model.mscale_all_dim": "1.0",
+    "mixed_precision.grad_reduce_in_fp32": "true",
+    "ddp.grad_reduce_in_fp32": "true",
+    "tokenizer.tokenizer_type": "HuggingFaceTokenizer",
+    "tokenizer.tokenizer_model": "${STUDY_REPO}/outputs/pipeline_runs/stage2_deepseek_native_tokenizer_v1/tokenizers/deepseek_v3_base_k200_v1",
+    "tokenizer.vocab_size": "128815",
+    "model.vocab_size": "129280",
+    "rng.seed": "1234",
+    "optimizer.lr": "0.00022",
+    "optimizer.min_lr": "0.00000165",
+    "scheduler.lr_warmup_iters": "496",
+    "scheduler.lr_decay_iters": "2048",
+    "scheduler.lr_decay_style": "WSD",
+    "scheduler.lr_wsd_decay_style": "minus_sqrt",
+    "scheduler.lr_wsd_decay_iters": "0"
+  },
+  "environment": {
+    "PROOF_REQUIRE_MLA_ROPE_FUSION": "0",
+    "PROOF_EXPECT_MLA_ROPE_FUSION_COUNT_PER_RANK": null
+  }
+}

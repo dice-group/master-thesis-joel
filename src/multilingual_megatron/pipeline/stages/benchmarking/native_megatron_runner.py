@@ -2,10 +2,13 @@
 
 import math
 import time
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, Sequence
 
 import torch
+
+from ..final_loss.main_head import main_prediction_only
 
 from .native_megatron_lm_eval import (
     EARLY_REPLICA_REQUESTS,
@@ -59,6 +62,7 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
     checkpoint_manager = setup_output.checkpoint_manager
     rank = dist.get_rank() if dist.is_initialized() else 0
     world_size = dist.get_world_size() if dist.is_initialized() else 1
+    evaluation_scope = ExitStack()
     try:
         if world_size != spec.expected_world_size:
             raise RuntimeError(
@@ -77,6 +81,7 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
             raise RuntimeError("native benchmark requires exactly one PP/VP model chunk")
         model = models[0]
         model.eval()
+        evaluation_scope.enter_context(main_prediction_only(models))
 
         if int(state.train_state.step) != spec.checkpoint_step:
             raise RuntimeError(
@@ -126,20 +131,15 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
 
         num_moe_experts = int(getattr(config.model, "num_moe_experts", 0) or 0)
         is_moe = num_moe_experts > 1
-        if is_moe:
-            from multilingual_megatron.pipeline.stages.final_loss.routing_batch_context import (
-                CURRENT_BATCH, RoutingBatch, validate_routing_topology,
-            )
-            from multilingual_megatron.pipeline.stages.final_loss.moe_validation_diagnostics import (
-                install_moe_validation_diagnostics,
-                reset_moe_validation_diagnostics,
-            )
+        from ..final_loss.moe_validation_diagnostics import prepare_moe_validation_diagnostics
 
-            validate_routing_topology(config.model)
-            installed = install_moe_validation_diagnostics()
-            if spec.require_moe_routing_diagnostics and not installed:
-                raise RuntimeError("failed to install required MoE routing diagnostics")
-            reset_moe_validation_diagnostics()
+        router_layers = prepare_moe_validation_diagnostics(
+            config.model, required=spec.require_moe_routing_diagnostics
+        )
+        if router_layers is not None:
+            from multilingual_megatron.pipeline.stages.final_loss.routing_batch_context import (
+                CURRENT_BATCH, RoutingBatch,
+            )
 
         score_started = time.perf_counter()
         score_rows: list[dict[str, Any] | None] = [None] * len(sequences)
@@ -157,7 +157,7 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
             cpu_batch = build_score_batch(chunk, pad_token_id=spec.pad_token_id)
             if torch.cuda.is_available():
                 torch.cuda.synchronize()
-            if is_moe:
+            if router_layers is not None:
                 context_token = CURRENT_BATCH.set(RoutingBatch(
                     cpu_batch["input_valid_mask"], tuple(int(x) for x in cpu_batch["sample_id"].tolist())
                 ))
@@ -251,17 +251,15 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
         )
         replica_gate = _distributed_replica_gate(concrete_scores, request_rows)
 
-        if is_moe:
+        if router_layers is not None:
             from multilingual_megatron.pipeline.stages.final_loss.moe_validation_diagnostics import (
                 collect_moe_validation_diagnostics,
             )
 
             expected_moe_layers = spec.expected_moe_layers
-            if expected_moe_layers is None:
-                configured_layers = int(getattr(config.model, "num_layers", 0) or 0)
-                expected_moe_layers = configured_layers or None
             routing = collect_moe_validation_diagnostics(
                 expected_num_layers=expected_moe_layers,
+                expected_layer_indices=router_layers,
                 expected_num_experts=num_moe_experts,
                 expected_sample_count=len(sequences),
                 expected_valid_tokens=sum(len(item.input_ids) for item in sequences),
@@ -270,9 +268,9 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
         else:
             routing = {
                 "schema": "multilingual_moe_routing_diagnostics/v1",
-                "applicable": False,
-                "evidence_available": True,
-                "reason": "dense model",
+                "applicable": is_moe,
+                "evidence_available": not is_moe,
+                "reason": "not requested" if is_moe else "dense model",
             }
 
         if rank == 0:
@@ -288,7 +286,7 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
                 },
             )
 
-        if is_moe:
+        if router_layers is not None:
             dropped = routing.get("totals", {}).get("dropped_assignments")
             if spec.require_moe_routing_diagnostics and not routing.get(
                 "evidence_available", False
@@ -351,6 +349,8 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
                     "inference_only_setup": {
                         "ddp_wrapper": False,
                         "optimizer_created": False,
+                        "prediction_head": "main_next_token",
+                        "cuda_graph_impl": config.model.cuda_graph_impl,
                     },
                     "greedy_flag_policy": (
                         "false placeholder; frozen tasks exclude exact_match and selected "
@@ -388,6 +388,7 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
         if dist.is_initialized():
             dist.barrier()
     finally:
+        evaluation_scope.close()
         try:
             _finish_train(state, checkpoint_manager)
         finally:

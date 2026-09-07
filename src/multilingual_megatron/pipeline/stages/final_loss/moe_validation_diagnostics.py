@@ -152,6 +152,20 @@ def reset_moe_validation_diagnostics() -> None:
     _ERRORS.clear()
 
 
+def prepare_moe_validation_diagnostics(model_config: Any, *, required: bool) -> frozenset[int] | None:
+    """Install instrumentation only when requested; loss scoring is independent."""
+    if not required or int(getattr(model_config, "num_moe_experts", 0) or 0) <= 1:
+        return None
+    from .routing_batch_context import expected_router_layers, validate_routing_topology
+
+    validate_routing_topology(model_config)
+    layers = expected_router_layers(model_config)
+    if not layers or not install_moe_validation_diagnostics():
+        raise RuntimeError("failed to install required MoE routing diagnostics")
+    reset_moe_validation_diagnostics()
+    return layers
+
+
 def _imbalance(counts: torch.Tensor) -> dict[str, float | None]:
     values = counts.double()
     mean = float(values.mean())
@@ -260,7 +274,8 @@ def reconcile_snapshots(snapshots: list[dict], *, expected_sample_count: int | N
 
 def collect_moe_validation_diagnostics(*, expected_num_layers=None, expected_num_experts=None,
                                        expected_sample_count=None, expected_valid_tokens=None,
-                                       sequence_length=None, ownership_mode="disjoint") -> dict[str, Any]:
+                                       sequence_length=None, ownership_mode="disjoint",
+                                       expected_layer_indices=None) -> dict[str, Any]:
     world = torch.distributed.get_world_size() if torch.distributed.is_available() and torch.distributed.is_initialized() else 1
     local = _routing_snapshot()
     snapshots = [local]
@@ -270,6 +285,8 @@ def collect_moe_validation_diagnostics(*, expected_num_layers=None, expected_num
     rows, errors = reconcile_snapshots(snapshots, expected_sample_count=expected_sample_count, ownership_mode=ownership_mode)
     if expected_num_layers is not None and len(rows) != expected_num_layers:
         errors.append("missing_or_unexpected_layers")
+    if expected_layer_indices is not None and {row["layer_index"] for row in rows} != set(expected_layer_indices):
+        errors.append("missing_or_unexpected_layer_indices")
     for row in rows:
         counts = row["expert_token_counts"]
         n = row["forwarded_tokens"]

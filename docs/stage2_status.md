@@ -1,6 +1,6 @@
 # Stage 2 status
 
-**Current preparation review:** 2026-09-07
+**Current preparation review:** 2026-09-08
 **Historical production evidence below:** 2026-08-19
 **Historical publication-boundary review:** 2026-08-29 (documentation only; no fresh
 scheduler audit)
@@ -43,19 +43,53 @@ checkpoint steps, validation requirements and remaining uncertainties.
 validation. Qwen calibration and main training need not wait for DeepSeek.
 This is an execution plan; completed work and pending checks are recorded below.
 
-## DeepSeek tokenizer and corpus execution — September 7
+## Evaluator and DeepSeek runtime fixes — September 8
 
-**Observed at 21:51 UTC:** the 1M tokenizer pilot is running as job **2895827**
-on CPU node `cn1311` (64 cores, 224G RAM, no GPU allocation). It has entered
-verification of the common 100M-sentence input. The full tokenizer and K200 data
-are not ready yet.
+The native benchmark and byte-loss evaluators now score only the main
+next-token prediction head, retaining MTP weights for checkpoint loading.
+They disable training CUDA graphs for inference batches. Optional routing
+diagnostics no longer install hooks or reject hybrid configurations when
+disabled; requested diagnostics check the actual expert layers, including
+DeepSeek's dense prefix and Nemotron's finalized hybrid/MTP pattern.
+The focused CPU checks pass, and all six prepared benchmark configurations
+resolve with the corrected inference settings. Permanent coverage adds only
+three regression tests for these fixes (routing layouts, optional diagnostics
+and main-head evaluation), plus three assertions in the existing recipe test.
+The mock profile-adaptation test was removed after the actual preflight's
+source/runtime check passed. An independent reviewer found
+no remaining blocker in these changes. Small-batch GPU score/gradient and checkpoint checks remain
+necessary before calibration or final scoring.
+
+DeepSeek's recipe now explicitly uses FP32 gradient reduction in both mixed
+precision and DDP. The new
+`configs/stage2/deepseek_v3_mla_moe/native_preflight_v1.json` selects unfused
+plain RoPE and the locally trained tokenizer while retaining the other
+optimized kernels. Its generated profile uses the clean preserved source
+snapshot; the original optimization checkout contains extra uncommitted edits.
+Local source/runtime checks pass. This is a mock-data preflight, not an LR
+calibration or production configuration. The preparation and check receipts
+are under `outputs/stage2_preparation_20260907/deepseek_plain_rope_preflight_v1/`.
+The benchmark check is `outputs/stage2_preparation_20260907/evaluator_fix_cpu_validation.json`.
+All 17 files pinned by the ongoing tokenizer workflow remain unchanged.
+No GPU jobs were submitted for these fixes.
+
+## DeepSeek tokenizer and corpus execution — September 8
+
+**Observed at 00:28 CEST:** the 1M pilot completed successfully at 00:01:06.
+Full job **2895828** then started on CPU node `cn1311` (64 cores, 224G RAM,
+no GPU allocation) and entered training on all 100M sentences at 00:05:14.
+It remains running, with approximately 74 GiB maximum RSS and no recorded
+error or final tokenizer yet. The corpus jobs are waiting on their successful
+predecessors. Tokenizer training has no reliable completion-percentage output;
+the final multilingual/preprocessing audit and corpus tokenization are separate
+remaining stages.
 
 The complete CPU sequence is submitted with `afterok` dependencies:
 
 | Stage | Job | State at this check |
 | --- | --- | --- |
-| 1M tokenizer pilot, multilingual and preprocessing checks | 2895827 | Running |
-| Fresh 100M tokenizer, the same checks, corpus-script preparation | 2895828 | Waiting for pilot |
+| 1M tokenizer pilot, multilingual and preprocessing checks | 2895827 | Completed, exit 0:0 |
+| Fresh 100M tokenizer, the same checks, corpus-script preparation | 2895828 | Running |
 | Corpus input verification and task planning | 2895829 | Waiting for full tokenizer |
 | K200 tokenization: 200 tasks, at most 32 concurrent | 2895830 | Waiting for corpus plan |
 | Merge and dataset validation | 2895831 | Waiting for all array tasks |

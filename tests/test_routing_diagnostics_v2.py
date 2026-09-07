@@ -1,18 +1,21 @@
 """Count conservation, distributed ownership, and observational-hook contracts."""
 import copy
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import unittest
 import math
 import torch
 
 from multilingual_megatron.pipeline.stages.final_loss.routing_batch_context import (
-    CURRENT_BATCH, RoutingBatch, validate_routing_topology, wrap_routing_forward_step,
+    CURRENT_BATCH, RoutingBatch, expected_router_layers, validate_routing_topology,
+    wrap_routing_forward_step,
 )
 from multilingual_megatron.pipeline.stages.final_loss.moe_validation_diagnostics import (
     _record_router_call, _routing_snapshot, collect_moe_validation_diagnostics,
-    reconcile_snapshots, reset_moe_validation_diagnostics,
+    prepare_moe_validation_diagnostics, reconcile_snapshots, reset_moe_validation_diagnostics,
 )
+from multilingual_megatron.pipeline.stages.final_loss.raw_byte_checkpoint_eval import _routing_health
 
 
 def router():
@@ -149,3 +152,44 @@ class RoutingDiagnosticsV2Tests(unittest.TestCase):
             observe([[True]], [0], [[0]])
         report = collect_moe_validation_diagnostics(expected_num_layers=2)
         self.assertFalse(report["evidence_available"])
+
+    def test_sparse_and_hybrid_decoder_layers(self):
+        deepseek = SimpleNamespace(num_layers=27, moe_layer_freq=[0] * 3 + [1] * 24)
+        self.assertEqual(expected_router_layers(deepseek), frozenset(range(3, 27)))
+        nemotron = SimpleNamespace(num_layers=35,
+            hybrid_layer_pattern="MEMEMEM*EMEMEMEM*EMEMEMEM*EMEMEMEME/*E/*E")
+        expected = frozenset({1, 3, 5, 8, 10, 12, 14, 17, 19, 21, 23, 26, 28, 30, 32, 34})
+        self.assertEqual(expected_router_layers(nemotron), expected)
+        batch = {"input_valid_mask": torch.tensor([[True]]), "sample_id": torch.tensor([0])}
+
+        def forward(iterator, model, return_schedule_plan=False):
+            next(iterator)
+            for index in expected:
+                layer_router = router()
+                layer_router.layer_number = index + 1
+                _record_router_call(layer_router, torch.tensor([[[1., 0.]]]),
+                                    torch.tensor([[True, False]]), None)
+            return "main loss"
+
+        wrapped = wrap_routing_forward_step(forward, expected_layers=expected)
+        self.assertEqual(wrapped(iter([batch]), None), "main loss")
+        report = collect_moe_validation_diagnostics(expected_layer_indices=expected,
+                                                    expected_valid_tokens=1)
+        self.assertTrue(report["evidence_available"], report)
+        wrapped(iter([batch]), None)
+        wrong_layers = collect_moe_validation_diagnostics(expected_layer_indices={0, 1, 2})
+        self.assertFalse(wrong_layers["evidence_available"])
+
+    def test_optional_diagnostics_skip_hooks_and_report_unmeasured_routing(self):
+        config = SimpleNamespace(num_moe_experts=128, num_layers=2,
+                                 hybrid_layer_pattern="ME", cuda_graph_scope=["mamba", "moe_router"])
+        module = "multilingual_megatron.pipeline.stages.final_loss.moe_validation_diagnostics"
+        with patch(module + ".install_moe_validation_diagnostics") as install:
+            self.assertIsNone(prepare_moe_validation_diagnostics(config, required=False))
+            install.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "requires no graphs"):
+                prepare_moe_validation_diagnostics(config, required=True)
+        report = _routing_health(SimpleNamespace(model=config), diagnostics=None,
+                                 language="eng", rank=0, required=False)
+        self.assertFalse(report["evidence_available"])
+        self.assertIsNone(report["zero_routed_token_drops"])

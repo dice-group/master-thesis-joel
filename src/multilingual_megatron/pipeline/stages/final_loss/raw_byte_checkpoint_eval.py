@@ -29,6 +29,7 @@ from .per_language_checkpoint_eval import (
     _sha256_file,
 )
 from ..training.checkpoint_state import checkpoint_path_for_step
+from .main_head import main_prediction_only
 
 
 BYTE_EVALUATION_SPEC_SCHEMA = "stage2_qwen3_raw_byte_checkpoint_eval/v1"
@@ -98,6 +99,7 @@ class RawByteEvaluationSpec:
     bytes_by_language: Mapping[str, int]
     raw_manifest_path: Path
     raw_manifest_sha256: str
+    require_moe_routing_diagnostics: bool = True
 
 
 def load_raw_byte_evaluation_spec(path: Path) -> RawByteEvaluationSpec:
@@ -117,6 +119,9 @@ def load_raw_byte_evaluation_spec(path: Path) -> RawByteEvaluationSpec:
     overrides = raw.get("recipe_overrides", [])
     if not isinstance(overrides, list) or any(not isinstance(value, str) for value in overrides):
         raise ValueError("recipe_overrides must be a string list")
+    require_routing = raw.get("require_moe_routing_diagnostics", True)
+    if not isinstance(require_routing, bool):
+        raise ValueError("require_moe_routing_diagnostics must be a boolean")
     model_contract = raw.get("model_contract")
     if not isinstance(model_contract, dict) or not model_contract:
         raise ValueError("model_contract must be a non-empty object")
@@ -253,6 +258,7 @@ def load_raw_byte_evaluation_spec(path: Path) -> RawByteEvaluationSpec:
         bytes_by_language=bytes_by_language,
         raw_manifest_path=raw_path,
         raw_manifest_sha256=raw_hash,
+        require_moe_routing_diagnostics=require_routing,
     )
 
 
@@ -273,15 +279,22 @@ def configure_raw_byte_checkpoint_evaluation(config: Any, spec: RawByteEvaluatio
     config.validation.skip_train = True
     config.validation.eval_interval = 0
     config.validation.eval_iters = 0
+    # Evaluation uses variable final batches; training CUDA graphs are not reused.
+    config.model.cuda_graph_impl = "none"
+    config.model.cuda_graph_scope = []
     config.tokenizer.tokenizer_type = spec.tokenizer_type
     config.tokenizer.tokenizer_model = str(spec.tokenizer_model)
     return config
 
 
-def _routing_health(config: Any, *, diagnostics: Any, language: str, rank: int) -> dict[str, Any]:
+def _routing_health(config: Any, *, diagnostics: Any, language: str, rank: int,
+                    required: bool = True) -> dict[str, Any]:
     is_moe = int(getattr(config.model, "num_moe_experts", 0) or 0) > 1
     if not is_moe:
         return {"applicable": False, "zero_routed_token_drops": True}
+    if not required:
+        return {"applicable": True, "evidence_available": False,
+                "reason": "not requested", "zero_routed_token_drops": None}
     if diagnostics is None:
         raise RuntimeError("missing required MoE routing diagnostics")
     if not diagnostics.get("evidence_available", False):
@@ -328,16 +341,17 @@ def run_raw_byte_checkpoint_evaluation(config: Any, forward_step_func: Any, spec
         raise RuntimeError(f"loaded checkpoint step {state.train_state.step}, expected {spec.checkpoint_step}")
 
     is_moe = int(getattr(config.model, "num_moe_experts", 0) or 0) > 1
-    if is_moe:
-        from .moe_validation_diagnostics import install_moe_validation_diagnostics
-        from .routing_batch_context import validate_routing_topology, wrap_routing_forward_step
+    from .moe_validation_diagnostics import prepare_moe_validation_diagnostics
+
+    router_layers = prepare_moe_validation_diagnostics(
+        config.model, required=spec.require_moe_routing_diagnostics
+    )
+    if router_layers is not None:
+        from .routing_batch_context import wrap_routing_forward_step
         from megatron.bridge.training.utils.train_utils import prepare_forward_step_func
 
-        validate_routing_topology(config.model)
-        if not install_moe_validation_diagnostics():
-            raise RuntimeError("failed to install MoE routing diagnostics for raw-byte evaluation")
         forward_step_func = wrap_routing_forward_step(
-            prepare_forward_step_func(forward_step_func, state), expected_layers=int(config.model.num_layers)
+            prepare_forward_step_func(forward_step_func, state), expected_layers=router_layers
         )
     try:
         dp_size = int(pg_collection.dp.size())
@@ -351,11 +365,11 @@ def run_raw_byte_checkpoint_evaluation(config: Any, forward_step_func: Any, spec
         total_nll = 0.0
         total_bytes = 0
         total_forward_seconds = 0.0
-        all_zero_drops = True
+        all_zero_drops = True if not is_moe or router_layers is not None else None
 
         for language in sorted(spec.prefixes_by_language):
             diagnostics = None
-            if is_moe:
+            if router_layers is not None:
                 from .moe_validation_diagnostics import collect_moe_validation_diagnostics, reset_moe_validation_diagnostics
 
                 reset_moe_validation_diagnostics()
@@ -389,17 +403,18 @@ def run_raw_byte_checkpoint_evaluation(config: Any, forward_step_func: Any, spec
             if torch.cuda.is_available():
                 torch.cuda.synchronize()
             forward_started = time.perf_counter()
-            loss_dict, _non_loss, timelimit = evaluate(
-                state,
-                forward_step_func,
-                RerunDataIterator(iter(loader)),
-                model,
-                None,
-                config.model,
-                verbose=True,
-                pg_collection=pg_collection,
-                return_loss_sufficient_statistics=True,
-            )
+            with main_prediction_only(model):
+                loss_dict, _non_loss, timelimit = evaluate(
+                    state,
+                    forward_step_func,
+                    RerunDataIterator(iter(loader)),
+                    model,
+                    None,
+                    config.model,
+                    verbose=True,
+                    pg_collection=pg_collection,
+                    return_loss_sufficient_statistics=True,
+                )
             if torch.cuda.is_available():
                 torch.cuda.synchronize()
             forward_seconds = time.perf_counter() - forward_started
@@ -409,15 +424,16 @@ def run_raw_byte_checkpoint_evaluation(config: Any, forward_step_func: Any, spec
             nll_sum, scored_tokens = _distributed_loss_stats(loss_dict)
             if not math.isfinite(nll_sum) or scored_tokens <= 0:
                 raise RuntimeError(f"{language}: non-finite loss statistic or empty token denominator")
-            if is_moe:
+            if router_layers is not None:
                 diagnostics = collect_moe_validation_diagnostics(
-                    expected_num_layers=int(getattr(config.model, "num_layers", 0) or 0),
+                    expected_layer_indices=router_layers,
                     expected_num_experts=int(getattr(config.model, "num_moe_experts", 0) or 0),
                     expected_sample_count=len(dataset),
                     expected_valid_tokens=stream.total_tokens,
                     sequence_length=spec.sequence_length,
                 )
-            routing = _routing_health(config, diagnostics=diagnostics, language=language, rank=rank)
+            routing = _routing_health(config, diagnostics=diagnostics, language=language, rank=rank,
+                                      required=spec.require_moe_routing_diagnostics)
             byte_count = int(spec.bytes_by_language[language])
             bpb = nll_sum / float(byte_count) / math.log(2.0)
             if not math.isfinite(bpb):
@@ -435,7 +451,8 @@ def run_raw_byte_checkpoint_evaluation(config: Any, forward_step_func: Any, spec
                 observations[language] = observation
                 total_nll += nll_sum
                 total_bytes += byte_count
-                all_zero_drops = all_zero_drops and bool(routing.get("zero_routed_token_drops", False))
+                if all_zero_drops is not None:
+                    all_zero_drops = all_zero_drops and bool(routing.get("zero_routed_token_drops", False))
             if dist.is_initialized():
                 dist.barrier()
             del loader, dataset, stream, sources
@@ -452,6 +469,8 @@ def run_raw_byte_checkpoint_evaluation(config: Any, forward_step_func: Any, spec
                 "checkpoint_root": str(spec.checkpoint_root),
                 "raw_validation_manifest": {"path": str(spec.raw_manifest_path), "sha256": spec.raw_manifest_sha256},
                 "primary_metric": "macro_bits_per_utf8_byte",
+                "prediction_head": "main_next_token",
+                "routing_diagnostics_requested": spec.require_moe_routing_diagnostics,
                 "macro_bits_per_utf8_byte": sum(per_language) / len(per_language),
                 "pooled_bits_per_utf8_byte": total_nll / float(total_bytes) / math.log(2.0),
                 "total_nll_sum": total_nll,

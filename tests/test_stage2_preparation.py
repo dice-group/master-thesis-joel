@@ -4,6 +4,9 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from types import SimpleNamespace
+
+import torch
 
 from tokenizers import Tokenizer, models
 
@@ -15,9 +18,28 @@ from multilingual_megatron.experiments.thesis.stage2_native_tokenization import 
 from multilingual_megatron.pipeline.stages.benchmarking.native_megatron_lm_eval import (
     REQUEST_MANIFEST_SCHEMA, load_native_benchmark_score_spec,
 )
+from multilingual_megatron.pipeline.stages.final_loss.main_head import main_prediction_only
 
 
 class Stage2PreparationTest(unittest.TestCase):
+    def test_evaluation_skips_mtp_without_removing_checkpoint_weights(self):
+        config = SimpleNamespace(mtp_num_layers=1)
+        models = [torch.nn.Linear(1, 1, bias=False) for _ in range(2)]
+        for model in models:
+            model.config = config  # Shared configuration, as in wrapped models.
+            model.mtp_process = True
+        weights = [model.weight for model in models]
+        with self.assertRaisesRegex(RuntimeError, "evaluation failed"):
+            with main_prediction_only(models):
+                self.assertIsNone(config.mtp_num_layers)
+                for model in models:
+                    self.assertFalse(model.mtp_process)
+                raise RuntimeError("evaluation failed")
+        self.assertEqual(config.mtp_num_layers, 1)
+        for model, weight in zip(models, weights):
+            self.assertTrue(model.mtp_process)
+            self.assertIs(model.weight, weight)
+
     def test_native_padded_vocabulary_preserves_both_identities(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

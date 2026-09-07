@@ -437,7 +437,7 @@ def stage2_deepseek_v3_mla_moe_l27_pretrain_config() -> ConfigContainer:
         params_dtype=torch.bfloat16,
         pipeline_dtype=torch.bfloat16,
         autocast_enabled=False,
-        grad_reduce_in_fp32=False,
+        grad_reduce_in_fp32=True,
     )
     cfg.optimizer.optimizer = "adam"
     cfg.optimizer.lr = 2.2e-4
@@ -468,7 +468,7 @@ def stage2_deepseek_v3_mla_moe_l27_pretrain_config() -> ConfigContainer:
     cfg.ddp.overlap_param_gather = True
     cfg.ddp.check_for_nan_in_grad = True
     cfg.ddp.use_distributed_optimizer = True
-    cfg.ddp.grad_reduce_in_fp32 = False
+    cfg.ddp.grad_reduce_in_fp32 = True
     return cfg
 
 

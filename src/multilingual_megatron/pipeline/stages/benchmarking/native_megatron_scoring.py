@@ -42,6 +42,9 @@ def configure_native_benchmark_scoring(config: Any, spec: NativeBenchmarkScoreSp
     data_parallel_size = spec.expected_world_size // model_parallel_size
     # The inference-only model has no main-grad buffers required by the op-fuser.
     config.model.gradient_accumulation_fusion = False
+    # Training graph scopes do not describe this variable-length inference loop.
+    config.model.cuda_graph_impl = "none"
+    config.model.cuda_graph_scope = []
     config.checkpoint.load = str(spec.checkpoint_path)
     config.checkpoint.ckpt_step = spec.checkpoint_step
     config.checkpoint.load_optim = False
