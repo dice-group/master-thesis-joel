@@ -28,7 +28,7 @@ import inspect
 import math
 import os
 import sys
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 
 from .megatron_training_import_shim import (
@@ -52,7 +52,11 @@ import torch.nn.functional as F
 from megatron.core.activations import squared_relu
 from megatron.core.fusions.fused_bias_dropout import get_bias_dropout_add
 from megatron.core.models.backends import LocalSpecProvider
-from megatron.core.models.gpt.gpt_layer_specs import get_gpt_layer_local_spec, get_gpt_layer_with_transformer_engine_spec
+from megatron.core.models.gpt.gpt_layer_specs import (
+    get_gpt_decoder_block_spec,
+    get_gpt_layer_local_spec,
+    get_gpt_layer_with_transformer_engine_spec,
+)
 from megatron.core.models.gpt.moe_module_specs import get_moe_module_spec_for_backend
 from megatron.core.tensor_parallel.layers import ColumnParallelLinear, RowParallelLinear
 from megatron.core.transformer.attention import SelfAttentionSubmodules
@@ -1536,6 +1540,10 @@ def stage2_deepseek_v3_mla_moe_l27_pretrain_config() -> ConfigContainer:
         qk_pos_emb_head_dim=64,
         v_head_dim=128,
         multi_latent_attention=True,
+        transformer_layer_spec=partial(
+            get_gpt_decoder_block_spec,
+            use_transformer_engine=True,
+        ),
         vocab_size=129280,
         seq_length=4096,
         position_embedding_type="rope",

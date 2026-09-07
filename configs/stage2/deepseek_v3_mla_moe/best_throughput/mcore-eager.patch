@@ -1,0 +1,334 @@
+--- a/megatron/core/transformer/moe/fused_a2a.py
++++ b/megatron/core/transformer/moe/fused_a2a.py
+@@ -620,6 +620,7 @@
+     max_tokens_per_rank,
+     recv_capacity_per_rank,
+     hidden_dim,
++    num_topk,
+     num_sms=0,
+     zero_copy=False,
+ ):
+@@ -638,6 +639,7 @@
+         recv_capacity_per_rank (int): Per-rank receive-buffer capacity in tokens. Must be
+             ``>= max_tokens_per_rank``; runtime overflow hard-traps (no soft drop).
+         hidden_dim (int): Token hidden size.
++        num_topk (int): Number of experts selected per token; sizes NCCL EP routing buffers.
+         num_sms (int): SM cap passed to TE as ``max_num_sms`` (0 lets TE/NCCL choose).
+     """
+     if not HAVE_TE_EP:
+@@ -653,6 +655,7 @@
+         max_tokens_per_rank=max_tokens_per_rank,
+         recv_capacity_per_rank=recv_capacity_per_rank,
+         hidden_dim=hidden_dim,
++        num_topk=num_topk,
+         max_num_sms=num_sms,
+         zero_copy=zero_copy,
+     )
+--- /dev/null
++++ b/megatron/core/transformer/moe/ncclep_eager_recv.py
+@@ -0,0 +1,78 @@
++# Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
++
++"""Pure-Python contract helpers for the study-sidecar NCCL-EP eager receive path."""
++
++import os
++from typing import Any, Optional, Tuple
++
++
++def strict_env_flag(name: str) -> bool:
++    """Read a binary study-sidecar flag without accepting ambiguous values."""
++    value = os.environ.get(name, "0")
++    if value not in ("0", "1"):
++        raise ValueError(f"{name} must be exactly '0' or '1'; got {value!r}")
++    return value == "1"
++
++
++def resolve_eager_recv_contract(
++    *,
++    static_shape: bool,
++    zero_copy: bool,
++    cuda_graph_impl: str,
++    rank_capacity_factor: Optional[float],
++) -> Tuple[bool, bool]:
++    """Resolve and fail-close the env/config contract; return (enabled, proof_required)."""
++    eager_recv = strict_env_flag("BRIDGE_NCCLEP_EAGER_RECV")
++    proof_required = strict_env_flag("PROOF_REQUIRE_NCCLEP_EAGER_RECV")
++    if proof_required and not eager_recv:
++        raise ValueError(
++            "PROOF_REQUIRE_NCCLEP_EAGER_RECV=1 requires BRIDGE_NCCLEP_EAGER_RECV=1"
++        )
++    if not eager_recv:
++        return eager_recv, proof_required
++    if static_shape:
++        raise ValueError("BRIDGE_NCCLEP_EAGER_RECV=1 requires moe_ncclep_static_shape=False")
++    if zero_copy:
++        raise ValueError("BRIDGE_NCCLEP_EAGER_RECV=1 requires moe_ncclep_zero_copy=False")
++    if cuda_graph_impl != "none":
++        raise ValueError("BRIDGE_NCCLEP_EAGER_RECV=1 requires cuda_graph_impl='none'")
++    if rank_capacity_factor is not None:
++        raise ValueError(
++            "BRIDGE_NCCLEP_EAGER_RECV=1 requires moe_expert_rank_capacity_factor=None"
++        )
++    return eager_recv, proof_required
++
++
++def validate_eager_buffer_and_rows(buffer: Any, recv_rows: int, prob_rows: int) -> int:
++    """Verify TE selected eager mode and returned tensors with its exact host-total shape."""
++    if not getattr(buffer, "eager", False):
++        raise RuntimeError("NCCL-EP eager receive requested but TE EpBuffer is not eager")
++    if getattr(buffer, "recv_capacity_per_rank", object()) is not None:
++        raise RuntimeError(
++            "NCCL-EP eager receive requested but TE EpBuffer has a fixed receive capacity"
++        )
++    host_total = getattr(buffer, "_host_total_recv_tokens", None)
++    if host_total is None or recv_rows != host_total:
++        raise RuntimeError(
++            "NCCL-EP eager receive tensor rows do not match TE's host receive total: "
++            f"rows={recv_rows} host_total={host_total}"
++        )
++    if prob_rows != host_total:
++        raise RuntimeError(
++            "NCCL-EP eager receive probability rows do not match TE's host receive total: "
++            f"rows={prob_rows} host_total={host_total}"
++        )
++    return int(host_total)
++
++
++def eager_recv_proof_marker(host_total: int) -> str:
++    """Return the exact receipt marker for one successfully validated eager dispatch."""
++    return (
++        "[study_ncclep_eager_recv] enabled=True "
++        "bootstrap_recv_capacity_per_rank=None "
++        "ep_buffer_recv_capacity_per_rank=None "
++        f"exact_host_total_rows={host_total} "
++        "rank_capacity_factor=None "
++        "static_shape=False zero_copy=False cuda_graph_impl=none "
++        "mcore_extra_tokens_sum_sync=False combine_repad=False"
++    )
+--- a/megatron/core/transformer/moe/token_dispatcher.py
++++ b/megatron/core/transformer/moe/token_dispatcher.py
+@@ -31,6 +31,11 @@
+     nccl_ep_dispatch,
+     new_nccl_ep_buffer,
+     set_deepep_num_sms,
++)
++from megatron.core.transformer.moe.ncclep_eager_recv import (
++    eager_recv_proof_marker,
++    resolve_eager_recv_contract,
++    validate_eager_buffer_and_rows,
+ )
+ from megatron.core.transformer.moe.moe_utils import (
+     ProcessGroupCollection,
+@@ -1496,6 +1501,7 @@
+     _zc_fwd_token_buf = None
+     _zc_bwd_token_buf = None
+     _zc_recv_topk_weights_buf = None
++    _eager_recv_proof_emitted = False
+ 
+     def __init__(
+         self,
+@@ -1530,6 +1536,12 @@
+         self.rank_capacity_factor = config.moe_expert_rank_capacity_factor
+         self.static_shape = config.moe_ncclep_static_shape
+         self.zero_copy = config.moe_ncclep_zero_copy
++        self.eager_recv, self.require_eager_recv_proof = resolve_eager_recv_contract(
++            static_shape=self.static_shape,
++            zero_copy=self.zero_copy,
++            cuda_graph_impl=config.cuda_graph_impl,
++            rank_capacity_factor=self.rank_capacity_factor,
++        )
+         self._zc_quant = self.zero_copy and bool(config.fp8 or config.fp4)
+         if self.zero_copy and not self.static_shape:
+             raise ValueError(
+@@ -1565,7 +1577,7 @@
+                 "TransformerEngine NCCL EP is unavailable. The 'ncclep' backend requires a "
+                 "TransformerEngine build with NCCL EP support (NVTE_BUILD_WITH_NCCL_EP=1)."
+             )
+-        if self.rank_capacity_factor is None:
++        if self.rank_capacity_factor is None and not self.eager_recv:
+             raise ValueError(
+                 "The 'ncclep' backend requires moe_expert_rank_capacity_factor to be set: it "
+                 "sizes the per-rank receive buffer. Exceeding the budget hard-traps, so set it "
+@@ -1608,10 +1620,16 @@
+             // _HT_TOKENS_PER_CHUNK
+             * _HT_TOKENS_PER_CHUNK
+         )
+-        budget = int(self._max_tokens_per_rank * self.router_topk * self.rank_capacity_factor)
+-        if self.alignment != 0:
+-            budget += -budget % self.alignment
+-        self._recv_capacity = budget
++        if self.eager_recv:
++            # TE/NCCL-EP eager mode is selected by an omitted receive capacity. NCCL keeps its
++            # internal worst-case routing buffers, while TE sizes each call's public receive
++            # tensors from the host-mirrored padded receive total produced by ep_prepare.
++            self._recv_capacity = None
++        else:
++            budget = int(self._max_tokens_per_rank * self.router_topk * self.rank_capacity_factor)
++            if self.alignment != 0:
++                budget += -budget % self.alignment
++            self._recv_capacity = budget
+ 
+         ensure_nccl_ep_bootstrapped(
+             self.group,
+@@ -1619,6 +1637,7 @@
+             max_tokens_per_rank=self._max_tokens_per_rank,
+             recv_capacity_per_rank=self._recv_capacity,
+             hidden_dim=self.hidden_dim,
++            num_topk=self.router_topk,
+             num_sms=(
+                 self.config.moe_flex_dispatcher_num_sms
+                 if self.config.moe_flex_dispatcher_num_sms is not None
+@@ -1689,6 +1708,13 @@
+             recv_tokens=_NCCLEPManager._zc_fwd_token_buf if self._zc_quant else None,
+             recv_topk_weights=_NCCLEPManager._zc_recv_topk_weights_buf,
+         )
++        if self.eager_recv:
++            host_total = validate_eager_buffer_and_rows(
++                self._buffer, recv_tokens.shape[0], dispatched_probs.shape[0]
++            )
++            if not _NCCLEPManager._eager_recv_proof_emitted:
++                print(eager_recv_proof_marker(host_total), flush=True)
++                _NCCLEPManager._eager_recv_proof_emitted = True
+         self.tokens_per_expert = tokens_per_expert.to(torch.int64)
+         # fp8 zero-copy: dispatched_probs aliases the recv_topk_weights symm buffer, which the
+         # next layer's dispatch reuses; copy it out so it stays valid through this layer's backward.
+@@ -1697,7 +1723,9 @@
+         return recv_tokens
+ 
+     def get_permuted_hidden_states_by_experts(self, hidden_states: torch.Tensor) -> torch.Tensor:
+-        if self.static_shape:
++        if self.static_shape or self.eager_recv:
++            # Eager TE outputs already have exactly the padded receive total rows, so unlike the
++            # fixed dynamic-shape path there is no second tokens_per_expert.sum().item() sync.
+             return hidden_states, self.dispatched_probs
+         # narrow to the sum(counts) valid (alignment-padded) rows the experts consume.
+         num_valid = int(self.tokens_per_expert.sum().item())  # sum(counts) = Σ
+@@ -1712,6 +1740,10 @@
+         return self.tokens_per_expert
+ 
+     def get_restored_hidden_states_by_experts(self, hidden_states: torch.Tensor) -> torch.Tensor:
++        if self.eager_recv:
++            # Eager combine accepts the exact per-step expert shape and allocates its backward
++            # target with that same shape. Re-padding would forfeit eager mode's memory benefit.
++            return hidden_states
+         # TE ep_combine reads from the static [recv_capacity, H] buffer. static_shape=False path the
+         # experts ran on the narrowed [Σ, H] slice, so re-expand back to recv_capacity; in
+         # static_shape mode the output is already recv_capacity rows (no-op). Rows beyond the valid
+--- /dev/null
++++ b/tests/unit_tests/transformer/moe/test_ncclep_eager_recv.py
+@@ -0,0 +1,115 @@
++# Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
++
++import importlib.util
++import os
++import unittest
++from pathlib import Path
++from types import SimpleNamespace
++from unittest import mock
++
++
++REPO_ROOT = Path(__file__).resolve().parents[4]
++HELPER_PATH = REPO_ROOT / "megatron/core/transformer/moe/ncclep_eager_recv.py"
++TOKEN_DISPATCHER_PATH = REPO_ROOT / "megatron/core/transformer/moe/token_dispatcher.py"
++SPEC = importlib.util.spec_from_file_location("ncclep_eager_recv_under_test", HELPER_PATH)
++assert SPEC is not None and SPEC.loader is not None
++ncclep_eager_recv = importlib.util.module_from_spec(SPEC)
++SPEC.loader.exec_module(ncclep_eager_recv)
++
++
++class TestNCCLEPEagerRecv(unittest.TestCase):
++    @staticmethod
++    def _resolve(**overrides):
++        values = {
++            "static_shape": False,
++            "zero_copy": False,
++            "cuda_graph_impl": "none",
++            "rank_capacity_factor": None,
++        }
++        values.update(overrides)
++        return ncclep_eager_recv.resolve_eager_recv_contract(**values)
++
++    def test_eager_recv_accepts_none_capacity_and_exact_contract(self):
++        env = {
++            "BRIDGE_NCCLEP_EAGER_RECV": "1",
++            "PROOF_REQUIRE_NCCLEP_EAGER_RECV": "1",
++        }
++        with mock.patch.dict(os.environ, env, clear=False):
++            self.assertEqual(self._resolve(rank_capacity_factor=None), (True, True))
++        marker = ncclep_eager_recv.eager_recv_proof_marker(134912)
++        self.assertIn("exact_host_total_rows=134912", marker)
++        self.assertIn("rank_capacity_factor=None", marker)
++        self.assertIn("mcore_extra_tokens_sum_sync=False combine_repad=False", marker)
++
++    def test_eager_recv_rejects_incompatible_modes_and_fixed_capacity(self):
++        cases = [
++            ({"static_shape": True}, "moe_ncclep_static_shape=False"),
++            ({"zero_copy": True}, "moe_ncclep_zero_copy=False"),
++            ({"cuda_graph_impl": "local"}, "cuda_graph_impl='none'"),
++            ({"rank_capacity_factor": 2.5}, "moe_expert_rank_capacity_factor=None"),
++        ]
++        env = {
++            "BRIDGE_NCCLEP_EAGER_RECV": "1",
++            "PROOF_REQUIRE_NCCLEP_EAGER_RECV": "1",
++        }
++        with mock.patch.dict(os.environ, env, clear=False):
++            for overrides, error in cases:
++                with self.subTest(overrides=overrides):
++                    with self.assertRaisesRegex(ValueError, error):
++                        self._resolve(**overrides)
++
++    def test_eager_recv_proof_requires_feature_and_flags_are_strict(self):
++        with mock.patch.dict(
++            os.environ,
++            {
++                "BRIDGE_NCCLEP_EAGER_RECV": "0",
++                "PROOF_REQUIRE_NCCLEP_EAGER_RECV": "1",
++            },
++            clear=False,
++        ):
++            with self.assertRaisesRegex(
++                ValueError, "requires BRIDGE_NCCLEP_EAGER_RECV=1"
++            ):
++                self._resolve()
++        with mock.patch.dict(
++            os.environ,
++            {
++                "BRIDGE_NCCLEP_EAGER_RECV": "true",
++                "PROOF_REQUIRE_NCCLEP_EAGER_RECV": "0",
++            },
++            clear=False,
++        ):
++            with self.assertRaisesRegex(ValueError, "must be exactly '0' or '1'"):
++                self._resolve()
++
++    def test_eager_buffer_must_be_none_capacity_and_exact_host_shape(self):
++        buffer = SimpleNamespace(
++            eager=True,
++            recv_capacity_per_rank=None,
++            _host_total_recv_tokens=5,
++        )
++        self.assertEqual(
++            ncclep_eager_recv.validate_eager_buffer_and_rows(buffer, 5, 5), 5
++        )
++        with self.assertRaisesRegex(RuntimeError, "tensor rows do not match"):
++            ncclep_eager_recv.validate_eager_buffer_and_rows(buffer, 6, 5)
++        with self.assertRaisesRegex(RuntimeError, "probability rows do not match"):
++            ncclep_eager_recv.validate_eager_buffer_and_rows(buffer, 5, 6)
++        buffer.recv_capacity_per_rank = 163840
++        with self.assertRaisesRegex(RuntimeError, "fixed receive capacity"):
++            ncclep_eager_recv.validate_eager_buffer_and_rows(buffer, 5, 5)
++
++    def test_token_dispatcher_wires_none_shape_without_sync_or_repad(self):
++        source = TOKEN_DISPATCHER_PATH.read_text(encoding="utf-8")
++        for required in (
++            "self._recv_capacity = None",
++            "recv_capacity_per_rank=self._recv_capacity",
++            "validate_eager_buffer_and_rows(",
++            "if self.static_shape or self.eager_recv:",
++            "if self.eager_recv:\n            # Eager combine accepts the exact per-step",
++        ):
++            self.assertIn(required, source)
++
++
++if __name__ == "__main__":
++    unittest.main()

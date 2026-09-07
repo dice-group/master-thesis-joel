@@ -63,6 +63,8 @@ for _path in reversed(_PATH_BOOTSTRAP):
     if _path.exists() and str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
+from .deepseek_chunked_te_cross_entropy_runtime_patch import install_deepseek_chunked_te_cross_entropy_patch
+
 from .cpu_affinity import maybe_bind_local_rank_cpus
 from .megatron_training_import_shim import (
     install_bridge_mamba_model_import_shim,
@@ -654,6 +656,7 @@ def main() -> None:
     install_moe_alltoall_cpu_split_list_patch()
     install_moe_alltoall_sync_profiler()
     install_mtp_full_recompute_padding_mask_compat_patch()
+    install_deepseek_chunked_te_cross_entropy_patch()
     install_te_grouped_mlp_inspector()
     if args.per_language_validation_spec:
         from multilingual_megatron.pipeline.stages.final_loss.per_language_checkpoint_eval import (

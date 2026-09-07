@@ -1,0 +1,4 @@
+Metadata-Version: 2.4
+Name: transformer_engine
+Version: 2.19.0.dev0+f07a8602
+Summary: CE-only metadata correction for the exact f07a8602 sidecar source

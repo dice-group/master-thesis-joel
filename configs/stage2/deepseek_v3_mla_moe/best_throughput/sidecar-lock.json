@@ -1,0 +1,14 @@
+{
+  "root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/stage2__deepseek-v3-mla-moe-opt/multilingual-megatron-study/outputs/toolchains/transformer_engine/f07a8602_nccl_ep_sm90_cu132_nccl2307_20260831",
+  "mcore_commit": "78901d8a71b92ed19e3e31e00815e6bde558e9de",
+  "transformer_engine_commit": "f07a86029d3831d5512e26c3e0791566a72e14f0",
+  "sha256": {
+    "mcore-78901d8-eager-v1/megatron/core/transformer/moe/fused_a2a.py": "18ef7eb2c3bb13f044370af85c2633391eba110006176a670d39f9f53addcfd9",
+    "mcore-78901d8-eager-v1/megatron/core/transformer/moe/ncclep_eager_recv.py": "238e5ea9175c9e592ec87155ec6666106cdb131240b3306374ce47273e46aaf2",
+    "mcore-78901d8-eager-v1/megatron/core/transformer/moe/token_dispatcher.py": "0802cd4feaafef176a2eb2b1f2646bf5bc7022be194aa41ac54e6508a42e9503",
+    "mcore-78901d8-eager-v1/tests/unit_tests/transformer/moe/test_ncclep_eager_recv.py": "32b5ed5173315c9b501b1453478c64096f68d642ce409806f8ad853def2d73cd",
+    "overlay-current/transformer_engine/libtransformer_engine.so": "c748a0a4025880f5f2153e0f9d81aafca17bdea10581f05cd1d651f0967e4015",
+    "overlay-current/transformer_engine/transformer_engine_torch.cpython-312-x86_64-linux-gnu.so": "5656c52d6df00ab64ec28afe89e66cfc522c503a6d5b5055ac273f89b7ecb567",
+    "nccl-2307/lib/libnccl.so.2": "2d19623c75a1dc0f4296fa9b9ff5cb7f38f18e42b10076636eb4e144e9010d07"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "source_receipt": "/scratch/hpc-prf-merlin/joel/megatron_bridge/stage2__deepseek-v3-mla-moe-opt/multilingual-megatron-study/outputs/pipeline_runs/otus_deepseek_ncclep_static_mbs2_job2723753_v1/ncclep_bf16_eager_mbs2_triton_loss_only_ce_manual_gc_mla_rope_fusion_mla_down_fusion_confirm142_retry_v25c",
+  "valid": true,
+  "complete": true,
+  "throughput_evidence": true,
+  "semantic_class": "systems_only_noncomparable",
+  "accepted_window": {
+    "aggregate_tokens_per_second": 87525.75082218995,
+    "first_iteration": 97,
+    "last_iteration": 142,
+    "logical_6n_mfu_pct": 15.239701598612143,
+    "mean_step_ms": 2995.019565217391,
+    "median_step_ms": 2995.05,
+    "p90_step_ms": 3013.25,
+    "p99_step_ms": 3055.7699999999995,
+    "records": 46,
+    "reported_tflops_per_gpu_median": 207.3,
+    "step_time_cv_pct": 0.6692241570923645
+  },
+  "projection_69b": {
+    "gpu_hours": 875.9326934814453,
+    "excludes": "startup, data loading, evaluation, checkpointing, failures"
+  },
+  "packaging": "CPU-verified extraction of measured winner; no GPU remeasurement during packaging"
+}

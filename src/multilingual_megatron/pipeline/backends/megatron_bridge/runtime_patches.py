@@ -811,6 +811,117 @@ def install_te_grouped_mlp_inspector() -> bool:
         return True
 
     require_fused = str(os.environ.get("PROOF_REQUIRE_TE_GROUPED_MLP_FUSED", "")).strip() == "1"
+    require_single_grouped_weight = (
+        str(os.environ.get(_TE_SINGLE_GROUPED_WEIGHT_PROOF_ENV, "")).strip() == "1"
+    )
+    require_wgrad_accumulation_fusion = (
+        str(
+            os.environ.get(
+                "PROOF_REQUIRE_TE_WGRAD_ACCUMULATION_FUSION", ""
+            )
+        ).strip()
+        == "1"
+    )
+    if require_single_grouped_weight and str(
+        os.environ.get(_TE_SINGLE_GROUPED_WEIGHT_ENV, "")
+    ).strip() != "1":
+        raise RuntimeError(
+            f"{_TE_SINGLE_GROUPED_WEIGHT_PROOF_ENV}=1 requires "
+            f"{_TE_SINGLE_GROUPED_WEIGHT_ENV}=1 before Transformer Engine import"
+        )
+    require_activation_recompute = (
+        str(
+            os.environ.get(
+                "PROOF_REQUIRE_TE_GROUPED_MLP_ACTIVATION_RECOMPUTE", ""
+            )
+        ).strip()
+        == "1"
+    )
+    require_mla_up_recompute = (
+        str(os.environ.get("PROOF_REQUIRE_MLA_UP_PROJ_RECOMPUTE", "")).strip()
+        == "1"
+    )
+    require_mla_rope_fusion = (
+        str(os.environ.get("PROOF_REQUIRE_MLA_ROPE_FUSION", "")).strip() == "1"
+    )
+    require_mla_down_proj_fusion = (
+        str(os.environ.get("PROOF_REQUIRE_MLA_DOWN_PROJ_FUSION", "")).strip()
+        == "1"
+    )
+    require_layernorm_recompute = (
+        str(os.environ.get("PROOF_REQUIRE_LAYERNORM_RECOMPUTE", "")).strip()
+        == "1"
+    )
+    require_selective_shared_dense_recompute = (
+        str(
+            os.environ.get(
+                "PROOF_REQUIRE_SELECTIVE_SHARED_DENSE_RECOMPUTE", ""
+            )
+        ).strip()
+        == "1"
+    )
+
+    def _optional_positive_int_env(name: str) -> int | None:
+        raw = str(os.environ.get(name, "")).strip()
+        if not raw:
+            return None
+        if not raw.isdigit() or int(raw) <= 0:
+            raise RuntimeError(f"{name} must be a positive integer")
+        return int(raw)
+
+    expected_transformer_layer_count = _optional_positive_int_env(
+        "PROOF_EXPECT_TRANSFORMER_LAYER_COUNT_PER_RANK"
+    )
+    expected_dense_mlp_recompute_count = _optional_positive_int_env(
+        "PROOF_EXPECT_DENSE_MLP_RECOMPUTE_COUNT_PER_RANK"
+    )
+    expected_decoder_shared_recompute_count = _optional_positive_int_env(
+        "PROOF_EXPECT_DECODER_SHARED_EXPERT_RECOMPUTE_COUNT_PER_RANK"
+    )
+    expected_mtp_shared_recompute_count = _optional_positive_int_env(
+        "PROOF_EXPECT_MTP_SHARED_EXPERT_RECOMPUTE_COUNT_PER_RANK"
+    )
+    expected_mla_rope_fusion_count = _optional_positive_int_env(
+        "PROOF_EXPECT_MLA_ROPE_FUSION_COUNT_PER_RANK"
+    )
+    expected_mla_down_proj_fusion_count = _optional_positive_int_env(
+        "PROOF_EXPECT_MLA_DOWN_PROJ_FUSION_COUNT_PER_RANK"
+    )
+    if require_mla_rope_fusion and expected_mla_rope_fusion_count is None:
+        raise RuntimeError(
+            "PROOF_REQUIRE_MLA_ROPE_FUSION=1 requires "
+            "PROOF_EXPECT_MLA_ROPE_FUSION_COUNT_PER_RANK"
+        )
+    if (
+        require_mla_down_proj_fusion
+        and expected_mla_down_proj_fusion_count is None
+    ):
+        raise RuntimeError(
+            "PROOF_REQUIRE_MLA_DOWN_PROJ_FUSION=1 requires "
+            "PROOF_EXPECT_MLA_DOWN_PROJ_FUSION_COUNT_PER_RANK"
+        )
+    if require_selective_shared_dense_recompute and any(
+        count is None
+        for count in (
+            expected_transformer_layer_count,
+            expected_dense_mlp_recompute_count,
+            expected_decoder_shared_recompute_count,
+            expected_mtp_shared_recompute_count,
+        )
+    ):
+        raise RuntimeError(
+            "PROOF_REQUIRE_SELECTIVE_SHARED_DENSE_RECOMPUTE=1 requires exact "
+            "per-rank TransformerLayer, dense-MLP, decoder shared-expert, and MTP "
+            "shared-expert expected counts"
+        )
+    expected_mla_count_raw = str(
+        os.environ.get("PROOF_EXPECT_MLA_UP_PROJ_COUNT_PER_RANK", "")
+    ).strip()
+    if expected_mla_count_raw and not expected_mla_count_raw.isdigit():
+        raise RuntimeError("PROOF_EXPECT_MLA_UP_PROJ_COUNT_PER_RANK must be a positive integer")
+    expected_mla_count = int(expected_mla_count_raw) if expected_mla_count_raw else None
+    if expected_mla_count is not None and expected_mla_count <= 0:
+        raise RuntimeError("PROOF_EXPECT_MLA_UP_PROJ_COUNT_PER_RANK must be positive")
     original_provide = current
 
     def _version(package: str) -> str:
@@ -829,29 +940,165 @@ def install_te_grouped_mlp_inspector() -> bool:
             f"use_transformer_engine_op_fuser={getattr(self, 'use_transformer_engine_op_fuser', None)} "
             f"use_te_activation_func={getattr(self, 'use_te_activation_func', None)} "
             f"moe_grouped_gemm={getattr(self, 'moe_grouped_gemm', None)} "
-            f"num_moe_experts={getattr(self, 'num_moe_experts', None)}",
+            f"num_moe_experts={getattr(self, 'num_moe_experts', None)} "
+            "gradient_accumulation_fusion="
+            f"{getattr(self, 'gradient_accumulation_fusion', None)} "
+            f"apply_rope_fusion={getattr(self, 'apply_rope_fusion', None)} "
+            "mla_down_proj_fusion="
+            f"{getattr(self, 'mla_down_proj_fusion', None)}",
             flush=True,
         )
 
         grouped_mlp_count = 0
         fused_true_count = 0
         fused_attr_absent_count = 0
+        single_grouped_weight_count = 0
+        wgrad_accumulation_fusion_count = 0
+        activation_recompute_count = 0
+        activation_recompute_api_count = 0
+        layernorm_layer_count = 0
+        layernorm_recompute_true_count = 0
+        transformer_layer_count = 0
+        dense_mlp_layer_count = 0
+        dense_mlp_recompute_count = 0
+        moe_mlp_recompute_count = 0
+        decoder_shared_expert_count = 0
+        decoder_shared_expert_recompute_count = 0
+        mtp_shared_expert_count = 0
+        mtp_shared_expert_recompute_count = 0
+        unexpected_shared_expert_count = 0
+        routed_moe_recompute_count = 0
         for name, module in model.named_modules():
+            if hasattr(module, "recompute_input_layernorm") and hasattr(
+                module, "recompute_pre_mlp_layernorm"
+            ):
+                layernorm_layer_count += 1
+                input_recompute = bool(module.recompute_input_layernorm)
+                pre_mlp_recompute = bool(module.recompute_pre_mlp_layernorm)
+                input_class = module.input_layernorm.__class__.__name__
+                pre_mlp_class = module.pre_mlp_layernorm.__class__.__name__
+                input_required = input_class != "IdentityOp"
+                pre_mlp_required = pre_mlp_class != "IdentityOp"
+                enabled = (not input_required or input_recompute) and (
+                    not pre_mlp_required or pre_mlp_recompute
+                )
+                if enabled:
+                    layernorm_recompute_true_count += 1
+                print(
+                    "[study_layernorm_recompute] "
+                    f"module={name} layernorm_recompute={enabled} "
+                    "available_layernorm_paths_recomputed="
+                    f"{enabled} input_layernorm={input_recompute} "
+                    f"input_layernorm_class={input_class} "
+                    f"pre_mlp_layernorm={pre_mlp_recompute} "
+                    f"pre_mlp_layernorm_class={pre_mlp_class}",
+                    flush=True,
+                )
+            if hasattr(module, "recompute_mlp") and hasattr(module, "is_moe_layer"):
+                transformer_layer_count += 1
+                is_moe_layer = bool(module.is_moe_layer)
+                recompute_mlp = bool(module.recompute_mlp)
+                if is_moe_layer:
+                    if recompute_mlp:
+                        moe_mlp_recompute_count += 1
+                else:
+                    dense_mlp_layer_count += 1
+                    if recompute_mlp:
+                        dense_mlp_recompute_count += 1
+                print(
+                    "[study_selective_recompute] "
+                    f"module={name} transformer_layer=True is_moe_layer={is_moe_layer} "
+                    f"dense_mlp_recompute={recompute_mlp and not is_moe_layer} "
+                    f"moe_mlp_recompute={recompute_mlp and is_moe_layer}",
+                    flush=True,
+                )
+            if module.__class__.__name__ == "MoELayer":
+                shared_expert_present = getattr(module, "shared_experts", None) is not None
+                shared_experts_recompute = (
+                    getattr(module, "shared_experts_recompute", False) is True
+                )
+                routed_moe_recompute = getattr(module, "moe_layer_recompute", False) is True
+                if routed_moe_recompute:
+                    routed_moe_recompute_count += 1
+                if shared_expert_present:
+                    if name.startswith("decoder.layers."):
+                        decoder_shared_expert_count += 1
+                        if shared_experts_recompute:
+                            decoder_shared_expert_recompute_count += 1
+                    elif name.startswith("mtp."):
+                        mtp_shared_expert_count += 1
+                        if shared_experts_recompute:
+                            mtp_shared_expert_recompute_count += 1
+                    else:
+                        unexpected_shared_expert_count += 1
+                print(
+                    "[study_selective_recompute] "
+                    f"module={name} moe_layer=True "
+                    f"shared_expert_present={shared_expert_present} "
+                    f"shared_experts_recompute={shared_experts_recompute} "
+                    f"routed_moe_recompute={routed_moe_recompute} "
+                    "router_dispatch_recompute="
+                    f"{routed_moe_recompute}",
+                    flush=True,
+                )
             if module.__class__.__name__ != "TEGroupedMLP":
                 continue
             grouped_mlp_count += 1
             fused_attr = getattr(module, "_with_fused_impl", "<absent>")
             fused_forward = hasattr(module, "_fused_forward")
+            activation_recompute = getattr(module, "activation_recompute", False) is True
+            try:
+                from transformer_engine.pytorch.ops import ScaledSwiGLU
+
+                activation_recompute_api = (
+                    "activation_recompute_in_mlp"
+                    in inspect.signature(ScaledSwiGLU).parameters
+                )
+            except (ImportError, TypeError, ValueError):
+                activation_recompute_api = False
             if fused_attr == "<absent>":
                 fused_attr_absent_count += 1
             if fused_attr is True:
                 fused_true_count += 1
+            if activation_recompute:
+                activation_recompute_count += 1
+            if activation_recompute_api:
+                activation_recompute_api_count += 1
+            fc1_storage = _te_single_grouped_weight_storage(module.linear_fc1)
+            fc2_storage = _te_single_grouped_weight_storage(module.linear_fc2)
+            single_grouped_weight = bool(fc1_storage["valid"] and fc2_storage["valid"])
+            if single_grouped_weight:
+                single_grouped_weight_count += 1
+            fc1_wgrad_accumulation_fusion = (
+                getattr(module.linear_fc1, "fuse_wgrad_accumulation", False) is True
+            )
+            fc2_wgrad_accumulation_fusion = (
+                getattr(module.linear_fc2, "fuse_wgrad_accumulation", False) is True
+            )
+            wgrad_accumulation_fusion = bool(
+                fc1_wgrad_accumulation_fusion
+                and fc2_wgrad_accumulation_fusion
+            )
+            if wgrad_accumulation_fusion:
+                wgrad_accumulation_fusion_count += 1
             print(
                 "[study_te_grouped_mlp] "
                 f"module={name} class={module.__class__.__name__} "
                 f"with_fused_impl={fused_attr} has_fused_forward={fused_forward} "
+                f"activation_recompute={activation_recompute} "
+                f"activation_recompute_api={activation_recompute_api} "
                 f"linear_fc1={module.linear_fc1.__class__.__name__} "
                 f"linear_fc2={module.linear_fc2.__class__.__name__} "
+                f"single_grouped_weight={single_grouped_weight} "
+                f"fc1_grouped_parameter={fc1_storage['grouped_parameter']} "
+                f"fc1_per_expert_weight_count={fc1_storage['per_expert_weight_count']} "
+                f"fc2_grouped_parameter={fc2_storage['grouped_parameter']} "
+                f"fc2_per_expert_weight_count={fc2_storage['per_expert_weight_count']} "
+                f"wgrad_accumulation_fusion={wgrad_accumulation_fusion} "
+                "fc1_wgrad_accumulation_fusion="
+                f"{fc1_wgrad_accumulation_fusion} "
+                "fc2_wgrad_accumulation_fusion="
+                f"{fc2_wgrad_accumulation_fusion} "
                 f"activation={getattr(getattr(module, 'activation_func', None), '__class__', type(None)).__name__}",
                 flush=True,
             )
@@ -859,13 +1106,296 @@ def install_te_grouped_mlp_inspector() -> bool:
         print(
             "[study_te_grouped_mlp] "
             f"summary count={grouped_mlp_count} fused_true={fused_true_count} "
-            f"fused_attr_absent={fused_attr_absent_count}",
+            f"fused_attr_absent={fused_attr_absent_count} "
+            f"single_grouped_weight={single_grouped_weight_count} "
+            f"wgrad_accumulation_fusion={wgrad_accumulation_fusion_count} "
+            f"activation_recompute={activation_recompute_count} "
+            f"activation_recompute_api={activation_recompute_api_count}",
+            flush=True,
+        )
+        print(
+            "[study_layernorm_recompute] "
+            f"summary count={layernorm_layer_count} "
+            f"enabled={layernorm_recompute_true_count}",
             flush=True,
         )
         if require_fused and (grouped_mlp_count == 0 or fused_true_count != grouped_mlp_count):
             raise RuntimeError(
                 "PROOF_REQUIRE_TE_GROUPED_MLP_FUSED=1 but not all TEGroupedMLP modules "
                 "reported _with_fused_impl=True."
+            )
+        if require_single_grouped_weight and (
+            grouped_mlp_count == 0
+            or single_grouped_weight_count != grouped_mlp_count
+        ):
+            raise RuntimeError(
+                f"{_TE_SINGLE_GROUPED_WEIGHT_PROOF_ENV}=1 but not all TEGroupedMLP "
+                "modules had one live grouped weight and zero live per-expert weights "
+                "for both FC1 and FC2."
+            )
+        if require_wgrad_accumulation_fusion and (
+            getattr(self, "gradient_accumulation_fusion", False) is not True
+            or grouped_mlp_count == 0
+            or wgrad_accumulation_fusion_count != grouped_mlp_count
+        ):
+            raise RuntimeError(
+                "PROOF_REQUIRE_TE_WGRAD_ACCUMULATION_FUSION=1 but the provider "
+                "did not enable gradient_accumulation_fusion or not all "
+                "TEGroupedMLP FC1/FC2 modules enabled fused wgrad accumulation."
+            )
+        if require_activation_recompute and (
+            grouped_mlp_count == 0
+            or activation_recompute_count != grouped_mlp_count
+            or activation_recompute_api_count != grouped_mlp_count
+        ):
+            raise RuntimeError(
+                "PROOF_REQUIRE_TE_GROUPED_MLP_ACTIVATION_RECOMPUTE=1 but not all "
+                "TEGroupedMLP modules enabled activation recompute with the TE API."
+            )
+        if require_layernorm_recompute and (
+            layernorm_layer_count == 0
+            or layernorm_recompute_true_count != layernorm_layer_count
+        ):
+            raise RuntimeError(
+                "PROOF_REQUIRE_LAYERNORM_RECOMPUTE=1 but one or more TransformerLayer "
+                "modules did not enable every materialized LayerNorm recomputation path."
+            )
+
+        mla_count = 0
+        mla_recompute_count = 0
+        mla_rope_fusion_count = 0
+        mla_rope_fusion_contract_count = 0
+        mla_down_proj_fusion_count = 0
+        mla_down_proj_fusion_contract_count = 0
+        try:
+            mla_source = importlib.import_module(
+                "megatron.core.transformer.multi_latent_attention"
+            )
+        except Exception:
+            mla_source = None
+        q_rope_kernel_available = callable(
+            getattr(mla_source, "fused_apply_mla_rope_for_q", None)
+        )
+        kv_rope_kernel_available = callable(
+            getattr(mla_source, "fused_apply_mla_rope_for_kv", None)
+        )
+        for name, module in model.named_modules():
+            mla_class = module.__class__.__name__
+            if mla_class not in {"MLASelfAttention", "FusedMLASelfAttention"}:
+                continue
+            mla_count += 1
+            recompute_up_proj = getattr(module, "recompute_up_proj", False) is True
+            if recompute_up_proj:
+                mla_recompute_count += 1
+            mla_config = getattr(module, "config", None)
+            apply_rope_fusion = (
+                getattr(mla_config, "apply_rope_fusion", False) is True
+            )
+            multi_latent_attention = (
+                getattr(mla_config, "multi_latent_attention", False) is True
+            )
+            rope_type = getattr(mla_config, "rope_type", None)
+            qk_head_dim = getattr(mla_config, "qk_head_dim", None)
+            qk_pos_emb_head_dim = getattr(
+                mla_config, "qk_pos_emb_head_dim", None
+            )
+            v_head_dim = getattr(mla_config, "v_head_dim", None)
+            cache_mla_latents = getattr(mla_config, "cache_mla_latents", None)
+            if apply_rope_fusion:
+                mla_rope_fusion_count += 1
+            rope_fusion_contract = bool(
+                apply_rope_fusion
+                and multi_latent_attention
+                and rope_type == "yarn"
+                and qk_head_dim == 128
+                and qk_pos_emb_head_dim == 64
+                and v_head_dim == 128
+                and cache_mla_latents is False
+                and q_rope_kernel_available
+                and kv_rope_kernel_available
+            )
+            if rope_fusion_contract:
+                mla_rope_fusion_contract_count += 1
+            mla_down_proj_fusion = (
+                mla_class == "FusedMLASelfAttention"
+                and getattr(mla_config, "mla_down_proj_fusion", False) is True
+            )
+            linear_qkv_down_proj = getattr(module, "linear_qkv_down_proj", None)
+            linear_qkv_down_proj_class = (
+                linear_qkv_down_proj.__class__.__name__
+                if linear_qkv_down_proj is not None
+                else None
+            )
+
+            def _shape(value: Any) -> tuple[int, ...]:
+                try:
+                    return tuple(int(dim) for dim in value.shape)
+                except (AttributeError, TypeError, ValueError):
+                    return ()
+
+            qkv_weight_shape = _shape(
+                getattr(linear_qkv_down_proj, "weight", None)
+            )
+            input_norm_weight_shape = _shape(
+                getattr(linear_qkv_down_proj, "layer_norm_weight", None)
+            )
+            separate_q_down_present = hasattr(module, "linear_q_down_proj")
+            separate_kv_down_present = hasattr(module, "linear_kv_down_proj")
+            mla_down_proj_fusion_contract = bool(
+                mla_down_proj_fusion
+                and linear_qkv_down_proj_class
+                == "TELayerNormColumnParallelLinear"
+                and qkv_weight_shape == (512, 1536)
+                and input_norm_weight_shape == (1536,)
+                and not separate_q_down_present
+                and not separate_kv_down_present
+                and getattr(mla_config, "hidden_size", None) == 1536
+                and getattr(mla_config, "q_lora_rank", None) == 320
+                and getattr(mla_config, "kv_lora_rank", None) == 128
+                and getattr(mla_config, "qk_pos_emb_head_dim", None) == 64
+            )
+            if mla_down_proj_fusion:
+                mla_down_proj_fusion_count += 1
+            if mla_down_proj_fusion_contract:
+                mla_down_proj_fusion_contract_count += 1
+            print(
+                "[study_mla_recompute] "
+                f"module={name} class={module.__class__.__name__} "
+                f"recompute_up_proj={recompute_up_proj}",
+                flush=True,
+            )
+            print(
+                "[study_mla_rope_fusion] "
+                f"module={name} class={module.__class__.__name__} "
+                f"apply_rope_fusion={apply_rope_fusion} "
+                f"multi_latent_attention={multi_latent_attention} "
+                f"rope_type={rope_type} qk_head_dim={qk_head_dim} "
+                f"qk_pos_emb_head_dim={qk_pos_emb_head_dim} "
+                f"v_head_dim={v_head_dim} cache_mla_latents={cache_mla_latents} "
+                f"q_kernel_available={q_rope_kernel_available} "
+                f"kv_kernel_available={kv_rope_kernel_available} "
+                f"contract={rope_fusion_contract}",
+                flush=True,
+            )
+            print(
+                "[study_mla_down_proj_fusion] "
+                f"module={name} class={mla_class} "
+                f"enabled={mla_down_proj_fusion} "
+                f"linear_qkv_down_proj={linear_qkv_down_proj_class} "
+                f"qkv_weight_shape={qkv_weight_shape} "
+                f"input_norm_weight_shape={input_norm_weight_shape} "
+                f"separate_q_down_present={separate_q_down_present} "
+                f"separate_kv_down_present={separate_kv_down_present} "
+                f"hidden_size={getattr(mla_config, 'hidden_size', None)} "
+                f"q_lora_rank={getattr(mla_config, 'q_lora_rank', None)} "
+                f"kv_lora_rank={getattr(mla_config, 'kv_lora_rank', None)} "
+                "qk_pos_emb_head_dim="
+                f"{getattr(mla_config, 'qk_pos_emb_head_dim', None)} "
+                f"contract={mla_down_proj_fusion_contract}",
+                flush=True,
+            )
+        print(
+            "[study_mla_recompute] "
+            f"summary count={mla_count} recompute_up_proj={mla_recompute_count}",
+            flush=True,
+        )
+        print(
+            "[study_mla_rope_fusion] "
+            f"summary count={mla_count} enabled={mla_rope_fusion_count} "
+            f"contract={mla_rope_fusion_contract_count} "
+            f"expected={expected_mla_rope_fusion_count}",
+            flush=True,
+        )
+        print(
+            "[study_mla_down_proj_fusion] "
+            f"summary count={mla_count} enabled={mla_down_proj_fusion_count} "
+            f"contract={mla_down_proj_fusion_contract_count} "
+            f"expected={expected_mla_down_proj_fusion_count}",
+            flush=True,
+        )
+        configured_recompute_modules = tuple(
+            getattr(self, "recompute_modules", None) or ()
+        )
+        selective_shared_dense_contract = (
+            configured_recompute_modules == ("layernorm", "mlp", "shared_experts")
+            and transformer_layer_count == expected_transformer_layer_count
+            and layernorm_layer_count == expected_transformer_layer_count
+            and layernorm_recompute_true_count == expected_transformer_layer_count
+            and dense_mlp_layer_count == expected_dense_mlp_recompute_count
+            and dense_mlp_recompute_count == expected_dense_mlp_recompute_count
+            and moe_mlp_recompute_count == 0
+            and decoder_shared_expert_count
+            == expected_decoder_shared_recompute_count
+            and decoder_shared_expert_recompute_count
+            == expected_decoder_shared_recompute_count
+            and mtp_shared_expert_count == expected_mtp_shared_recompute_count
+            and mtp_shared_expert_recompute_count
+            == expected_mtp_shared_recompute_count
+            and unexpected_shared_expert_count == 0
+            and routed_moe_recompute_count == 0
+            and grouped_mlp_count
+            == (
+                expected_decoder_shared_recompute_count
+                + expected_mtp_shared_recompute_count
+            )
+            and activation_recompute_count == 0
+            and mla_count == expected_transformer_layer_count
+            and mla_recompute_count == 0
+        )
+        if require_selective_shared_dense_recompute:
+            print(
+                "[study_selective_recompute] "
+                f"contract={selective_shared_dense_contract} "
+                f"configured_modules={list(configured_recompute_modules)} "
+                f"transformer_layers={transformer_layer_count}/"
+                f"{expected_transformer_layer_count} "
+                f"dense_mlp={dense_mlp_recompute_count}/"
+                f"{expected_dense_mlp_recompute_count} "
+                f"decoder_shared={decoder_shared_expert_recompute_count}/"
+                f"{expected_decoder_shared_recompute_count} "
+                f"mtp_shared={mtp_shared_expert_recompute_count}/"
+                f"{expected_mtp_shared_recompute_count} "
+                f"routed_moe={routed_moe_recompute_count} "
+                f"moe_act={activation_recompute_count} "
+                f"mla_up_proj={mla_recompute_count}",
+                flush=True,
+            )
+            if not selective_shared_dense_contract:
+                raise RuntimeError(
+                    "PROOF_REQUIRE_SELECTIVE_SHARED_DENSE_RECOMPUTE=1 but the exact "
+                    "layernorm+dense-MLP+shared-expert-only recompute contract did not "
+                    "match; routed MoE/router/alltoall, MoE activation, and MLA-up "
+                    "recompute must remain disabled."
+                )
+        if require_mla_up_recompute and (
+            mla_count == 0
+            or mla_recompute_count != mla_count
+            or (expected_mla_count is not None and mla_count != expected_mla_count)
+        ):
+            raise RuntimeError(
+                "PROOF_REQUIRE_MLA_UP_PROJ_RECOMPUTE=1 but the exact per-rank "
+                "MLASelfAttention recompute_up_proj contract did not match."
+            )
+        if require_mla_rope_fusion and (
+            getattr(self, "apply_rope_fusion", False) is not True
+            or mla_count != expected_mla_rope_fusion_count
+            or mla_rope_fusion_count != mla_count
+            or mla_rope_fusion_contract_count != mla_count
+        ):
+            raise RuntimeError(
+                "PROOF_REQUIRE_MLA_ROPE_FUSION=1 but the exact per-rank fused "
+                "MLA YaRN RoPE kernel contract did not match."
+            )
+        if require_mla_down_proj_fusion and (
+            getattr(self, "mla_down_proj_fusion", False) is not True
+            or mla_count != expected_mla_down_proj_fusion_count
+            or mla_down_proj_fusion_count != mla_count
+            or mla_down_proj_fusion_contract_count != mla_count
+        ):
+            raise RuntimeError(
+                "PROOF_REQUIRE_MLA_DOWN_PROJ_FUSION=1 but the exact per-rank "
+                "fused MLA Q/KV down-projection plus input RMSNorm contract did "
+                "not match."
             )
         return model
 
@@ -932,3 +1462,34 @@ def install_mtp_full_recompute_padding_mask_compat_patch() -> bool:
         flush=True,
     )
     return True
+
+_TE_SINGLE_GROUPED_WEIGHT_ENV = "NVTE_GROUPED_LINEAR_SINGLE_PARAM"
+_TE_SINGLE_GROUPED_WEIGHT_PROOF_ENV = "PROOF_REQUIRE_TE_SINGLE_GROUPED_WEIGHT"
+
+def _te_single_grouped_weight_storage(linear: Any) -> dict[str, Any]:
+    """Return a conservative proof of TE's effective grouped-weight layout.
+
+    Transformer Engine keeps ``weight0`` ... ``weightN`` keys registered with
+    ``None`` values after packing, so ``hasattr(weight0)`` is not sufficient.
+    The effective layout is one live ``weight`` parameter and zero live
+    per-expert parameters.
+    """
+
+    parameters = getattr(linear, "_parameters", {})
+    live_parameter_names = sorted(
+        str(name) for name, value in parameters.items() if value is not None
+    )
+    per_expert_weight_names = [
+        name
+        for name in live_parameter_names
+        if name.startswith("weight") and name[6:].isdigit()
+    ]
+    grouped_parameter = parameters.get("weight") is not None
+    enabled = getattr(linear, "single_grouped_weight", False) is True
+    return {
+        "valid": enabled and grouped_parameter and not per_expert_weight_names,
+        "single_grouped_weight": enabled,
+        "grouped_parameter": grouped_parameter,
+        "per_expert_weight_count": len(per_expert_weight_names),
+        "live_parameter_names": live_parameter_names,
+    }
