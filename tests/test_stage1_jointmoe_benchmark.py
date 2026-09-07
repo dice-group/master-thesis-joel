@@ -249,6 +249,8 @@ class Stage1JointMoEBenchmarkTest(unittest.TestCase):
         self.assertEqual(sequence.labels, (12, 13, 20, 21))
         batch = build_score_batch([sequence], pad_token_id=3)
         self.assertEqual(batch["loss_mask"].tolist(), [[0.0, 0.0, 1.0, 1.0]])
+        self.assertEqual(batch["input_valid_mask"].tolist(), [[True, True, True, True]])
+        self.assertEqual(batch["sample_id"].tolist(), [0])
 
     def test_native_scoring_sets_a_topology_valid_evaluation_global_batch(self) -> None:
         from types import SimpleNamespace

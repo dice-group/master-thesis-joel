@@ -153,6 +153,8 @@ class EvaluationSpec:
     tokenizer_type: str
     tokenizer_model_path: Path
     tokenizer_model_sha256: str
+    collect_routing_diagnostics: bool = True
+    extra_padding_batches: int = 0
 
 
 def _artifact_entry_path(
@@ -347,6 +349,15 @@ def load_evaluation_spec(path: Path) -> EvaluationSpec:
     require_moe_routing_diagnostics = raw.get("require_moe_routing_diagnostics", True)
     if not isinstance(require_moe_routing_diagnostics, bool):
         raise ValueError("require_moe_routing_diagnostics must be boolean")
+    diagnostic_options = raw.get("routing_diagnostics", {})
+    if not isinstance(diagnostic_options, dict) or set(diagnostic_options) - {"enabled", "extra_padding_batches"}:
+        raise ValueError("unknown routing diagnostic options")
+    collect_routing = diagnostic_options.get("enabled", True)
+    extra_padding = diagnostic_options.get("extra_padding_batches", 0)
+    if not isinstance(collect_routing, bool) or (require_moe_routing_diagnostics and not collect_routing):
+        raise ValueError("required routing diagnostics cannot be disabled")
+    if type(extra_padding) is not int or extra_padding < 0:
+        raise ValueError("extra_padding_batches must be a non-negative integer")
 
     data_entry = raw.get("validation_data_manifest")
     if not isinstance(data_entry, dict):
@@ -529,6 +540,8 @@ def load_evaluation_spec(path: Path) -> EvaluationSpec:
         tokenizer_type=tokenizer_type,
         tokenizer_model_path=tokenizer_model_path,
         tokenizer_model_sha256=tokenizer_model_sha256,
+        collect_routing_diagnostics=collect_routing,
+        extra_padding_batches=extra_padding,
     )
 
 
@@ -689,10 +702,14 @@ class ExactLanguageDataset(torch.utils.data.Dataset):
         tokens = np.zeros(self.sequence_length, dtype=np.int64)
         labels = np.zeros(self.sequence_length, dtype=np.int64)
         loss_mask = np.zeros(self.sequence_length, dtype=np.float32)
+        input_valid_mask = np.zeros(self.sequence_length, dtype=np.bool_)
         position_ids = np.arange(self.sequence_length, dtype=np.int64)
         if index < self.natural_sample_count:
             start = index * self.sequence_length
             count = min(self.sequence_length, self.stream.total_tokens - start)
+            # Input validity follows constructed positions, including the initial
+            # context and real special tokens. It is independent of target scoring.
+            input_valid_mask[:count] = True
             targets = self.stream.read(start, count)
             labels[:count] = targets
             tokens[0] = self.context_token_id if start == 0 else int(self.stream.read(start - 1, 1)[0])
@@ -707,6 +724,8 @@ class ExactLanguageDataset(torch.utils.data.Dataset):
             "labels": torch.from_numpy(labels),
             "loss_mask": torch.from_numpy(loss_mask),
             "position_ids": torch.from_numpy(position_ids),
+            "input_valid_mask": torch.from_numpy(input_valid_mask),
+            "sample_id": torch.tensor(index, dtype=torch.int64),
         }
 
     def iter_non_special_targets(self) -> Iterable[int]:
@@ -802,14 +821,21 @@ def run_per_language_checkpoint_evaluation(config: Any, forward_step_func: Any, 
     pg_collection = setup_output.pg_collection
     rank = dist.get_rank() if dist.is_initialized() else 0
     num_moe_experts = int(getattr(config.model, "num_moe_experts", 0) or 0)
-    is_moe = num_moe_experts > 1
+    is_moe = num_moe_experts > 1 and spec.collect_routing_diagnostics
 
     try:
         if is_moe:
             from .moe_validation_diagnostics import install_moe_validation_diagnostics
+            from .routing_batch_context import validate_routing_topology, wrap_routing_forward_step
+            from megatron.bridge.training.utils.train_utils import prepare_forward_step_func
 
+            validate_routing_topology(config.model)
             if not install_moe_validation_diagnostics() and spec.require_moe_routing_diagnostics:
                 raise RuntimeError("failed to install required MoE routing diagnostics")
+            forward_step_func = wrap_routing_forward_step(
+                prepare_forward_step_func(forward_step_func, state),
+                expected_layers=int(config.model.num_layers),
+            )
         if int(state.train_state.step) != spec.checkpoint_step:
             raise RuntimeError(
                 f"loaded checkpoint step {state.train_state.step}, expected {spec.checkpoint_step}"
@@ -847,6 +873,7 @@ def run_per_language_checkpoint_evaluation(config: Any, forward_step_func: Any, 
                 special_token_ids=spec.special_token_ids,
                 sample_multiple=spec.eval_micro_batch_size * dp_size,
             )
+            dataset.sample_count += spec.extra_padding_batches * spec.eval_micro_batch_size * dp_size
             eval_iters = len(dataset) // (spec.eval_micro_batch_size * dp_size)
             config.validation.eval_iters = eval_iters
             loader = build_pretraining_data_loader(
@@ -890,6 +917,9 @@ def run_per_language_checkpoint_evaluation(config: Any, forward_step_func: Any, 
                 routing_diagnostics = collect_moe_validation_diagnostics(
                     expected_num_layers=int(getattr(config.model, "num_layers", 0) or 0),
                     expected_num_experts=num_moe_experts,
+                    expected_sample_count=len(dataset),
+                    expected_valid_tokens=stream.total_tokens,
+                    sequence_length=spec.sequence_length,
                 )
                 routing_failure = ""
                 if spec.require_moe_routing_diagnostics and not routing_diagnostics.get(
@@ -922,10 +952,15 @@ def run_per_language_checkpoint_evaluation(config: Any, forward_step_func: Any, 
                     "schema": "multilingual_moe_routing_diagnostics/v1",
                     "applicable": False,
                     "evidence_available": True,
-                    "reason": "dense model",
+                    "reason": "dense model or diagnostics explicitly disabled",
                 }
             routing_diagnostics["validation_stream"] = {
                 "real_tokens_including_special": stream.total_tokens,
+                "initial_context_positions": 1,
+                "corpus_derived_input_positions": stream.total_tokens - 1,
+                "valid_input_positions_per_layer": stream.total_tokens,
+                "natural_samples": dataset.natural_sample_count,
+                "total_samples": len(dataset),
                 "forwarded_tokens_per_layer": len(dataset) * spec.sequence_length,
                 "padding_tokens_per_layer": len(dataset) * spec.sequence_length - stream.total_tokens,
             }

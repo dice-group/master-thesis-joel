@@ -26,11 +26,6 @@ from multilingual_megatron.pipeline.stages.final_loss.per_language_checkpoint_ev
     load_evaluation_spec,
     verify_evaluation_model_contract,
 )
-from multilingual_megatron.pipeline.stages.final_loss.moe_validation_diagnostics import (  # noqa: E402
-    _record_router_call,
-    collect_moe_validation_diagnostics,
-    reset_moe_validation_diagnostics,
-)
 from multilingual_megatron.pipeline.backends.megatron_bridge.run_megatron_bridge_per_language_validation import (  # noqa: E402,E501
     build_validation_command,
 )
@@ -219,6 +214,10 @@ class PerLanguageCheckpointEvalTest(unittest.TestCase):
         self.assertEqual(second["labels"].tolist(), [0, 1, 0])
         self.assertEqual(second["loss_mask"].tolist(), [1.0, 1.0, 0.0])
         self.assertEqual(padded["loss_mask"].sum().item(), 0.0)
+        self.assertEqual(first["input_valid_mask"].tolist(), [True, True, True])
+        self.assertEqual(second["input_valid_mask"].tolist(), [True, True, False])
+        self.assertEqual(padded["input_valid_mask"].tolist(), [False, False, False])
+        self.assertEqual(second["sample_id"].item(), 1)
         self.assertEqual(list(dataset.iter_non_special_targets()), [1, 0, 1])
 
     def test_spec_preflight_freezes_complete_inputs(self) -> None:
@@ -308,152 +307,6 @@ class PerLanguageCheckpointEvalTest(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "(?:size|SHA-256) mismatch"):
                 load_evaluation_spec(spec_path)
-
-    def test_moe_diagnostics_include_drop_evidence_and_expert_imbalance(self) -> None:
-        reset_moe_validation_diagnostics()
-        router = SimpleNamespace(
-            layer_number=1,
-            topk=1,
-            score_function="softmax",
-            config=SimpleNamespace(
-                num_moe_experts=2,
-                moe_expert_capacity_factor=0.5,
-                moe_pad_expert_input_to_capacity=False,
-            ),
-        )
-        logits = torch.tensor([[[3.0, 0.0]], [[0.0, 3.0]]])
-        # The second token was selected but dropped by the capacity constraint.
-        final_map = torch.tensor([[True, False], [False, False]])
-        _record_router_call(router, logits, final_map, None)
-
-        report = collect_moe_validation_diagnostics()
-
-        self.assertTrue(report["evidence_available"])
-        self.assertEqual(report["totals"]["expected_assignments"], 2)
-        self.assertEqual(report["totals"]["kept_assignments"], 1)
-        self.assertEqual(report["totals"]["dropped_assignments"], 1)
-        self.assertEqual(report["totals"]["expert_token_counts"], [1, 0])
-        self.assertIn("router_z_loss_unweighted", report["layers"][0])
-        self.assertIn("switch_aux_loss_unweighted", report["layers"][0])
-        self.assertEqual(report["rank_reconciliation"]["mode"], "single_process")
-
-    def test_moe_diagnostics_accept_identical_expert_parallel_router_maps(self) -> None:
-        reset_moe_validation_diagnostics()
-        router = SimpleNamespace(
-            layer_number=1,
-            topk=1,
-            score_function="softmax",
-            config=SimpleNamespace(
-                num_moe_experts=2,
-                moe_expert_capacity_factor=None,
-                moe_pad_expert_input_to_capacity=False,
-            ),
-        )
-        _record_router_call(
-            router,
-            torch.tensor([[[3.0, 0.0]], [[0.0, 3.0]]]),
-            torch.tensor([[True, False], [False, True]]),
-            None,
-        )
-
-        def gather(output: list[object], value: object) -> None:
-            output[:] = [value, value]
-
-        with (
-            patch("torch.distributed.is_available", return_value=True),
-            patch("torch.distributed.is_initialized", return_value=True),
-            patch("torch.distributed.get_world_size", return_value=2),
-            patch("torch.distributed.all_gather_object", side_effect=gather),
-        ):
-            report = collect_moe_validation_diagnostics()
-
-        self.assertTrue(report["evidence_available"])
-        self.assertEqual(report["world_size"], 2)
-        self.assertEqual(
-            report["rank_reconciliation"]["mode"],
-            "replicated_router_map_verified",
-        )
-        self.assertEqual(report["totals"]["expected_assignments"], 2)
-        self.assertEqual(report["totals"]["kept_assignments"], 2)
-
-    def test_moe_diagnostics_aggregates_partitioned_rank_local_router_maps(self) -> None:
-        reset_moe_validation_diagnostics()
-        router = SimpleNamespace(
-            layer_number=1,
-            topk=1,
-            score_function="softmax",
-            config=SimpleNamespace(
-                num_moe_experts=2,
-                moe_expert_capacity_factor=None,
-                moe_pad_expert_input_to_capacity=False,
-            ),
-        )
-        _record_router_call(
-            router,
-            torch.tensor([[[3.0, 0.0]], [[0.0, 3.0]]]),
-            torch.tensor([[True, False], [False, True]]),
-            None,
-        )
-
-        def gather(output: list[object], value: object) -> None:
-            divergent = json.loads(json.dumps(value))
-            divergent["layers"][0]["expert_token_counts"] = [2, 0]
-            output[:] = [value, divergent]
-
-        with (
-            patch("torch.distributed.is_available", return_value=True),
-            patch("torch.distributed.is_initialized", return_value=True),
-            patch("torch.distributed.get_world_size", return_value=2),
-            patch("torch.distributed.all_gather_object", side_effect=gather),
-        ):
-            report = collect_moe_validation_diagnostics()
-
-        self.assertTrue(report["evidence_available"])
-        self.assertEqual(
-            report["rank_reconciliation"]["mode"],
-            "partitioned_rank_local_routing_aggregated",
-        )
-        self.assertEqual(report["totals"]["expected_assignments"], 4)
-        self.assertEqual(report["totals"]["kept_assignments"], 4)
-        self.assertEqual(report["totals"]["expert_token_counts"], [3, 1])
-
-    def test_moe_diagnostics_fail_closed_when_rank_router_structure_differs(self) -> None:
-        reset_moe_validation_diagnostics()
-        router = SimpleNamespace(
-            layer_number=1,
-            topk=1,
-            score_function="softmax",
-            config=SimpleNamespace(
-                num_moe_experts=2,
-                moe_expert_capacity_factor=None,
-                moe_pad_expert_input_to_capacity=False,
-            ),
-        )
-        _record_router_call(
-            router,
-            torch.tensor([[[3.0, 0.0]], [[0.0, 3.0]]]),
-            torch.tensor([[True, False], [False, True]]),
-            None,
-        )
-
-        def gather(output: list[object], value: object) -> None:
-            incompatible = json.loads(json.dumps(value))
-            incompatible["layers"][0]["topk"] = 2
-            output[:] = [value, incompatible]
-
-        with (
-            patch("torch.distributed.is_available", return_value=True),
-            patch("torch.distributed.is_initialized", return_value=True),
-            patch("torch.distributed.get_world_size", return_value=2),
-            patch("torch.distributed.all_gather_object", side_effect=gather),
-        ):
-            report = collect_moe_validation_diagnostics()
-
-        self.assertFalse(report["evidence_available"])
-        self.assertIn(
-            "rank_1:routing_structure_differs_from_rank_0",
-            report["evidence_errors"],
-        )
 
     def test_production_launcher_command_selects_load_once_evaluator(self) -> None:
         args = SimpleNamespace(

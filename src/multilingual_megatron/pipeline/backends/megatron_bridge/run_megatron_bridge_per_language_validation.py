@@ -51,6 +51,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--extra-override", action="append", default=[])
     parser.add_argument("--preflight-cuda", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--log-dir", help="Invocation log directory; artifacts stay under spec.output_dir")
     return parser
 
 
@@ -205,7 +206,9 @@ def main(argv: list[str] | None = None) -> int:
         _run_preflight(args=args, bridge_root=bridge_root, env=env)
 
     started = time.time()
-    log_path = output_dir / "bridge_validation.log"
+    log_dir = Path(args.log_dir).resolve() if args.log_dir else output_dir
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = log_dir / "bridge_validation.log"
     with log_path.open("w", encoding="utf-8") as log:
         if int(args.nnodes) > 1:
             inner = " ".join(shlex.quote(item) for item in command)

@@ -36,3 +36,6 @@ tests.test_language_composition_training_workflow
 tests.test_stage1_size_duration_ablations
 tests.test_stage1_joint_story
 tests.test_stage1_reviewer_revision
+tests.test_per_language_checkpoint_eval
+tests.test_routing_diagnostics_v2
+tests.test_stage1_routing_repair

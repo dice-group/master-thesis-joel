@@ -127,11 +127,15 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
         num_moe_experts = int(getattr(config.model, "num_moe_experts", 0) or 0)
         is_moe = num_moe_experts > 1
         if is_moe:
+            from multilingual_megatron.pipeline.stages.final_loss.routing_batch_context import (
+                CURRENT_BATCH, RoutingBatch, validate_routing_topology,
+            )
             from multilingual_megatron.pipeline.stages.final_loss.moe_validation_diagnostics import (
                 install_moe_validation_diagnostics,
                 reset_moe_validation_diagnostics,
             )
 
+            validate_routing_topology(config.model)
             installed = install_moe_validation_diagnostics()
             if spec.require_moe_routing_diagnostics and not installed:
                 raise RuntimeError("failed to install required MoE routing diagnostics")
@@ -153,7 +157,16 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
             cpu_batch = build_score_batch(chunk, pad_token_id=spec.pad_token_id)
             if torch.cuda.is_available():
                 torch.cuda.synchronize()
-            losses = _score_cuda_batch(model, cpu_batch)
+            if is_moe:
+                context_token = CURRENT_BATCH.set(RoutingBatch(
+                    cpu_batch["input_valid_mask"], tuple(int(x) for x in cpu_batch["sample_id"].tolist())
+                ))
+                try:
+                    losses = _score_cuda_batch(model, cpu_batch)
+                finally:
+                    CURRENT_BATCH.reset(context_token)
+            else:
+                losses = _score_cuda_batch(model, cpu_batch)
             if parity is None:
                 parity_count = min(spec.parity_requests, len(chunk))
                 parity_batch = build_score_batch(
@@ -250,6 +263,9 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
             routing = collect_moe_validation_diagnostics(
                 expected_num_layers=expected_moe_layers,
                 expected_num_experts=num_moe_experts,
+                expected_sample_count=len(sequences),
+                expected_valid_tokens=sum(len(item.input_ids) for item in sequences),
+                ownership_mode="replicated",
             )
         else:
             routing = {

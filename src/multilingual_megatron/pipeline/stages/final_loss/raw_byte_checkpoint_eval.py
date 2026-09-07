@@ -284,6 +284,8 @@ def _routing_health(config: Any, *, diagnostics: Any, language: str, rank: int) 
         return {"applicable": False, "zero_routed_token_drops": True}
     if diagnostics is None:
         raise RuntimeError("missing required MoE routing diagnostics")
+    if not diagnostics.get("evidence_available", False):
+        raise RuntimeError(f"{language}: invalid routing evidence: {diagnostics.get('evidence_errors')}")
     totals = diagnostics.get("totals", {}) if isinstance(diagnostics, dict) else {}
     dropped = totals.get("dropped_assignments")
     if not isinstance(dropped, int) or dropped != 0:
@@ -328,9 +330,15 @@ def run_raw_byte_checkpoint_evaluation(config: Any, forward_step_func: Any, spec
     is_moe = int(getattr(config.model, "num_moe_experts", 0) or 0) > 1
     if is_moe:
         from .moe_validation_diagnostics import install_moe_validation_diagnostics
+        from .routing_batch_context import validate_routing_topology, wrap_routing_forward_step
+        from megatron.bridge.training.utils.train_utils import prepare_forward_step_func
 
+        validate_routing_topology(config.model)
         if not install_moe_validation_diagnostics():
             raise RuntimeError("failed to install MoE routing diagnostics for raw-byte evaluation")
+        forward_step_func = wrap_routing_forward_step(
+            prepare_forward_step_func(forward_step_func, state), expected_layers=int(config.model.num_layers)
+        )
     try:
         dp_size = int(pg_collection.dp.size())
         dp_rank = int(pg_collection.dp.rank())
@@ -405,6 +413,9 @@ def run_raw_byte_checkpoint_evaluation(config: Any, forward_step_func: Any, spec
                 diagnostics = collect_moe_validation_diagnostics(
                     expected_num_layers=int(getattr(config.model, "num_layers", 0) or 0),
                     expected_num_experts=int(getattr(config.model, "num_moe_experts", 0) or 0),
+                    expected_sample_count=len(dataset),
+                    expected_valid_tokens=stream.total_tokens,
+                    sequence_length=spec.sequence_length,
                 )
             routing = _routing_health(config, diagnostics=diagnostics, language=language, rank=rank)
             byte_count = int(spec.bytes_by_language[language])

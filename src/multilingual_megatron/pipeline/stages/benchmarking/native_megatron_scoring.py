@@ -161,9 +161,11 @@ def build_score_batch(
     tokens = torch.full((batch_size, width), int(pad_token_id), dtype=torch.int64)
     labels = torch.zeros((batch_size, width), dtype=torch.int64)
     loss_mask = torch.zeros((batch_size, width), dtype=torch.float32)
+    input_valid_mask = torch.zeros((batch_size, width), dtype=torch.bool)
     position_ids = torch.arange(width, dtype=torch.int64).unsqueeze(0).repeat(batch_size, 1)
     for row, item in enumerate(sequences):
         length = len(item.input_ids)
+        input_valid_mask[row, :length] = True
         tokens[row, :length] = torch.tensor(item.input_ids, dtype=torch.int64)
         labels[row, :length] = torch.tensor(item.labels, dtype=torch.int64)
         start = item.continuation_start
@@ -175,6 +177,8 @@ def build_score_batch(
         "labels": labels,
         "loss_mask": loss_mask,
         "position_ids": position_ids,
+        "input_valid_mask": input_valid_mask,
+        "sample_id": torch.tensor([item.request_index for item in sequences], dtype=torch.int64),
     }
 
 
