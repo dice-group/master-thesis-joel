@@ -359,9 +359,11 @@ def stage2_deepseek_v3_mla_moe_l27_pretrain_config() -> ConfigContainer:
         vocab_size=129280,
         seq_length=4096,
         position_embedding_type="rope",
-        rope_type="yarn",
+        rope_type="rope",
         rotary_base=10000.0,
-        rotary_scaling_factor=40,
+        # V3 applies YaRN only during later context extension (report section 4.3).
+        # Factor 40 also changes MLA softmax scaling inside the 4K window.
+        rotary_scaling_factor=1,
         original_max_position_embeddings=4096,
         mscale=1.0,
         mscale_all_dim=1.0,
@@ -421,7 +423,7 @@ def stage2_deepseek_v3_mla_moe_l27_pretrain_config() -> ConfigContainer:
 
     cfg.tokenizer.tokenizer_type = "HuggingFaceTokenizer"
     cfg.tokenizer.tokenizer_model = "deepseek-ai/DeepSeek-V3-Base"
-    cfg.tokenizer.vocab_size = 129280
+    cfg.tokenizer.vocab_size = 128815  # Actual IDs; model padding remains 129280.
     cfg.dataset.seq_length = 4096
     cfg.dataset.blend = None
     cfg.dataset.num_workers = 1
@@ -439,7 +441,7 @@ def stage2_deepseek_v3_mla_moe_l27_pretrain_config() -> ConfigContainer:
     )
     cfg.optimizer.optimizer = "adam"
     cfg.optimizer.lr = 2.2e-4
-    cfg.optimizer.min_lr = 2.2e-5
+    cfg.optimizer.min_lr = cfg.optimizer.lr * 0.0075
     cfg.optimizer.weight_decay = 0.1
     cfg.optimizer.decoupled_weight_decay = True
     cfg.optimizer.adam_beta1 = 0.9
@@ -454,7 +456,13 @@ def stage2_deepseek_v3_mla_moe_l27_pretrain_config() -> ConfigContainer:
     cfg.scheduler.start_weight_decay = 0.1
     cfg.scheduler.end_weight_decay = 0.1
     cfg.scheduler.weight_decay_incr_style = "constant"
-    cfg.scheduler.lr_warmup_iters = 2000
+    cfg.scheduler.lr_warmup_iters = 496
+    cfg.scheduler.lr_decay_style = "WSD"
+    cfg.scheduler.lr_wsd_decay_style = "minus_sqrt"
+    # The real-data timing forecast sets the endpoint and final-20% cooldown.
+    # These cannot be inferred from the old mock run's short train_iters.
+    cfg.scheduler.lr_decay_iters = None
+    cfg.scheduler.lr_wsd_decay_iters = None
 
     cfg.ddp.overlap_grad_reduce = True
     cfg.ddp.overlap_param_gather = True

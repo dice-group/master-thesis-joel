@@ -341,8 +341,16 @@ def load_native_benchmark_score_spec(
         raise ValueError("evaluation.expected_moe_layers must be a positive integer or null")
     if expected_model.get("seq_length") != sequence_length:
         raise ValueError("evaluation sequence length does not match expected model contract")
-    if expected_model.get("vocab_size") != vocab_size:
-        raise ValueError("tokenizer vocab size does not match expected model contract")
+    # Native tokenizers can have fewer IDs than the padded embedding/output
+    # vocabulary (for example Qwen). Keep both identities in the spec: model
+    # construction checks the embedding size, tokenization checks the ID range.
+    model_vocab_size = expected_model.get("vocab_size")
+    if (
+        not isinstance(model_vocab_size, int)
+        or isinstance(model_vocab_size, bool)
+        or model_vocab_size < vocab_size
+    ):
+        raise ValueError("model vocabulary cannot represent every tokenizer ID")
 
     return NativeBenchmarkScoreSpec(
         source_path=source_path,

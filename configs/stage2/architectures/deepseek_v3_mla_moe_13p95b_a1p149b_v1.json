@@ -2,7 +2,7 @@
   "schema_version": 1,
   "recipe_id": "stage2_deepseek_v3_mla_moe_13p95b_a1p149b_v1",
   "human_name": "Stage 2 scaled DeepSeek-V3 MLA-MoE 13.95B-A1.149B",
-  "status": "configured_pending_real_provider_parameter_and_bf16_mbs1_gate",
+  "status": "scientific_recipe_reviewed_pending_native_tokenizer_and_real_data_validation",
   "scientific_role": "Native-semantics scaled DeepSeek-V3 MLA and fine-grained shared-expert MoE architecture-comparison arm",
   "source_provenance": {
     "technical_report": "https://arxiv.org/abs/2412.19437",
@@ -35,9 +35,9 @@
     "qk_rope_head_dim": 64,
     "v_head_dim": 128,
     "attention_type": "full_causal_mla",
-    "position_embedding_type": "rope_with_native_yarn_parameters_inactive_within_original_4k_window",
+    "position_embedding_type": "unscaled_rope_for_4k_base_pretraining",
     "rotary_base": 10000,
-    "rotary_scaling_factor": 40,
+    "rotary_scaling_factor": 1,
     "original_max_position_embeddings": 4096,
     "normalization": "RMSNorm",
     "layernorm_epsilon": 1e-06,
@@ -52,7 +52,8 @@
     "sequence_length": 4096,
     "init_method_std": 0.006,
     "mtp_num_layers": 1,
-    "mtp_loss_weight": 0.3
+    "mtp_loss_weight": 0.3,
+    "rope_type": "rope"
   },
   "moe_and_router": {
     "physical_moe_layers_including_mtp": 25,
@@ -110,21 +111,26 @@
     "active_parameters": 1148590336,
     "active_difference_from_stage1_l26": -288512,
     "active_difference_percent": -0.0251124825,
-    "validation_rule": "Reject or amend the recipe if a real provider initialization and EP-shard reconstruction differs from either required count."
+    "validation_rule": "Reject or amend the recipe if a real provider initialization and EP-shard reconstruction differs from either required count.",
+    "main_model_active_parameters_without_mtp": 1117124928,
+    "main_model_total_parameters_without_mtp": 13404338496,
+    "mtp_unique_active_parameters": 31465408,
+    "mtp_unique_total_parameters": 543432640,
+    "comparison_note": "Approximate active-size matching includes unique MTP training parameters; report the main-model counts separately. Neither convention equals executed FLOPs."
   },
   "compute_ledger": {
-    "stage1_reference_flops": 4.734506723209296e20,
+    "stage1_reference_flops": 4.734506723209296e+20,
     "stage1_law_flops_formula": "6 * active_parameters * tokens",
     "stage1_law_flops_per_token": 6891542016,
     "compute_reference_tokens": 68700251877,
-    "primary_endpoint": "500 productive H100 GPU-hours",
+    "primary_endpoint": "nominal 500 allocated H100 GPU-hours, with actual costs reported and full cooldown completed",
     "compute_note": "The MTP block, MLA projections, attention sequence term, router, shared expert, and communication require architecture-aware physical-FLOP and H100-time accounting beyond 6*N_act*D."
   },
   "training_contract": {
     "tokenizer_type": "HuggingFaceTokenizer",
-    "tokenizer_model": "deepseek-ai/DeepSeek-V3-Base",
-    "tokenizer_revision": "pending exact immutable revision pin",
-    "tokenizer_vocab_size": 129280,
+    "tokenizer_model": "outputs/pipeline_runs/stage2_deepseek_native_tokenizer_v1/tokenizers/deepseek_v3_base_k200_v1",
+    "tokenizer_revision": "locally_trained_vocabulary_pending",
+    "tokenizer_vocab_size": 128815,
     "use_chat_template": false,
     "data": "Same frozen K200 raw-document stream and language probabilities as the matched Stage 2 comparison, retokenized with the pinned native tokenizer.",
     "sequence_length": 4096,
@@ -138,20 +144,77 @@
     "weight_decay": 0.1,
     "gradient_clip_norm": 1.0,
     "peak_learning_rate": 0.00022,
-    "learning_rate_status": "native initial value retained provisionally; freeze the scaled warmup and cooldown horizon under the common calibration rule",
+    "learning_rate_status": "2.2e-4 is the published full-scale starting point; select among three fresh-init 2048-update probes using macro bits per byte",
     "precision_reference": "BF16 compute/parameters, FP32 master parameters and accumulated gradients, BF16 Adam moments",
-    "fp8_candidate": "H100-supported mixed FP8 may be promoted only by the common numerical and matched-quality gate; do not call a generic TE recipe the exact DeepSeek tile/block FP8 scheme."
+    "fp8_candidate": "H100-supported mixed FP8 may be promoted only by the common numerical and matched-quality gate; do not call a generic TE recipe the exact DeepSeek tile/block FP8 scheme.",
+    "tokenizer_training_profile": "stage2_deepseek_native_tokenizer_v1",
+    "candidate_peak_learning_rates": [
+      0.000165,
+      0.00022,
+      0.00033
+    ],
+    "warmup_iters": 496,
+    "schedule": "WSD with minus_sqrt cooldown over final 20 percent of forecast steps",
+    "minimum_lr_ratio": 0.0075,
+    "seed": 1234,
+    "calibration_max_h100_gpu_hours": 48
   },
   "systems_contract": {
-    "initial_topology": {"tp": 1, "pp": 1, "cp": 1, "ep": 8, "etp": 1},
-    "allowed_loss_blind_tuning": ["BF16/FP8", "TP/PP/CP/EP/DP", "MBS/accumulation at GBS64", "dispatcher", "grouped GEMM/fusions/overlap", "recomputation", "CUDA graphs", "data loading", "asynchronous checkpointing"],
-    "forbidden_semantic_changes": ["architecture geometry", "MLA dimensions", "dense-prefix depth", "expert count or Top-k", "shared expert", "router semantics", "GBS64", "data contract", "MTP contract", "AdamW invariants"],
-    "promotion_gates": {"finite_loss_and_gradients": true, "zero_nans_skips_and_drops": true, "fixed_input_router_equivalence": true, "checkpoint_resume": "exact pass", "maximum_peak_memory_fraction": 0.9}
+    "initial_topology": {
+      "tp": 1,
+      "pp": 1,
+      "cp": 1,
+      "ep": 4,
+      "etp": 1,
+      "attention_dp": 4,
+      "expert_dp": 1,
+      "world_size": 4
+    },
+    "allowed_loss_blind_tuning": [
+      "BF16/FP8",
+      "TP/PP/CP/EP/DP",
+      "MBS/accumulation at GBS64",
+      "dispatcher",
+      "grouped GEMM/fusions/overlap",
+      "recomputation",
+      "CUDA graphs",
+      "data loading",
+      "asynchronous checkpointing"
+    ],
+    "forbidden_semantic_changes": [
+      "architecture geometry",
+      "MLA dimensions",
+      "dense-prefix depth",
+      "expert count or Top-k",
+      "shared expert",
+      "router semantics",
+      "GBS64",
+      "data contract",
+      "MTP contract",
+      "AdamW invariants"
+    ],
+    "promotion_gates": {
+      "finite_loss_and_gradients": true,
+      "zero_nans_skips_and_drops": true,
+      "fixed_input_router_equivalence": true,
+      "checkpoint_resume": "exact pass",
+      "maximum_peak_memory_fraction": 0.9
+    }
   },
   "remaining_launch_gates": [
-    "Pin and hash the exact DeepSeek-V3-Base tokenizer snapshot and create the K200 retokenization manifest.",
-    "Pass real eight-H100 provider initialization, EP-shard parameter reconstruction, and BF16 MBS1 optimizer-step health/memory gates.",
-    "Freeze the scaled learning-rate warmup/cooldown horizon without inspecting architecture-comparison outcomes.",
-    "Select a system profile through loss-blind profiler-led comparisons and freeze architecture-aware FLOP and 500-hour forecasts."
-  ]
+    "Train the DeepSeek-family vocabulary on the frozen 100M sentence corpus, verify graph/IDs/fertility, and retokenize all K200 train/validation documents.",
+    "Confirm the real provider parameter count including and excluding MTP, exact loss/gradient behavior and checkpoint recovery on four H100s.",
+    "Revalidate MLA/RoPE fusions with rope_type=rope and rotary_scaling_factor=1; the preserved factor-40 mock profile is historical systems evidence.",
+    "Select peak LR with matched fresh-init probes, then freeze the native-data throughput forecast and complete WSD schedule before full training.",
+    "Validate the common raw-byte and benchmark evaluators, masks, targets and actual compute accounting."
+  ],
+  "review_20260907": {
+    "decision_document": "docs/stage2_final_experimental_design.md",
+    "corrections": [
+      "Train tokenizer locally rather than adopt published vocabulary.",
+      "Use unscaled RoPE at 4K; factor-40 YaRN is not inactive inside the original window.",
+      "Report actual tokenizer size separately from padded model vocabulary."
+    ],
+    "scope": "Geometry retained; no DeepSeek K200 model training has begun. Existing mock receipts remain unchanged."
+  }
 }

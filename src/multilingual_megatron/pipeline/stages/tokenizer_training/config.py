@@ -86,6 +86,9 @@ class NativeBpeSpec:
     expected_sentence_count: int
     authority_tokenizer_json: str
     authority_tokenizer_sha256: str
+    validation_manifest_path: str = ""
+    validation_manifest_sha256: str = ""
+    megatron_preprocess_script: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -380,6 +383,13 @@ def resolve_tokenizer_training_config(
                 mismatches.append("max_sample_fraction must be 0.0")
             if special_tokens:
                 mismatches.append("special_tokens must be empty; authority fixes the complete token table")
+            validation_path = str(raw_native_bpe.get("validation_manifest_path", "")).strip()
+            validation_hash = str(raw_native_bpe.get("validation_manifest_sha256", "")).strip()
+            preprocess_script = str(raw_native_bpe.get("megatron_preprocess_script", "")).strip()
+            if any((validation_path, validation_hash, preprocess_script)) and (
+                not validation_path or _SHA256_RE.fullmatch(validation_hash) is None or not preprocess_script
+            ):
+                mismatches.append("multilingual validation requires its manifest path, SHA-256 and preprocessing script")
             if mismatches:
                 raise SystemExit(
                     f"tokenizer '{tokenizer_id}' native_bpe configuration mismatch: " + "; ".join(mismatches)
@@ -391,6 +401,9 @@ def resolve_tokenizer_training_config(
                 expected_sentence_count=expected_sentence_count,
                 authority_tokenizer_json=authority_path,
                 authority_tokenizer_sha256=authority_sha256,
+                validation_manifest_path=validation_path,
+                validation_manifest_sha256=validation_hash,
+                megatron_preprocess_script=preprocess_script,
             )
 
         specs.append(

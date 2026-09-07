@@ -9,3 +9,4 @@ tests.test_qwen3_500h_accounting
 tests.test_qwen3_500h_production
 tests.test_qwen3_500h_trajectory
 tests.test_otus_stage2_mfu
+tests.test_stage2_preparation

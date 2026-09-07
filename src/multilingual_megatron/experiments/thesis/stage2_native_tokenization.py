@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare and submit the two sealed Stage-2 native-tokenizer K200 DAGs."""
+"""Prepare and submit native-tokenizer K200 jobs with fixed document lineage."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from multilingual_megatron.pipeline.stages.tokenization.fineweb_v2_presplit impo
     PresplitTokenizationError,
     _resolve_output_tokenizer,
 )
+from multilingual_megatron.pipeline.stages.tokenizer_training.multilingual_audit import require_multilingual_audit
 
 
 class Stage2NativeTokenizationError(ValueError):
@@ -76,8 +77,12 @@ def _validated(config_path: Path, *, allow_pending_tokenizers: bool = False) -> 
         "bridge_root": resolve(raw.get("bridge_root"), "bridge_root"),
     }
     tokenizers = raw.get("tokenizers")
-    if not isinstance(tokenizers, list) or len(tokenizers) != 2 or len(set(tokenizers)) != 2:
-        raise Stage2NativeTokenizationError("exactly two unique tokenizer IDs are required")
+    if (
+        not isinstance(tokenizers, list) or not tokenizers
+        or any(not isinstance(value, str) or not value.strip() for value in tokenizers)
+        or len(set(tokenizers)) != len(tokenizers)
+    ):
+        raise Stage2NativeTokenizationError("non-empty unique tokenizer IDs are required")
     for field in ("array_ranks", "array_concurrency_per_tokenizer", "workers_per_rank"):
         if not isinstance(raw.get(field), int) or int(raw[field]) <= 0:
             raise Stage2NativeTokenizationError(f"{field} must be a positive integer")
@@ -95,6 +100,20 @@ def _validated(config_path: Path, *, allow_pending_tokenizers: bool = False) -> 
                 )
             except PresplitTokenizationError as exc:
                 raise Stage2NativeTokenizationError(str(exc)) from exc
+        required_audit = raw.get("required_multilingual_audit_sha256")
+        if required_audit is not None:
+            manifest = _load(paths["output_tokenizer_manifest"])
+            for tokenizer_id in tokenizers:
+                entry = manifest["tokenizers"][tokenizer_id]
+                try:
+                    require_multilingual_audit(
+                        entry["native_bpe"].get("multilingual_audit"),
+                        manifest_sha256=required_audit,
+                        tokenizer_sha256=entry["tokenizer_model_sha256"],
+                        corpus_manifest_sha256=sha256_file(paths["corpus_manifest"]),
+                    )
+                except ValueError as exc:
+                    raise Stage2NativeTokenizationError(str(exc)) from exc
     return {"raw": raw, "paths": paths, "tokenizers": [str(value) for value in tokenizers]}
 
 

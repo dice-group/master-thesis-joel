@@ -5,7 +5,10 @@ from __future__ import annotations
 import hashlib
 import itertools
 import json
+import resource
+import time
 import unicodedata
+from importlib.metadata import version
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
@@ -17,6 +20,7 @@ from .sentencepiece_v2 import inspect_sentence_jsonl, iter_sentence_jsonl
 
 QWEN3_BASE = "qwen3_30b_a3b_base"
 NEMOTRON3_SUPER_BASE = "nemotron3_super_base"
+DEEPSEEK_V3_BASE = "deepseek_v3_base"
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,7 +44,7 @@ class NativeBpeRecipe:
     eos_token: str
     pad_token: str
     unk_token: str | None
-    added_tokens_in_model_vocab: bool
+    model_special_token_count: int
 
 
 RECIPES: dict[str, NativeBpeRecipe] = {
@@ -67,7 +71,7 @@ RECIPES: dict[str, NativeBpeRecipe] = {
         eos_token="<|endoftext|>",
         pad_token="<|endoftext|>",
         unk_token=None,
-        added_tokens_in_model_vocab=False,
+        model_special_token_count=0,
     ),
     NEMOTRON3_SUPER_BASE: NativeBpeRecipe(
         name=NEMOTRON3_SUPER_BASE,
@@ -94,7 +98,33 @@ RECIPES: dict[str, NativeBpeRecipe] = {
         eos_token="</s>",
         pad_token="<unk>",
         unk_token="<unk>",
-        added_tokens_in_model_vocab=True,
+        model_special_token_count=1_000,
+    ),
+    DEEPSEEK_V3_BASE: NativeBpeRecipe(
+        name=DEEPSEEK_V3_BASE,
+        authority_sha256="621ac2e32d0dba658404412318818aaa8ce8cda492e59830109d8da6b517fb41",
+        model_vocab_size=128_000,
+        tokenizer_vocab_size=128_815,
+        added_token_count=818,
+        model_padding_vocab_size=129_280,
+        normalizer="none",
+        split_regex=(
+            r'''[!"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~][A-Za-z]+|'''
+            r"[^\r\n\p{L}\p{P}\p{S}]?[\p{L}\p{M}]+| ?[\p{P}\p{S}]+[\r\n]*|"
+            r"\s*[\r\n]+|\s+(?!\S)|\s+"
+        ).replace(r"\r", "\r").replace(r"\n", "\n"),
+        pretrim_offsets=True,
+        post_add_prefix_space=True,
+        decoder_add_prefix_space=True,
+        decoder_trim_offsets=True,
+        ignore_merges=False,
+        eod_token="<｜end▁of▁sentence｜>",
+        eod_id=1,
+        bos_token="<｜begin▁of▁sentence｜>",
+        eos_token="<｜end▁of▁sentence｜>",
+        pad_token="<｜▁pad▁｜>",
+        unk_token=None,
+        model_special_token_count=3,
     ),
 }
 
@@ -135,7 +165,7 @@ def _restore_trainer_serialization(
 
 
 def _expected_graph(recipe: NativeBpeRecipe) -> dict[str, Any]:
-    return {
+    graph = {
         "normalizer": {"type": "NFC"} if recipe.normalizer == "nfc" else None,
         "pre_tokenizer": {
             "type": "Sequence",
@@ -167,6 +197,14 @@ def _expected_graph(recipe: NativeBpeRecipe) -> dict[str, Any]:
             "use_regex": recipe.decoder_add_prefix_space,
         },
     }
+    if recipe.name == DEEPSEEK_V3_BASE:
+        graph["normalizer"] = {"type": "Sequence", "normalizers": []}
+        graph["pre_tokenizer"]["pretokenizers"][:0] = [
+            {"type": "Split", "pattern": {"Regex": pattern},
+             "behavior": "Isolated", "invert": False}
+            for pattern in (r"\p{N}{1,3}", "[一-龥぀-ゟ゠-ヿ]+")
+        ]
+    return graph
 
 
 def inspect_authority(path: Path, *, recipe_name: str) -> tuple[NativeBpeRecipe, dict[str, Any]]:
@@ -213,9 +251,15 @@ def inspect_authority(path: Path, *, recipe_name: str) -> tuple[NativeBpeRecipe,
     if len(added) != recipe.added_token_count:
         mismatches.append("added_tokens")
     ids = [int(item.get("id", -1)) for item in added]
-    expected_start = 0 if recipe.added_tokens_in_model_vocab else recipe.model_vocab_size
-    if ids != list(range(expected_start, expected_start + recipe.added_token_count)):
+    expected_ids = list(range(recipe.model_special_token_count)) + list(range(
+        recipe.model_vocab_size,
+        recipe.model_vocab_size + recipe.added_token_count - recipe.model_special_token_count,
+    ))
+    if ids != expected_ids:
         mismatches.append("added_token_ids")
+    if any(model.get("vocab", {}).get(item["content"]) != item["id"]
+           for item in added[:recipe.model_special_token_count]):
+        mismatches.append("model_special_token_ids")
     by_content = {str(item.get("content")): int(item.get("id", -1)) for item in added}
     if by_content.get(recipe.eod_token) != recipe.eod_id:
         mismatches.append("eod_token")
@@ -272,6 +316,9 @@ def audit_trained_tokenizer(path: Path, *, recipe_name: str, authority: dict[str
     model = payload.get("model", {})
     if len(model.get("vocab", {})) != recipe.model_vocab_size:
         raise SystemExit("trained native BPE model vocabulary size mismatch")
+    if any(model["vocab"].get(item["content"]) != item["id"]
+           for item in authority["added_tokens"][:recipe.model_special_token_count]):
+        raise SystemExit("trained native BPE reserved model IDs differ from authority")
     expected_model = {
         "dropout": None,
         "unk_token": None,
@@ -380,10 +427,17 @@ def train_native_bpe(
     output_dir: Path,
     num_threads: int,
     max_samples: int = 0,
+    validation_manifest_path: Path | None = None,
+    validation_manifest_sha256: str = "",
+    megatron_preprocess_script: Path | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """Retrain a native graph on the frozen corpus without copying its vocabulary."""
 
+    started = time.monotonic()
+    if any((validation_manifest_path, validation_manifest_sha256, megatron_preprocess_script)) and not all((validation_manifest_path, validation_manifest_sha256, megatron_preprocess_script)):
+        raise ValueError("multilingual validation requires manifest, hash and preprocessing script")
     recipe, authority = inspect_authority(authority_path, recipe_name=recipe_name)
+    print("[native BPE] verifying the complete sentence corpus", flush=True)
     source = inspect_sentence_jsonl(
         sentence_jsonl,
         text_key=text_key,
@@ -406,7 +460,7 @@ def train_native_bpe(
         model_kwargs.update(continuing_subword_prefix="", end_of_word_suffix="")
     tokenizer.model = models.BPE(**model_kwargs)
     added = authority["added_tokens"]
-    trainer_tokens = [_added_token(item) for item in added] if recipe.added_tokens_in_model_vocab else []
+    trainer_tokens = [_added_token(item) for item in added[:recipe.model_special_token_count]]
     trainer = trainers.BpeTrainer(
         vocab_size=recipe.model_vocab_size,
         min_frequency=2,
@@ -417,6 +471,7 @@ def train_native_bpe(
     texts: Iterable[str] = iter_sentence_jsonl(sentence_jsonl, text_key=text_key)
     if max_samples > 0:
         texts = itertools.islice(texts, max_samples)
+    print(f"[native BPE] training on {max_samples or expected_sentence_count:,} sentences", flush=True)
     tokenizer.train_from_iterator(texts, trainer=trainer, length=max_samples or expected_sentence_count)
     tokenizer.save(str(tokenizer_path))
 
@@ -435,7 +490,16 @@ def train_native_bpe(
         text_key=text_key,
     )
     _write_hf_metadata(output_dir, recipe, added)
-    return recipe.tokenizer_vocab_size, {
+    multilingual = None
+    if validation_manifest_path is not None:
+        from .multilingual_audit import audit_multilingual_behavior
+
+        assert megatron_preprocess_script is not None
+        multilingual = audit_multilingual_behavior(
+            tokenizer_path, recipe=recipe, manifest_path=validation_manifest_path,
+            manifest_sha256=validation_manifest_sha256, preprocess_script=megatron_preprocess_script,
+        )
+    details = {
         "enabled": True,
         "recipe": recipe.name,
         "source_artifact": source,
@@ -456,6 +520,14 @@ def train_native_bpe(
             "dropout": None,
         },
     }
+    if multilingual is not None:
+        details["multilingual_audit"] = multilingual
+        details["runtime"] = {
+            "elapsed_seconds": time.monotonic() - started,
+            "peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+            "tokenizers_version": version("tokenizers"), "transformers_version": version("transformers"),
+        }
+    return recipe.tokenizer_vocab_size, details
 
 
 __all__ = [

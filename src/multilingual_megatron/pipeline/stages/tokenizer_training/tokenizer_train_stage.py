@@ -19,6 +19,7 @@ from ...tokenizer_manifest import tokenizer_manifest_path
 from ...types import ArtifactSpec, StagePlan, StageResult
 from .config import SCRATCH_TOKENIZER_MODES, TokenizerTrainingConfig, TokenizerTrainingSpec, resolve_tokenizer_training_config
 from .native_bpe import audit_trained_tokenizer, inspect_authority
+from .multilingual_audit import require_multilingual_audit
 from .sentencepiece_v2 import audit_production_v2_model
 
 
@@ -61,6 +62,12 @@ def _native_result_matches_request(result: dict[str, Any], spec: TokenizerTraini
         return False
     tokenizer_path = Path(str(result.get("tokenizer_model", ""))) / "tokenizer.json"
     try:
+        if spec.native_bpe.validation_manifest_path:
+            require_multilingual_audit(
+                native.get("multilingual_audit"),
+                manifest_sha256=spec.native_bpe.validation_manifest_sha256,
+                tokenizer_sha256=result.get("tokenizer_model_sha256", ""),
+            )
         _, authority = inspect_authority(authority_path, recipe_name=spec.native_bpe.recipe)
         effective = audit_trained_tokenizer(
             tokenizer_path,
@@ -216,6 +223,12 @@ def _build_tokenizer_train_cmd(
                 "--native-bpe-authority-tokenizer-sha256", spec.native_bpe.authority_tokenizer_sha256,
             ]
         )
+        if spec.native_bpe.validation_manifest_path:
+            cmd.extend([
+                "--native-bpe-validation-manifest", str((ctx.repo_root / spec.native_bpe.validation_manifest_path).resolve()),
+                "--native-bpe-validation-manifest-sha256", spec.native_bpe.validation_manifest_sha256,
+                "--native-bpe-megatron-preprocess-script", str((ctx.repo_root / spec.native_bpe.megatron_preprocess_script).resolve()),
+            ])
     elif spec.production_v2 is None:
         cmd.extend(["--input-dir", str(ctx.sample_shard_dir)])
     else:
@@ -333,6 +346,12 @@ def _record_manifest_entry(
         effective_sha256 = str(result.get("effective_config_sha256", ""))
         if not model_sha256 or not effective_sha256:
             raise SystemExit(f"tokenizer '{spec.id}' is missing native BPE hashes")
+        if spec.native_bpe.validation_manifest_path:
+            require_multilingual_audit(
+                native.get("multilingual_audit"),
+                manifest_sha256=spec.native_bpe.validation_manifest_sha256,
+                tokenizer_sha256=model_sha256,
+            )
         manifest_entry.update(
             {
                 "native_bpe": native,

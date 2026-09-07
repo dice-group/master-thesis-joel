@@ -248,6 +248,17 @@ class MegatronBridgeRecipeOverrideTest(unittest.TestCase):
             seq_length=4096,
             hf_path=None,
         )
+        # Context-extension YaRN modifies attention even below 4K. Base
+        # pretraining must use factor 1, including MLA's softmax scaling.
+        self.assertEqual(deepseek_config.model.rope_type, "rope")
+        self.assertEqual(deepseek_config.model.rotary_scaling_factor, 1)
+        self.assertEqual(deepseek_config.model.rotary_base, 10000.0)
+        self.assertEqual(deepseek_config.tokenizer.vocab_size, 128815)
+        self.assertEqual(deepseek_config.model.vocab_size, 129280)
+        self.assertEqual(deepseek_config.scheduler.lr_warmup_iters, 496)
+        self.assertEqual(deepseek_config.scheduler.lr_decay_style, "WSD")
+        self.assertIsNone(deepseek_config.scheduler.lr_wsd_decay_iters)
+        self.assertAlmostEqual(deepseek_config.optimizer.min_lr / deepseek_config.optimizer.lr, 0.0075)
         self.assertEqual(
             (
                 deepseek_config.model.num_layers,

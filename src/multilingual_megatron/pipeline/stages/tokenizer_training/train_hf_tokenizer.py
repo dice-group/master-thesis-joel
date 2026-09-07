@@ -434,6 +434,9 @@ def main() -> int:
     parser.add_argument("--native-bpe-expected-sentence-count", type=int, default=PRODUCTION_V2_SENTENCE_COUNT)
     parser.add_argument("--native-bpe-authority-tokenizer-json", default="")
     parser.add_argument("--native-bpe-authority-tokenizer-sha256", default="")
+    parser.add_argument("--native-bpe-validation-manifest", default="")
+    parser.add_argument("--native-bpe-validation-manifest-sha256", default="")
+    parser.add_argument("--native-bpe-megatron-preprocess-script", default="")
     args = parser.parse_args()
     args.num_threads = max(1, int(args.num_threads))
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "true")
@@ -487,6 +490,9 @@ def main() -> int:
             output_dir=output_dir,
             num_threads=int(args.num_threads),
             max_samples=int(args.max_samples),
+            validation_manifest_path=Path(args.native_bpe_validation_manifest) if args.native_bpe_validation_manifest else None,
+            validation_manifest_sha256=args.native_bpe_validation_manifest_sha256,
+            megatron_preprocess_script=Path(args.native_bpe_megatron_preprocess_script) if args.native_bpe_megatron_preprocess_script else None,
         )
         tokenizer_model_path = output_dir
     elif args.mode in {"train_bpe", "train_unigram"}:
