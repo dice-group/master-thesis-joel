@@ -168,7 +168,7 @@ without credentials.
 Cooldown job `2793367` failed closed before pipeline execution on 2026-09-04
 because the original launcher compared its seal with the mutable checkout after
 the checkout had advanced. It performed no optimizer update and did not touch
-the stable parent checkpoint. The replacement attempt is
+the stable parent checkpoint. Its replacement attempt was
 `20260904-jointmoe-lr-cooldown-retry1-commit-snapshot-v1`; the failed log remains
 the immutable negative receipt.
 
@@ -176,6 +176,21 @@ The first snapshot-backed submission call at 2026-09-04 14:50:40 was rejected
 by Slurm before a job ID existed because the completed parent was no longer a
 valid new dependency target. No workload ran. The launcher therefore uses the
 equivalent post-completion gate above and submits without a stale dependency.
+
+Snapshot-backed job `2857840` was cancelled on 2026-09-07 at 12:59:36 CEST:
+the parent audit passed, but the relative engine load path was unresolved from
+Bridge's working directory and training incorrectly started at step zero.
+Its 8.72 allocated H100 GPU-hours are failed-attempt overhead, not valid model
+training. Its artifacts are preserved under `cooldown/excluded/job2857840/`,
+excluded from scientific results and from resume selection; the trunk is intact.
+
+The corrected attempt is `20260907-jointmoe-lr-cooldown-retry2-verified-resume-v1`.
+Execution pins the audited absolute `iter_0217233` directory, with optimizer and
+RNG restoration enabled. Before any update, every rank must report step
+`217233`, consumed samples `26829184`, and scheduler samples `26829184` in
+`restored_resume_state.rank<N>.json`; a mismatch aborts training. Confirm all
+eight receipts and advancing global steps before claiming a healthy resume.
+This repair changes no architecture, data, seed, batch size, or LR schedule.
 
 Before each two-node
 launch, record the holder or submitted job, allocated nodes (when assigned),

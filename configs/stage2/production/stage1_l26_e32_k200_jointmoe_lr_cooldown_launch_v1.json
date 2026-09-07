@@ -7,7 +7,7 @@
   "authorization": {
     "mode": "terminal_parent_gated_postcompletion_submission",
     "authorized_by_user": true,
-    "authorization_date": "2026-09-04",
+    "authorization_date": "2026-09-07",
     "manual_intermediate_performance_gate_required": false
   },
   "trunk": {
@@ -23,7 +23,7 @@
   },
   "cooldown": {
     "profile": "stage1_l26_e32_k200_jointmoe_lr_cooldown_production_v1",
-    "attempt_id": "20260904-jointmoe-lr-cooldown-retry1-commit-snapshot-v1",
+    "attempt_id": "20260907-jointmoe-lr-cooldown-retry2-verified-resume-v1",
     "seed": 1234,
     "global_batch_size": 128,
     "micro_batch_size": 8,
@@ -61,6 +61,8 @@
   "runtime_gates": {
     "trunk_success_required_before_submission": true,
     "cooldown_parent_full_state_reaudited_before_first_update": true,
+    "engine_load_pinned_to_absolute_audited_iteration": true,
+    "restored_step_samples_and_scheduler_verified_on_every_rank_before_first_update": true,
     "source_and_data_hashes_rechecked_at_job_start": true,
     "bridge_and_megatron_commits_materialized_from_their_git_objects": true,
     "atomic_one_shot_submission_guard": true,
@@ -79,6 +81,18 @@
     "failure_reason": "The mutable checkout advanced after queue submission, changing the aggregate pipeline hash before any cooldown code or checkpoint load ran.",
     "parent_checkpoint_untouched": true,
     "replacement_policy": "Materialize and verify the exact submission commit before sbatch, then execute only that snapshot.",
+    "excluded_scratch_restart": {
+      "job_id": 2857840,
+      "terminal_state": "CANCELLED",
+      "ended_at": "2026-09-07T12:59:36+02:00",
+      "allocated_h100_gpu_hours": 8.717777777777778,
+      "failure_reason": "The audited relative parent path was unresolved from the engine working directory; Bridge skipped loading and started at step zero.",
+      "eligible_for_scientific_results": false,
+      "eligible_as_resume_parent": false,
+      "parent_checkpoint_untouched": true,
+      "preserved_artifacts": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/cooldown/excluded/job2857840",
+      "resolution": "Pin the audited absolute iteration directory and require restored step, sample and scheduler counters on every rank before any update."
+    },
     "snapshot_retry_submission_rejection": {
       "failed_at": "2026-09-04T14:50:40+02:00",
       "slurm_job_created": false,
@@ -90,7 +104,7 @@
     "preparation_base_commit": "d49d1ebc5bd328760b8e8185110dadf2f518661f",
     "retry_preparation_base_commit": "092ac6fd28423d4ca68c3e2f6f5fbbd0c5bc4277",
     "terminal_gate_fix_base_commit": "22eaa0d001b03ad69915aebb5d6b22faee75a2d6",
-    "pipeline_python_tree_sha256": "90ef7026d6e2702b78370b2cb4791af8cc3711e6d4cbb229c1b5a97d07e318c5",
+    "pipeline_python_tree_sha256": "16a64e9bf2d0d23e44cea2adeea3a6b49aca272c6c4d0a878c47647036aa724a",
     "pipeline_config_tree_sha256": "438948ae5bb3f7fa1d8485cb7b2998c026838f8721d15460c6735fd3d046ef55",
     "bridge_commit": "f79fe71e2093e65db3917d9e2ebed66456d4a3f2",
     "megatron_lm_commit": "d0b3b775498a8ae6870075f1a5fc32bc260aa1b3",

@@ -85,9 +85,11 @@ def _run_segment(segment: dict[str, Any], *, env: dict[str, str], cwd: str | Non
     output_dir.mkdir(parents=True, exist_ok=True)
 
     initial_checkpoint = segment.get("initial_checkpoint")
+    resume_state = None
     if isinstance(initial_checkpoint, dict):
         parent_state = inspect_full_state_checkpoint(
             checkpoint_root=Path(str(initial_checkpoint.get("checkpoint_root", ""))),
+            checkpoint_step=int(initial_checkpoint.get("expected_step", 0) or 0),
             expected_step=int(initial_checkpoint.get("expected_step", 0) or 0),
             expected_consumed_samples=int(
                 initial_checkpoint.get("expected_consumed_samples", 0) or 0
@@ -99,6 +101,7 @@ def _run_segment(segment: dict[str, Any], *, env: dict[str, str], cwd: str | Non
                 f"Segment {segment['segment_index']} has an invalid branch parent checkpoint: "
                 f"{parent_state.errors}"
             )
+        resume_state = parent_state
 
     checkpoint_state = _v2_checkpoint_state(segment)
     if checkpoint_state is not None and checkpoint_state.valid_full_state:
@@ -127,6 +130,7 @@ def _run_segment(segment: dict[str, Any], *, env: dict[str, str], cwd: str | Non
                 raise RuntimeError(
                     f"Segment {segment['segment_index']} has an invalid partial checkpoint: {partial.errors}"
                 )
+            resume_state = partial
             for key, value in (
                 ("checkpoint.load", str(output_dir / "checkpoints")),
                 ("checkpoint.ckpt_step", str(latest_step)),
@@ -136,6 +140,15 @@ def _run_segment(segment: dict[str, Any], *, env: dict[str, str], cwd: str | Non
                 ("checkpoint.exit_on_missing_checkpoint", "true"),
             ):
                 cmd = _replace_extra_override(cmd, key, value)
+
+    if resume_state is not None:
+        # Bind execution to the same full state we audited. The wrapper pins
+        # the absolute iter_* directory and installs a pre-update state guard.
+        cmd.extend([
+            "--resume-checkpoint-root", str(Path(resume_state.checkpoint_root).resolve()),
+            "--resume-checkpoint-step", str(resume_state.selected_step),
+            "--resume-checkpoint-consumed-samples", str(resume_state.consumed_train_samples),
+        ])
 
     started = time.time()
     with log_path.open("a", encoding="utf-8") as handle:

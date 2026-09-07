@@ -929,6 +929,7 @@ def main() -> int:
             + "\n",
             encoding="utf-8",
         )
+    expected_resume = None
     if args.resume_checkpoint_step and not args.resume_checkpoint_root:
         raise SystemExit("--resume-checkpoint-step requires --resume-checkpoint-root")
     if args.resume_checkpoint_consumed_samples and not args.resume_checkpoint_root:
@@ -952,6 +953,7 @@ def main() -> int:
         write_checkpoint_audit(output_dir / "requested_resume_checkpoint_audit.json", resume_state)
         if not resume_state.valid_full_state:
             raise SystemExit(f"invalid requested full-state resume: {resume_state.errors}")
+        expected_resume = (resume_step, resume_samples)
         _set_full_state_resume_overrides(
             args,
             checkpoint_root=resume_root,
@@ -996,6 +998,7 @@ def main() -> int:
             checkpoint_root=Path(str(receipt["checkpoint_root"])),
             checkpoint_step=int(receipt["latest_step"]),
         )
+        expected_resume = (int(receipt["latest_step"]), int(receipt["consumed_train_samples"]))
 
     _normalize_checkpoint_save_override(args, output_dir)
 
@@ -1032,6 +1035,12 @@ def main() -> int:
         cmd.extend(["--hf_path", str(args.hf_path)])
     if args.continuation_stream_spec:
         cmd.extend(["--continuation-stream-spec", str(Path(args.continuation_stream_spec).resolve())])
+    if expected_resume is not None:
+        cmd.extend([
+            "--expected-resume-step", str(expected_resume[0]),
+            "--expected-resume-consumed-samples", str(expected_resume[1]),
+            "--resume-state-receipt", str(output_dir / "restored_resume_state.json"),
+        ])
     cmd.extend(
         [
             f"train.train_iters={int(args.train_iters)}",

@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 
@@ -205,6 +208,101 @@ class CheckpointStateTest(unittest.TestCase):
         self.assertEqual(result["status"], "complete")
         self.assertEqual(result["execution"], "verified_checkpoint_skip")
         self.assertTrue(result["training_complete"])
+
+    @patch(
+        "multilingual_megatron.pipeline.stages.training.checkpoint_state._distributed_metadata_keys",
+        return_value={"embedding.weight", "optimizer.state.exp_avg.embedding.weight", "rng_state/shard_0"},
+    )
+    def test_branch_execution_is_bound_to_the_audited_parent(self, _metadata) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            parent = self._checkpoint(root / "parent", step=12, samples=384)
+            segment = {
+                "segment_index": 0,
+                "cmd": ["python", "wrapper.py", "--extra-override", "checkpoint.load=relative/parent"],
+                "log_path": str(root / "branch.log"),
+                "output_dir": str(root / "branch"),
+                "initial_checkpoint": {
+                    "checkpoint_root": str(parent), "expected_step": 12,
+                    "expected_consumed_samples": 384,
+                },
+            }
+            with patch(
+                "multilingual_megatron.pipeline.stages.training.segment_runner.subprocess.run",
+                side_effect=RuntimeError("captured engine launch"),
+            ) as launch:
+                with self.assertRaisesRegex(RuntimeError, "captured engine launch"):
+                    _run_segment(segment, env={}, cwd=str(root))
+            cmd = launch.call_args.args[0]
+            self.assertEqual(cmd[cmd.index("--resume-checkpoint-root") + 1], str(parent.resolve()))
+            self.assertEqual(cmd[cmd.index("--resume-checkpoint-step") + 1], "12")
+            # Preserve ramp-aware samples; 12 * current GBS is not authoritative.
+            self.assertEqual(cmd[cmd.index("--resume-checkpoint-consumed-samples") + 1], "384")
+
+    def test_restored_resume_guard_rejects_reset_counters_and_weights_only_loads(self) -> None:
+        from multilingual_megatron.pipeline.backends.megatron_bridge.resume_guard import verify_restored_resume
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"RANK": "0"}):
+            root = Path(tmp)
+            context = SimpleNamespace(
+                state=SimpleNamespace(
+                    train_state=SimpleNamespace(step=12, consumed_train_samples=384),
+                    cfg=SimpleNamespace(checkpoint=SimpleNamespace(
+                        load=str(root), load_optim=True, load_rng=True, finetune=False,
+                    )),
+                ),
+                scheduler=SimpleNamespace(num_steps=384), optimizer=object(),
+            )
+            receipt = root / "restored.json"
+            verify_restored_resume(context, expected_step=12, expected_samples=384, receipt_path=receipt)
+            saved = json.loads((root / "restored.rank0.json").read_text())
+            self.assertEqual(saved["status"], "verified_before_first_update")
+            for target, attr, bad_value in (
+                (context.state.train_state, "step", 0),
+                (context.state.train_state, "consumed_train_samples", 0),
+                (context.scheduler, "num_steps", 0),
+                (context.state.cfg.checkpoint, "load_optim", False),
+                (context.state.cfg.checkpoint, "load_rng", False),
+                (context.state.cfg.checkpoint, "finetune", True),
+                (context.state.cfg.checkpoint, "load", "relative/parent"),
+            ):
+                with self.subTest(attr=attr), patch.object(target, attr, bad_value):
+                    with self.assertRaises(RuntimeError):
+                        verify_restored_resume(context, expected_step=12, expected_samples=384, receipt_path=receipt)
+
+    @patch(
+        "multilingual_megatron.pipeline.stages.training.checkpoint_state._distributed_metadata_keys",
+        return_value={"embedding.weight", "optimizer.state.exp_avg.embedding.weight", "rng_state/shard_0"},
+    )
+    def test_wrapper_pins_parent_and_passes_pre_update_guard(self, _metadata) -> None:
+        from multilingual_megatron.pipeline.backends.megatron_bridge import run_megatron_bridge_training as wrapper
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            parent = self._checkpoint(root / "parent", step=12, samples=384)
+            bridge = root / "external" / "Megatron-Bridge"
+            bridge.mkdir(parents=True)
+            argv = [
+                "wrapper", "--bridge-root", str(bridge), "--output-dir", str(root / "run"),
+                "--recipe", "fixture", "--resume-checkpoint-root", str(parent),
+                "--resume-checkpoint-step", "12", "--resume-checkpoint-consumed-samples", "384",
+                "--extra-override", "checkpoint.load=relative/parent",
+            ]
+            with patch.object(sys, "argv", argv), patch.object(wrapper, "_resolve_master_port", return_value=29500), patch.object(
+                wrapper, "_prepare_pybind11_shim", return_value=None,
+            ), patch.object(wrapper.subprocess, "run", side_effect=RuntimeError("captured engine launch")) as launch:
+                with self.assertRaisesRegex(RuntimeError, "captured engine launch"):
+                    wrapper.main()
+            cmd = launch.call_args.args[0]
+            self.assertEqual(launch.call_args.kwargs["cwd"], str(bridge))
+            self.assertIn(f"checkpoint.load={parent.resolve() / 'iter_0000012'}", cmd)
+            self.assertNotIn("checkpoint.load=relative/parent", cmd)
+            self.assertIn("checkpoint.ckpt_step=null", cmd)
+            self.assertIn("checkpoint.load_optim=true", cmd)
+            self.assertIn("checkpoint.load_rng=true", cmd)
+            self.assertEqual(cmd[cmd.index("--expected-resume-step") + 1], "12")
+            self.assertEqual(cmd[cmd.index("--expected-resume-consumed-samples") + 1], "384")
+            self.assertEqual(cmd[cmd.index("--resume-state-receipt") + 1], str(root / "run/restored_resume_state.json"))
 
 
 if __name__ == "__main__":

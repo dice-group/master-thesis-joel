@@ -475,10 +475,13 @@ class Stage1L26E32JointMoELRResubmissionTests(unittest.TestCase):
         self.assertEqual(launch["cooldown"]["expected_final_step"], 269_634)
         self.assertEqual(
             launch["cooldown"]["attempt_id"],
-            "20260904-jointmoe-lr-cooldown-retry1-commit-snapshot-v1",
+            "20260907-jointmoe-lr-cooldown-retry2-verified-resume-v1",
         )
         self.assertEqual(launch["retry_history"]["superseded_job_id"], 2_793_367)
         self.assertTrue(launch["retry_history"]["parent_checkpoint_untouched"])
+        self.assertFalse(launch["retry_history"]["excluded_scratch_restart"]["eligible_for_scientific_results"])
+        self.assertTrue(launch["runtime_gates"]["engine_load_pinned_to_absolute_audited_iteration"])
+        self.assertTrue(launch["runtime_gates"]["restored_step_samples_and_scheduler_verified_on_every_rank_before_first_update"])
         self.assertFalse(
             launch["runtime_gates"]["mutable_checkout_after_submission_is_executed"]
         )

@@ -406,6 +406,9 @@ def _parse_args() -> tuple[argparse.Namespace, list[str]]:
     parser.add_argument("--peft_scheme", default=None)
     parser.add_argument("--packed_sequence", action="store_true", default=False)
     parser.add_argument("--overrides-json", action="append", default=[])
+    parser.add_argument("--expected-resume-step", type=int, default=0)
+    parser.add_argument("--expected-resume-consumed-samples", type=int, default=0)
+    parser.add_argument("--resume-state-receipt", default="")
     parser.add_argument(
         "--continuation-stream-spec",
         default="",
@@ -761,7 +764,22 @@ def main() -> None:
             spec_path=Path(args.native_benchmark_score_spec),
         )
     else:
-        pretrain(config=config, forward_step_func=STEP_FUNCTIONS[args.step_func])
+        callbacks = None
+        if args.expected_resume_step or args.expected_resume_consumed_samples or args.resume_state_receipt:
+            from functools import partial
+            from megatron.bridge.training.callbacks import CallbackManager
+            from .resume_guard import verify_restored_resume
+
+            if not (args.expected_resume_step > 0 and args.expected_resume_consumed_samples > 0 and args.resume_state_receipt):
+                raise ValueError("resume guard requires positive step, sample count, and receipt path")
+            callbacks = CallbackManager()
+            callbacks.register("on_train_start", partial(
+                verify_restored_resume,
+                expected_step=args.expected_resume_step,
+                expected_samples=args.expected_resume_consumed_samples,
+                receipt_path=Path(args.resume_state_receipt),
+            ))
+        pretrain(config=config, forward_step_func=STEP_FUNCTIONS[args.step_func], callbacks=callbacks)
 
 
 if __name__ == "__main__":
