@@ -63,6 +63,8 @@ for _path in reversed(_PATH_BOOTSTRAP):
     if _path.exists() and str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
+from .qwen_fused_indices_multihot_patch import install_qwen_fused_indices_multihot_patch
+
 from .cpu_affinity import maybe_bind_local_rank_cpus
 from .continuation_stream import attach_continuation_stream, load_continuation_stream_spec
 from .megatron_training_import_shim import (
@@ -86,6 +88,8 @@ from .runtime_patches import (
     install_moe_alltoall_sync_profiler,
     install_p2p_batch_sync_disabled_guard,
     install_te_grouped_mlp_inspector,
+    install_qwen_global_aux_loss_batch_patch,
+    install_te_grouped_linear_cpu_split_cache_patch,
 )
 
 if not hasattr(typing, "override"):
@@ -699,6 +703,9 @@ def main() -> None:
     install_mtp_full_recompute_padding_mask_compat_patch()
     install_fused_te_moe_act_checkpoint_patch()
     install_p2p_batch_sync_disabled_guard()
+    install_qwen_global_aux_loss_batch_patch(config)
+    install_te_grouped_linear_cpu_split_cache_patch(config.model if has_model else None)
+    install_qwen_fused_indices_multihot_patch(config)
     install_te_grouped_mlp_inspector()
     if args.per_language_validation_spec:
         from multilingual_megatron.pipeline.stages.final_loss.per_language_checkpoint_eval import (

@@ -1,0 +1,14 @@
+{
+  "root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_stage2_baseline_allocation_2349063_v1/runtime_layers/deepep_v2_723716f_nccl230",
+  "deepep_commit": "723716fc11ee44cbd87035fe9c3a360feca33528",
+  "sha256": {
+    "source/deep_ep/__init__.py": "59924126001f76303e411b4f1d38e5e869e08a6f4606e03356077e9f6ac5f905",
+    "source/deep_ep/utils/__init__.py": "9b01b0938efd58368f74f6071b12b846bbe40ec463c5dfd633b25c2f2f7a7af4",
+    "source/deep_ep/buffers/elastic_compat.py": "34c346cfb92c10fe6e09779f5db601117615365c183e6f482669359932950e33",
+    "source/build/lib.linux-x86_64-cpython-312/deep_ep/_C.cpython-312-x86_64-linux-gnu.so": "dfa78da6f2e7291ad1fd95b18efc47ee6247b0aa5c9272c12c1cbbc602effd7c",
+    "nccl_site/nvidia/nccl/lib/libnccl.so.2": "2d19623c75a1dc0f4296fa9b9ff5cb7f38f18e42b10076636eb4e144e9010d07",
+    "source/build/lib.linux-x86_64-cpython-312/deep_ep/__init__.py": "59924126001f76303e411b4f1d38e5e869e08a6f4606e03356077e9f6ac5f905",
+    "source/build/lib.linux-x86_64-cpython-312/deep_ep/utils/__init__.py": "9b01b0938efd58368f74f6071b12b846bbe40ec463c5dfd633b25c2f2f7a7af4",
+    "source/build/lib.linux-x86_64-cpython-312/deep_ep/buffers/elastic_compat.py": "34c346cfb92c10fe6e09779f5db601117615365c183e6f482669359932950e33"
+  }
+}

@@ -1232,3 +1232,735 @@ def install_p2p_batch_sync_disabled_guard() -> bool:
     P2PCommunicator._communicate = _communicate_with_guard
     print("[study_p2p_runtime] installed P2P batch-sync-disabled guard", flush=True)
     return True
+
+
+_TE_GROUPED_LINEAR_CPU_SPLIT_CACHE_ATTR = "_proof_te_grouped_linear_cpu_split_cache"
+
+
+def _cached_te_grouped_linear_cpu_splits(
+    split_sizes: Any,
+    *,
+    input_rows: int,
+    torch_module: Any,
+) -> tuple[Any, bool]:
+    """Return an immutable-by-contract CPU snapshot keyed by tensor identity/version."""
+
+    source_id = id(split_sizes)
+    source_version = int(split_sizes._version)
+    cached = getattr(split_sizes, _TE_GROUPED_LINEAR_CPU_SPLIT_CACHE_ATTR, None)
+    if (
+        isinstance(cached, tuple)
+        and len(cached) == 3
+        and cached[0] == source_id
+        and cached[1] == source_version
+    ):
+        cpu_splits = cached[2]
+        cache_hit = True
+    else:
+        cpu_splits = split_sizes.detach().to(
+            device="cpu",
+            dtype=torch_module.int64,
+            non_blocking=False,
+            copy=True,
+        )
+        setattr(
+            split_sizes,
+            _TE_GROUPED_LINEAR_CPU_SPLIT_CACHE_ATTR,
+            (source_id, source_version, cpu_splits),
+        )
+        cache_hit = False
+
+    if cpu_splits.device.type != "cpu" or cpu_splits.dtype != torch_module.int64:
+        raise RuntimeError("TE grouped-linear split cache produced non-CPU/int64 metadata")
+    if cpu_splits.ndim != 1 or int(cpu_splits.numel()) != 32:
+        raise RuntimeError(
+            "TE grouped-linear split cache requires exactly 32 one-dimensional expert splits"
+        )
+    if bool(cpu_splits.lt(0).any().item()):
+        raise RuntimeError("TE grouped-linear split cache observed a negative expert split")
+    split_rows = int(cpu_splits.sum().item())
+    if split_rows != int(input_rows):
+        raise RuntimeError(
+            "TE grouped-linear split cache row mismatch: "
+            f"sum(splits)={split_rows}, input_rows={int(input_rows)}"
+        )
+    return cpu_splits, cache_hit
+
+
+def install_te_grouped_linear_cpu_split_cache_patch(model_config: Any = None) -> bool:
+    """Cache Qwen E32 TE op-fuser split metadata on CPU once per routed tensor.
+
+    Transformer Engine 2.14.1's operation-fuser GroupedLinear calls
+    ``split_sizes.tolist()`` in FC1/FC2 forward and again from both backward
+    contexts.  The dense Qwen path supplies CUDA int64 metadata, while the
+    sparse index-permute path already supplies CPU int64 metadata.  This opt-in
+    wrapper validates and caches one CPU snapshot, reuses it for FC2, and causes
+    both backward contexts to retain the CPU snapshot.  Tensor identity plus
+    ``_version`` prevents stale reuse.
+    """
+
+    if (
+        str(os.environ.get("PROOF_ENABLE_TE_GROUPED_LINEAR_CPU_SPLIT_CACHE", "")).strip()
+        != "1"
+    ):
+        return False
+
+    try:
+        import atexit
+        import inspect
+        import json
+
+        import torch
+        import transformer_engine
+        from transformer_engine.pytorch.ops.basic import grouped_linear
+    except Exception as exc:  # pragma: no cover - depends on the cluster runtime.
+        raise RuntimeError(
+            "PROOF_ENABLE_TE_GROUPED_LINEAR_CPU_SPLIT_CACHE=1 could not import the "
+            f"pinned Transformer Engine operation-fuser runtime: {exc}"
+        ) from exc
+
+    grouped_linear_cls = grouped_linear.GroupedLinear
+    current = grouped_linear_cls.fuser_forward
+    if getattr(current, "_study_te_grouped_linear_cpu_split_cache", False):
+        return True
+
+    te_version = str(getattr(transformer_engine, "__version__", ""))
+    if te_version != "2.14.1":
+        raise RuntimeError(
+            "TE grouped-linear split cache is pinned to Transformer Engine 2.14.1; "
+            f"observed {te_version!r}"
+        )
+    if not torch.cuda.is_available() or int(torch.cuda.device_count()) < 1:
+        raise RuntimeError("TE grouped-linear split cache requires an available H100 GPU")
+    visible_device_names = [
+        str(torch.cuda.get_device_name(device_index))
+        for device_index in range(int(torch.cuda.device_count()))
+    ]
+    if any("H100" not in name for name in visible_device_names):
+        raise RuntimeError(
+            "TE grouped-linear split cache is H100-only; observed visible devices "
+            f"{visible_device_names!r}"
+        )
+
+    if model_config is None:
+        raise RuntimeError("TE grouped-linear split cache requires the live model config")
+    cuda_graph_impl = str(getattr(model_config, "cuda_graph_impl", ""))
+    attention_only_graph = (
+        str(os.environ.get("PROOF_ENABLE_QWEN_FUSED_ATTN_GRAPH", "")).strip() == "1"
+        and cuda_graph_impl == "transformer_engine"
+        and getattr(model_config, "cuda_graph_scope", None)
+        in ("attn", ["attn"], ("attn",))
+    )
+    if cuda_graph_impl != "none" and not attention_only_graph:
+        raise RuntimeError(
+            "TE grouped-linear split cache requires graph mode none or the guarded "
+            "attention-only graph; observed "
+            f"impl={cuda_graph_impl!r} scope={getattr(model_config, 'cuda_graph_scope', None)!r}"
+        )
+    if not bool(getattr(model_config, "use_transformer_engine_op_fuser", False)):
+        raise RuntimeError(
+            "TE grouped-linear split cache requires use_transformer_engine_op_fuser=True"
+        )
+
+    expected_module = "transformer_engine.pytorch.ops.basic.grouped_linear"
+    if str(getattr(current, "__module__", "")) != expected_module:
+        raise RuntimeError(
+            "TE grouped-linear split cache refused a wrapped or unexpected fuser_forward: "
+            f"module={getattr(current, '__module__', None)!r}"
+        )
+    expected_parameters = (
+        ("self", inspect.Parameter.POSITIONAL_OR_KEYWORD),
+        ("basic_op_ctxs", inspect.Parameter.POSITIONAL_OR_KEYWORD),
+        ("input_", inspect.Parameter.POSITIONAL_OR_KEYWORD),
+        ("basic_op_extra_inputs", inspect.Parameter.KEYWORD_ONLY),
+        ("prev_op_grad_output_quantizer", inspect.Parameter.KEYWORD_ONLY),
+        ("next_op_input_quantizer", inspect.Parameter.KEYWORD_ONLY),
+        ("basic_op_kwargs", inspect.Parameter.KEYWORD_ONLY),
+    )
+    observed_parameters = tuple(
+        (name, parameter.kind)
+        for name, parameter in inspect.signature(current).parameters.items()
+    )
+    if observed_parameters != expected_parameters:
+        raise RuntimeError(
+            "TE grouped-linear split cache source-signature guard failed: "
+            f"observed {observed_parameters!r}"
+        )
+    source = inspect.getsource(current)
+    required_source_markers = (
+        "split_sizes = basic_op_extra_inputs[0][0]",
+        "split_sizes_int = [int(s) for s in split_sizes.tolist()]",
+        "ctx.save_for_backward(split_sizes, *xs, *ws)",
+    )
+    missing_markers = [marker for marker in required_source_markers if marker not in source]
+    if missing_markers:
+        raise RuntimeError(
+            "TE grouped-linear split cache source guard failed; missing markers "
+            f"{missing_markers!r}"
+        )
+
+    original_fuser_forward = current
+    counters = {"calls": 0, "cache_hits": 0, "cache_misses": 0}
+    announced = False
+
+    def _fuser_forward_with_cpu_split_cache(
+        self: Any,
+        basic_op_ctxs: Any,
+        input_: Any,
+        *,
+        basic_op_extra_inputs: Any,
+        prev_op_grad_output_quantizer: Any,
+        next_op_input_quantizer: Any,
+        basic_op_kwargs: Any,
+    ):
+        nonlocal announced
+        split_sizes = (
+            basic_op_extra_inputs[0][0]
+            if len(basic_op_extra_inputs) == 1 and len(basic_op_extra_inputs[0]) == 1
+            else None
+        )
+        observed = {
+            "num_groups": int(getattr(self, "num_groups", -1)),
+            "input_dtype": str(getattr(input_, "dtype", None)),
+            "input_device": str(getattr(input_, "device", None)),
+            "split_dtype": str(getattr(split_sizes, "dtype", None)),
+            "split_device": str(getattr(split_sizes, "device", None)),
+            "split_ndim": int(getattr(split_sizes, "ndim", -1)),
+            "split_numel": int(split_sizes.numel()) if torch.is_tensor(split_sizes) else -1,
+        }
+        supported = (
+            int(getattr(self, "num_groups", -1)) == 32
+            and torch.is_tensor(input_)
+            and input_.dtype == torch.bfloat16
+            and input_.device.type == "cuda"
+            and torch.is_tensor(split_sizes)
+            and split_sizes.dtype == torch.int64
+            and split_sizes.device.type in {"cpu", "cuda"}
+            and split_sizes.ndim == 1
+            and int(split_sizes.numel()) == 32
+        )
+        if not supported:
+            raise RuntimeError(
+                "TE grouped-linear split cache expected the pinned H100 BF16/E32 "
+                "CPU-or-CUDA-int64 "
+                f"operation-fuser call; observed {observed!r}"
+            )
+        if torch.cuda.is_current_stream_capturing():
+            raise RuntimeError(
+                "TE grouped-linear split cache refuses CUDA graph capture of dynamic MoE"
+            )
+
+        cpu_splits, cache_hit = _cached_te_grouped_linear_cpu_splits(
+            split_sizes,
+            input_rows=int(input_.shape[0]),
+            torch_module=torch,
+        )
+        counters["calls"] += 1
+        counters["cache_hits" if cache_hit else "cache_misses"] += 1
+        if not announced:
+            print(
+                "[study_te_split_cache] active=True te=2.14.1 h100=True bf16=True "
+                f"groups=32 cuda_graph_impl={cuda_graph_impl}",
+                flush=True,
+            )
+            announced = True
+
+        patched_extra_inputs = [(cpu_splits,)]
+        return original_fuser_forward(
+            self,
+            basic_op_ctxs,
+            input_,
+            basic_op_extra_inputs=patched_extra_inputs,
+            prev_op_grad_output_quantizer=prev_op_grad_output_quantizer,
+            next_op_input_quantizer=next_op_input_quantizer,
+            basic_op_kwargs=basic_op_kwargs,
+        )
+
+    def _emit_summary() -> None:
+        payload = {
+            "calls": counters["calls"],
+            "cache_hits": counters["cache_hits"],
+            "cache_misses": counters["cache_misses"],
+            "expected_cuda_dtoh_per_update": "num_moe_layers*gradient_accumulation_steps",
+        }
+        print(f"[study_te_split_cache] {json.dumps(payload, sort_keys=True)}", flush=True)
+
+    _fuser_forward_with_cpu_split_cache._study_te_grouped_linear_cpu_split_cache = True  # type: ignore[attr-defined]
+    _fuser_forward_with_cpu_split_cache._study_original = original_fuser_forward  # type: ignore[attr-defined]
+    _fuser_forward_with_cpu_split_cache._study_counters = counters  # type: ignore[attr-defined]
+    grouped_linear_cls.fuser_forward = _fuser_forward_with_cpu_split_cache
+    atexit.register(_emit_summary)
+    print(
+        "[study_te_split_cache] installed TE 2.14.1 H100 BF16/E32 CPU split cache",
+        flush=True,
+    )
+    return True
+
+
+_QWEN_GLOBAL_AUX_BATCH_SOURCE_HASHES = {
+    "router.py": "3f397084d1a7df2bc97d5740abee637f3bae96665c84e7063cc754c06510a893",
+    "moe_utils.py": "629c48538f2d69a2e110ec5f5b5925d20ccf541a7e960adff43ebb61d4528713",
+    "gpt_model.py": "6142aa14aac0b34926ac559d85bfc620c6df651063f0110d4694566f8a0ed231",
+}
+
+
+def _qwen_static_mbs1_enabled() -> bool:
+    """Return whether the exact dropless MBS1 EP-capacity probe is active."""
+
+    return str(os.environ.get("QWEN_DEVICE_RESIDENT_MBS1_STATIC", "")).strip() == "1"
+
+
+def _qwen_global_aux_batch_model_errors(model_config: Any) -> list[str]:
+    """Return exact-contract mismatches for the Qwen L33 global-aux batch path."""
+
+    if model_config is None:
+        return ["missing model config"]
+    allow_fused_moe_act_recompute = (
+        str(os.environ.get("PROOF_ENABLE_FUSED_TE_MOE_ACT_CHECKPOINT", "")).strip() == "1"
+        and str(os.environ.get("PROOF_REQUIRE_TE_MOE_ACT_RECOMPUTE", "")).strip() == "1"
+    )
+    allow_attention_cuda_graph = (
+        str(os.environ.get("PROOF_ENABLE_QWEN_FUSED_ATTN_GRAPH", "")).strip() == "1"
+    )
+    expected = {
+        "num_layers": 33,
+        "num_moe_experts": 128,
+        "moe_layer_freq": 1,
+        "moe_router_topk": 8,
+        "moe_router_load_balancing_type": "global_aux_loss",
+        "moe_aux_loss_coeff": 0.001,
+        "moe_z_loss_coeff": 0.0,
+        "moe_router_score_function": "softmax",
+        "moe_router_dtype": "fp32",
+        "moe_router_enable_expert_bias": False,
+        "moe_expert_capacity_factor": None,
+        "moe_pad_expert_input_to_capacity": False,
+        "moe_token_dropping": False,
+        "moe_router_fusion": True,
+        "moe_token_dispatcher_type": "flex",
+        "moe_flex_dispatcher_backend": "deepep",
+        "moe_deepep_num_sms": 24,
+        "overlap_moe_expert_parallel_comm": True,
+        "tensor_model_parallel_size": 1,
+        "pipeline_model_parallel_size": 1,
+        "context_parallel_size": 1,
+        "expert_model_parallel_size": 4,
+        "expert_tensor_parallel_size": 1,
+        "sequence_parallel": False,
+        "mtp_num_layers": None,
+        "recompute_granularity": (
+            "selective" if allow_fused_moe_act_recompute else None
+        ),
+        "calculate_per_token_loss": False,
+        "cuda_graph_impl": (
+            "transformer_engine" if allow_attention_cuda_graph else "none"
+        ),
+        "transformer_impl": "transformer_engine",
+        "use_transformer_engine_op_fuser": True,
+        "bf16": True,
+        "seq_length": 4096,
+    }
+    errors = []
+    for name, expected_value in expected.items():
+        observed = getattr(model_config, name, None)
+        if observed != expected_value:
+            errors.append(f"model.{name}={observed!r}, expected {expected_value!r}")
+    if allow_fused_moe_act_recompute:
+        # The fused checkpoint wrapper recomputes only the TE expert activation;
+        # it does not rerun router/global-aux collection.  Keep the exception
+        # fail-closed to the exact baseline attention plus MoE-activation list.
+        expected_modules = ["core_attn", "moe_act"]
+        observed_modules = getattr(model_config, "recompute_modules", None)
+        if observed_modules != expected_modules:
+            errors.append(
+                f"model.recompute_modules={observed_modules!r}, expected {expected_modules!r}"
+            )
+    return errors
+
+
+def _qwen_global_aux_batch_config_errors(config: Any) -> list[str]:
+    """Return full recipe mismatches that would change the batching proof."""
+
+    if config is None:
+        return ["missing recipe config"]
+    errors = _qwen_global_aux_batch_model_errors(getattr(config, "model", None))
+    if str(os.environ.get("PROOF_ENABLE_QWEN_FUSED_ATTN_GRAPH", "")).strip() == "1":
+        observed_scope = getattr(getattr(config, "model", None), "cuda_graph_scope", None)
+        if observed_scope not in ("attn", ["attn"], ("attn",)):
+            errors.append(
+                f"model.cuda_graph_scope={observed_scope!r}, expected attention-only scope"
+            )
+    expected_paths = {
+        "train.micro_batch_size": 1 if _qwen_static_mbs1_enabled() else 2,
+        "train.global_batch_size": 64,
+        "dataset.seq_length": 4096,
+        "mixed_precision": "bf16_mixed",
+    }
+    for path, expected_value in expected_paths.items():
+        owner = config
+        for component in path.split("."):
+            owner = getattr(owner, component, None)
+            if owner is None:
+                break
+        if owner != expected_value:
+            errors.append(f"{path}={owner!r}, expected {expected_value!r}")
+    return errors
+
+
+def _make_qwen_deferred_global_aux_autograd(
+    torch_module: Any, loss_scale_provider: Any
+) -> Any:
+    """Build the layer-local deferred aux node used by fine-grained backward."""
+
+    class _DeferredGlobalAux(torch_module.autograd.Function):
+        @staticmethod
+        def forward(ctx: Any, probs: Any, scores: Any, gradient_state: Any) -> Any:
+            ctx.gradient_state = gradient_state
+            ctx.scores_shape = tuple(scores.shape)
+            return probs
+
+        @staticmethod
+        def backward(ctx: Any, grad_probs: Any) -> tuple[Any, Any, None]:
+            state = ctx.gradient_state
+            if not bool(state.get("ready", False)):
+                raise RuntimeError(
+                    "Qwen deferred global-aux backward ran before count-batch postprocess"
+                )
+            counts = state["averaged_tokens_per_expert"]
+            loss_scale = loss_scale_provider.main_loss_backward_scale
+            if loss_scale is None:
+                loss_scale = torch_module.tensor(1.0, device=counts.device)
+                loss_scale_provider.main_loss_backward_scale = loss_scale
+            grad_scores = (
+                counts.reshape(1, -1).expand(ctx.scores_shape)
+                * state["aux_gradient_factor"]
+                * loss_scale
+            )
+            return grad_probs, grad_scores, None
+
+    return _DeferredGlobalAux
+
+
+def _compute_qwen_global_aux_loss_batch(
+    entries: list[dict[str, Any]],
+    *,
+    expected_layers: int,
+    torch_module: Any,
+    all_reduce: Any,
+    switch_load_balancing_loss_func: Any,
+    metrics_tracker: Any,
+) -> Any:
+    """Reduce all layer token counts once and reproduce each original aux loss.
+
+    Token counts are nondifferentiable.  Stacking their elementwise SUM reductions
+    changes only collective granularity; each layer still uses its own current
+    microbatch count, running global-batch prefix, router probabilities, coefficient,
+    and logging slot.
+    """
+
+    if len(entries) != expected_layers:
+        raise RuntimeError(
+            "Qwen global-aux batch expected exactly "
+            f"{expected_layers} MoE layers, observed {len(entries)}"
+        )
+    layer_numbers = [int(entry["router"].layer_number) for entry in entries]
+    expected_numbers = list(range(1, expected_layers + 1))
+    if layer_numbers != expected_numbers:
+        raise RuntimeError(
+            "Qwen global-aux batch requires ordered layer numbers "
+            f"{expected_numbers!r}; observed {layer_numbers!r}"
+        )
+
+    reduce_group = entries[0]["reduce_group"]
+    if any(entry["reduce_group"] is not reduce_group for entry in entries[1:]):
+        raise RuntimeError("Qwen global-aux batch observed mixed reduction groups")
+    if int(reduce_group.size()) != 4:
+        raise RuntimeError(
+            "Qwen global-aux batch requires a four-rank TPxDPxCP group; "
+            f"observed {int(reduce_group.size())}"
+        )
+
+    global_counts = torch_module.stack(
+        [entry["local_tokens_per_expert"] for entry in entries], dim=0
+    ).contiguous()
+    all_reduce(global_counts, group=reduce_group)
+
+    aux_losses = []
+    for index, entry in enumerate(entries):
+        router = entry["router"]
+        config = router.config
+        tokens_per_expert = global_counts[index]
+        router.global_tokens_per_expert.add_(tokens_per_expert)
+        router.ga_steps.add_(1)
+        averaged_tokens_per_expert = router.global_tokens_per_expert / router.ga_steps
+        aux_loss_coeff = router.get_aux_loss_coeff("global_aux_loss")
+        gradient_state = entry["gradient_state"]
+        gradient_state["averaged_tokens_per_expert"] = averaged_tokens_per_expert.detach()
+        gradient_state["aux_gradient_factor"] = (
+            config.num_moe_experts
+            * aux_loss_coeff
+            / (router.topk * entry["total_num_tokens"] * entry["total_num_tokens"])
+        )
+        gradient_state["ready"] = True
+        with torch_module.no_grad():
+            aux_loss = switch_load_balancing_loss_func(
+                probs=entry["scores_for_aux_loss"].detach(),
+                tokens_per_expert=averaged_tokens_per_expert,
+                total_num_tokens=entry["total_num_tokens"],
+                topk=router.topk,
+                num_experts=config.num_moe_experts,
+                moe_aux_loss_coeff=aux_loss_coeff,
+                fused=config.moe_router_fusion,
+            )
+        metrics_tracker.record(
+            "global_load_balancing_loss",
+            aux_loss / aux_loss_coeff,
+            router.layer_number,
+            config.num_layers,
+            reduce_group=reduce_group,
+            needs_dp_avg=False,
+        )
+        aux_losses.append(aux_loss)
+
+    return aux_losses
+
+
+def install_qwen_global_aux_loss_batch_patch(config: Any = None) -> bool:
+    """Batch Qwen L33 global-aux token-count reductions across its 33 layers.
+
+    The pinned implementation reduces one nondifferentiable E128 count vector
+    for every layer and microbatch: 33 layers x GA8 = 264 collectives/update.
+    This opt-in patch queues those vectors until the same microbatch's GPT
+    postprocess, performs one [33, 128] SUM reduction, reconstructs every
+    layer's original running-prefix global auxiliary loss, and attaches all 33
+    layer's detached logging scalar and fills a deferred gradient node already
+    attached to that layer's router output.  This keeps MCore's layerwise
+    backward ownership and unchanged loss scale while reducing count
+    collectives to eight/update.
+    """
+
+    if str(os.environ.get("PROOF_ENABLE_QWEN_GLOBAL_AUX_BATCH", "")).strip() != "1":
+        return False
+
+    try:
+        import atexit
+        import hashlib
+        import inspect
+        import json
+        from pathlib import Path
+
+        import torch
+
+        from megatron.core.models.gpt import gpt_model
+        from megatron.core.transformer.moe import moe_utils as moe_utils_module
+        from megatron.core.transformer.moe import router as router_module
+        from megatron.core.transformer.moe.moe_logging import get_moe_metrics_tracker
+        from megatron.core.transformer.moe.moe_utils import (
+            MoEAuxLossAutoScaler,
+            switch_load_balancing_loss_func,
+        )
+    except Exception as exc:  # pragma: no cover - depends on the cluster runtime.
+        raise RuntimeError(
+            "PROOF_ENABLE_QWEN_GLOBAL_AUX_BATCH=1 could not import the pinned MCore "
+            f"global-aux runtime: {exc}"
+        ) from exc
+
+    errors = _qwen_global_aux_batch_config_errors(config)
+    if errors:
+        raise RuntimeError(
+            "Qwen global-aux batch config guard failed: " + "; ".join(errors)
+        )
+    if str(os.environ.get("NVTE_EXT_MARGIN_SM", "")).strip() != "24":
+        raise RuntimeError(
+            "Qwen global-aux batch campaign requires NVTE_EXT_MARGIN_SM=24"
+        )
+    if not torch.cuda.is_available() or int(torch.cuda.device_count()) < 1:
+        raise RuntimeError("Qwen global-aux batch requires an available H100 GPU")
+    visible_devices = [
+        str(torch.cuda.get_device_name(index))
+        for index in range(int(torch.cuda.device_count()))
+    ]
+    if any("H100" not in name for name in visible_devices):
+        raise RuntimeError(
+            "Qwen global-aux batch is H100-only; observed visible devices "
+            f"{visible_devices!r}"
+        )
+
+    source_modules = {
+        "router.py": router_module,
+        "moe_utils.py": moe_utils_module,
+        "gpt_model.py": gpt_model,
+    }
+    for name, module in source_modules.items():
+        source_path = Path(str(getattr(module, "__file__", ""))).resolve()
+        if not source_path.is_file():
+            raise RuntimeError(f"Qwen global-aux batch could not resolve {name} source")
+        observed_hash = hashlib.sha256(source_path.read_bytes()).hexdigest()
+        expected_hash = _QWEN_GLOBAL_AUX_BATCH_SOURCE_HASHES[name]
+        if observed_hash != expected_hash:
+            raise RuntimeError(
+                f"Qwen global-aux batch {name} source guard failed: "
+                f"observed sha256={observed_hash}, expected {expected_hash}"
+            )
+
+    router_current = router_module.TopKRouter._apply_global_aux_loss
+    postprocess_current = gpt_model.GPTModel._postprocess
+    router_patched = getattr(router_current, "_study_qwen_global_aux_batch", False)
+    postprocess_patched = getattr(postprocess_current, "_study_qwen_global_aux_batch", False)
+    if router_patched or postprocess_patched:
+        if router_patched and postprocess_patched:
+            return True
+        raise RuntimeError("Qwen global-aux batch found a partially installed runtime patch")
+
+    if str(getattr(router_current, "__module__", "")) != router_module.__name__:
+        raise RuntimeError("Qwen global-aux batch refuses an already-wrapped router method")
+    if str(getattr(postprocess_current, "__module__", "")) != gpt_model.__name__:
+        raise RuntimeError("Qwen global-aux batch refuses an already-wrapped GPT postprocess")
+    expected_router_parameters = (
+        "self",
+        "probs",
+        "scores_for_aux_loss",
+        "routing_map",
+        "with_padding_mask",
+    )
+    if tuple(inspect.signature(router_current).parameters) != expected_router_parameters:
+        raise RuntimeError(
+            "Qwen global-aux batch router signature guard failed: observed "
+            f"{tuple(inspect.signature(router_current).parameters)!r}"
+        )
+
+    original_router_apply = router_current
+    original_postprocess = postprocess_current
+    pending: list[dict[str, Any]] = []
+    counters = {"microbatches": 0, "layers": 0, "count_allreduces": 0}
+    announced = False
+    tokens_per_rank = 4096 if _qwen_static_mbs1_enabled() else 8192
+    gradient_accumulation_steps = 16 if _qwen_static_mbs1_enabled() else 8
+    deferred_global_aux = _make_qwen_deferred_global_aux_autograd(
+        torch, MoEAuxLossAutoScaler
+    )
+
+    def _apply_global_aux_loss_batched(
+        self: Any,
+        probs: Any,
+        scores_for_aux_loss: Any,
+        routing_map: Any,
+        with_padding_mask: bool = False,
+    ) -> Any:
+        if with_padding_mask:
+            raise RuntimeError("Qwen global-aux batch does not support padded-token batches")
+        router_errors = _qwen_global_aux_batch_model_errors(getattr(self, "config", None))
+        if router_errors:
+            raise RuntimeError(
+                "Qwen global-aux batch router guard failed: " + "; ".join(router_errors)
+            )
+        if len(pending) >= 33:
+            raise RuntimeError(
+                "Qwen global-aux batch crossed a microbatch boundary without postprocessing"
+            )
+        if not torch.is_tensor(scores_for_aux_loss) or not torch.is_tensor(routing_map):
+            raise RuntimeError("Qwen global-aux batch expected tensor router inputs")
+        if scores_for_aux_loss.device.type != "cuda" or scores_for_aux_loss.dtype != torch.float32:
+            raise RuntimeError(
+                "Qwen global-aux batch requires CUDA FP32 auxiliary scores; observed "
+                f"device={scores_for_aux_loss.device}, dtype={scores_for_aux_loss.dtype}"
+            )
+        if routing_map.device.type != "cuda" or routing_map.dtype != torch.bool:
+            raise RuntimeError(
+                "Qwen global-aux batch requires a CUDA bool routing map; observed "
+                f"device={routing_map.device}, dtype={routing_map.dtype}"
+            )
+        expected_shape = (tokens_per_rank, 128)
+        if (
+            tuple(scores_for_aux_loss.shape) != expected_shape
+            or tuple(routing_map.shape) != expected_shape
+        ):
+            raise RuntimeError(
+                "Qwen global-aux batch requires the guarded MBS x S4096 x E128 router shapes; "
+                f"observed scores={tuple(scores_for_aux_loss.shape)}, "
+                f"routing_map={tuple(routing_map.shape)}"
+            )
+        reduce_group = self.tp_dp_cp_group
+        if reduce_group is None or int(reduce_group.size()) != 4:
+            raise RuntimeError("Qwen global-aux batch requires a four-rank TPxDPxCP group")
+        local_tokens_per_expert = routing_map.sum(dim=0)
+        if local_tokens_per_expert.dtype != torch.int64 or tuple(
+            local_tokens_per_expert.shape
+        ) != (128,):
+            raise RuntimeError("Qwen global-aux batch produced unexpected local expert counts")
+        gradient_state = {"ready": False}
+        pending.append(
+            {
+                "router": self,
+                "scores_for_aux_loss": scores_for_aux_loss,
+                "local_tokens_per_expert": local_tokens_per_expert,
+                "total_num_tokens": tokens_per_rank * 4,
+                "reduce_group": reduce_group,
+                "gradient_state": gradient_state,
+            }
+        )
+        return deferred_global_aux.apply(probs, scores_for_aux_loss, gradient_state)
+
+    def _postprocess_with_global_aux_batch(self: Any, *args: Any, **kwargs: Any) -> Any:
+        nonlocal announced
+        output = original_postprocess(self, *args, **kwargs)
+        if not pending:
+            return output
+        if not self.training or not torch.is_grad_enabled():
+            raise RuntimeError("Qwen global-aux batch queued losses outside a training graph")
+        if not torch.is_tensor(output):
+            raise RuntimeError(
+                "Qwen global-aux batch requires a tensor GPT postprocess output; "
+                f"observed {type(output).__name__}"
+            )
+        entries = list(pending)
+        pending.clear()
+        _compute_qwen_global_aux_loss_batch(
+            entries,
+            expected_layers=33,
+            torch_module=torch,
+            all_reduce=torch.distributed.all_reduce,
+            switch_load_balancing_loss_func=switch_load_balancing_loss_func,
+            metrics_tracker=get_moe_metrics_tracker(),
+        )
+        counters["microbatches"] += 1
+        counters["layers"] += len(entries)
+        counters["count_allreduces"] += 1
+        if not announced:
+            print(
+                "[study_qwen_aux_batch] active=True layers=33 experts=128 "
+                f"ga={gradient_accumulation_steps} "
+                f"count_allreduces_per_update={gradient_accumulation_steps} "
+                "objective=prefix_global_aux_loss",
+                flush=True,
+            )
+            announced = True
+        return output
+
+    def _emit_summary() -> None:
+        payload = {
+            **counters,
+            "expected_baseline_count_allreduces_per_update": 33
+            * gradient_accumulation_steps,
+            "expected_batched_count_allreduces_per_update": gradient_accumulation_steps,
+        }
+        print(f"[study_qwen_aux_batch] {json.dumps(payload, sort_keys=True)}", flush=True)
+
+    _apply_global_aux_loss_batched._study_qwen_global_aux_batch = True  # type: ignore[attr-defined]
+    _apply_global_aux_loss_batched._study_original = (  # type: ignore[attr-defined]
+        original_router_apply
+    )
+    _postprocess_with_global_aux_batch._study_qwen_global_aux_batch = (  # type: ignore[attr-defined]
+        True
+    )
+    _postprocess_with_global_aux_batch._study_original = (  # type: ignore[attr-defined]
+        original_postprocess
+    )
+    router_module.TopKRouter._apply_global_aux_loss = _apply_global_aux_loss_batched
+    gpt_model.GPTModel._postprocess = _postprocess_with_global_aux_batch
+    atexit.register(_emit_summary)
+    print(
+        "[study_qwen_aux_batch] installed exact Qwen L33 global-aux collective batch",
+        flush=True,
+    )
+    return True

@@ -1,0 +1,28 @@
+{
+  "source_receipt": "/scratch/hpc-prf-merlin/joel/megatron_bridge/stage2__qwen3-moe-opt/multilingual-megatron-study/outputs/pipeline_runs/otus_qwen3_sparse_index_permute_staged_v1/final_fused_candidate512_retry_a",
+  "valid": true,
+  "complete": true,
+  "throughput_evidence": true,
+  "semantic_class": "strict_comparable",
+  "accepted_window": {
+    "aggregate_tokens_per_second": 97946.49529218352,
+    "effective_gpu_count": 4,
+    "first_iteration": 257,
+    "last_iteration": 512,
+    "logical_6n_mfu_pct": 16.93525759469981,
+    "max_step_ms": 3536.8,
+    "max_step_to_median_ratio": 1.3214766103721418,
+    "mean_step_ms": 2695.530859375,
+    "median_step_ms": 2676.4,
+    "p90_step_ms": 2712.75,
+    "p99_step_ms": 3259.365,
+    "records": 256,
+    "reported_tflops_per_gpu_median": 189,
+    "step_time_cv_pct": 3.2921791960408666
+  },
+  "projection_69b": {
+    "gpu_hours": 782.7402750651042,
+    "excludes": "startup, data loading, evaluation, checkpointing, failures"
+  },
+  "packaging": "CPU-verified extraction of measured winner; no GPU remeasurement during packaging"
+}
