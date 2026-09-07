@@ -708,11 +708,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps(state, indent=2, sort_keys=True))
             return 0
         if args.command == "execute-job":
+            def validate_execution(payload: dict[str, Any]) -> dict[str, Any]:
+                from .scheduling import apply_scheduling_amendment
+
+                result = validate_manifest(payload)
+                apply_scheduling_amendment(payload, _paths_for_manifest(payload).control)
+                return result
+
             _api.execute_job(
                 manifest_path,
                 args.job_id,
                 variant=VARIANT,
-                validate_manifest_fn=validate_manifest,
+                validate_manifest_fn=validate_execution,
             )
             return 0
     except (WorkflowError, OSError, ValueError, KeyError) as exc:

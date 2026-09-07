@@ -66,6 +66,10 @@ result_analysis/stage1_atlas_full_pilot_v*/
 result_analysis/stage1_atlas_comparison_v*/
 result_analysis/stage1_atlas_recovery_lab_v*/
 result_analysis/stage1_size_duration_ablations_v1/
+result_analysis/stage1_expert_coordinate_side_study_v*/
+!result_analysis/stage1_expert_coordinate_side_study_v1/
+result_analysis/stage1_expert_coordinate_side_study_v1/*
+!result_analysis/stage1_expert_coordinate_side_study_v1/completion.json
 
 # Compact, immutable final fitting evidence; bulk inputs/receipts stay external.
 !result_analysis/stage1_atlas_comparison_v10_consolidated/
