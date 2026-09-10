@@ -39,3 +39,10 @@ tests.test_stage1_reviewer_revision
 tests.test_per_language_checkpoint_eval
 tests.test_routing_diagnostics_v2
 tests.test_stage1_routing_repair
+tests.test_stage1_saturation_ablation
+tests.test_stage1_saturation_frozen
+tests.test_stage1_saturation_costs
+tests.test_stage1_saturation_benchmarks
+tests.test_stage1_saturation_secondary
+tests.test_stage1_saturation_scoring
+tests.test_stage1_saturation_lifecycle
