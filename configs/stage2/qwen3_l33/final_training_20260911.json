@@ -1,0 +1,49 @@
+{
+  "schema": "stage2_final_training/v1",
+  "launcher_profile": "configs/stage2/calibration/launcher_otus_h100_v1.json",
+  "run_id": "stage2_qwen_l33_final_20260911_v3",
+  "calibration_bundle": "outputs/stage2_preparation_20260909/native_lr_calibration_v4/qwen/bundle.json",
+  "lr_selection_bundle": "outputs/stage2_preparation_20260910/qwen_lr_retry_v1/qwen/bundle.json",
+  "output": "outputs/stage2_preparation_20260911/qwen_final_training_v3",
+  "native_token_target": 69000000000,
+  "allocated_gpu_hour_target": 500,
+  "planning_reserve_fraction": 0.05,
+  "segment_max_updates": 7000,
+  "rolling_checkpoints_to_keep": 2,
+  "warmup_updates": 496,
+  "minimum_lr_ratio": 0.0075,
+  "cooldown_fraction": 0.2,
+  "slurm": {
+    "account": "hpc-prf-merlin",
+    "partition": "gpu_h100",
+    "gpu_type": "h100",
+    "nodes": 1,
+    "gpus": 4,
+    "cpus": 128,
+    "wall_minutes": 420
+  },
+  "initial_index_build_allowance_seconds": 600,
+  "controller_allowance_seconds_per_allocation": 30,
+  "failure_policy": "Stop dependent jobs; inspect the failure and last verified full-state checkpoint before any manual retry. Count all failed allocation time.",
+  "evaluation": {
+    "raw_byte_development_manifest": "outputs/pipeline_runs/stage2_qwen3_l33_69b_production_v1/byte_validation/tokenized_byte_validation_manifest.json",
+    "checkpoints": [
+      "tokens_25pct",
+      "tokens_50pct",
+      "tokens_75pct",
+      "tokens_100pct",
+      "gpu_hours_500"
+    ],
+    "budget_accounting": "Evaluation and calibration are separate from endpoint training GPU-hours. Report them in the full study ledger."
+  },
+  "timing_from_selected_candidate": true,
+  "startup_check_steps": [
+    128,
+    512
+  ],
+  "startup_wall_minutes": 45,
+  "minimum_free_storage_bytes": 2199023255552,
+  "allocation_mode": "two_long_jobs",
+  "allocation_wall_minutes": 10080,
+  "allocation_note": "Two seven-day allocations: shared prefix and compute cooldown, then the remaining 69B path. Production was authorized and submitted on September 11; use the preserved v3 execution package for the active jobs."
+}

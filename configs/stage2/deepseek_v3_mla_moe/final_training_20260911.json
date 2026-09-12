@@ -1,0 +1,59 @@
+{
+  "schema": "stage2_final_training/v1",
+  "launcher_profile": "configs/stage2/calibration/launcher_otus_h100_v1.json",
+  "run_id": "stage2_deepseek_l27_final_20260911_v2",
+  "calibration_bundle": "outputs/stage2_preparation_20260909/native_lr_calibration_v4/deepseek/bundle.json",
+  "lr_selection_bundle": "outputs/stage2_preparation_20260909/parallel_lr_extension_v1/deepseek/bundle.json",
+  "output": "outputs/stage2_preparation_20260911/deepseek_final_training_v2",
+  "native_token_target": 69000000000,
+  "allocated_gpu_hour_target": 500,
+  "planning_reserve_fraction": 0.05,
+  "segment_max_updates": 6000,
+  "rolling_checkpoints_to_keep": 2,
+  "warmup_updates": 496,
+  "minimum_lr_ratio": 0.0075,
+  "cooldown_fraction": 0.2,
+  "slurm": {
+    "account": "hpc-prf-merlin",
+    "partition": "gpu_h100",
+    "gpu_type": "h100",
+    "nodes": 1,
+    "gpus": 4,
+    "cpus": 128,
+    "wall_minutes": 420
+  },
+  "initial_index_build_allowance_seconds": 600,
+  "controller_allowance_seconds_per_allocation": 30,
+  "failure_policy": "Stop dependent jobs; inspect the failure and last verified full-state checkpoint before any manual retry. Count all failed allocation time.",
+  "evaluation": {
+    "raw_byte_development_manifest": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/stage2_preparation_20260908/native_lr_calibration_v1/deepseek/development/manifest.json",
+    "checkpoints": [
+      "tokens_25pct",
+      "tokens_50pct",
+      "tokens_75pct",
+      "tokens_100pct",
+      "gpu_hours_500"
+    ],
+    "budget_accounting": "Evaluation and calibration are separate from endpoint training GPU-hours. Report them in the full study ledger."
+  },
+  "startup_check_steps": [
+    128,
+    512
+  ],
+  "startup_wall_minutes": 45,
+  "expected_compute_endpoint_steps": 142800,
+  "minimum_free_storage_bytes": 2199023255552,
+  "timing_candidate_roots": [
+    "outputs/stage2_preparation_20260909/parallel_lr_extension_v1/deepseek/candidate_4/lr_4"
+  ],
+  "allocation_mode": "two_long_jobs",
+  "allocation_wall_minutes": 10080,
+  "allocation_note": "Two Slurm jobs: shared prefix then compute cooldown in job 1, followed by the remaining 69B path in job 2. Recovery segments stay on the same allocated node; no nested submissions. Seven days maximum per allocation.",
+  "previous_attempt": {
+    "bundle": "outputs/stage2_preparation_20260910/deepseek_final_training_v1/bundle.json",
+    "job_id": 2928145,
+    "allocated_gpu_hours": 0.7555555555555555,
+    "status": "128 updates and checkpoint written; post-save callback failed because scheduler was absent from callback context. Original evidence retained.",
+    "restart": "Repeat the short 128-update prefix with the same initialization, then proceed through the same 69B data and learning-rate schedules. The failed attempt is reported separately in campaign costs."
+  }
+}

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "recipe_id": "stage2_deepseek_v3_mla_moe_13p95b_a1p149b_v1",
   "human_name": "Stage 2 scaled DeepSeek-V3 MLA-MoE 13.95B-A1.149B",
-  "status": "scientific_recipe_reviewed_pending_native_tokenizer_and_real_data_validation",
+  "status": "native_tokenizer_and_data_ready_gpu_validation_and_lr_calibration_submitted",
   "scientific_role": "Native-semantics scaled DeepSeek-V3 MLA and fine-grained shared-expert MoE architecture-comparison arm",
   "source_provenance": {
     "technical_report": "https://arxiv.org/abs/2412.19437",
@@ -144,14 +144,14 @@
     "weight_decay": 0.1,
     "gradient_clip_norm": 1.0,
     "peak_learning_rate": 0.00022,
-    "learning_rate_status": "2.2e-4 is the published full-scale starting point; select among three fresh-init 2048-update probes using macro bits per byte",
+    "learning_rate_status": "Candidates agreed 2026-09-08: 1.65e-4 lower control, 2.2e-4 published DeepSeek-V3 reference, 3e-4 Megatron Bridge default. Select using fresh-init 2048-update development probes; extend a winning boundary before final selection as specified in docs/stage2_final_experimental_design.md.",
     "precision_reference": "BF16 compute/parameters, FP32 master parameters and accumulated gradients, BF16 Adam moments",
     "fp8_candidate": "H100-supported mixed FP8 may be promoted only by the common numerical and matched-quality gate; do not call a generic TE recipe the exact DeepSeek tile/block FP8 scheme.",
     "tokenizer_training_profile": "stage2_deepseek_native_tokenizer_v1",
     "candidate_peak_learning_rates": [
       0.000165,
       0.00022,
-      0.00033
+      0.0003
     ],
     "warmup_iters": 496,
     "schedule": "WSD with minus_sqrt cooldown over final 20 percent of forecast steps",

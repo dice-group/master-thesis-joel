@@ -1,0 +1,61 @@
+{
+  "schema": "stage2_parallel_lr_extension/v1",
+  "launcher_profile": "configs/stage2/calibration/launcher_otus_h100_v1.json",
+  "run_id": "stage2_parallel_lr_extension_20260909_v1",
+  "output": "outputs/stage2_preparation_20260909/parallel_lr_extension_v1",
+  "reason": "Both completed sweeps still favor their upper boundary. The author requested a broader parallel extension on September 9 to avoid sequential queue delays. Add approximately 1.5x-spaced candidates up to a common 1.5e-3 ceiling, reusing completed scores and the exact tested model, data, seed, schedule, optimizer, runtime and evaluator. This is early development-set LR selection, not a full-horizon optimality claim.",
+  "allocated_gpu_hour_limit_per_family": 72,
+  "previous_gpu_hour_limit_per_family": 48,
+  "slurm": {
+    "account": "hpc-prf-merlin",
+    "partition": "gpu_h100",
+    "gpu_type": "h100",
+    "nodes": 1,
+    "gpus": 4,
+    "cpus": 128,
+    "wall_minutes": 135
+  },
+  "collector": {
+    "partition": "normal",
+    "memory": "4G",
+    "wall_minutes": 15
+  },
+  "families": {
+    "qwen": {
+      "base_bundle": "outputs/stage2_preparation_20260909/qwen_lr_upper_extension_v1/qwen/bundle.json",
+      "prior_allocated_gpu_hours": 37.47183574040731,
+      "additional_rates": [0.000675, 0.001, 0.0015]
+    },
+    "deepseek": {
+      "base_bundle": "outputs/stage2_preparation_20260909/native_lr_calibration_v4/deepseek/bundle.json",
+      "prior_allocated_gpu_hours": 32.35816425959269,
+      "additional_rates": [0.00045, 0.000675, 0.001, 0.0015]
+    }
+  },
+  "selection_policy": {
+    "steps_per_candidate": 2048,
+    "warmup_steps": 496,
+    "seed": 1234,
+    "global_batch_size": 64,
+    "micro_batch_size": 2,
+    "sequence_length": 4096,
+    "cooldown_steps": 0,
+    "metric": "equal-language development bits per UTF-8 byte",
+    "relative_tie_tolerance": 0.001,
+    "tie_break": "lower learning rate",
+    "boundary": "Report unresolved; no automatic further extension or production launch.",
+    "failed_or_missing_trial": "Report incomplete; do not silently exclude the candidate or treat an infrastructure failure as evidence of LR instability.",
+    "automatic_requeue": false
+  },
+  "accounting": {
+    "qwen_completed_jobs": [2908984, 2909380],
+    "deepseek_completed_jobs": [2909266],
+    "shared_debug_job": 2908951,
+    "shared_debug_accounting": "outputs/stage2_preparation_20260909/debug_holder_v1/accounting.json",
+    "prior_includes": "Previous v1-v3 failures, each family's apportioned share of the debug holder including idle time, and all completed native calibration jobs. Historical Qwen eight-GPU calibration is reported separately.",
+    "maximum_new_qwen_gpu_hours": 27,
+    "maximum_new_deepseek_gpu_hours": 36,
+    "maximum_cumulative_qwen_gpu_hours": 64.47183574040731,
+    "maximum_cumulative_deepseek_gpu_hours": 68.35816425959269
+  }
+}

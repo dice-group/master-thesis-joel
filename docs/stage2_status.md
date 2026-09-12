@@ -1,169 +1,155 @@
 # Stage 2 status
 
-**Current preparation review:** 2026-09-08
-**Historical production evidence below:** 2026-08-19
-**Historical publication-boundary review:** 2026-08-29 (documentation only; no fresh
-scheduler audit)
-**Purpose:** central status entry point for the Stage 2 architecture,
-tokenizer/data, systems, and production work. Detailed handoffs remain the
-evidence records; update this page when a track changes state.
+**Last verified Qwen/DeepSeek health snapshot:** September 13, 2026, 01:19 CEST.
+Both first allocations are running. Loss trends decrease, all updates are
+accounted for, and the logs show zero skipped/NaN updates or dropped expert
+assignments. Checkpoint saves and recovery passed on all ranks, including
+DeepSeek's 25 expert-bias buffers. This is a timestamped observation, not a
+guarantee about later execution.
 
-## Overall execution plan
+| Family | First job | Progress at the snapshot | Latest verified save/resume | Second job |
+| --- | --- | --- | --- | --- |
+| DeepSeek L27 | 2954380, running on gpu1006 | 22,793 updates; 5.975B native tokens | 18,000 updates | 2954381, dependency pending |
+| Qwen L33 | 2954464, running on gpu1010 | 25,459 updates; 6.674B native tokens | 21,000 updates | 2954465, dependency pending |
 
-**Agreed 2026-09-07.** Complete the Stage 2 recipe comparison at approximately
-500 allocated H100 GPU-hours and at 25/50/75/100% of approximately 69B native
-token positions. Keep the selected model shapes. The
-[detailed specification](stage2_final_experimental_design.md) defines settings,
-checkpoint steps, validation requirements and remaining uncertainties.
+## Current production plan
 
-1. **Start DeepSeek data preparation:** train its tokenizer on the common
-   100M training-only sentences, audit it, then tokenize and audit K200.
-   Use the prepared [tokenizer workflow](stage2_native_tokenizers.md).
-2. **Prepare the final runtimes in parallel:** Qwen already has tokenizer/data;
-   verify its one-node balancing and gradients. Resolve DeepSeek's plain-RoPE
-   implementation and precision settings. Validate masks, checkpoint recovery
-   and the development evaluator before comparing learning rates.
-3. **Calibrate both models:** Qwen at 1.5e-4/2e-4/3e-4; DeepSeek at
-   1.65e-4/2.2e-4/3.3e-4. Use the specified 2048-update probes and common
-   development metric; record each selected rate and calibration cost.
-4. **Train each family as soon as ready:** measure real-data throughput and
-   save/restore costs, finalize launch profiles, and train from scratch.
-   Retain checkpoints near 17.25B, 34.5B, 51.75B and 69B tokens, plus the
-   approximately 500-hour endpoint. Share the training prefix and use separate
-   cooldowns for the 500-hour and 69B endpoints; budget the full campaign.
-5. **Evaluate existing models alongside this work:** benchmark Nemotron and
-   the corrected baseline when their checkpoints are available. Reconcile
-   historical token milestones, LR phases and GPU-hours before comparison.
-6. **Finish the comparison and thesis results:** run the same validation and
-   benchmark protocol for all included models; report quality versus GPU-hours,
-   quality versus native tokens, and task/language results. Report realized
-   byte exposure because equal native tokens do not imply equal raw text.
+Each family uses **two seven-day allocations**, one four-H100 node per
+allocation. Job 1 runs the shared prefix and the approximately 500-hour
+cooldown; job 2 resumes the shared constant-LR checkpoint and completes the
+69B path. Internal recovery segments run on the same node without rejoining
+the queue. The second job becomes eligible automatically after successful
+completion of the first. Both selected peak learning rates are **4.5e-4**.
 
-**Immediate priorities:** DeepSeek tokenizer training and Qwen runtime
-validation. Qwen calibration and main training need not wait for DeepSeek.
-This is an execution plan; completed work and pending checks are recorded below.
-
-## Evaluator and DeepSeek runtime fixes — September 8
-
-The native benchmark and byte-loss evaluators now score only the main
-next-token prediction head, retaining MTP weights for checkpoint loading.
-They disable training CUDA graphs for inference batches. Optional routing
-diagnostics no longer install hooks or reject hybrid configurations when
-disabled; requested diagnostics check the actual expert layers, including
-DeepSeek's dense prefix and Nemotron's finalized hybrid/MTP pattern.
-The focused CPU checks pass, and all six prepared benchmark configurations
-resolve with the corrected inference settings. Permanent coverage adds only
-three regression tests for these fixes (routing layouts, optional diagnostics
-and main-head evaluation), plus three assertions in the existing recipe test.
-The mock profile-adaptation test was removed after the actual preflight's
-source/runtime check passed. An independent reviewer found
-no remaining blocker in these changes. Small-batch GPU score/gradient and checkpoint checks remain
-necessary before calibration or final scoring.
-
-DeepSeek's recipe now explicitly uses FP32 gradient reduction in both mixed
-precision and DDP. The new
-`configs/stage2/deepseek_v3_mla_moe/native_preflight_v1.json` selects unfused
-plain RoPE and the locally trained tokenizer while retaining the other
-optimized kernels. Its generated profile uses the clean preserved source
-snapshot; the original optimization checkout contains extra uncommitted edits.
-Local source/runtime checks pass. This is a mock-data preflight, not an LR
-calibration or production configuration. The preparation and check receipts
-are under `outputs/stage2_preparation_20260907/deepseek_plain_rope_preflight_v1/`.
-The benchmark check is `outputs/stage2_preparation_20260907/evaluator_fix_cpu_validation.json`.
-All 17 files pinned by the ongoing tokenizer workflow remain unchanged.
-No GPU jobs were submitted for these fixes.
-
-## DeepSeek tokenizer and corpus execution — September 8
-
-**Observed at 00:28 CEST:** the 1M pilot completed successfully at 00:01:06.
-Full job **2895828** then started on CPU node `cn1311` (64 cores, 224G RAM,
-no GPU allocation) and entered training on all 100M sentences at 00:05:14.
-It remains running, with approximately 74 GiB maximum RSS and no recorded
-error or final tokenizer yet. The corpus jobs are waiting on their successful
-predecessors. Tokenizer training has no reliable completion-percentage output;
-the final multilingual/preprocessing audit and corpus tokenization are separate
-remaining stages.
-
-The complete CPU sequence is submitted with `afterok` dependencies:
-
-| Stage | Job | State at this check |
+| Family | Canonical configuration | Preserved execution package |
 | --- | --- | --- |
-| 1M tokenizer pilot, multilingual and preprocessing checks | 2895827 | Completed, exit 0:0 |
-| Fresh 100M tokenizer, the same checks, corpus-script preparation | 2895828 | Running |
-| Corpus input verification and task planning | 2895829 | Waiting for full tokenizer |
-| K200 tokenization: 200 tasks, at most 32 concurrent | 2895830 | Waiting for corpus plan |
-| Merge and dataset validation | 2895831 | Waiting for all array tasks |
-| Final training/validation manifests | 2895832 | Waiting for merge |
+| DeepSeek | `configs/stage2/deepseek_v3_mla_moe/final_training_20260911.json` | `outputs/stage2_preparation_20260911/deepseek_final_training_v2/` |
+| Qwen | `configs/stage2/qwen3_l33/final_training_20260911.json` | `outputs/stage2_preparation_20260911/qwen_final_training_v3/` |
 
-The pilot and full runs keep the same native DeepSeek graph, reserved IDs,
-vocabulary size and trainer settings. Both check original validation text from
-all 200 languages, plus Hugging Face and actual Megatron preprocessing behavior.
-The downstream config rejects pilot tokenizers and missing/incomplete multilingual
-checks. Fourteen focused CPU tests and both tokenizer dry runs passed before
-submission. A failed predecessor prevents later stages from starting.
+| Endpoint/quantity | DeepSeek | Qwen |
+| --- | ---: | ---: |
+| Compute cooldown parent, updates | 114,240 | 120,448 |
+| Compute endpoint, updates | 142,800 | 150,560 |
+| Compute endpoint, native positions | 37,434,163,200 | 39,468,400,640 |
+| Compute endpoint, forecast GPU-hours | 474.99 | 474.98 |
+| 69B path, forecast GPU-hours | 874.58 | 829.54 |
+| Entire campaign, forecast GPU-hours | 969.35 | 924.38 |
+| Entire campaign, serial node-days | 10.10 | 9.63 |
 
-The launch scripts, source hashes and job receipt are under
-`outputs/stage2_preparation_20260907/deepseek_tokenizer_pipeline/`; they remain
-outside Git. The tokenizer jobs invoke the existing pipeline with a local
-executor inside their CPU allocations; they do not submit nested jobs. The full
-job prepares the corpus scripts after validating its tokenizer. The remaining
-jobs are already queued, so no persistent login controller is required.
-Do not submit a second copy of this workflow.
+Both token paths retain updates 65,805 / 131,610 / 197,415 / 263,220
+(25/50/75/100%) and the 210,576-update cooldown parent. Each update processes
+262,144 native token positions. The complete endpoint is 69,001,543,680
+positions. Startup checks at 128 and 512 updates and two rolling recovery
+checkpoints per branch supplement the scientific milestones.
 
-Success is the completed
-`outputs/pipeline_runs/stage2_deepseek_native_k200_tokenization_v1/stage2_native_k200_tokenization_manifest.json`,
-not merely a successful tokenizer job. See the
-[tokenizer/data recipe](stage2_native_tokenizers.md) for checks and settings.
+Forecasts exclude queue time, evaluation, calibration and failed prior
+attempts. Count each physical allocation once; use measured segment timings
+to attribute shared work to endpoint paths. Missing/in-progress timings stay
+explicitly unattributed. Both execution packages expose `manage.sh account`.
+The approximately 500-hour comparison point is not the total campaign cap.
 
-## September 7 preparation update
+The [scientific specification](stage2_final_experimental_design.md) records
+geometry, training/data contracts and comparison boundaries. The
+[Qwen launch guide](stage2_qwen_final_training.md) records its current recipe,
+checkpoint table and maintained commands. Do not resubmit the active bundles.
+The named launcher profile is
+`configs/stage2/calibration/launcher_otus_h100_v1.json`; new preparations
+embed it, while active jobs continue using their unchanged preserved sources.
 
-The current specification and exact remaining work are in
-[Stage 2 final experiment preparation](stage2_final_experimental_design.md).
-Nemotron's completed 69B checkpoint and Qwen's valid step-48,120 prefix were
-rechecked locally. Qwen has no later successful segment receipt; neither Qwen
-nor DeepSeek appeared in the current user's active/pending Slurm jobs.
+## Learning-rate selection and preparation
 
-The corrected-LR **Stage 2 baseline cooldown is pending as job `2887821`**.
-The completed L26 run described below is the historical trajectory and must
-not be confused with this corrected-LR baseline.
+Both families completed seven fresh-initialization 2048-update candidates
+using seed 1234, 496 warmup updates, no probe cooldown, GBS64/MBS2 and
+context 4096. Within each family, candidates share the same native stream
+and development documents. Selection uses equal-language development
+bits/UTF-8 byte and a 0.1% relative tie band favoring the lower LR.
 
-The September 7 Qwen and DeepSeek optimization commits preserve their measured
-mock-data configurations and pass all recorded source/runtime hash checks from
-clean snapshots. The author selected a fresh one-node Qwen run; the old prefix remains preserved.
-Its final runtime still needs native-data correctness, timing, checkpoint recovery
-and evaluator validation. DeepSeek will train its vocabulary on the common 100M
-sentences; the dedicated CPU profile is prepared. The previous published-tokenizer
-K200 job scripts are superseded and must not be submitted. DeepSeek's 4K
-position encoding is corrected to unscaled RoPE; the preserved fused runtime
-requires revalidation. No new training has been submitted during this review. Six benchmark specifications are prepared for existing
-checkpoints, with GPU forward validation still pending.
+- **DeepSeek:** 4.5e-4 scores **1.5169866**; adjacent 3e-4 and 6.75e-4
+  score 1.5479594 and 1.5373951. The selected rate is interior.
+- **Qwen:** the raw minimum is **1.498680935** at 6.75e-4, versus
+  **1.500175512** at 4.5e-4. The difference is 0.099726%, so the predefined
+  tie rule selects 4.5e-4. This is not the lowest raw score.
 
-The author now requires both an approximately 500-H100-hour endpoint and
-25/50/75/100% of approximately 69B native tokens for the fresh runs. At the
-fixed 262,144-position batch, the token milestones are updates 65,805,
-131,610, 197,415 and 263,220 (69,001,543,680 final positions). Thus 500 hours
-is a comparison point, not the total training cap. Use a shared constant-LR
-prefix and separate final-20% cooldowns for 500 hours and 69B; quarter
-milestones are ordinary checkpoints. The 500-hour branch horizon awaits
-native-data timing. Historical Nemotron/baseline milestones, cost and LR phase
-still need reconciliation; do not claim exact historical checkpoint matches.
+Reference/optimized/recovery checks passed on native data before selection.
+They verify model counts, optimizer precision, finite loss/gradients and
+zero routed-token drops. Main-head development evaluation at microbatch
+sizes 1 and 2 matches per-language token/byte counts and scores within the
+declared tolerance. These checks support the tested runtime, not universal
+full-horizon LR optimality or downstream benchmark correctness.
 
-Before launching: train/tokenize DeepSeek, resolve its plain-RoPE runtime,
-validate each family's optimizer/masks/recovery/evaluator, calibrate three LRs
-on each final runtime, then freeze both endpoint schedules and launch profiles.
-Qwen recalibration uses 1.5e-4/2e-4/3e-4; DeepSeek uses
-1.65e-4/2.2e-4/3.3e-4. Qwen work can proceed while DeepSeek data are prepared.
-These requirements are documented; no new calibration or production job has
-been submitted by this update.
+The maintained LR configurations record the actual search stages:
 
-## Executive status
+| Search stage | Configuration | Evidence package |
+| --- | --- | --- |
+| Initial three rates | `configs/stage2/calibration/native_lr_20260908.json` | `outputs/stage2_preparation_20260909/native_lr_calibration_v4/` |
+| Qwen 4.5e-4 boundary extension | `configs/stage2/calibration/qwen_lr_upper_extension_20260909.json` | `outputs/stage2_preparation_20260909/qwen_lr_upper_extension_v1/` |
+| Parallel extension to seven rates | `configs/stage2/calibration/parallel_lr_extension_20260909.json` | `outputs/stage2_preparation_20260909/parallel_lr_extension_v1/` |
+| Qwen missing-candidate retry | `configs/stage2/calibration/qwen_lr_retry_20260910.json` | `outputs/stage2_preparation_20260910/qwen_lr_retry_v1/` |
 
-| Track | State | Latest verified result | Next action |
-| --- | --- | --- | --- |
-| **Nemotron 3 Super L35 LatentMoE** | **Training complete** | Final full-state checkpoint at step **263,485**, exactly **69.071B** token positions; jobs `2462697` and `2462698` exited `0:0`. | Run evaluation/export/benchmarking, archive the checkpoint, and complete the report. |
-| **Qwen L33 MoE** | **Historical run paused at 50%; fresh restart planned** | Immutable checkpoint `iter_0048120` (**48,120 / 96,240** steps; **12.614B** tokens) is valid. The next historical segment OOMed before step 1. | Preserve this checkpoint. Validate the one-node runtime, recalibrate LR, then prepare the fresh 69B and 500-hour endpoints. |
-| **L26/E32 historical trajectory** | **Training complete; corrected-LR replacement separate** | Job `2439206` exited `0:0`; final full-state checkpoint at step **269,634** and **68,682,776,576** executed tokens. | Use job `2887821` for the current corrected-LR baseline cooldown; preserve the historical result separately. |
-| **Native tokenizers/K200 data** | **Recipes and manifests tracked per model** | Native tokenizer authority and K200 handoff rules are documented; each model must retain its own tokenizer, manifest, and token-count lineage. | Do not mix model tokenizers or substitute mock-data receipts for production evidence. |
+These are development experiments. Missing or failed candidates cannot be
+silently excluded; an unresolved boundary cannot select a production LR.
+Keep original receipts and all failed allocation time in the study ledger.
+
+## Compact execution history
+
+| Event | Outcome and evidence |
+| --- | --- |
+| September 8–9 initial GPU attempts | Fixed chained-optimizer inspection, precision-label adapters, DeepSeek MLA/dense-prefix construction and short worker IPC paths. Original v1–v3 artifacts remain under `outputs/stage2_preparation_20260908/`. Failed allocations cost 1.0733 Qwen / 1.1222 DeepSeek GPU-hours. |
+| Shared debug holder 2908951 | Runtime/recovery/evaluator checks passed. The holder expired after the checks; all 16.0144 allocated GPU-hours, including 12.9133 idle hours, remain counted. Attribution is 8.1352 Qwen / 7.8793 DeepSeek; see `outputs/stage2_preparation_20260909/debug_holder_v1/accounting.json`. |
+| Initial native LR runs | Qwen 2908984, Qwen boundary follow-up 2909380 and DeepSeek 2909266 completed. Both searches favored their upper tested boundary before the parallel extension. |
+| Parallel LR arrays | Qwen 2916252 and DeepSeek 2916254 expanded the search; collectors 2916253/2916255 verified completed scores. The cumulative allowance became 72 GPU-hours per family. |
+| Qwen retry | Only 6.75e-4 timed out (2916252_0, update 1856/2048). Fresh retry 2928211_0 completed at 06:48:37 CEST on September 11. Selector 2928212 and preparation 2928219 completed. Native calibration/debug cost through retry is approximately 66.7141 GPU-hours; historical eight-GPU calibration is separate. |
+| First DeepSeek production attempt | Job 2928145 trained 128 updates and saved a checkpoint, then a post-save guard failed because Bridge omitted the scheduler from its callback context. The corrected guard uses the live scheduler captured at training start. All 52 dependent jobs were canceled. The original 0.7556 GPU-hours remain counted. |
+| September 11 production | Two long allocations per family were submitted, with explicit Qwen authorization at 12:33:58 CEST. Both first jobs started on September 12 at 05:45:37 CEST. Checkpoint callback and recovery checks subsequently passed on GPUs. |
+
+Superseded production definitions are preserved exactly in
+`outputs/stage2_preparation_20260909/qwen_final_training_v1/bundle.json`,
+`outputs/stage2_preparation_20260910/qwen_final_training_v2/bundle.json`, and
+`outputs/stage2_preparation_20260910/deepseek_final_training_v1/bundle.json`
+under `production.config`. They are historical evidence, not additional
+maintained launch commands. Full source copies, logs, fit/selection receipts
+and submission records remain in the corresponding ignored output packages.
+
+## DeepSeek tokenizer and corpus
+
+The fresh 100M-sentence tokenizer job 2895828 completed on September 8 at
+00:45:12 CEST (44m06s), including multilingual and Megatron preprocessing
+checks. The tokenizer and all K200 data use the native processing graph,
+reserved IDs and common training-only corpus; the published tokenizer is
+the format specification, not a fallback lexical vocabulary.
+
+English replacement job 2896139 used 256 CPU workers across two nodes.
+Encoding took 5m03s; source checks, encoding, ordered merging and validation
+took 10m32s. It preserved 38,933,080 documents and produced 29,904,041,815
+native tokens including EOD. The other 199 completed languages were reused.
+
+Bin/idx outputs matched the unmodified preprocessing command byte for byte
+on 2,051 real/edge-case documents. Handoff 2896143 additionally matched all
+10,249,571,101 token IDs already written by the original worker. Contiguous
+ranges were merged in source order. Merge/seal jobs 2895831/2895832 completed
+at 01:43:01 CEST. The final corpus contains 90,414,024 training documents
+(77,789,416,348 tokens) and 2,777,301 validation documents (2,777,494,015
+tokens) across 200 languages.
+
+Canonical handoff:
+`outputs/pipeline_runs/stage2_deepseek_native_k200_tokenization_v1/stage2_native_k200_tokenization_manifest.json`.
+Tokenizer scripts/receipts are in
+`outputs/stage2_preparation_20260907/deepseek_tokenizer_pipeline/`; parallel
+encoding and parity evidence are in
+`outputs/stage2_preparation_20260908/deepseek_english_parallel_v1/`.
+See [the tokenizer workflow](stage2_native_tokenizers.md) for reproducible
+commands and exact data/tokenizer identities. Do not repeat completed preparation.
+
+## Remaining work
+
+1. Monitor production and retain both endpoint paths. The second allocations
+   are already scheduled; no additional LR probes or manual launch is needed.
+2. Score the scientific checkpoints on common raw documents. Existing
+   LR-development documents are not an untouched final test.
+3. Adapt the benchmark checkpoint/topology mappings to the new native models
+   and validate their forward path before running the six-task evaluation.
+4. Reconcile actual allocated costs, language/byte exposure and historical
+   Nemotron/baseline milestones before making cross-family comparisons.
 
 ## Frozen study rules
 
@@ -181,7 +167,11 @@ been submitted by this update.
 - Stage 2 is thesis evidence and is excluded from the canonical Stage 1 paper
   and anonymized Stage 1 reviewer bundle.
 
-## Track details and evidence
+## Earlier tracks and evidence
+
+The following records describe the earlier campaigns. They were not refreshed
+by the September 13 Qwen/DeepSeek check. The corrected-LR baseline work
+associated with job 2887821 remains separate from these historical results.
 
 ### Nemotron — complete
 
@@ -199,16 +189,16 @@ The full-state audit and `.training_complete` marker are present. See the
 [Nemotron handoff](stage2_nemotron3_optimization_handoff.md) for the complete
 contract, health window, receipts, and continuation provenance.
 
-### Qwen — 500 H100-hour trajectory
+### Qwen — historical two-node trajectory
 
-The runnable v2 authority is
+The historical configuration is
 `../configs/stage2/qwen3_l33/production_merlin_phase2_2node_500h_v1.json`.
 The latest local receipt is
 `../outputs/pipeline_runs/stage2_qwen3_l33_500h_production_v1/segments/segment_0042000_0048120/segment_receipt.json`:
 it records a valid full state at step 48,120, endpoint loss 2.564873,
-123,164.85 aggregate tokens/s, and zero skipped/NaN/drop events. The next
-pending spec is `pending_segment_specs/from_48120.json`; scheduler state must
-be checked before submitting or assuming that segment is running.
+123,164.85 aggregate tokens/s, and zero skipped/NaN/drop events. The old
+`pending_segment_specs/from_48120.json` is retained as historical evidence;
+the active fresh campaign above supersedes this continuation.
 
 The registered trajectory has immutable readouts at 25%, 50%, 75%, and final:
 steps `24060`, `48120`, `72180`, and `96240`. The reservation-free successor
@@ -243,15 +233,3 @@ health is aggregate rather than a measured drop-rate claim. See the
 [L26/E32 handoff](stage2_l26_e32_optimization_handoff.md), [final training
 results](../outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/cooldown_resume_v2/runs/stage1_l26_e32_k200_law_cooldown/train_results.json),
 and [final checkpoint audit](../outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/cooldown_resume_v2/runs/stage1_l26_e32_k200_law_cooldown/segments/00_gbs128/checkpoint_state_audit.json).
-
-## Immediate next actions
-
-1. **Nemotron:** preserve the final checkpoint and receipts, then run the
-   downstream evaluation/export/benchmark/report path.
-2. **Qwen:** preserve `iter_0048120`; validate the optimized one-node runtime,
-   recalibrate LR, and start a separate fresh run with the new checkpoint plan.
-3. **L26/E32:** run held-out validation/law-deviation analysis, then export and benchmark the final checkpoint.
-4. **DeepSeek:** train/audit its tokenizer, tokenize K200, validate the corrected
-   runtime, calibrate LR, and prepare the 69B and 500-hour endpoints.
-5. **All tracks:** append new evidence here at the next state transition and
-   keep detailed handoff documents as the authoritative receipt record.

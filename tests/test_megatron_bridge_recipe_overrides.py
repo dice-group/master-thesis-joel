@@ -241,6 +241,23 @@ class MegatronBridgeRecipeOverrideTest(unittest.TestCase):
             ),
             (33, 1280, 128, 8),
         )
+        from multilingual_megatron.experiments.thesis.stage2_lr_runtime import _qwen_guard_config
+        from megatron.bridge.training.mixed_precision import MixedPrecisionConfig
+        import torch
+        precision = MixedPrecisionConfig(bf16=True, params_dtype=torch.bfloat16,
+                                         pipeline_dtype=torch.bfloat16, grad_reduce_in_fp32=True)
+        qwen_config.mixed_precision = precision
+        guard = _qwen_guard_config(qwen_config)
+        self.assertEqual(guard.mixed_precision, "bf16_mixed")
+        self.assertIs(qwen_config.mixed_precision, precision)
+        self.assertIs(guard.model, qwen_config.model)
+        for key, invalid in (("grad_reduce_in_fp32", False), ("params_dtype", torch.float32),
+                             ("fp8", "hybrid"), ("bf16", False)):
+            original = getattr(precision, key)
+            setattr(precision, key, invalid)
+            with self.assertRaises(ValueError):
+                _qwen_guard_config(qwen_config)
+            setattr(precision, key, original)
         deepseek_config = _load_recipe(
             "stage2_deepseek_v3_mla_moe_l27_pretrain_config",
             peft_scheme=None,
@@ -248,6 +265,28 @@ class MegatronBridgeRecipeOverrideTest(unittest.TestCase):
             seq_length=4096,
             hf_path=None,
         )
+        # Check the generated layer layout, not only configuration attributes:
+        # the generic GPT builder silently ignored MLA and the dense prefix.
+        block = deepseek_config.model.transformer_layer_spec(deepseek_config.model, pp_rank=0)
+        self.assertEqual(len(block.layer_specs), 27)
+        self.assertEqual(
+            [layer.submodules.self_attention.module.__name__ for layer in block.layer_specs],
+            ["MLASelfAttention"] * 27,
+        )
+        def mlp_class(layer):
+            builder = layer.submodules.mlp.func
+            return getattr(builder, "__self__", builder).__name__
+
+        self.assertEqual(
+            [mlp_class(layer) for layer in block.layer_specs],
+            ["MLP"] * 3 + ["MoELayer"] * 24,
+        )
+        from megatron.core.transformer.multi_token_prediction import get_mtp_layer_spec
+        # MCore uses the last decoder-layer spec for the MTP module.
+        self.assertEqual(deepseek_config.model.mtp_num_layers, 1)
+        mtp_layer = get_mtp_layer_spec(block.layer_specs[-1], use_transformer_engine=True).submodules.mtp_model_layer
+        self.assertEqual(mtp_layer.submodules.self_attention.module.__name__, "MLASelfAttention")
+        self.assertEqual(mlp_class(mtp_layer), "MoELayer")
         # Context-extension YaRN modifies attention even below 4K. Base
         # pretraining must use factor 1, including MLA's softmax scaling.
         self.assertEqual(deepseek_config.model.rope_type, "rope")

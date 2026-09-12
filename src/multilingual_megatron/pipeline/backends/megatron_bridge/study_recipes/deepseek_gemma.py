@@ -21,13 +21,14 @@ import importlib.util
 import inspect
 import math
 import sys
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 
 import torch
 import torch.nn.functional as F
 from megatron.core.fusions.fused_bias_dropout import get_bias_dropout_add
 from megatron.core.models.backends import LocalSpecProvider
+from megatron.core.models.gpt.gpt_layer_specs import get_gpt_decoder_block_spec
 from megatron.core.models.gpt.moe_module_specs import get_moe_module_spec_for_backend
 from megatron.core.transformer.attention import SelfAttentionSubmodules
 from megatron.core.transformer.dot_product_attention import DotProductAttention
@@ -356,6 +357,9 @@ def stage2_deepseek_v3_mla_moe_l27_pretrain_config() -> ConfigContainer:
         qk_pos_emb_head_dim=64,
         v_head_dim=128,
         multi_latent_attention=True,
+        # The block builder honors both MLA and the three-layer dense prefix;
+        # GPTModelProvider's default single-layer builder does neither.
+        transformer_layer_spec=partial(get_gpt_decoder_block_spec, use_transformer_engine=True),
         vocab_size=129280,
         seq_length=4096,
         position_embedding_type="rope",

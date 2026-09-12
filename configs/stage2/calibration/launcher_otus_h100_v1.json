@@ -1,0 +1,5 @@
+{
+  "schema": "stage2_native_launcher/v1",
+  "module_init": "/etc/profile.d/z00_lmod.sh",
+  "master_ports": {"qwen": 51917, "deepseek": 54297}
+}
