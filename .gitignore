@@ -34,6 +34,7 @@ result_analysis/stage1_abcd_v1/*
 !result_analysis/stage1_abcd_v1/receipts/
 result_analysis/stage1_abcd_v1/receipts/*
 !result_analysis/stage1_abcd_v1/receipts/validation_qa_summaries.json
+result_analysis/stage1_simplification_v1/*
 result_analysis/stage1_repetition_round_v1
 result_analysis/stage1_repetition_round_v2
 
@@ -69,6 +70,19 @@ result_analysis/stage1_atlas_full_pilot_v*/
 result_analysis/stage1_atlas_comparison_v*/
 result_analysis/stage1_atlas_recovery_lab_v*/
 result_analysis/stage1_size_duration_ablations_v1/
+result_analysis/stage1_language_composition_v1*/
+
+# September paper-figure workflows: version generators, notes and JSON receipts;
+# retain regenerable numerical tables and rendered previews locally, outside Git.
+result_analysis/stage1_*_2026091[12]/*.csv
+result_analysis/stage1_*_2026091[12]/*.parquet
+result_analysis/stage1_*_2026091[12]/*.pdf
+result_analysis/stage1_*_2026091[12]/*.png
+result_analysis/stage1_main8_revision_20260912/analysis/*.csv
+# Standalone eight-page review copy duplicates the maintained thesis project.
+# It remains available locally; the revision patch and review notes stay visible.
+result_analysis/stage1_main8_revision_20260912/paper/
+
 # Frozen L26 diagnosis: retain compact manifests and source snapshots in Git.
 result_analysis/stage1_l26_e32_prediction_comparison_v[12]/*.csv
 result_analysis/stage1_l26_e32_prediction_comparison_v[12]/*.parquet
