@@ -266,10 +266,27 @@ The exact submitted profile and launcher are preserved in that root's frozen
   two languages is a bounded consistency check, not proof of all-language parity
   or of the training-side reason for the prediction residuals.
 
-Do not rerun the failed recipe unchanged or remove its submission lock. A future
-retry needs an evaluation-only, memory-safe setup, unchanged weights and scoring,
-and a new budget accounting for the 0.38 GPU-hours already consumed. No retry was
-submitted during the staging review.
+Do not rerun the failed recipe unchanged or remove its submission lock.
+
+Retry **2974668** was submitted on 2026-09-13 using profile
+`configs/stage2/production/stage1_l26_e32_parity_v2.json` and a separate
+`evaluation/parity_v2/` evidence root. At the post-submission check it was pending
+for priority; GPU memory feasibility and cross-topology parity remain unverified.
+
+- The benchmark runner's existing inference-only setup is now shared by loss
+  evaluation: no optimizer, scheduler or DDP gradient buffers are allocated.
+  Training-only gradient accumulation fusion is disabled. Bridge's checkpoint
+  loader, model weights, streams and scoring implementation remain unchanged.
+- Repeat PP4 first, then PP1, retaining the original 1e-4 tolerance and token
+  identity checks. No original observations or failure artifacts are overwritten.
+- Scheduler accounting records the prior 0.38 GPU-hours. Eight H100s with a
+  26-minute limit and no requeue cap this retry at 3.4667 GPU-hours and the
+  cumulative allocation at **3.8467 GPU-hours**, below the approved four hours.
+- All 67 focused CPU tests and both frozen recipe/configuration preflights
+  passed. These checks do not establish successful GPU loading or scoring.
+- The retry snapshot explicitly includes the shared inference helper, evaluator,
+  launch builder, diagnostic entrypoint and profile overlays. Submission commit
+  and source hashes are recorded; later checkout edits cannot change this job.
 
 ## Maintenance boundary
 
@@ -282,9 +299,9 @@ submitted during the staging review.
   fits. Neither round is selected for production or silently substituted into
   the original paper laws. Large frozen run snapshots and derived tables stay
   outside the source commit.
-- The standalone PP1 parity launcher/profile/test remain unstaged pending repair
-  and consolidation of their duplicated launch/snapshot orchestration with the
-  existing evaluation workflow. Preserve the failure evidence; do not treat the
-  failed implementation as ready to submit.
+- Keep the repaired PP1 diagnostic entrypoint, v2 profile and focused tests. Its
+  shell/Slurm/worker commands reuse the evaluation launch builder; inference-only
+  setup belongs to the shared Bridge backend, not a duplicated stage setup.
+  Preserve the frozen v1 failure evidence rather than reuse its launch recipe.
 - Other agents' composition, simplification, figure and workspace-cleanup work
   is outside this staging review. It is neither declared obsolete nor discarded.

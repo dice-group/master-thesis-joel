@@ -30,7 +30,7 @@ def attempt_logs(output, attempt_id):
     return Path(output) / "logs" / "attempts" / attempt_id
 
 
-def render_script(plan_path, plan, action):
+def render_script(plan_path, plan, action, *, module=MODULE):
     if action not in ("run", "preflight"):
         raise ValueError("unsupported evaluation launch action")
     cfg, runtime = plan["profile"], plan["runtime"]["module_runtime"]
@@ -44,10 +44,10 @@ def render_script(plan_path, plan, action):
         + "export SLURM_EXPORT_ENV=ALL PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1\n"
         + "export PYTHONPATH=" + q(str(source / "src") + ":" + str(source)) + "\n"
         + "cd " + q(str(source)) + "\nexec "
-        + shlex.join([python, "-m", MODULE, action, "--plan", str(plan_path)]) + "\n")
+        + shlex.join([python, "-m", module, action, "--plan", str(plan_path)]) + "\n")
 
 
-def submission_command(plan, script):
+def submission_command(plan, script, *, job_name="l26_e32_final_loss"):
     cfg = plan["profile"]
     nodes, gpus, kind = allocation(cfg, plan["runtime"])
     logs = attempt_logs(plan["output"], plan["attempt_id"])
@@ -55,14 +55,14 @@ def submission_command(plan, script):
         f"--partition={cfg['partition']}", f"--account={cfg['account']}", f"--nodes={nodes}",
         "--ntasks-per-node=1", f"--cpus-per-task={cfg['cpus_per_task']}", f"--mem={cfg['memory']}",
         f"--gres=gpu:{kind}:{gpus}", f"--time={cfg['time_limit']}",
-        "--job-name=l26_e32_final_loss", f"--output={logs}/evaluation-%j.log", str(script)]
+        f"--job-name={job_name}", f"--output={logs}/evaluation-%j.log", str(script)]
 
 
-def step_command(plan_path, plan):
+def step_command(plan_path, plan, *, module=MODULE):
     nodes, _, _ = allocation(plan["profile"], plan["runtime"])
     python = str(Path(plan["runtime"]["module_runtime"]["conda_env"]) / "bin/python")
     return [str(Path(plan["profile"]["slurm_bin"]) / "srun"), f"--nodes={nodes}",
-            f"--ntasks={nodes}", "--ntasks-per-node=1", python, "-m", MODULE,
+            f"--ntasks={nodes}", "--ntasks-per-node=1", python, "-m", module,
             "rank", "--plan", str(plan_path)]
 
 
