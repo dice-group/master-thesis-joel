@@ -32,6 +32,11 @@ the remaining analysis-choice sensitivities stay explicitly pending.
 
 ## Minimal execution path
 
+For the prepared repetition-law workspace with explicit read-only upstream
+inputs, use [the local law-search runbook](../../../../../docs/stage1_local_law_search.md).
+It avoids the historical default release paths and does not submit jobs during
+preparation.
+
 Each manifest owns one model/fold/objective/bound-version/replicate and divides
 its exact start range into contiguous chunks. A worker writes exactly one
 create-only chunk. Resume accepts only a fully validated existing chunk. The
