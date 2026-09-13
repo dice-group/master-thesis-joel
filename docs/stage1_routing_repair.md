@@ -2,8 +2,11 @@
 
 Status is recorded in the campaign artifacts, not inferred from a successful
 preparation or submission. The original loss and routing releases are immutable
-inputs. Corrected output lives in
-`outputs/pipeline_runs/stage1_routing_repair_final_v2/`.
+inputs. Recovery output lives in
+`outputs/pipeline_runs/stage1_routing_repair_final_v3/`. The failed V2 campaign
+and the separate C/D batch-size diagnostic remain preserved. See
+[`ROUTING_BATCH_SENSITIVITY_DIAGNOSIS_2026-09-08.md`](../result_analysis/stage1_multilingual_pressure/ROUTING_BATCH_SENSITIVITY_DIAGNOSIS_2026-09-08.md)
+for the observations and prospective gate correction.
 
 ## Scientific panel
 
@@ -62,21 +65,21 @@ on this machine, use its explicit prefix as below.
 ```bash
 conda run --no-capture-output -p /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train \
   env PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_routing_repair prepare \
-  --profile configs/benchmarks/stage1_routing_repair_final_v2.json
+  --profile configs/benchmarks/stage1_routing_repair_final_v3.json
 
 conda run --no-capture-output -p /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train \
   env PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_routing_repair validate \
-  --campaign outputs/pipeline_runs/stage1_routing_repair_final_v2
+  --campaign outputs/pipeline_runs/stage1_routing_repair_final_v3
 
 conda run --no-capture-output -p /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train \
   env PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.stage1_routing_repair submit \
-  --campaign outputs/pipeline_runs/stage1_routing_repair_final_v2
+  --campaign outputs/pipeline_runs/stage1_routing_repair_final_v3
 ```
 
 Submission runs on the login host, never inside another allocation. It registers
-255 jobs before releasing a held CPU input-seal job: 63 logical GPU tasks with
+256 jobs before releasing a held CPU input-seal job: 63 logical GPU tasks with
 up to three attempts and a CPU completion gate each, the shared seal, the pilot
-gate and final collection. There is no campaign concurrency cap. Slurm resource
+gate, the recovery-control gate, and final collection. There is no campaign concurrency cap. Slurm resource
 limits determine admission. Conditional retries that are no longer needed are
 cancelled with `--kill-on-invalid-dep=yes`; there is no Slurm requeue.
 
@@ -84,16 +87,26 @@ The seal hashes shared validation inputs, frozen code and all selected checkpoin
 shards. A successful seal proves file integrity, not loadability. Every checkpoint
 must load successfully at its frozen step during its own GPU evaluation.
 
-After the seal passes, all three pilots become eligible together. B/E32/K200
+The recovery-control CPU gate waits for the seal and termination of the external
+D diagnostic job declared in the profile. It independently reads C/D evaluator
+artifacts: original-batch repeats must match their anchors, half-batch
+diagnostics-off/on losses must agree, and repeated half-batch routing counts,
+sequence blocks and bounded fingerprints must agree. The disabled controls must
+reproduce the observed batch-size sensitivity. The gate also reruns the nine
+frozen collector tests with fixed assignments. Missing, failed or inconsistent
+controls block recovery. GPU tasks verify the resulting campaign-bound control
+seal themselves.
+
+After both CPU gates pass, all three pilots become eligible together. B/E32/K200
 (one H100) evaluates common12 plus Bambara. C/E32/K200 (two H100s, attention
 graphs) and D/E32/K200 (four H100s) evaluate English plus Bambara. Each pilot separately loads diagnostics-disabled,
-corrected, extra-empty-batch and half-microbatch variants. All must retain the
-historical loss and scored-token counts. Corrected real routing counts and
-bounded per-sample route hashes must agree across padding/batch variants.
+corrected and extra-empty-batch variants at its original microbatch size. All
+must retain the historical loss and scored-token counts. Corrected real routing
+counts and bounded per-sample route hashes must agree after adding padding.
 All three pilots must pass before any of the 60 production tasks can start.
-The initial submission used a B-first schedule. The user-approved parallel-pilot
-amendment is recorded under `schedule_amendments/` in the campaign output root;
-the original frozen source and scientific manifests are preserved.
+The legacy V2 policy still requires its fourth, half-microbatch variant and is
+not reinterpreted as successful. V3 treats batch size as part of model execution,
+and tests collector partition invariance while holding assignments fixed.
 
 Every language/layer requires exact count conservation, full ownership and
 layer coverage, finite values and zero drops. Historical raw NLL absolute
@@ -101,12 +114,26 @@ tolerance is 1e-6 and NLL-sum relative tolerance is 1e-7. Both must pass;
 denominators match exactly. No automatic tolerance, precision, topology or
 scientific configuration changes are allowed.
 
+The recovery freezes the original V2 execution source and overlays only the
+listed experiment modules, recovery profile and executor monitor-path repair.
+It does not import unrelated later training-code changes. Every production spec
+must match V2 apart from its run ID and output directory. Batch size, GPU count
+and model settings must also match across K and seeds within each ladder/E.
+
+Time limits are profile-controlled: seal 60 minutes, control gate 15 minutes,
+B pilot 45 minutes, C/D pilots 20 minutes, completion/pilot gates 10 minutes,
+and collection 2 hours. Production limits retain the historical estimate rule
+(twice estimated runtime plus 15 minutes, rounded up to 15 minutes). Resource
+overrides and the configured one-to-three attempt limit are honored explicitly.
+
 ## Attempts, recovery and results
 
 `submission.json` journals unique scheduler identities under a filesystem lock.
 Repeating `submit` reuses registered jobs. An interruption between submission
 and receipt is recovered by its unique Slurm comment; an unresolved receipt
-fails closed rather than creating a duplicate. The held root remains held
+fails closed rather than creating a duplicate. Definite resource/account
+rejections are journaled separately and may be resubmitted; communication
+timeouts remain ambiguous. The held root remains held
 until the complete graph is registered. Preserve incomplete preparations and
 failed attempts; a code/configuration repair requires a new campaign output root.
 
@@ -120,12 +147,17 @@ Logs are under `logs/attempts/<logical-task>.a<attempt>/`. The profile explicitl
 models separate attempts under `attempts/<task>/<attempt>/<variant>/`.
 `results/<task>.json` selects exactly one independently revalidated successful
 attempt. Old output directories are never reused. Source snapshots execute from
-`source/`; subsequent workspace edits do not change queued jobs.
+`source/`; subsequent workspace edits do not change queued jobs. GPU telemetry
+stays in the full dotted attempt directory, so later attempts cannot overwrite it.
 
 Use the same CLI with `status` to refresh scheduler accounting, or `collect` to
 refresh the completeness report. The registered collector runs after all task
 gates terminate, including failures. It always produces `completeness.json` and
-an analysis status report; a complete scientific release requires all 60 tasks.
+an analysis status report, including corrupt or missing receipts; a complete
+scientific release requires all 60 tasks. Scheduler command paths come from the
+profile. `scheduler_status.json` records query time, snapshot identity, missing
+jobs and query failures; failed queries never label an older snapshot current.
+An aggregation failure leaves an explicit `analysis_failure.json` and report.
 
 Successful collection generates `analysis/`:
 
@@ -149,14 +181,85 @@ runs. A 50 GPU-hour planning allowance includes technical pilots and overhead;
 it is neither a measured corrected runtime nor a hard cap. Logs and scheduler
 accounting preserve observed timing, including failures.
 
-## Focused validation
+## Reporting the completed release
+
+The [completed report](../result_analysis/stage1_routing_report_v2/README.md)
+contains four figures and standalone draft text. The
+[verification receipt](../result_analysis/stage1_routing_report_v2/verification/receipt.json)
+records the 2026-09-11 checks: 389 Stage1 science tests, 20 focused report/repo
+tests, exact numerical replay of all six tables, and independent reconciliation
+of all 1,928 language-distinctness values with the sealed pairwise-JS table
+(maximum difference 1.12e-16). All 60 checkpoints and 4,008 language streams
+retain exact historical scored-token counts and NLL sums.
+
+The CPU-only `report` action consumes the sealed V3 release and writes a
+separate report. It does not call `collect`, refresh the scheduler, or rewrite
+evaluation artifacts. Use a fresh output directory; an existing directory is
+never overwritten.
+
+```bash
+conda run --no-capture-output -p /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train \
+  env PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+  python -m multilingual_megatron.experiments.thesis.stage1_routing_repair report \
+  --campaign outputs/pipeline_runs/stage1_routing_repair_final_v3 \
+  --output result_analysis/stage1_routing_report_v2
+```
+
+Repeat the command with `--verify` to check input, code and output hashes without
+writing files. Add `--replay` to recompute every numerical table in memory and
+require exact agreement. This reads the stored counts and loss artifacts; it
+never loads model weights or needs GPUs. CPU bootstrap work is bounded to the
+common cohorts, processing one checkpoint at a time.
+
+The main figure compares common12 within each ladder/E; common50 and individual
+B-seed contrasts are companions. Checkpoint summaries use the median across
+layers, recomputed within every paired block-bootstrap draw. Full trained-cohort
+summaries are descriptive and have no block intervals. Per-language loss gains
+match dense controls at the same K, seed and consumed tokens. Correlations are
+within-checkpoint/cohort Spearman descriptions, without p-values or causal
+claims. The report is explicitly exploratory after preliminary inspection.
+
+`input_sha256` in a language loss artifact incorporates the observed NLL; it is
+not a model-independent stream hash. Joins instead verify scored target hashes,
+unigram reference, special-token policy, tokenizer, validation prefixes, context
+and sequence layout. The actual evaluator batch is read from its spec/backend;
+the selected model's `micro_batch_size` describes training. All historical
+scored-token counts and NLL sums must remain exactly unchanged for this report.
+
+Generated CSV/Parquet tables, four PDF/PNG figures, a report, standalone LaTeX
+findings and a hash manifest live under the separate output root. The manuscript
+is not edited. The old paper generator remains historical: its matched-8B
+readouts, token weighting and geometric-mean breadth differ from this report.
+
+## Compact paper figure
+
+The [Inferno two-panel export](../result_analysis/stage1_routing_report_v3_figure/fig_routing_summary_inferno.pdf)
+reuses the former paper figure's E-color/K-marker design. It uses the current
+paper's STIX typography, 16 cm width and Inferno positions E4=.32, E16=.62,
+E32=.82. Its 36 common12 primary-seed points come directly from the verified
+report, with MI and its bounds divided by log(E). Bars remain 95% block
+intervals, not the former layer IQRs. Non-embedding parameter counts and final
+training horizons are shown separately. It does not overwrite the historical
+figure or insert anything into the manuscript.
+
+```bash
+conda run -n bridge-train env PYTHONPATH=src:. \
+  python -m multilingual_megatron.experiments.thesis.stage1_routing_repair.paper_figure \
+  --report result_analysis/stage1_routing_report_v2 \
+  --output result_analysis/stage1_routing_report_v3_figure
+```
+
+Use a fresh output directory. The adjacent point CSV, caption and figure
+manifest preserve the source-table hash and exact rendering settings.
+
+## Focused validation commands
 
 ```bash
 conda run --no-capture-output -p /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train \
   env PYTHONPATH=src:. python -m unittest \
   tests.test_per_language_checkpoint_eval tests.test_routing_diagnostics_v2 \
-  tests.test_stage1_routing_repair tests.test_validation_metrics \
-  tests.test_stage1_jointmoe_benchmark -q
+  tests.test_stage1_routing_repair tests.test_stage1_routing_report tests.test_validation_metrics \
+  tests.test_stage1_jointmoe_benchmark tests.test_megatron_bridge_runtime_env -q
 ```
 
 The maintained Stage-1 science suite includes the routing contracts. GPU gates

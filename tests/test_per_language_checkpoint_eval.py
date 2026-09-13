@@ -235,6 +235,27 @@ class PerLanguageCheckpointEvalTest(unittest.TestCase):
         self.assertEqual(spec.special_token_ids, (2, 3))
         self.assertEqual(set(spec.validation_prefixes), {"eng_Latn"})
 
+    def test_explicit_diagnostic_subset_cannot_claim_complete_release(self) -> None:
+        from multilingual_megatron.pipeline.stages.final_loss.per_language_checkpoint_eval import diagnostic_manifest
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._spec_fixture(Path(tmp))
+            raw = json.loads(path.read_text())
+            raw["diagnostic_languages"] = ["eng_Latn"]
+            path.write_text(json.dumps(raw))
+            spec = load_evaluation_spec(path)
+            self.assertEqual(spec.diagnostic_languages, ("eng_Latn",))
+            result = diagnostic_manifest(spec, {"eng_Latn": {}}, {})
+            self.assertEqual(result["status"], "complete_diagnostic")
+            self.assertFalse(result["coverage"]["complete_full_evaluation"])
+            self.assertNotIn("validation_report", result)
+            with self.assertRaisesRegex(ValueError, "incomplete diagnostic"):
+                diagnostic_manifest(spec, {}, {})
+            raw["diagnostic_languages"] = ["unconfigured_Latn"]
+            invalid_path = Path(tmp)/"invalid_spec.json"
+            invalid_path.write_text(json.dumps(raw))
+            with self.assertRaisesRegex(ValueError, "subset"):
+                load_evaluation_spec(invalid_path)
+
     def test_dense_recipe_contract_and_checkpoint_root_are_applied_exactly(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             spec = load_evaluation_spec(self._spec_fixture(Path(tmp)))

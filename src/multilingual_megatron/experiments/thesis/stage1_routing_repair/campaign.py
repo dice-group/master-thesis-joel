@@ -13,6 +13,7 @@ from pathlib import Path
 from multilingual_megatron.experiments.thesis.stage1_benchmarking.campaign_models import resolve_checkpoint_models
 
 SCHEMA = "stage1_routing_repair_campaign/v2"
+RECOVERY_SCHEMA = "stage1_routing_repair_campaign/v3"
 
 
 def read(path):
@@ -49,7 +50,7 @@ def load_campaign(root):
     if sha(manifest) != expected:
         raise ValueError('campaign manifest hash drift')
     result = read(manifest)
-    if result['schema'] != SCHEMA:
+    if result['schema'] not in (SCHEMA, RECOVERY_SCHEMA):
         raise ValueError('unsupported campaign version')
     return result
 
@@ -100,8 +101,19 @@ def freeze_sources(repo, destination):
 def prepare(profile_path):
     profile_path = Path(profile_path).resolve()
     profile = read(profile_path)
-    if profile['schema'] != 'stage1_routing_repair_profile/v2':
+    if profile['schema'] not in ('stage1_routing_repair_profile/v2', 'stage1_routing_repair_profile/v3'):
         raise ValueError('invalid profile')
+    recovery = profile['schema'].endswith('/v3')
+    if recovery != (profile.get('gate_policy') == 'fixed_execution_v3'):
+        raise ValueError('profile version and pilot gate policy disagree')
+    attempts = profile.get('retries', {}).get('maximum_attempts', 3)
+    if not isinstance(attempts, int) or isinstance(attempts, bool) or not 1 <= attempts <= 3:
+        raise ValueError('maximum_attempts must be between one and three')
+    if recovery:
+        for key in ('base_campaign', 'control_manifest', 'collector_test'):
+            entry = profile['recovery'][key]
+            entry['path'] = str((profile_path.parent / entry['path']).resolve())
+            verify(entry)
     repo = (profile_path.parent / profile['repo_root']).resolve()
     root = (profile_path.parent / profile['output_root']).resolve()
     if root.exists():
@@ -158,14 +170,16 @@ def prepare(profile_path):
         base = next(t for t in tasks if t['model']['ladder']==ladder and t['model']['experts']==32 and t['model']['languages']==200 and t['model']['seed']==1234)
         pilot = copy.deepcopy(base)
         pilot.update(id=f'pilot_{ladder.lower()}',kind='pilot',languages=(cohorts['k12']+['bam_Latn']) if ladder=='B' else ['eng_Latn','bam_Latn'])
-        # Four independent loads establish disabled/enabled loss parity, extra
-        # padding invariance, and a second microbatch size on each topology.
-        pilot['time_minutes'] = 120
+        # Recovery keeps the original batch shape. V2 also required full-model
+        # invariance after halving the microbatch; its failed gate is preserved.
+        pilot['time_minutes'] = profile.get('pilot_time_minutes', {}).get(ladder, 120)
         tasks.append(pilot)
     for task in tasks:
         task['specs'] = {}
-        variants = ('baseline','corrected','extra_padding','alternate_batch') if task['kind']=='pilot' else ('corrected',)
-        for attempt in range(1,4):
+        variants = ('baseline','corrected','extra_padding') if task['kind']=='pilot' else ('corrected',)
+        if task['kind']=='pilot' and not recovery:
+            variants += ('alternate_batch',)
+        for attempt in range(1, attempts + 1):
             task['specs'][str(attempt)] = {}
             for variant in variants:
                 spec = copy.deepcopy(task['source_spec'])
@@ -183,11 +197,19 @@ def prepare(profile_path):
                 write(path,spec)
                 task['specs'][str(attempt)][variant] = identity(path)
         del task['source_spec']
-    source_inventory = freeze_sources(repo, root / 'source')
+    if recovery:
+        from .recovery import freeze_recovery_sources, verify_panel_execution
+        source_inventory = freeze_recovery_sources(repo, root/'source', profile['recovery'])
+        verify_panel_execution(tasks, read(profile['recovery']['base_campaign']['path']))
+    else:
+        source_inventory = freeze_sources(repo, root / 'source')
     source_info = {'superproject_commit':subprocess.check_output(['git','-C',str(repo),'rev-parse','HEAD'],text=True).strip(),
         'bridge_commit':commit, 'core_commit':subprocess.check_output(['git','-C',str(bridge / '3rdparty/Megatron-LM'),'rev-parse','HEAD'],text=True).strip(),
         'files':source_inventory}
-    campaign = {'schema':SCHEMA,'id':profile['campaign_id'],'root':str(root),'profile':identity(profile_path),
+    if recovery:
+        source_info.update(base_campaign=profile['recovery']['base_campaign'],
+            overlays=[identity(root/'source'/name) for name in profile['recovery']['source_overlays']])
+    campaign = {'schema':RECOVERY_SCHEMA if recovery else SCHEMA,'id':profile['campaign_id'],'root':str(root),'profile':identity(profile_path),
         'runtime':profile,'release':identity(release_path),'source':source_info,'tasks':tasks,'cohorts':cohorts,
         'checkpoint_files':list(checkpoint_files.values()),'checkpoint_count':60,'language_stream_count':4008,
         'historical_gpu_hours':historical,'claim_boundary':profile['claim_boundary']}

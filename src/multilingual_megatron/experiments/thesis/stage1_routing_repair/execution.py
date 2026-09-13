@@ -23,7 +23,8 @@ def loss_parity(observed, reference, tolerances):
     return {'raw_nll_abs_difference':delta,'nll_sum_relative_difference':relative,'scored_tokens':observed['token_count']}
 
 
-def validate_variant(task, entry, campaign, *, baseline=False):
+def load_variant_evidence(task, entry, *, baseline=False):
+    """Verify an evaluator artifact independently of its comparison reference."""
     verify(entry)
     spec = read(entry['path'])
     output = Path(spec['output_dir'])
@@ -36,15 +37,12 @@ def validate_variant(task, entry, campaign, *, baseline=False):
         raise ValueError('loaded checkpoint step differs from selected final checkpoint')
     if set(manifest['languages']) != set(task['languages']):
         raise ValueError('language coverage differs from frozen task')
-    historical = read(task['model']['evaluation_manifest'])
     rows = {}
-    parity = {}
     for language, artifact in manifest['languages'].items():
         verify(artifact)
-        reference = historical['languages'][language]
-        verify(reference)
         row = read(artifact['path'])
-        parity[language] = loss_parity(row, read(reference['path']), campaign['runtime']['parity'])
+        if row['token_count'] <= 0 or not math.isfinite(row['nll_sum']):
+            raise ValueError('nonfinite or empty language loss')
         if not baseline:
             routing = row['moe_routing']
             if routing['schema'] != 'multilingual_moe_routing_diagnostics/v2' or not routing['evidence_available'] or routing['evidence_errors']:
@@ -64,11 +62,28 @@ def validate_variant(task, entry, campaign, *, baseline=False):
                 if [sum(v[i] for v in layer['blocks'].values()) for i in range(len(counts))] != counts:
                     raise ValueError('block counts do not reconstruct layer counts')
         rows[language] = row
-    return rows, parity, identity(output / 'evaluation_manifest.json')
+    return rows, identity(output / 'evaluation_manifest.json')
+
+
+def validate_variant(task, entry, campaign, *, baseline=False):
+    rows, manifest = load_variant_evidence(task, entry, baseline=baseline)
+    historical = read(task['model']['evaluation_manifest'])
+    parity = {}
+    for language, row in rows.items():
+        reference = historical['languages'][language]
+        verify(reference)
+        parity[language] = loss_parity(row, read(reference['path']), campaign['runtime']['parity'])
+    return rows, parity, manifest
 
 
 def validate_attempt(campaign, task, attempt):
     variants = task['specs'][str(attempt)]
+    fixed_execution = campaign['runtime'].get('gate_policy') == 'fixed_execution_v3'
+    expected = {'baseline','corrected','extra_padding'} if task['kind']=='pilot' else {'corrected'}
+    if task['kind']=='pilot' and not fixed_execution:
+        expected.add('alternate_batch')
+    if set(variants) != expected:
+        raise ValueError('missing or unexpected evaluation variant')
     values = {}
     parity = {}
     manifests = {}
@@ -77,9 +92,9 @@ def validate_attempt(campaign, task, attempt):
     if task['kind'] == 'pilot':
         for language in task['languages']:
             corrected = values['corrected'][language]
-            for name in ('baseline','extra_padding','alternate_batch'):
+            for name in sorted(expected - {'corrected'}):
                 loss_parity(values[name][language],corrected,campaign['runtime']['parity'])
-            for name in ('extra_padding','alternate_batch'):
+            for name in sorted(expected - {'corrected','baseline'}):
                 other = values[name][language]
                 for left,right in zip(corrected['moe_routing']['layers'],other['moe_routing']['layers'],strict=True):
                     # Any changed expert decision/count blocks publication; no
@@ -90,8 +105,8 @@ def validate_attempt(campaign, task, attempt):
     return {'status':'complete','task_id':task['id'],'attempt':attempt,'manifests':manifests,'parity':parity}
 
 
-def scheduler_state(job_id):
-    result = subprocess.run(['sacct','-n','-X','-P','-j',str(job_id),'--format=JobIDRaw,State'],capture_output=True,text=True,check=True,timeout=30)
+def scheduler_state(job_id, executable='sacct'):
+    result = subprocess.run([executable,'-n','-X','-P','-j',str(job_id),'--format=JobIDRaw,State'],capture_output=True,text=True,check=True,timeout=30)
     for line in result.stdout.splitlines():
         fields = line.split('|')
         if fields[0] == str(job_id):
@@ -115,7 +130,8 @@ def retry_allowed(campaign, task_id, attempt):
     if prior.exists() and read(prior)['status']=='infrastructure_failure':
         return True
     job = journal['jobs'][f'{task_id}.a{attempt-1}']['job_id']
-    return scheduler_state(job) in campaign['runtime']['retries']['allowed_scheduler_states']
+    executable = campaign['runtime'].get('slurm_commands', {}).get('sacct', 'sacct')
+    return scheduler_state(job, executable) in campaign['runtime']['retries']['allowed_scheduler_states']
 
 
 def run_task(campaign, task_id, attempt):
@@ -130,6 +146,9 @@ def run_task(campaign, task_id, attempt):
     seal = read(root / 'input_seal.json')
     if seal['status']!='complete' or seal['campaign_sha256'] != sha(root/'campaign.json'):
         raise ValueError('shared input seal missing or invalid')
+    if campaign['runtime'].get('gate_policy') == 'fixed_execution_v3':
+        from .recovery import require_controls
+        require_controls(campaign)
     started = time.time()
     try:
         # Every selected checkpoint is freshly loaded. Matching files alone are
@@ -178,7 +197,7 @@ def complete_task(campaign, task_id):
     root = Path(campaign['root'])
     task = next(t for t in campaign['tasks'] if t['id']==task_id)
     candidates = []
-    for attempt in range(1,4):
+    for attempt in range(1, campaign['runtime'].get('retries', {}).get('maximum_attempts', 3) + 1):
         path = root / 'attempts' / task_id / str(attempt) / 'receipt.json'
         if path.exists() and read(path)['status']=='complete':
             # Revalidate artifacts independently in the CPU completion gate.
@@ -192,6 +211,9 @@ def complete_task(campaign, task_id):
 
 def pilot_gate(campaign):
     root = Path(campaign['root'])
+    if campaign['runtime'].get('gate_policy') == 'fixed_execution_v3':
+        from .recovery import require_controls
+        require_controls(campaign)
     entries = []
     for name in ('pilot_b','pilot_c','pilot_d'):
         path = root / 'results' / f'{name}.json'

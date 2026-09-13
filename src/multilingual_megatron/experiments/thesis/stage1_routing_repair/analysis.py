@@ -38,6 +38,7 @@ def bootstrap_probabilities(layer, language, replicates, seed):
 
 
 def collect(campaign):
+    from .execution import validate_attempt
     root = Path(campaign['root'])
     rows = []
     results = []
@@ -46,40 +47,84 @@ def collect(campaign):
             continue
         path = root/'results'/f"{task['id']}.json"
         state = 'missing'
+        error = None
         if path.exists():
-            result = read(path)
-            verify(result['receipt'])
-            for entry in result['manifests'].values():
-                verify(entry)
-            if result['status']=='complete':
+            try:
+                result = read(path)
+                if result['status'] != 'complete' or result['task_id'] != task['id']:
+                    raise ValueError('result identity/status differs from the task')
+                verify(result['receipt'])
+                receipt = read(result['receipt']['path'])
+                if receipt['status'] != 'complete' or receipt['task_id'] != task['id'] or receipt['attempt'] != result['attempt']:
+                    raise ValueError('selected attempt receipt disagrees with the result')
+                for entry in result['manifests'].values():
+                    verify(entry)
+                checked = validate_attempt(campaign,task,result['attempt'])
+                if checked['manifests'] != result['manifests']:
+                    raise ValueError('selected manifests differ from the verified attempt')
                 state = 'complete'
                 results.append({'task_id':task['id'],**identity(path)})
-        rows.append({'task_id':task['id'],'status':state,'expected_languages':len(task['languages'])})
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                state, error = 'invalid', repr(exc)
+        rows.append({'task_id':task['id'],'status':state,'expected_languages':len(task['languages']),'error':error})
     complete = len(results)==60
+    gate_error = None
+    if complete and campaign['runtime'].get('gate_policy') == 'fixed_execution_v3':
+        from .recovery import require_controls
+        try:
+            require_controls(campaign)
+            pilots = read(root/'pilots_complete.json')
+            if pilots['status'] != 'complete':
+                raise ValueError('pilots did not pass')
+            for entry in pilots['pilots']:
+                verify(entry)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            complete, gate_error = False, repr(exc)
     accounting_path = root/'scheduler_status.psv'
     accounting = []
+    accounting_errors = []
+    metadata_path = root/'scheduler_status.json'
+    try:
+        metadata = read(metadata_path) if metadata_path.exists() else {'status':'unverified_snapshot'}
+        fresh = metadata['status']=='queried'
+        if fresh:
+            verify(metadata['snapshot'])
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        metadata, fresh = {'status':'invalid_snapshot','error':repr(exc)}, False
     if accounting_path.exists():
         for line in accounting_path.read_text().splitlines():
             fields = line.split('|')
             if len(fields) < 6:
+                accounting_errors.append(line)
                 continue
             resources = dict(item.split('=',1) for item in fields[4].split(',') if '=' in item)
-            gpus = int(resources.get('gres/gpu', resources.get('gres/gpu:h100', 0)))
-            elapsed = int(fields[3] or 0)
+            try:
+                gpus = int(resources.get('gres/gpu', resources.get('gres/gpu:h100', 0)))
+                elapsed = int(fields[3] or 0)
+            except ValueError:
+                accounting_errors.append(line)
+                continue
             accounting.append({'job_id':fields[0], 'state':fields[2], 'elapsed_seconds':elapsed,
                 'allocated_gpus':gpus, 'allocated_gpu_hours':gpus*elapsed/3600, 'exit_code':fields[5]})
-    write(root/'runtime_accounting.json', {'scheduler_accounting_available':accounting_path.exists(),
+    write(root/'runtime_accounting.json', {'scheduler_accounting_available':fresh and not accounting_errors,
+        'snapshot_is_stale_or_unverified':not fresh, 'query':metadata,'parse_errors':accounting_errors,
         'allocated_gpu_hours':sum(row['allocated_gpu_hours'] for row in accounting), 'jobs':accounting})
     write(root/'completeness.json',{'status':'complete' if complete else 'incomplete',
         'expected_checkpoints':60,'complete_checkpoints':len(results),
-        'expected_language_streams':4008,'models':rows,'results':results})
+        'expected_language_streams':4008,'models':rows,'results':results,'gate_error':gate_error})
     report = root/'analysis'/'README.md'
     report.parent.mkdir(exist_ok=True)
     if not complete:
         report.write_text(f"Routing repair incomplete: {len(results)}/60 checkpoints validated.\n\n"
             "No corrected scientific release was produced. See ../completeness.json, attempt receipts, and scheduler_status.psv.\n")
         return {'status':'incomplete','complete_checkpoints':len(results)}
-    return analyze(campaign)
+    try:
+        return analyze(campaign)
+    except Exception as exc:
+        write(root/'analysis_failure.json',{'status':'failed','error':repr(exc)})
+        report.write_text(f'All checkpoint results validated, but analysis failed: {exc!r}.\n'
+            'No new complete analysis release was produced. See ../analysis_failure.json.\n')
+        raise
 
 
 def analyze(campaign):
@@ -106,6 +151,9 @@ def analyze(campaign):
             continue
         model = task['model']
         identity_row = {key:model[key] for key in ('id','ladder','experts','languages','seed','tokens_seen')}
+        identity_row.update(micro_batch_size=model['micro_batch_size'],
+            expert_parallel_size=model['expert_parallel_size'], allocated_gpus=task['gpus'],
+            moe_dispatcher=model['moe_dispatcher'])
         result = read(root/'results'/f"{task['id']}.json")
         verify(result['manifests']['corrected'])
         manifest = read(result['manifests']['corrected']['path'])
@@ -216,6 +264,7 @@ def analyze(campaign):
         +campaign['claim_boundary']+"\n\nNo manuscript files were changed.\n")
     (out/'README.md').write_text(report)
     release = {'schema':'stage1_corrected_routing_release/v2','status':'complete','campaign_sha256':sha(root/'campaign.json'),
+        'gate_policy':campaign['runtime'].get('gate_policy','cross_batch_v2'),
         'table_inventory':inventory,'valid_input_positions':valid_total,'scored_target_tokens':scored_total,
         'bootstrap':campaign['runtime']['analysis'],'claim_boundary':campaign['claim_boundary']}
     write(out/'release_manifest.json',release)

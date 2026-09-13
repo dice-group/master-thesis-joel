@@ -599,7 +599,7 @@ class SlurmExecutor:
                 '    echo "[GPU_MONITOR] no visible NVIDIA GPU; skipping"',
                 "    return",
                 "  fi",
-                f'  GPU_MONITOR_CSV="{slurm_log.rsplit(".", 2)[0]}.gpu.csv"',
+                f'  GPU_MONITOR_CSV="{Path(slurm_log).with_suffix(".gpu.csv")}"',
                 '  export PROOF_GPU_MONITOR_CSV="${GPU_MONITOR_CSV}"',
                 '  echo "timestamp,index,uuid,utilization_gpu_pct,memory_used_mib,memory_total_mib,power_draw_w" > "${GPU_MONITOR_CSV}"',
                 "  (",

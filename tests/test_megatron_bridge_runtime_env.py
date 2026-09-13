@@ -165,6 +165,14 @@ class MegatronBridgeRuntimeEnvTest(unittest.TestCase):
         self.assertNotIn("CONDA_BASE=", script)
         self.assertNotIn("/opt/software", script)
 
+    def test_gpu_monitor_preserves_dotted_attempt_directories(self) -> None:
+        from multilingual_megatron.pipeline.executor import SlurmExecutor
+
+        for attempt in (1, 2):
+            log = f'/tmp/routing.v3/logs/attempts/pilot_c.a{attempt}/slurm.log'
+            script = SlurmExecutor()._build_job_script(['/bin/true'], {}, 'monitor', log)
+            self.assertIn(f'GPU_MONITOR_CSV="/tmp/routing.v3/logs/attempts/pilot_c.a{attempt}/slurm.gpu.csv"', script)
+
     def test_slurm_nil_export_bootstraps_a_deterministic_system_path(self) -> None:
         from multilingual_megatron.pipeline.executor import SlurmExecutor
 

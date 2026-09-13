@@ -155,6 +155,7 @@ class EvaluationSpec:
     tokenizer_model_sha256: str
     collect_routing_diagnostics: bool = True
     extra_padding_batches: int = 0
+    diagnostic_languages: tuple[str, ...] = ()
 
 
 def _artifact_entry_path(
@@ -299,6 +300,11 @@ def load_evaluation_spec(path: Path) -> EvaluationSpec:
     required = _unique_languages(raw.get("required_languages"), field="required_languages")
     if not set(trained).issubset(required):
         raise ValueError("trained_languages must be a subset of required_languages")
+    diagnostic = (_unique_languages(raw["diagnostic_languages"], field="diagnostic_languages")
+                  if "diagnostic_languages" in raw else ())
+    if not set(diagnostic).issubset(required):
+        raise ValueError("diagnostic_languages must be a subset of required_languages")
+    evaluated = diagnostic or required
     raw_cohorts = raw.get("cohorts")
     cohorts = validate_fixed_cohorts(raw_cohorts)
 
@@ -392,7 +398,7 @@ def load_evaluation_spec(path: Path) -> EvaluationSpec:
 
     validation_prefixes: dict[str, tuple[str, ...]] = {}
     assigned_prefixes: dict[str, str] = {}
-    for language in required:
+    for language in evaluated:
         prefixes = by_language.get(language)
         artifacts = artifacts_by_language.get(language)
         if not isinstance(prefixes, list) or not prefixes:
@@ -486,7 +492,7 @@ def load_evaluation_spec(path: Path) -> EvaluationSpec:
     if not isinstance(language_entries, dict):
         raise ValueError("corpus manifest languages must be an object")
     unigrams: dict[str, UnigramDescriptor] = {}
-    for language in required:
+    for language in evaluated:
         language_entry = language_entries.get(language)
         train = language_entry.get("train") if isinstance(language_entry, dict) else None
         unigram_entry = train.get("unigram_counts") if isinstance(train, dict) else None
@@ -542,6 +548,7 @@ def load_evaluation_spec(path: Path) -> EvaluationSpec:
         tokenizer_model_sha256=tokenizer_model_sha256,
         collect_routing_diagnostics=collect_routing,
         extra_padding_batches=extra_padding,
+        diagnostic_languages=diagnostic,
     )
 
 
@@ -787,6 +794,26 @@ def _distributed_loss_stats(total_loss_dict: Any) -> tuple[float, int]:
     return float(payload[0].item()), int(round(float(payload[1].item())))
 
 
+def diagnostic_manifest(spec: EvaluationSpec, languages: Mapping[str, Any], timing: Mapping[str, float]) -> dict[str, Any]:
+    """A subset receipt is deliberately not a complete scientific evaluation."""
+    if not spec.diagnostic_languages or set(languages) != set(spec.diagnostic_languages):
+        raise ValueError("incomplete diagnostic language coverage")
+    result = {
+        "schema": "multilingual_checkpoint_evaluation_diagnostic/v1", "status": "complete_diagnostic",
+        "run_id": spec.run_id, "spec": {"path": str(spec.source_path), "sha256": spec.source_sha256},
+        "checkpoint": {"root": str(spec.checkpoint_path), "step": spec.checkpoint_step},
+        "model_contract": dict(spec.model_contract),
+        "validation_data_manifest": {"path": str(spec.data_manifest_path), "sha256": spec.data_manifest_sha256},
+        "corpus_manifest": {"path": str(spec.corpus_manifest_path), "sha256": spec.corpus_manifest_sha256},
+        "coverage": {"trained_languages": list(spec.trained_languages),
+                     "full_required_languages": list(spec.required_languages),
+                     "evaluated_languages": sorted(languages), "complete_full_evaluation": False},
+        "languages": dict(languages), "timing": dict(timing),
+    }
+    result["result_sha256"] = _payload_sha256(result)
+    return result
+
+
 def run_per_language_checkpoint_evaluation(config: Any, forward_step_func: Any, spec_path: Path) -> None:
     """Load the requested checkpoint once and evaluate every required language."""
 
@@ -859,7 +886,7 @@ def run_per_language_checkpoint_evaluation(config: Any, forward_step_func: Any, 
         setup_seconds = time.perf_counter() - evaluation_started
         total_forward_seconds = 0.0
 
-        for language in spec.required_languages:
+        for language in spec.diagnostic_languages or spec.required_languages:
             if is_moe:
                 from .moe_validation_diagnostics import reset_moe_validation_diagnostics
 
@@ -1011,6 +1038,17 @@ def run_per_language_checkpoint_evaluation(config: Any, forward_step_func: Any, 
             if dist.is_initialized():
                 dist.barrier()
             del loader, dataset, stream, sources
+
+        if spec.diagnostic_languages:
+            if rank == 0:
+                result = diagnostic_manifest(spec, per_language_manifest, {
+                    "setup_seconds": setup_seconds, "forward_seconds": total_forward_seconds,
+                    "internal_total_seconds": time.perf_counter()-evaluation_started})
+                _atomic_json(spec.output_dir / "diagnostic_manifest.json", result)
+                (spec.output_dir / ".diagnostic_complete").write_text("ok\n", encoding="utf-8")
+            if dist.is_initialized():
+                dist.barrier()
+            return
 
         if rank == 0:
             report = build_validation_report(
