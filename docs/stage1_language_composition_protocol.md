@@ -1,10 +1,15 @@
 # Stage 1 K12 language-composition sensitivity protocol
 
 Date: 2026-08-31
-Last updated: 2026-09-02
+Last updated: 2026-09-11
 
-Status: **selection and data sealed; bounded smokes completed but the
-performance gate failed; production and further GPU work are not authorized**
+Status: **study completed; all 162 evaluation cells are included in the frozen-law analysis**.
+The launch gates, scheduling waves and authorization statements below are historical
+2026-08-31--2026-09-02 records, superseded by the subsequent authorized production
+release. They are not current scheduler status. No further training is required
+for this analysis. See [the completed analysis](stage1_language_composition_analysis.md)
+for evidence, replay commands and claim boundaries; the original empirical
+endpoint remains unchanged.
 
 This is the launch and analysis authority for the K12 language-composition
 side study. The selection decision remains in
