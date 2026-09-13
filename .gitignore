@@ -34,6 +34,8 @@ result_analysis/stage1_abcd_v1/*
 !result_analysis/stage1_abcd_v1/receipts/
 result_analysis/stage1_abcd_v1/receipts/*
 !result_analysis/stage1_abcd_v1/receipts/validation_qa_summaries.json
+result_analysis/stage1_repetition_round_v1
+result_analysis/stage1_repetition_round_v2
 
 # Regenerable local outputs from Stage 1 analysis notebooks/workflows.
 result_analysis/stage1_abcd_analysis_outputs/
@@ -67,6 +69,11 @@ result_analysis/stage1_atlas_full_pilot_v*/
 result_analysis/stage1_atlas_comparison_v*/
 result_analysis/stage1_atlas_recovery_lab_v*/
 result_analysis/stage1_size_duration_ablations_v1/
+# Frozen L26 diagnosis: retain compact manifests and source snapshots in Git.
+result_analysis/stage1_l26_e32_prediction_comparison_v[12]/*.csv
+result_analysis/stage1_l26_e32_prediction_comparison_v[12]/*.parquet
+result_analysis/stage1_l26_e32_prediction_diagnosis_v[12]/*.csv
+
 result_analysis/stage1_expert_coordinate_side_study_v*/
 !result_analysis/stage1_expert_coordinate_side_study_v1/
 result_analysis/stage1_expert_coordinate_side_study_v1/*

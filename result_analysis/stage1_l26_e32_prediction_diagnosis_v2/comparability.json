@@ -1,0 +1,57 @@
+[
+  {
+    "check": "validation_targets",
+    "status": "equivalent",
+    "evidence": "All 200 target-token hashes, unigram hashes/sums, special masks, vocabularies and denominators agree exactly."
+  },
+  {
+    "check": "validation_contract",
+    "status": "equivalent",
+    "evidence": "Sequence 2048, microbatch 8, context token 2, seed and frozen validation/corpus manifests match."
+  },
+  {
+    "check": "routing_evidence",
+    "status": "unresolved",
+    "evidence": "Historical diagnostics enabled; L26 PP4 diagnostics disabled. Matching masks/counts are not a routing or cross-topology logit proof."
+  },
+  {
+    "check": "training_data_seed",
+    "status": "equivalent",
+    "evidence": "Saved training prefixes/order/weights, tokenizer and RNG config are identical to D/E32/K200."
+  },
+  {
+    "check": "optimizer",
+    "status": "equivalent_except_size_lr",
+    "evidence": "Saved optimizer differences: ['lr']; this checks recipe execution, not LR optimality."
+  },
+  {
+    "check": "architecture_and_execution",
+    "status": "potentially_consequential",
+    "evidence": "L26 has 26x1664 vs D 20x1280, same 3x FFN and head dimension. PP4/EP2 selective recompute vs PP1/EP4 expert overlap; cross-topology equivalence is unmeasured."
+  },
+  {
+    "check": "cooldown_lineage",
+    "status": "verified",
+    "evidence": "All eight rank receipts restore step 217233/samples 26829184; completed final audit is step 269634/samples 33536512. Excluded failed attempt is not the parent."
+  },
+  {
+    "check": "segment_continuity",
+    "status": "verified",
+    "evidence": "All eight step/sample deltas match their observed GBS, scheduler counts equal samples, and every resumed segment enables optimizer/RNG loading."
+  },
+  {
+    "check": "logged_training_health",
+    "status": "verified_logged_samples",
+    "evidence": "8 production segments; finite loss/gradients and zero NaN/skip counters: True. Logged samples are not every optimizer update."
+  },
+  {
+    "check": "schedule",
+    "status": "matched_policy_not_optimality",
+    "evidence": "Saved warmup steps 63488 / 63488; WSD cooldown fractions 0.20000492 / 0.20000076. LRs 0.0001895110971453413 / 0.00010017337354820424; the larger model uses the smaller prescribed LR, not an experimentally proven optimum."
+  },
+  {
+    "check": "evaluation_code_review",
+    "status": "static_only",
+    "evidence": "Frozen stage constructs shifted causal targets and excludes padding/special targets. Bridge calls eval()/no_grad(), accumulates float64 sufficient statistics; stage broadcasts DP-reduced statistics from a pipeline-last rank. No independent L26 PP4 numerical parity control exists."
+  }
+]
