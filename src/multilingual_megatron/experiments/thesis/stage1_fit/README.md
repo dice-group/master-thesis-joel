@@ -30,7 +30,44 @@ the remaining analysis-choice sensitivities stay explicitly pending.
 - `workflow_source.py`: fail-closed source-bundle verification shared only by
   those modular M5/M6 workflows.
 
+### Finite-inventory law search ownership
+
+The `law_search*` modules are one experiment-owned workflow, not additions to
+the stable pipeline spine. Their canonical protocol, commands and current
+evidence are in the [law-search runbook](../../../../../docs/stage1_law_search_v1.md).
+
+| Owner | Contract |
+|---|---|
+| `law_search.py` | Public CLI, create-only preparation, plan validation and bounded submissions |
+| `law_search_protocol.py` | Registered forms, selection rule and resource ceilings |
+| `law_search_data.py` | Split isolation, bound training packets and loss-blind exposures |
+| `law_search_model.py` | Equations, derivatives, projection and direct numerical audit |
+| `law_search_worker.py` | One registered fit task and its certification receipt; no submissions |
+| `law_search_reporting.py` | Inner selection and subsequent scoring, coverage and uncertainty |
+| `law_search_replay.py`, `law_search_reproduction.py` | Independent equation checks and historical prediction reproduction |
+| `law_search_driver.py` | Login-host task-graph lifecycle and final accounting |
+| `law_search_recovery.py`, `law_search_atlas_followup.py` | Explicit opt-in, versioned numerical recovery; preserve parent receipts |
+
+Independent replay intentionally does not reuse the fitted equation evaluator:
+it is an audit oracle, not a second maintained fitting implementation.
+Runtime paths, account, partition and interpreter belong to
+`configs/stage1_fit/law_search_v1.json`; scientific settings belong to the
+registered protocol. Do not migrate historical output bundles or regenerate
+their manifests during cleanup. Existing campaign execution uses its bound
+source snapshot, while separately bound reporting amendments retain their own
+provenance. No module rename or abstraction is required merely to reduce the
+number of files.
+
+`tests.test_stage1_law_search` belongs to the maintained science suite: it
+checks current numerical, split, certification and mocked lifecycle contracts.
+The one-off `tests.test_stage1_atlas_followup` recovery checks are opt-in using
+the command in the runbook. Neither test module launches cluster jobs.
+
 ## Minimal execution path
+
+For the bounded five-form search with inner-only selection, matched pooling,
+and seven primary/L26 comparisons, use the separate
+[law-search v1 runbook](../../../../../docs/stage1_law_search_v1.md).
 
 For the prepared repetition-law workspace with explicit read-only upstream
 inputs, use [the local law-search runbook](../../../../../docs/stage1_local_law_search.md).

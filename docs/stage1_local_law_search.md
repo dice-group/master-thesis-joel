@@ -1,5 +1,9 @@
 # Local law-fitting preparation
 
+The approved expanded search is implemented in the separate
+[finite-inventory search runbook](stage1_law_search_v1.md). This page documents
+the unchanged initial control package, not the expanded campaign's status.
+
 Run from the `feature/simpler_law` repository root. The profile
 `configs/stage1_fit/repetition_local_v1.json` owns all cluster paths and runtime
 settings. Upstream is input-only; outputs belong under
