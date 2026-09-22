@@ -173,6 +173,8 @@ def prepare(profile_path):
              root/"tests/test_stage1_expert_coordinate_side_study.py",
              root/"result_analysis/stage1_multilingual_pressure/joint_story.py",
              root/"result_analysis/stage1_multilingual_pressure/smoothing.py"]
+    extra += [root/"result_analysis/result1_capacity_response"/name
+              for name in ("__init__.py", "matched_exposure.py")]
     # A self-contained snapshot permits unrelated checkout edits while jobs run.
     sources = [Path(b["path"]) for b in parent["sources"]] + list(Path(__file__).parent.rglob("*.py")) + extra
     runtime, snapshot_sources, archive = freeze(output, sources, root)
