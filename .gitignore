@@ -1,3 +1,4 @@
+result_analysis/scaling_law_fit/outputs/
 __pycache__/
 *.pyc
 .venv/

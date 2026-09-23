@@ -4,8 +4,8 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from result_analysis.stage1_multilingual_pressure.reviewer_revision import (
-    KEYS, allocation_margins, composition_diagnostics, matched_rows,
+from result_analysis.scaling_law_fit.diagnostics import (
+    KEYS, composition_diagnostics, matched_rows,
 )
 
 
@@ -36,12 +36,6 @@ class ReviewerDiagnosticsTest(unittest.TestCase):
         np.testing.assert_allclose(resource.scoring_weight, 1.)
         language = result.loc[result.dimension.eq('language')]
         np.testing.assert_allclose(language.fold_mse_contribution, [-.5, .5])
-
-    def test_allocation_margins_reject_unsupported_budget(self):
-        frame = pd.DataFrame(dict(cap=[400000000]*2, method=['smooth']*2,
-            K=[12]*2, config=['A/E16']*2, F=[1.,3.], loss=[2.,1.]))
-        with self.assertRaisesRegex(ValueError, 'outside support'):
-            allocation_margins(frame)
 
 
 if __name__ == '__main__':
