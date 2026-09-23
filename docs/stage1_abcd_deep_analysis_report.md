@@ -2,6 +2,9 @@
 
 Status date: 2026-07-30
 
+Scope: the fixed-LR release at that date. For current paper results, see
+[analysis coverage](../result_analysis/coverage.md).
+
 ## Scope and evidence boundary
 
 This report summarizes the sealed `stage1_abcd_v1` release without changing it.
@@ -25,7 +28,7 @@ Evidence labels used below:
 - **Proposed confirmation:** a new experiment requiring a versioned protocol.
 
 The literature framing follows the
-[tracked ATLAS and JointMoE research-question matrix](../docs/stage1_atlas_jointmoe_research_questions.md).
+[tracked ATLAS and JointMoE research-question matrix](stage1_atlas_jointmoe_research_questions.md).
 Exact downloaded sources remain local provenance in the ignored control
 archive's [retrieval receipt](../outputs/pipeline_runs/stage1_ad_poststudy_20260730/control/literature_sources/retrieval_receipt.md)
 and [checksum file](../outputs/pipeline_runs/stage1_ad_poststudy_20260730/control/literature_sources/SHA256SUMS).
@@ -285,13 +288,13 @@ training-seed variation and are not seed-general confidence intervals.
 
 ## Artifact pointers
 
-- [Current analysis status](stage1_abcd_analysis_status.md)
-- [Sealed release and data contract](stage1_abcd_v1/README.md)
-- [Frozen C/D score receipt](stage1_abcd_analysis_outputs/scaling_fit/frozen_cd_m1_score.json)
-- [Exploratory A–D fit receipt](stage1_abcd_analysis_outputs/scaling_fit/exploratory_ad_thesis_fit.json)
-- [Hardened structured-holdout report](stage1_abcd_analysis_outputs/scaling_fit/structured_holdout_validation.md)
-- [Hardened structured-holdout receipt](stage1_abcd_analysis_outputs/scaling_fit/structured_holdout_validation.json)
-- [Generated deep-analysis manifest](stage1_abcd_deep_analysis_outputs/analysis_manifest.json)
+- [Analysis status at 2026-07-31](stage1_abcd_analysis_status.md)
+- [Sealed release and data contract](../result_analysis/stage1_abcd_v1/README.md)
+- [Frozen C/D score receipt](../result_analysis/stage1_abcd_analysis_outputs/scaling_fit/frozen_cd_m1_score.json)
+- [Exploratory A–D fit receipt](../result_analysis/stage1_abcd_analysis_outputs/scaling_fit/exploratory_ad_thesis_fit.json)
+- [Hardened structured-holdout report](../result_analysis/stage1_abcd_analysis_outputs/scaling_fit/structured_holdout_validation.md)
+- [Hardened structured-holdout receipt](../result_analysis/stage1_abcd_analysis_outputs/scaling_fit/structured_holdout_validation.json)
+- [Generated deep-analysis manifest](../result_analysis/stage1_abcd_deep_analysis_outputs/analysis_manifest.json)
 - [Literature/source retrieval receipt](../outputs/pipeline_runs/stage1_ad_poststudy_20260730/control/literature_sources/retrieval_receipt.md)
 - [Archived-source checksums](../outputs/pipeline_runs/stage1_ad_poststudy_20260730/control/literature_sources/SHA256SUMS)
 

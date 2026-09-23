@@ -73,9 +73,9 @@ Only its existing `manifest.json` is retained in Git; its 37 bound outputs
 (about 56 MB on disk), including coefficient packets, prediction tables and
 tokenizer, stay ignored. The manifest's 65 source bindings, all 37 output hashes
 and producer hash verified on 2026-09-06. Its producer is the separate
-`result_analysis.study_setup.reviewer_export` workflow;
-reviewer code and manuscript changes remain outside this fitting-only staging
-set. Updating that export to v10 requires a new versioned artifact, not editing
+ATLAS-v8 exporter, now retired from active code; its source is recoverable as
+documented in the [cleanup record](stage1_repository_cleanup.md#non-topic-analysis-cleanup--2026-09-24).
+Updating that export to v10 requires a new versioned artifact, not editing
 the frozen v1 results or relabeling them as current.
 
 Initial preservation validation: the seven retained result/receipt files total 50,172

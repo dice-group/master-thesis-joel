@@ -14,7 +14,7 @@ class AnalysisOwnership(unittest.TestCase):
         for name in ("stage1_multilingual_pressure", "result1_capacity_response",
                      "result2_scaling_law", "result3_capacity_allocation",
                      "result3_allocation_preservation", "result4_language_preservation",
-                     "result5_external_evaluation"):
+                     "result5_external_evaluation", "study_setup"):
             self.assertFalse(list((root / name).glob("*.py")), name)
 
     def test_split_functions_have_their_scientific_owner(self):
@@ -26,7 +26,6 @@ class AnalysisOwnership(unittest.TestCase):
             "language_preservation.sensitivity": ("restore", "expansion_analysis", "restoration_policy"),
             "language_preservation.diagnostics": ("preservation_diagnostics", "dilution_reference"),
             "scaling_law_fit.diagnostics": ("composition_diagnostics", "horizon_diagnostics"),
-            "study_setup.reviewer_export": ("export_literature", "export_training_spec"),
         }
         for owner, names in owners.items():
             module = importlib.import_module("result_analysis." + owner)

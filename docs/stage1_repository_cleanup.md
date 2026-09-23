@@ -42,3 +42,23 @@ or weakened; the full suite was not rerun for this docs/test consolidation.
 
 Staged for review only: no commit, job submission or refit. Prepare a fresh
 execution snapshot from the reviewed clean revision before the RN14 pilot.
+
+## Non-topic analysis cleanup — 2026-09-24
+
+Removed the obsolete ATLAS-v8 `result_analysis/study_setup/` exporter. Its saved
+reviewer manifest and topic-owned diagnostics are unchanged. Moved the A–D
+[status](stage1_abcd_analysis_status.md), [report](stage1_abcd_deep_analysis_report.md)
+and [interaction findings](stage1_jointmoe_x1_interaction_findings.md) into `docs/`,
+with dated scope labels and updated links/registry ownership.
+
+The [local backup](../outputs/analysis_cleanup_20260924.eeEF8B/retired-and-moved.tar.gz)
+contains all five originals, verified against Git revision
+`090dbd917781e725981c35cf7c70cbc82da8ec2b`. Archive SHA-256:
+`21b8e6d77f25650ff78835a8046eaf66f77585cc5cf5425833ac9942352ab67c`.
+The archive is ignored, not remote storage; the originals also remain in Git.
+
+Verification: 46 focused tests passed; all 195 paper inputs and five production
+LR bindings verified; full repository configuration validation passed. All 59
+topic-module files and 44 other retained analysis files are byte-identical to
+the preceding revision. Scientific evidence paths and the paper submodule were
+not changed by this cleanup.

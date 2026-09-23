@@ -1,5 +1,9 @@
 # Stage 1 JointMoE-x1 interaction findings
 
+Scope: the M2 interaction campaign completed on 2026-08-28, not the current
+RN14 selection. For current paper results, see
+[analysis coverage](../result_analysis/coverage.md).
+
 Status: exploratory model development. The registered M2 selection remains
 the authoritative result and is not replaced by this analysis.
 

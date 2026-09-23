@@ -63,7 +63,7 @@
       "lifecycle": "sealed",
       "authority_paths": [
         "result_analysis/stage1_abcd_v1/README.md",
-        "result_analysis/stage1_abcd_analysis_status.md"
+        "docs/stage1_abcd_analysis_status.md"
       ],
       "verification_suite": "stage1_science",
       "summary": "Immutable analysis-ready release retained as historical evidence and sensitivity context."

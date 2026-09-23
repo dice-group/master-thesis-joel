@@ -71,7 +71,6 @@ package. They are optional and are not prerequisites of the six primary commands
 | `smoothing.py` | `learning_curves.py` |
 | `joint_story.py` | `compute_allocation/policy_validation.py` |
 | `review_breadth_cost.py` | `language_preservation/coverage_cost.py` |
-| `reviewer_revision.py` | `study_setup/reviewer_export.py` plus topic-owned diagnostics |
 
 The supplementary cross-topic reports call those estimators explicitly.
 Their saved source-artifact paths remain unchanged; an old directory name in
@@ -90,8 +89,7 @@ size/data doublings from fixed fits, retaining interpolation and extrapolation
 labels. Neither is a prerequisite for the six topic commands. See the
 [claim-to-analysis map](coverage.md) and [cleanup record](../docs/stage1_repository_cleanup.md).
 
-The mixed `stage_1_main_results.ipynb` is superseded by the topic notebooks and
-remains recoverable from Git history. Scientific review notes moved to
-`docs/stage1_results_review_2026-09-05.md`,
-`docs/stage1_routing_batch_sensitivity_2026-09-08.md`, and
-`docs/stage1_routing_repair_audit_2026-09-07.md`.
+Scientific reports live in `docs/`. Other `stage1_*` directories here contain
+experiment inputs or evidence; their paths remain stable for consumers and
+manifest checks. The ATLAS-v8 reviewer exporter is retired; its saved export
+manifest is unchanged. Recovery details are in the cleanup record above.
