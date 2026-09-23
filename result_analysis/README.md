@@ -27,7 +27,16 @@ conda run -n bridge-train env PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 OMP_NUM_TH
 
 The existing local evidence bundle supplies the recorded inputs. It is ignored
 data, not part of a fresh clone: copying the code alone is insufficient.
-Preparation profiles and research campaign code are reviewed separately.
+The input inventory is versioned in `configs/result_analysis/stage1_paper_v2.json`;
+its checksums describe data, not scientific computation. To prepare a fresh copy
+or verify the existing bundle:
+
+```bash
+conda run -n bridge-train env PYTHONPATH=src:. python -m result_analysis.evidence prepare --profile configs/result_analysis/stage1_paper_v2.json --output NEW_EVIDENCE_DIR
+conda run -n bridge-train env PYTHONPATH=src:. python -m result_analysis.evidence verify --inputs outputs/paper_results/stage1_v2/evidence
+```
+
+Preparation needs the profile's source artifacts; an existing bundle is portable.
 Each command records checks, input/output provenance, numerical tables and figures.
 No command edits the manuscript or trains a model.
 
@@ -68,6 +77,18 @@ The supplementary cross-topic reports call those estimators explicitly.
 Their saved source-artifact paths remain unchanged; an old directory name in
 an input path is not an import of removed code. Raw-input availability must be
 checked separately before rerunning a supplementary report.
+
+Two optional CPU analyses also belong to `compute_allocation`:
+
+```bash
+conda run -n bridge-train env PYTHONPATH=src:. python -m result_analysis.compute_allocation.inventory --inputs outputs/paper_results/stage1_v2/evidence --output NEW_INVENTORY_DIR
+conda run -n bridge-train env PYTHONPATH=src:. python -m result_analysis.compute_allocation.doubling --config configs/result_analysis/allocation_doubling_v1.json
+```
+
+The first checks study geometry and physical training costs. The second compares
+size/data doublings from fixed fits, retaining interpolation and extrapolation
+labels. Neither is a prerequisite for the six topic commands. See the
+[claim-to-analysis map](coverage.md) and [cleanup record](../docs/stage1_repository_cleanup.md).
 
 The mixed `stage_1_main_results.ipynb` is superseded by the topic notebooks and
 remains recoverable from Git history. Scientific review notes moved to

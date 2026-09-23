@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 import tempfile
+import subprocess
+import sys
 import unittest
 
 import numpy as np
@@ -53,6 +55,12 @@ class EvidenceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "source hash"):
                 prepare(profile, root / "output")
             self.assertFalse((root / "output").exists())
+
+    def test_evidence_cli_has_no_combined_analysis_runner(self):
+        result = subprocess.run([sys.executable, "-m", "result_analysis.evidence", "--help"],
+                                check=True, text=True, capture_output=True)
+        self.assertIn("{prepare,verify}", result.stdout)
+        self.assertNotIn("run}", result.stdout)
 
 
     def test_portable_contract_and_output_tamper_detection(self):

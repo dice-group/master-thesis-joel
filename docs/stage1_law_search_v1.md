@@ -140,9 +140,14 @@ Relevant paths beneath that root:
 - `outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/evaluation/parity_v2/parity_report.json`:
   completed two-language parity evidence, superseding the diagnosis's earlier
   parity-not-yet-measured snapshot.
-- `external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/UPSTREAM_RESULTS_HANDOFF.md`:
-  upstream paper/results handoff. The corresponding paper directory in this
-  workspace is not automatically synchronized by these analysis reports.
+
+The local September 13 upstream-results handoff was moved unchanged out of the
+active paper on 2026-09-22. It is preserved at
+`outputs/paper_artifacts/submodule_cleanup_20260922.jsUWcY/UPSTREAM_RESULTS_HANDOFF.md`
+in this workspace (local, Git-ignored; SHA-256 in the archive's `SHA256SUMS`).
+It describes the earlier M6-ND state; use `docs/stage1_best_law_handover.md` for
+the later RN14 decision. Analysis reports do not automatically synchronize the
+paper directory.
 
 ### Next step: uncertainty analysis proposed, not yet executed for full RN
 

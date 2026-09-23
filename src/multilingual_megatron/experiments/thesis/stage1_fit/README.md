@@ -14,6 +14,16 @@ planning, CPU submission/status, and certified scoring. Its backend, runner,
 and report modules reuse the existing fitting kernels without changing the
 protocol. See the [refit scope and commands](../../../../../docs/stage1_paper_refit.md).
 
+Coverage-dependent size/data exponent ablations of RN14 stored-reuse also use
+`coverage_laws/`: [question-1 protocol](../../../../../docs/stage1_coverage_exponents_protocol.md),
+profile `configs/stage1_fit/coverage_exponents_v1.json`. This compares size-only,
+data-only, shared and separate coverage slopes without changing the main law.
+
+The matched raw-E versus JointMoE-hat-E ablation reuses `coverage_laws/`:
+[protocol and submit command](../../../../../docs/stage1_expert_transform_ablation.md),
+profile `configs/stage1_fit/expert_transform_v1.json`. It is a separate,
+CPU-only developmental campaign; existing paper results are unchanged.
+
 - `data.py`: immutable rows, exact realized `D_t`, source validation, hashes.
 - `fit.py`: C0/J0/JH and M0/M1/M2, trajectory weights, adaptive Huber, variable
   projection, Cartesian starts, bounds, basin audit, and projected/direct
@@ -67,6 +77,25 @@ number of files.
 checks current numerical, split, certification and mocked lifecycle contracts.
 The one-off `tests.test_stage1_atlas_followup` recovery checks are opt-in using
 the command in the runbook. Neither test module launches cluster jobs.
+
+`nd_coupling/model.py` and its contracts supply the reduced-coordinate math
+used by the repetition-aware fits. Superseded simplification, Result 2 and
+coupling launchers are archived; their saved results and source snapshots are
+unchanged. See the [cleanup record](../../../../../docs/stage1_repository_cleanup.md).
+
+Composition-free laws and paper ablations live in `coverage_laws/`, with one
+CLI (`python -m multilingual_megatron.experiments.thesis.stage1_fit.coverage_laws`).
+It reuses the established Huber profiler/direct audit, shards 48 starts across
+CPU jobs, and separates training-only fits, certification, inner selection and
+reporting. Exact RN restrictions and the new shared-load kernel are owned by
+`model.py`; the independent oracle is `replay.py`. Runtime limits stay in the
+named profile. Its CPU lifecycle and comparison summaries are self-contained;
+they do not import a retired campaign. See the
+[coverage-law runbook](../../../../../docs/stage1_coverage_laws_v1.md).
+
+The round-2 and round-3 profiles use this same workflow for stored-reuse and
+combined-interaction comparisons. Their conclusions, limits and exact fit
+artifacts are in the [main-law record](../../../../../docs/stage1_best_law_handover.md).
 
 ## Minimal execution path
 

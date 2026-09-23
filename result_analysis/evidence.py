@@ -1,6 +1,7 @@
 """Explicit contract for byte-identical paper inputs and derived outputs."""
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -11,6 +12,20 @@ import sys
 from importlib.metadata import version
 
 import pandas as pd
+
+
+def main():
+    """Prepare or verify inputs without dispatching result analyses."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    prep = commands.add_parser("prepare")
+    prep.add_argument("--profile", type=Path, required=True)
+    prep.add_argument("--output", type=Path, required=True)
+    check = commands.add_parser("verify")
+    check.add_argument("--inputs", type=Path, required=True)
+    args = parser.parse_args()
+    result = prepare(args.profile, args.output) if args.command == "prepare" else Evidence(args.inputs).verify()
+    print(json.dumps(result, indent=2, allow_nan=False))
 
 
 def sha256(path: Path) -> str:
@@ -154,3 +169,7 @@ def read_result(output: Path, evidence: Evidence) -> dict:
         if sha256(inside(output, name)) != expected:
             raise ValueError(f"changed derived output: {name}")
     return json.loads((output / "claims.json").read_text())
+
+
+if __name__ == "__main__":
+    main()

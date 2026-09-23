@@ -2,6 +2,9 @@
 import ast
 import importlib
 from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 
 
@@ -41,6 +44,31 @@ class AnalysisOwnership(unittest.TestCase):
                     if isinstance(node, ast.ImportFrom) and node.module:
                         self.assertNotIn("stage1_multilingual_pressure", node.module)
                         self.assertNotIn("result3_allocation_preservation", node.module)
+
+    def test_allocation_and_preservation_import_independently(self):
+        workspace = Path(__file__).resolve().parents[1]
+        modules = ("compute_allocation", "language_preservation")
+        program = """
+import importlib
+from pathlib import Path
+import sys
+
+workspace, selected, other = sys.argv[1:]
+sys.path[:0] = [workspace, str(Path(workspace) / "src")]
+for name in (other, "result3_allocation_preservation", "stage1_multilingual_pressure"):
+    sys.modules["result_analysis." + name] = None
+analysis = importlib.import_module("result_analysis." + selected + ".analysis")
+from result_analysis import learning_curves
+owner = analysis.observed if selected == "compute_allocation" else analysis.estimators
+assert owner.curves is learning_curves
+assert callable(analysis.analyze)
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            for selected, other in (modules, modules[::-1]):
+                with self.subTest(module=selected):
+                    subprocess.run([sys.executable, "-I", "-B", "-c", program,
+                                    str(workspace), selected, other], cwd=directory,
+                                   check=True, capture_output=True, text=True)
 
 
 if __name__ == "__main__":
