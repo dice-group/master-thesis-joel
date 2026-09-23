@@ -1,3 +1,4 @@
+result_analysis/downstream_evaluations/outputs/
 result_analysis/language_preservation/outputs/
 result_analysis/compute_allocation/outputs/
 result_analysis/scaling_law_fit/outputs/
