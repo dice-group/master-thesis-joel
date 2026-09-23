@@ -2,17 +2,19 @@
 import json
 from pathlib import Path
 import unittest
+import tempfile
 
 import numpy as np
 import pandas as pd
 
-from result_analysis.result1_capacity_response import matched_exposure, response, supporting
+from result_analysis.capacity_response import matched_exposure, response, supporting
+from result_analysis.capacity_response import tables as derive
 
 
 class CapacityResponseTests(unittest.TestCase):
     def test_legacy_import_is_the_canonical_implementation(self):
-        from result_analysis.stage1_multilingual_pressure import derive
-        self.assertIs(derive, matched_exposure)
+        from result_analysis.capacity_response import tables as derive
+        self.assertIs(derive.matched_exposure, matched_exposure)
 
     def test_response_curve_never_extrapolates(self):
         self.assertAlmostEqual(response.interpolate(10., [1., 100.], [0., 2.]), 1.)
@@ -88,13 +90,46 @@ class CapacityResponseTests(unittest.TestCase):
 
     def test_notebook_is_an_output_free_reader(self):
         root = Path(__file__).resolve().parents[1]
-        notebook = json.loads((root / "result_analysis/result1_capacity_response/results.ipynb").read_text())
+        notebook = json.loads((root / "result_analysis/capacity_response/results.ipynb").read_text())
         cells = [c for c in notebook["cells"] if c["cell_type"] == "code"]
         self.assertTrue(all(c["execution_count"] is None and c["outputs"] == [] for c in cells))
         source = "\n".join("".join(c["source"]) for c in cells)
-        self.assertIn("read_result(OUTPUT, evidence)", source)
+        self.assertIn("pd.read_parquet(DATA)", source)
+        self.assertNotIn("Evidence", source)
+        self.assertNotIn("read_result", source)
+        self.assertIn("analysis.analyze(", source)
         self.assertNotIn(".fit(", source)
-        self.assertTrue((root / "configs/result_analysis/stage1_paper_v2.json").is_file())
+
+    def test_release_loader_reads_without_checksum_gate_but_checks_rows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            release = root / derive.RELEASE
+            release.mkdir(parents=True)
+            expected = pd.DataFrame({"loss": [1., 2.]})
+            expected.to_parquet(release / "data.parquet", index=False)
+            manifest = {"table_inventory": {"sample": {"path": "data.parquet", "rows": 2}}}
+            path = release / "release_manifest.json"
+            path.write_text(json.dumps(manifest))
+            actual = derive.load_release_table(root, "sample", ["loss"])
+            pd.testing.assert_frame_equal(actual, expected)
+            manifest["table_inventory"]["sample"]["rows"] = 3
+            path.write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "row-count"):
+                derive.load_release_table(root, "sample", ["loss"])
+
+    def test_seed_loader_keeps_scientific_consistency_check(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / derive.SEED_SIDECAR
+            path.parent.mkdir(parents=True)
+            seed = pd.DataFrame(dict(seed=[1, 2, 3], E1_pressure=[1.]*3,
+                E16_pressure=[.5]*3, E32_pressure=[.2]*3, relative_attenuation=[.8]*3))
+            seed.to_csv(path, index=False)
+            pd.testing.assert_frame_equal(derive.load_seed_sidecar(root), seed)
+            seed.loc[0, "relative_attenuation"] = .7
+            seed.to_csv(path, index=False)
+            with self.assertRaisesRegex(ValueError, "inconsistent"):
+                derive.load_seed_sidecar(root)
 
 
 if __name__ == "__main__":
