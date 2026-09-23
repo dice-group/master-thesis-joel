@@ -153,11 +153,14 @@ def write_training(root, fold, train, covariates, inventories, metadata):
 
 
 def read_training(entry):
-    packet = io.read_json(verify(entry))
+    packet_path = verify(entry)
+    packet = io.read_json(packet_path)
     unsigned = dict(packet); digest = unsigned.pop("sha256")
     if canonical_json_sha256(unsigned) != digest or not packet["training_only_responses"]:
         raise ValueError("training packet contract changed")
-    paths = {Path(e["path"]).name:verify(e) for e in packet["files"]}
+    # Relative bindings allow a training packet to move with its data files.
+    paths = {Path(e["path"]).name:verify(e | {"path": str(packet_path.parent / e["path"])})
+             for e in packet["files"]}
     rows = pd.read_parquet(paths["rows.parquet"])
     with np.load(paths["sources.npz"],allow_pickle=False) as arrays:
         sources = model.Sources(**{f.name:arrays[f.name] for f in fields(model.Sources)})

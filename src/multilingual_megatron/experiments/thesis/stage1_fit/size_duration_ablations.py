@@ -190,6 +190,26 @@ def prepare(profile_path):
         "previous_holdouts_inspected": True, "new_heldout_scores_computed": False})
 
 
+def certify_attempts(profile, bounds, name, attempts):
+    """Audit the three best successful starts and an independent direct fit."""
+    successful = sorted([a for a in attempts if a["success"]], key=lambda a: (a["objective"], a["start_id"]))
+    selected = successful[0] if successful else None
+    audits = []
+    if len(successful) >= 3:
+        for kind, start in [*(("basin", a) for a in successful[:3]), ("direct", selected)]:
+            try:
+                result = m.Direct(profile, start, bounds).run() if kind == "direct" else profile.run(start["coordinates"], bounds)
+                equivalent = m.equivalence(selected, result, profile.problem)
+                numerical = health(profile, result, bounds, name)
+                status = "healthy" if equivalent["equivalent"] and numerical["healthy"] else "failed"
+            except (ValueError, RuntimeError, FloatingPointError, np.linalg.LinAlgError) as error:
+                result, equivalent, numerical, status = {"success": False, "message": str(error)}, {}, {}, "failed"
+            audits.append({"kind": kind, "start_id": start["start_id"], "result": result,
+                           "equivalence": equivalent, "health": numerical, "status": status})
+    return dict(selected=selected, audits=audits,
+                status="healthy" if len(audits) == 4 and all(a["status"] == "healthy" for a in audits) else "unresolved")
+
+
 def worker(plan_path, task_id):
     plan, parent = load(plan_path)
     if not 0 <= task_id < 6:
@@ -219,23 +239,9 @@ def worker(plan_path, task_id):
             p.write_sealed(attempt_path, {"plan_sha256": plan["sha256"], "start": start, "result": attempt})
         attempts.append(attempt)
         print(task["model"], task["fold"], index+1, attempt["success"], flush=True)
-    successful = sorted([a for a in attempts if a["success"]], key=lambda a: (a["objective"], a["start_id"]))
-    selected = successful[0] if successful else None
-    audits = []
-    if len(successful) >= 3:
-        for kind, start in [*(("basin", a) for a in successful[:3]), ("direct", selected)]:
-            try:
-                result = m.Direct(profile, start, bounds).run() if kind == "direct" else profile.run(start["coordinates"], bounds)
-                equivalent = m.equivalence(selected, result, profile.problem)
-                numerical = health(profile, result, bounds, task["model"])
-                status = "healthy" if equivalent["equivalent"] and numerical["healthy"] else "failed"
-            except (ValueError, RuntimeError, FloatingPointError, np.linalg.LinAlgError) as error:
-                result, equivalent, numerical, status = {"success": False, "message": str(error)}, {}, {}, "failed"
-            audits.append({"kind": kind, "start_id": start["start_id"], "result": result,
-                           "equivalence": equivalent, "health": numerical, "status": status})
+    checked = certify_attempts(profile, bounds, task["model"], attempts)
     return p.write_sealed(path, {"plan_sha256": plan["sha256"], "model": task["model"], "fold": task["fold"],
-        "runtime": context, "attempts": attempts, "selected": selected, "audits": audits,
-        "status": "healthy" if len(audits) == 4 and all(a["status"] == "healthy" for a in audits) else "unresolved",
+        "runtime": context, "attempts": attempts, **checked,
         "heldout_scores_computed": False})
 
 

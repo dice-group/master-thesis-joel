@@ -9,6 +9,11 @@ the remaining analysis-choice sensitivities stay explicitly pending.
 
 ## Ownership
 
+`paper_refit.py` is the fixed main-paper refit CLI: portable inputs, numerical
+planning, CPU submission/status, and certified scoring. Its backend, runner,
+and report modules reuse the existing fitting kernels without changing the
+protocol. See the [refit scope and commands](../../../../../docs/stage1_paper_refit.md).
+
 - `data.py`: immutable rows, exact realized `D_t`, source validation, hashes.
 - `fit.py`: C0/J0/JH and M0/M1/M2, trajectory weights, adaptive Huber, variable
   projection, Cartesian starts, bounds, basin audit, and projected/direct

@@ -207,7 +207,7 @@ class Profile(duration.Profile):
                          "message": str(result.message), "iterations": int(result.nit)}
 
 
-def optimize(objective, initial, bounds, model):
+def optimize(objective, initial, bounds, model, *, ftol=1e-12):
     matrix = model.constraint_matrix(len(initial))
     constraints = [] if matrix is None else [LinearConstraint(matrix, 1e-6, np.inf)]
     for first,second in model.equalities:
@@ -215,7 +215,7 @@ def optimize(objective, initial, bounds, model):
         constraints.append(LinearConstraint(row,0.,0.))
     return minimize(objective, initial, method="SLSQP", jac=True,
                     bounds=[(b.lower,b.upper) for b in bounds], constraints=constraints,
-                    options={"ftol": 1e-12, "maxiter": 4000})
+                    options={"ftol": ftol, "maxiter": 4000})
 
 
 def stationarity(x, gradient, bounds, model):
@@ -308,11 +308,11 @@ class Direct:
             raise FloatingPointError("nonfinite direct fit")
         return float(value+ridge),gradient,prediction,coefficients
 
-    def run(self):
+    def run(self, *, ftol=1e-12):
         def objective(z):
             value,gradient,_,_ = self.evaluate(z)
             return 1e4*value,1e4*gradient
-        result = optimize(objective,self.initial,self.bounds,self.model)
+        result = optimize(objective,self.initial,self.bounds,self.model,ftol=ftol)
         value,gradient,prediction,coefficients = self.evaluate(result.x)
         transformed_kkt = stationarity(result.x,gradient,self.bounds,self.model)
         # Certify the original physical objective, not merely a small log-space
