@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 from scipy.interpolate import PPoly
 
-from result_analysis.stage1_multilingual_pressure.smoothing import (
+from result_analysis.learning_curves import (
     LearningCurve, allocation_metrics, invert_monotone, first_feasible_piecewise,
 )
 
@@ -50,7 +50,7 @@ class SmoothingTests(unittest.TestCase):
         self.assertEqual(wrong["resolved_pairwise_accuracy"], 0)
 
     def test_mean_and_individual_protection_can_choose_different_recipes(self):
-        from result_analysis.stage1_multilingual_pressure.smooth_analysis import restore
+        from result_analysis.language_preservation.sensitivity import restore
 
         class Recipe:
             fmin, fmax, n, stored, e = 1., 30., 100_000_000, 200_000_000, 4

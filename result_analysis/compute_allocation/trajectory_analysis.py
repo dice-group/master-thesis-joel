@@ -22,9 +22,12 @@ import pandas as pd
 from scipy.interpolate import interp1d, PchipInterpolator, PPoly
 from scipy.optimize import brentq
 
-from .derive import load_primary, matched_pressure, sha256_file, RELEASE_MANIFEST_SHA256
-from .compute_allocation_review import prepare_curves
-from .smoothing import LearningCurve, PENALTIES, horizon_cv, invert_monotone, allocation_metrics, first_feasible_piecewise
+from result_analysis.evidence import sha256 as sha256_file
+from result_analysis.capacity_response.tables import load_primary
+from result_analysis.capacity_response.sensitivity import coverage_gap_sensitivity, plot_coverage_gap_sensitivity
+from result_analysis.language_preservation.sensitivity import expansion_analysis, plot_expansion
+from .frontier import prepare_curves
+from result_analysis.learning_curves import RecipeCurve, LearningCurve, PENALTIES, horizon_cv, invert_monotone, allocation_metrics, first_feasible_piecewise
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,65 +37,6 @@ METHODS = ("smooth", "linear_log", "pchip_log", "smooth_low", "smooth_high", "sm
 CAPS = (400_000_000, 700_000_000, 2_200_000_000)
 
 
-class RecipeCurve:
-    """Vectorized language curves sharing the same observed training horizons."""
-
-    def __init__(self, frame, penalties):
-        self.languages = sorted(frame.language.unique())
-        self.positions = {language: i for i, language in enumerate(self.languages)}
-        pivot = frame.pivot(index="D_total", columns="language", values="adjusted_loss")
-        self.tokens = pivot.index.to_numpy(float)
-        self.loss = pivot[self.languages].to_numpy(float)
-        self.exposure = frame.pivot(index="D_total", columns="language", values="D_t")[self.languages].to_numpy(float)
-        if not np.isfinite(self.loss).all() or not np.isfinite(self.exposure).all():
-            raise ValueError("incomplete recipe language/horizon matrix")
-        self.n = int(frame.N_act.iloc[0])
-        self.stored = int(frame.N_total.iloc[0])
-        self.e = int(frame.E.iloc[0])
-        self.k = int(frame.K.iloc[0])
-        self.name = f"{frame.ladder.iloc[0]}/E{self.e}"
-        self.trajectory = str(frame.trajectory_id.iloc[0])
-        self.fmin, self.fmax = 6*self.n*self.tokens[[0, -1]]/1e18
-        self.fits = {}
-        for method, penalty in penalties.items():
-            coefficients = np.stack([LearningCurve.fit(self.tokens, y, penalty).coefficients
-                                     for y in self.loss.T], axis=1)
-            self.fits[method] = LearningCurve(self.tokens, self.loss.mean(axis=1), penalty, coefficients)
-        free = np.stack([LearningCurve.fit(self.tokens, y, penalties["smooth"], monotone=False).coefficients
-                         for y in self.loss.T], axis=1)
-        self.fits["smooth_unconstrained"] = LearningCurve(self.tokens, self.loss.mean(axis=1), penalties["smooth"], free)
-        self.linear = interp1d(np.log(self.tokens), self.loss, axis=0, bounds_error=True)
-        self.pchip = PchipInterpolator(np.log(self.tokens), self.loss, axis=0, extrapolate=False)
-
-    def indices(self, cohort):
-        return [self.positions[language] for language in cohort]
-
-    def at_tokens(self, tokens, method="smooth"):
-        tokens = np.asarray(tokens, float)
-        if (np.any(tokens < self.tokens[0]*(1-1e-12))
-                or np.any(tokens > self.tokens[-1]*(1+1e-12))):
-            raise ValueError("recipe query outside observed support")
-        tokens = np.clip(tokens, self.tokens[0], self.tokens[-1])
-        if method in self.fits:
-            return self.fits[method](tokens)
-        if method == "linear_log":
-            return self.linear(np.log(tokens))
-        if method == "pchip_log":
-            return self.pchip(np.log(tokens))
-        raise ValueError(f"unknown estimator {method}")
-
-    def values(self, compute, cohort, method="smooth"):
-        return self.at_tokens(np.asarray(compute)*1e18/(6*self.n), method)[..., self.indices(cohort)]
-
-    def macro(self, compute, cohort, method="smooth"):
-        return self.values(compute, cohort, method).mean(axis=-1)
-
-    def tokens_at_exposure(self, language, exposure):
-        values = self.exposure[:, self.positions[language]]
-        if (np.any(np.asarray(exposure) < values[0]*(1-1e-12))
-                or np.any(np.asarray(exposure) > values[-1]*(1+1e-12))):
-            raise ValueError("exposure matching would extrapolate")
-        return np.exp(np.interp(np.log(exposure), np.log(values), np.log(self.tokens)))
 
 
 def save_table(name, rows):
@@ -138,56 +82,6 @@ def tune_smoothing(frame, cohort):
     return strengths, summary
 
 
-def pressure_analysis(frame, bank, cohort):
-    records, supports = [], []
-    for target_k in (50, 200):
-        for ladder in "ABCD":
-            # A single reference-equivalent token axis is shared across all
-            # experts and languages within this panel. Individual D_t is exact.
-            lower, upper = [], []
-            for e in EXPERT_COLORS:
-                old, new = bank[f"{ladder}/E{e}", 12], bank[f"{ladder}/E{e}", target_k]
-                for language in cohort:
-                    a, b = old.positions[language], new.positions[language]
-                    lo = max(old.exposure[0, a], new.exposure[0, b])
-                    hi = min(old.exposure[-1, a], new.exposure[-1, b])
-                    lower.append(float(old.tokens_at_exposure(language, lo)))
-                    upper.append(float(old.tokens_at_exposure(language, hi)))
-            lo, hi = max(lower), min(upper)
-            supports.append(dict(target_K=target_k, ladder=ladder, lower=lo, upper=hi))
-            grid = np.geomspace(lo, hi, 101)
-            for e in EXPERT_COLORS:
-                old, new = bank[f"{ladder}/E{e}", 12], bank[f"{ladder}/E{e}", target_k]
-                for method in METHODS:
-                    delta = []
-                    for language in cohort:
-                        a, b = old.positions[language], new.positions[language]
-                        exposure = np.exp(np.interp(np.log(grid), np.log(old.tokens), np.log(old.exposure[:, a])))
-                        target_tokens = new.tokens_at_exposure(language, exposure)
-                        delta.append(new.at_tokens(target_tokens, method)[:, b]-old.at_tokens(grid, method)[:, a])
-                    for tokens, mean in zip(grid, np.mean(delta, axis=0)):
-                        records.append(dict(target_K=target_k, ladder=ladder, E=e, method=method,
-                                            reference_equivalent_tokens=tokens, pressure=mean))
-    points = []
-    for target_k in (50, 200):
-        anchored = matched_pressure(frame, 12, target_k)
-        for row in anchored.itertuples(index=False):
-            old = bank[f"{row.ladder}/E{row.E}", 12]
-            points.append(dict(target_K=target_k, ladder=row.ladder, E=row.E,
-                               D_total=row.D_total, language=row.language, pressure=row.pressure,
-                               reference_equivalent_tokens=float(old.tokens_at_exposure(row.language, row.D_t))))
-    anchors = save_table("pressure_checkpoint_anchors", points)
-    table, support = save_table("pressure_curves", records), save_table("pressure_support", supports)
-    standardized = []
-    for target_k, group in support.groupby("target_K"):
-        lo, hi = group.lower.max(), group.upper.min()
-        grid = np.geomspace(lo, hi, 101)
-        for (ladder, e, method), curve in table.loc[table.target_K.eq(target_k)].groupby(["ladder", "E", "method"]):
-            values = np.interp(np.log(grid), np.log(curve.reference_equivalent_tokens), curve.pressure)
-            standardized.append(dict(target_K=target_k, ladder=ladder, E=e, method=method,
-                lower_reference_tokens=lo, upper_reference_tokens=hi,
-                log_exposure_average=float(np.trapezoid(values, np.log(grid))/np.log(hi/lo))))
-    return table, support, anchors, save_table("pressure_common_support_summary", standardized)
 
 
 def allocation_analysis(bank, cohort):
@@ -217,73 +111,8 @@ def allocation_analysis(bank, cohort):
     return save_table("allocation_regret", records), save_table("allocation_crossovers", transitions)
 
 
-def restore(recipes, reference, cohort, method, objective, tolerance=0.):
-    candidates = []
-    for recipe in recipes:
-        def change(f):
-            delta = recipe.values(f, cohort, method)-reference
-            return float(delta.mean() if objective == "mean" else delta.max())
-        if method == "smooth":
-            compute, status = invert_monotone(change, tolerance, recipe.fmin, recipe.fmax)
-        else:
-            positions = recipe.indices(cohort)
-            if method == "pchip_log":
-                coefficients = recipe.pchip.c[..., positions].copy()
-            elif method == "linear_log":
-                y = recipe.loss[:, positions]
-                slopes = np.diff(y, axis=0)/np.diff(np.log(recipe.tokens))[:, None]
-                coefficients = np.stack([slopes, y[:-1]])
-            else:
-                raise ValueError("unregistered inversion estimator")
-            coefficients[-1] -= reference+tolerance
-            if objective == "mean":
-                coefficients = coefficients.mean(axis=-1, keepdims=True)
-            polynomial = PPoly(coefficients, np.log(recipe.tokens), extrapolate=False)
-            log_tokens, status = first_feasible_piecewise(polynomial)
-            compute = None if log_tokens is None else float(np.exp(log_tokens)*6*recipe.n/1e18)
-            if compute is not None and change(compute) > tolerance+2e-10:
-                raise ValueError("piecewise inverse failed joint-preservation check")
-        candidates.append((compute, status, recipe))
-    reached = [row for row in candidates if row[0] is not None]
-    if not reached:
-        return dict(status="unreached", F=np.nan, config=None, unknown_continuations="")
-    f, status, recipe = min(reached, key=lambda row: (row[0], row[2].stored, row[2].name))
-    unresolved = [c.name for compute, _, c in candidates if compute is None and c.fmax < f]
-    delta = recipe.values(f, cohort, method)-reference
-    return dict(status=status, F=f, config=recipe.name, N_act=recipe.n, E=recipe.e,
-                D_total=f*1e18/(6*recipe.n), unknown_continuations=",".join(unresolved),
-                mean_delta=float(delta.mean()), worst_delta=float(delta.max()),
-                protected_fraction=float(np.mean(delta <= 1e-9)))
 
 
-def expansion_analysis(bank, cohorts):
-    records, distribution = [], []
-    for base_k, target_k in ((12, 50), (50, 200)):
-        cohort = cohorts[base_k]
-        for cap in (CAPS[0], CAPS[-1]):
-            old = sorted([c for (_, k), c in bank.items() if k == base_k and c.stored <= cap], key=lambda c: (c.stored, c.name))
-            new = sorted([c for (_, k), c in bank.items() if k == target_k and c.stored <= cap], key=lambda c: (c.stored, c.name))
-            lower, upper = max(c.fmin for c in old+new), min(c.fmax for c in old+new)
-            grid = sorted(set(np.geomspace(lower, upper, 37)) | {2., 4.})
-            for method in ("smooth", "linear_log", "pchip_log"):
-                for f in grid:
-                    baseline = min(old, key=lambda c: (c.macro(f, cohort, method), c.stored))
-                    reference = baseline.values(f, cohort, method)
-                    for objective, tolerance in (("mean", 0.), ("all", 0.), ("all", .01)):
-                        target = restore(new, reference, cohort, method, objective, tolerance)
-                        records.append(dict(base_K=base_k, target_K=target_k, cap=cap, method=method,
-                            baseline_F=f, baseline_config=baseline.name, baseline_N_act=baseline.n,
-                            objective=objective, tolerance=tolerance,
-                            compute_multiplier=target["F"]/f,
-                            N_act_multiplier=target.get("N_act", np.nan)/baseline.n,
-                            D_total_multiplier=target.get("D_total", np.nan)/(f*1e18/(6*baseline.n)), **target))
-                        if objective == "mean" and target["config"] and method == "smooth":
-                            delta = bank[target["config"], target_k].values(target["F"], cohort)-reference
-                            for language, d in zip(cohort, delta):
-                                distribution.append(dict(base_K=base_k, target_K=target_k, cap=cap,
-                                    baseline_F=f, language=language, loss_delta=d,
-                                    unknown_continuations=target["unknown_continuations"]))
-    return save_table("expansion_policies", records), save_table("incumbent_loss_changes", distribution)
 
 
 def heldout_validation(frame, bank, cohort):
@@ -371,37 +200,6 @@ def heldout_validation(frame, bank, cohort):
     return save_table("heldout_allocation_metrics", metrics), save_table("heldout_decisions", decisions), save_table("heldout_pairwise_margins", margins), sources
 
 
-def plot_pressure(table, support, anchors):
-    fig, axes = plt.subplots(2, 4, figsize=(13.2, 6.8), sharey=True, layout="constrained")
-    for row, target_k in enumerate((50, 200)):
-        limits = support.loc[support.target_K.eq(target_k)]
-        common_max, maximum = limits.upper.min()/1e9, limits.upper.max()/1e9
-        for column, ladder in enumerate("ABCD"):
-            ax = axes[row, column]
-            ax.axvspan(common_max, maximum*1.04, color=".95", zorder=0)
-            ax.axvline(common_max, color=".65", linestyle=":", linewidth=.8)
-            for e, color in EXPERT_COLORS.items():
-                group = table.loc[table.target_K.eq(target_k) & table.ladder.eq(ladder) & table.E.eq(e)]
-                grid = group.pivot(index="reference_equivalent_tokens", columns="method", values="pressure")
-                ax.fill_between(grid.index/1e9, grid.min(axis=1), grid.max(axis=1), color=color, alpha=.16, linewidth=0)
-                ax.plot(grid.index/1e9, grid.smooth, color=color, linewidth=1.7)
-                points = anchors.loc[anchors.target_K.eq(target_k) & anchors.ladder.eq(ladder) & anchors.E.eq(e)]
-                points = points.groupby("D_total")[["reference_equivalent_tokens", "pressure"]].mean()
-                ax.scatter(points.reference_equivalent_tokens/1e9, points.pressure, s=14, color=color,
-                           edgecolors="white", linewidth=.3, zorder=3)
-            ax.axhline(0, color="black", linewidth=.7)
-            ax.set(xscale="log", xlim=(.48, maximum*1.04), title=f"{ladder}: {dict(A=93,B=190,C=349,D=590)[ladder]}M active")
-            ticks = [x for x in (.5, 1, 2, 4, 8, 16) if x <= maximum*1.04]
-            ax.set_xticks(ticks, labels=[f"{x:g}" for x in ticks])
-            ax.xaxis.set_minor_locator(NullLocator())
-            if row == 1:
-                ax.set_xlabel("K12-equivalent training tokens (B)")
-        axes[row, 0].set_ylabel(f"K12 → K{target_k}\nMatched-exposure loss change")
-    fig.legend(handles=[Line2D([], [], color=color, label=f"E{e}") for e, color in EXPERT_COLORS.items()]+[
-        Line2D([], [], marker="o", color=".5", linestyle="none", label="Checkpoint-anchored contrasts"),
-        Patch(facecolor=".85", label="Band: estimator sensitivity")],
-        loc="outside upper center", ncol=3, frameon=False, fontsize=8)
-    save_figure(fig, "fig_pressure_continuous")
 
 
 def plot_allocations(table, bank):
@@ -467,54 +265,6 @@ def plot_crossovers(table):
     save_figure(fig, "fig_coverage_allocation_boundary")
 
 
-def plot_expansion(policies, distribution):
-    fig, axes = plt.subplots(2, 2, figsize=(10.5, 7.1), layout="constrained")
-    objectives = [("mean", 0., "#c74757", "Preserve incumbent mean"),
-                  ("all", 0., "#44316f", "Preserve every incumbent"),
-                  ("all", .01, "#258698", "Every incumbent within 0.01 nats")]
-    for row, cap in enumerate((CAPS[0], CAPS[-1])):
-        for column, base_k in enumerate((12, 50)):
-            ax = axes[row, column]
-            for objective, tolerance, color, _ in objectives:
-                data = policies.loc[policies.cap.eq(cap) & policies.base_K.eq(base_k)
-                                    & policies.objective.eq(objective) & policies.tolerance.eq(tolerance)]
-                pivot = data.pivot(index="baseline_F", columns="method", values="compute_multiplier")
-                primary = data.loc[data.method.eq("smooth")].set_index("baseline_F").loc[pivot.index]
-                complete = primary.status.eq("bracketed") & primary.unknown_continuations.eq("")
-                ax.fill_between(pivot.index, pivot.min(axis=1), pivot.max(axis=1), color=color, alpha=.13, linewidth=0)
-                ax.plot(pivot.index, pivot.smooth, color=color, linestyle="--", linewidth=1.5)
-                ax.plot(pivot.index, pivot.smooth.where(complete), color=color, linewidth=2)
-            target_k = 50 if base_k == 12 else 200
-            ax.set(title=f"K{base_k} → K{target_k} · cap {cap/1e9:g}B", xscale="log",
-                   xlabel="Reference training compute (EFLOPs)", ylabel="Required compute / reference compute")
-            ticks = [f for f in (1.2, 2, 3, 4) if pivot.index.min() <= f <= pivot.index.max()]
-            ax.set_xticks(ticks, labels=ticks)
-            ax.xaxis.set_minor_locator(NullLocator())
-    fig.legend(handles=[Line2D([], [], color=c, label=label) for _, _, c, label in objectives]+[
-        Line2D([], [], color=".4", linestyle="--", label="Shorter trajectories leave optimum unresolved")],
-        loc="outside upper center", ncol=2, frameon=False, fontsize=8)
-    save_figure(fig, "fig_language_expansion_cost")
-
-    group = distribution.loc[distribution.base_K.eq(50) & distribution.cap.eq(CAPS[-1])]
-    pivot = group.pivot(index="baseline_F", columns="language", values="loss_delta")
-    fig, axes = plt.subplots(1, 2, figsize=(10.5, 4), layout="constrained")
-    axes[0].fill_between(pivot.index, pivot.min(axis=1), pivot.max(axis=1), color="#c74757", alpha=.12, label="Range over 50 languages")
-    axes[0].fill_between(pivot.index, pivot.quantile(.1, axis=1), pivot.quantile(.9, axis=1), color="#c74757", alpha=.25, label="10th–90th percentiles")
-    axes[0].plot(pivot.index, pivot.median(axis=1), color="#c74757", label="Median language")
-    axes[0].axhline(0, color="black", linewidth=.8)
-    axes[0].set(ylabel="Incumbent-language loss change (nats/token)", title="Equal mean quality can conceal regressions")
-    axes[0].legend(fontsize=8, frameon=False)
-    axes[1].plot(pivot.index, 100*pivot.le(1e-9).mean(axis=1), color="#44316f", linewidth=2,
-                 label="At least previous quality")
-    axes[1].plot(pivot.index, 100*pivot.le(.01+1e-9).mean(axis=1), color="#258698", linewidth=2,
-                 label="Within 0.01 nats of previous quality")
-    axes[1].set(ylim=(0, 105), ylabel="Incumbent languages (%)", title="K50 → K200 · mean-preserving allocation")
-    axes[1].legend(fontsize=8, frameon=False, loc="lower right")
-    for ax in axes:
-        ax.set(xscale="log", xlabel="Reference compute (EFLOPs); stored cap 2.2B")
-        ax.set_xticks([2, 3, 4], labels=[2, 3, 4])
-        ax.xaxis.set_minor_locator(NullLocator())
-    save_figure(fig, "fig_incumbent_distribution")
 
 
 def plot_validation(decisions):
@@ -703,7 +453,7 @@ No exact 2×-language transition is measured by the current tiers.
 ## Reproduce and inspect
 
 Run `PYTHONPATH=src:. conda run -n bridge-train python -m
-result_analysis.stage1_multilingual_pressure.smooth_analysis` from the repository
+result_analysis.compute_allocation.trajectory_analysis` from the repository
 root. All outputs are in this folder. `manifest.json` binds the release, code,
 fit sources, and output hashes. CSV files retain curves, censoring, validation
 predictions, and decision metrics. `index.html` is the figure gallery.
@@ -751,26 +501,34 @@ def main():
     bank = {(f"{ladder}/E{e}", k): RecipeCurve(group, strengths)
             for (ladder, e, k), group in data.groupby(["ladder", "E", "K"])}
     print("Fitted", len(bank), "recipe matrices", flush=True)
-    pressure, support, anchors, standardized = pressure_analysis(frame, bank, cohorts[12])
-    print("Derived full-exposure pressure curves", flush=True)
+    pressure, support, anchors, standardized = coverage_gap_sensitivity(frame, bank, cohorts[12], expert_counts=EXPERT_COLORS, methods=METHODS)
+    for name, table in (("pressure_curves", pressure), ("pressure_support", support),
+                        ("pressure_checkpoint_anchors", anchors), ("pressure_common_support_summary", standardized)):
+        save_table(name, table)
+    print("Derived coverage-gap sensitivity curves", flush=True)
     allocation, crossovers = allocation_analysis(bank, cohorts[12])
     print("Derived allocation regions and regret", flush=True)
-    policies, distribution = expansion_analysis(bank, cohorts)
+    policies, distribution = expansion_analysis(bank, cohorts, caps=CAPS)
+    save_table("expansion_policies", policies)
+    save_table("incumbent_loss_changes", distribution)
     print("Derived expansion costs and individual protection", flush=True)
     metrics, decisions, margins, sources = heldout_validation(frame, bank, cohorts[50])
     print("Evaluated frozen held-out allocation predictions", flush=True)
-    plot_pressure(pressure, support, anchors)
+    save_figure(plot_coverage_gap_sensitivity(pressure, support, anchors, expert_colors=EXPERT_COLORS), "fig_pressure_continuous")
     plot_allocations(allocation, bank)
     plot_crossovers(allocation)
-    plot_expansion(policies, distribution)
+    cost_figure, distribution_figure = plot_expansion(policies, distribution, caps=CAPS)
+    save_figure(cost_figure, "fig_language_expansion_cost")
+    save_figure(distribution_figure, "fig_incumbent_distribution")
     plot_validation(decisions)
     reversals = reversal_audit(bank)
     texts = write_report(strengths, cv, standardized, crossovers, allocation, policies, metrics, reversals)
     manifest = dict(status="post-hoc full-trajectory descriptive analysis and frozen-model policy diagnostic",
-        release_manifest_sha256=RELEASE_MANIFEST_SHA256,
-        code_sha256={p.name: sha256_file(p) for p in [Path(__file__), Path(__file__).with_name("smoothing.py"),
-                                                    Path(__file__).with_name("derive.py"),
-                                                    Path(__file__).with_name("compute_allocation_review.py")]},
+        release_manifest_sha256=sha256_file(ROOT / "result_analysis/stage1_abcd_jointmoe_x1_v1/release_manifest.json"),
+        code_sha256={str(p.relative_to(ROOT)): sha256_file(p) for p in [Path(__file__),
+            ROOT/"result_analysis/learning_curves.py", ROOT/"result_analysis/capacity_response/tables.py",
+            ROOT/"result_analysis/capacity_response/sensitivity.py", ROOT/"result_analysis/language_preservation/sensitivity.py",
+            Path(__file__).with_name("frontier.py")]},
         software_versions={name: version(name) for name in ("numpy", "pandas", "scipy", "matplotlib")},
         fit_sources=sources, smoothing_strengths=strengths, cohorts=cohorts,
         near_optimal_tolerances=[.005, .01, .02], heldout_policy_fold="K200_common_languages",

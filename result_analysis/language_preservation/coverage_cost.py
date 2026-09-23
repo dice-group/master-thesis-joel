@@ -1,7 +1,7 @@
 """Post-hoc Result 1/3 review diagnostics; never changes manuscript evidence.
 
 Run with PYTHONPATH=src:. python -m
-result_analysis.stage1_multilingual_pressure.review_breadth_cost.
+result_analysis.language_preservation.coverage_cost.
 All outputs go to the ignored outputs/breadth_cost_review_20260905 directory.
 """
 
@@ -17,11 +17,12 @@ import pandas as pd
 from scipy.interpolate import PchipInterpolator
 from scipy.optimize import brentq
 
-from .derive import (
-    RELEASE_MANIFEST_SHA256, load_primary, matched_pressure,
-    sha256_file, validate_primary_support,
+from result_analysis.evidence import sha256 as sha256_file
+from result_analysis.capacity_response.tables import (
+    load_primary, matched_pressure,
+    validate_primary_support,
 )
-from .allocation import (
+from result_analysis.compute_allocation.matched_compute import (
     allocation_contrasts, interpolate_fixed_compute, select_allocation_pairs,
 )
 
@@ -260,10 +261,10 @@ def main():
 
     info = dict(
         status="post-hoc review diagnostics; not promoted manuscript evidence",
-        release_manifest_sha256=RELEASE_MANIFEST_SHA256,
+        release_manifest_sha256=sha256_file(ROOT / "result_analysis/stage1_abcd_jointmoe_x1_v1/release_manifest.json"),
         source_code_sha256=sha256_file(Path(__file__)),
-        imported_source_sha256={name: sha256_file(Path(__file__).with_name(name))
-                               for name in ("derive.py", "allocation.py")},
+        imported_source_sha256={name: sha256_file(ROOT/"result_analysis"/name)
+                               for name in ("capacity_response/tables.py", "compute_allocation/matched_compute.py")},
         primary_rows=len(points), common_languages=len(common_languages),
         common_horizons_tokens=sorted(common_horizons),
         primary_total_token_ratio_range=[decomposition.total_token_ratio.min(), decomposition.total_token_ratio.max()],

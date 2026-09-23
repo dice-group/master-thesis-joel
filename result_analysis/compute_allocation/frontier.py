@@ -18,7 +18,9 @@ import pandas as pd
 from scipy.interpolate import PchipInterpolator
 from scipy.optimize import brentq
 
-from .derive import load_primary, sha256_file, RELEASE_MANIFEST_SHA256
+from result_analysis.evidence import sha256 as sha256_file
+from result_analysis.capacity_response.tables import load_primary
+from result_analysis.language_preservation.sensitivity import restoration_policy
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = Path(__file__).resolve().parent / "outputs/compute_allocation_review_20260905"
@@ -89,35 +91,6 @@ def best_at(curves, k, budget, cap, method="linear_log"):
                 runner_up_gap=ordered[1][0]-loss if len(ordered)>1 else None)
 
 
-def restoration_policy(curves, base_k, target_k, budget, cap, method):
-    base = best_at(curves, base_k, budget, cap, method)
-    details = []
-    for (config, k), curve in curves.items():
-        if k != target_k or curve.N_total.iloc[0] > cap:
-            continue
-        compute, status = invert_loss(curve, base["loss"], method)
-        details.append(dict(config=config, compute=compute, status=status))
-    reached = [row for row in details if row["compute"] is not None]
-    prefix = dict(base_K=base_k, target_K=target_k, baseline_F=budget,
-                  parameter_cap=cap, method=method,
-                  base_config=base["config"], base_loss=base["loss"],
-                  base_N_act=base["N_act"], base_N_total=base["N_total"], base_D_total=base["D_total"],
-                  feasible_configurations=len(details), unreached_configurations=len(details)-len(reached))
-    if not reached:
-        return dict(**prefix, status="not_reached_by_any_observed_configuration")
-    winner = min(reached, key=lambda r: (r["compute"], r["config"]))
-    curve = curves[winner["config"], target_k]
-    compute = winner["compute"]
-    # Detect whether an unobserved continuation could undercut this winner.
-    exhausted_below_winner = [r["config"] for r in details if r["compute"] is None
-                              and curves[r["config"], target_k].F.max() < compute]
-    return dict(**prefix, status=winner["status"], target_config=winner["config"],
-                target_F=compute, compute_multiplier=compute/budget,
-                target_N_act=int(curve.N_act.iloc[0]), target_N_total=int(curve.N_total.iloc[0]),
-                N_act_multiplier=curve.N_act.iloc[0]/base["N_act"],
-                stored_multiplier=curve.N_total.iloc[0]/base["N_total"],
-                D_total_multiplier=compute/budget*base["N_act"]/curve.N_act.iloc[0],
-                unknown_continuations_below_winner=",".join(exhausted_below_winner))
 
 
 def save(fig, name):
@@ -358,8 +331,8 @@ def main():
 
     paired = decisions.pivot(index=["K","parameter_cap","F"], columns="method", values="config")
     manifest = dict(status="post-hoc observed-support allocation review; no law fitting or policy validation",
-                    release_manifest_sha256=RELEASE_MANIFEST_SHA256,source_sha256=sha256_file(Path(__file__)),
-                    loader_sha256=sha256_file(Path(__file__).with_name("derive.py")),
+                    release_manifest_sha256=sha256_file(ROOT / "result_analysis/stage1_abcd_jointmoe_x1_v1/release_manifest.json"),source_sha256=sha256_file(Path(__file__)),
+                    loader_sha256=sha256_file(ROOT/"result_analysis/capacity_response/tables.py"),
                     cohort=sorted(cohort),common_compute_support=[lower,upper],
                     decision_rows=len(decisions),interpolation_choice_disagreements=int(
                         paired.linear_log.ne(paired.pchip_log).sum()),
@@ -512,7 +485,7 @@ def pooled_fit_preview():
     boundary = pd.DataFrame(crossings)
     boundary.to_csv(destination / "crossover_comparison.csv", index=False)
     manifest = dict(status="descriptive existing-fit preview; no refit or held-out decision validation",
-        release_manifest_sha256=RELEASE_MANIFEST_SHA256,
+        release_manifest_sha256=sha256_file(ROOT / "result_analysis/stage1_abcd_jointmoe_x1_v1/release_manifest.json"),
         source_sha256=sha256_file(Path(__file__)), evaluator_sha256=sha256_file(Path(fit.__file__)),
         fit_sources=sources, fit_identity=result["fit_identity"],
         result_sha256=result["result_sha256"], cohort=cohort,

@@ -7,7 +7,7 @@ Result 2 fitting, its baselines, and its selection rules remain the author's sep
 **Implemented analysis:** the [current report](outputs/smooth_analysis/ANALYSIS.md)
 and [seven-figure gallery](outputs/smooth_analysis/index.html) now provide the
 full-trajectory reanalysis described below. Run `python -m
-result_analysis.stage1_multilingual_pressure.smooth_analysis` with the repository
+result_analysis.compute_allocation.trajectory_analysis` with the repository
 environment and `PYTHONPATH=src:.`. The main reader notebook now loads its
 allocation, preservation, and held-out policy tables.
 
@@ -122,7 +122,7 @@ For a stronger claim about generalizing breadth effects, an unseen mixture test 
 - [Allocation and restoration prototype](outputs/breadth_cost_review_20260905/fig_allocation_and_restoration.pdf).
 - [Output/source manifest](outputs/breadth_cost_review_20260905/manifest.json); CSVs beside it retain all comparisons, censoring, and interpolation sensitivities. PNG copies were visually inspected.
 
-Regenerate from the repository root with `PYTHONPATH=src:. MPLCONFIGDIR=/tmp/stage1-breadth-cost-mpl conda run -n bridge-train python -m result_analysis.stage1_multilingual_pressure.review_breadth_cost`. In this session name resolution failed with `NoWritableEnvsDirError`; the same environment ran successfully via `conda run -p /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train`.
+Regenerate from the repository root with `PYTHONPATH=src:. MPLCONFIGDIR=/tmp/stage1-breadth-cost-mpl conda run -n bridge-train python -m result_analysis.language_preservation.coverage_cost`. In this session name resolution failed with `NoWritableEnvsDirError`; the same environment ran successfully via `conda run -p /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train`.
 
 Validation: the generator completed, checked primary inventory and support, verified algebraic closure, checked inverse/forward loss recovery for all 73 bracketed inversions, and verified the allocation identity. All seven existing pressure/allocation tests passed using `python -m unittest -q tests.test_stage1_multilingual_pressure`; this environment lacks pytest. No manuscript source, fit, frozen result, corpus, or training configuration was edited. These figures remain post-hoc review prototypes pending author integration.
 
@@ -213,7 +213,7 @@ For the final fitted law, add 2D iso-loss contours in active size versus total t
 
 The appropriate next validation is **decision validation**: freeze the predictor, objective, caps, candidate set, and any 2×-K prediction; measure held-out selection regret and bootstrap stability of the chosen recipe/compute multiplier using trajectory-level units; then prospectively test a consequential configuration near the K-dependent boundary. A lower global RMSE alone does not establish accurate gradients, minima, or allocation advice. The current maps and calculations establish that this workstream is worth doing and provide empirical anchors; they do not require changing or refitting the author's active Result 2 model.
 
-All new outputs are under `outputs/compute_allocation_review_20260905/`, with source/output hashes in its manifest. Regenerate via `PYTHONPATH=src:. MPLCONFIGDIR=/tmp/stage1-allocation-mpl conda run -n bridge-train python -m result_analysis.stage1_multilingual_pressure.compute_allocation_review` (the explicit environment prefix described above was used here). The generator checks monotonicity, interpolation bounds, inverse/forward agreement, preservation of the common loss target, aggregation parity, and feasible-set winners on both sides of the computed boundary. No new GPU work or fitted-law estimation was performed.
+All new outputs are under `outputs/compute_allocation_review_20260905/`, with source/output hashes in its manifest. Regenerate via `PYTHONPATH=src:. MPLCONFIGDIR=/tmp/stage1-allocation-mpl conda run -n bridge-train python -m result_analysis.compute_allocation.frontier` (the explicit environment prefix described above was used here). The generator checks monotonicity, interpolation bounds, inverse/forward agreement, preservation of the common loss target, aggregation parity, and feasible-set winners on both sides of the computed boundary. No new GPU work or fitted-law estimation was performed.
 
 The final follow-up audit verified all 16 output hashes and the generator hash, Python syntax, a known analytical inverse and an unreached-target fixture, plus stored-capacity and `6*N_act*D_total` compliance for all 5,934 decision rows. The final PNG prototypes were visually inspected.
 
@@ -241,7 +241,7 @@ The preferred main visual is a smooth **loss or regret surface**, with empirical
 
 Validation should assess the quantities used for advice: held-out pairwise margins, ranking regret, iso-loss compute ratios, and boundary stability. Keep all readouts and language rows of a trajectory together in resampling/held-out evaluation where the goal is trajectory generalization; retain the experimental strata and compare paired policies within each replicate. This does not create missing training seeds. Report seed variation from the bounded replicated cells separately, and do not interpret resampling of languages as a confidence interval for a fixed cohort's training-seed variability. Compare plausible predictor/smoother families; across-method spread is sensitivity, not a confidence interval. For the current one-seed grid, uncertainty about a near-tie must remain visible.
 
-Regenerate the diagnostic with `PYTHONPATH=src:. MPLCONFIGDIR=/tmp/stage1-allocation-mpl conda run -n bridge-train python -m result_analysis.stage1_multilingual_pressure.compute_allocation_review --pooled-fit-preview`, using the explicit environment prefix above if name resolution fails. The separate preview manifest records the fit identity, result/source hashes, evaluator hash, common cohort, and output hashes. These are analysis artifacts only; the active Result 2 fitting work and manuscript source are unchanged.
+Regenerate the diagnostic with `PYTHONPATH=src:. MPLCONFIGDIR=/tmp/stage1-allocation-mpl conda run -n bridge-train python -m result_analysis.compute_allocation.frontier --pooled-fit-preview`, using the explicit environment prefix above if name resolution fails. The separate preview manifest records the fit identity, result/source hashes, evaluator hash, common cohort, and output hashes. These are analysis artifacts only; the active Result 2 fitting work and manuscript source are unchanged.
 
 Verification: all 26,300 sealed rows match the fit input on active size, self exposure, total tokens, E, K, and adjusted loss. A separately evaluated explicit M2 formula agrees with the maintained evaluator on 201 sampled rows to absolute tolerance 2e-14. Both generators completed; all 16 observed-review and five preview output hashes match their manifests and current generator hash. Seven existing pressure/allocation tests passed, and the final preview PNG was visually checked. The preview's residual score is explicitly in-sample, not additional validation of M2.
 

@@ -73,7 +73,7 @@ Only its existing `manifest.json` is retained in Git; its 37 bound outputs
 (about 56 MB on disk), including coefficient packets, prediction tables and
 tokenizer, stay ignored. The manifest's 65 source bindings, all 37 output hashes
 and producer hash verified on 2026-09-06. Its producer is the separate
-`result_analysis.stage1_multilingual_pressure.reviewer_revision` workflow;
+`result_analysis.study_setup.reviewer_export` workflow;
 reviewer code and manuscript changes remain outside this fitting-only staging
 set. Updating that export to v10 requires a new versioned artifact, not editing
 the frozen v1 results or relabeling them as current.

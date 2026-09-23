@@ -73,7 +73,7 @@ def metrics_and_bootstrap(frame, replicates=10000, seed=20260905):
 
 
 def pressure_curves(frame):
-    from result_analysis.stage1_multilingual_pressure.derive import matched_pressure
+    from result_analysis.capacity_response.tables import matched_pressure
     subset = frame[frame.fold.eq("largest_N_act") & frame.E.eq(32) & frame.model.isin(["M6", "J0", model.MODEL])]
     curves = []
     keys = ["ladder", "E", "language", "target_trajectory_id", "target_readout_id", "D_t"]

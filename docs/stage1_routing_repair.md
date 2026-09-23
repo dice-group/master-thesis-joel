@@ -5,7 +5,7 @@ preparation or submission. The original loss and routing releases are immutable
 inputs. Recovery output lives in
 `outputs/pipeline_runs/stage1_routing_repair_final_v3/`. The failed V2 campaign
 and the separate C/D batch-size diagnostic remain preserved. See
-[`ROUTING_BATCH_SENSITIVITY_DIAGNOSIS_2026-09-08.md`](../result_analysis/stage1_multilingual_pressure/ROUTING_BATCH_SENSITIVITY_DIAGNOSIS_2026-09-08.md)
+[`ROUTING_BATCH_SENSITIVITY_DIAGNOSIS_2026-09-08.md`](stage1_routing_batch_sensitivity_2026-09-08.md)
 for the observations and prospective gate correction.
 
 ## Scientific panel

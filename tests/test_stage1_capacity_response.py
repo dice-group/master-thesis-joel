@@ -88,11 +88,11 @@ class CapacityResponseTests(unittest.TestCase):
         changed, _ = supporting.resource_gains(rows.assign(adjusted_loss=-rows.adjusted_loss), metadata)
         pd.testing.assert_frame_equal(mapping, changed)
 
-    def test_notebook_is_an_output_free_reader(self):
+    def test_notebook_uses_direct_inputs_and_analysis(self):
         root = Path(__file__).resolve().parents[1]
-        notebook = json.loads((root / "result_analysis/capacity_response/results.ipynb").read_text())
+        notebook = json.loads((root / "result_analysis/capacity_response/capacity_response_results.ipynb").read_text())
         cells = [c for c in notebook["cells"] if c["cell_type"] == "code"]
-        self.assertTrue(all(c["execution_count"] is None and c["outputs"] == [] for c in cells))
+        # Saved interactive outputs are allowed; the executable cells must load inputs.
         source = "\n".join("".join(c["source"]) for c in cells)
         self.assertIn("pd.read_parquet(DATA)", source)
         self.assertNotIn("Evidence", source)

@@ -1,8 +1,4 @@
-"""Reviewer-facing diagnostics and portable literature fits, without refitting.
-
-The historical joint-story and v8 campaigns are immutable inputs. All group
-comparisons retain the original fold populations and trajectory weighting.
-"""
+"""Export combined reviewer evidence from saved analysis artifacts."""
 from __future__ import annotations
 
 import argparse
@@ -10,6 +6,9 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+
+from result_analysis.language_preservation.diagnostics import preservation_diagnostics
+from result_analysis.compute_allocation.diagnostics import allocation_margins
 
 import numpy as np
 import pandas as pd
@@ -19,123 +18,15 @@ PAPER = ROOT / "external/research/master_thesis/stage1_paper_naacl2027_scaling_l
 PREVIOUS = ROOT / "result_analysis/stage1_joint_story_v1"
 ATLAS = ROOT / "result_analysis/stage1_atlas_comparison_v8_parallel"
 OUTPUT = ROOT / "result_analysis/stage1_reviewer_revision_v1"
-KEYS = ["fold", "trajectory_id", "readout_id", "language"]
 
 
 def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def matched_rows(left, right):
-    """Reject missing, extra, or duplicate observations before comparing laws."""
-    if left.duplicated(KEYS).any() or right.duplicated(KEYS).any():
-        raise ValueError("duplicate prediction membership")
-    joined = left.merge(right, on=KEYS, how="outer", validate="one_to_one",
-                        suffixes=("_5", "_6"), indicator=True)
-    if not joined._merge.eq("both").all():
-        raise ValueError("prediction scoring populations differ")
-    return joined.drop(columns="_merge")
-
-
-def composition_diagnostics(predictions, metadata):
-    heldout = predictions.loc[predictions.split.eq("test")]
-    columns = KEYS + ["squared_error"]
-    paired = matched_rows(heldout.loc[heldout.model.eq("M5-ND"), columns],
-                          heldout.loc[heldout.model.eq("M6-ND"), columns])
-    meta = metadata.loc[metadata.tier.eq("K200")].copy()
-    if meta.language.duplicated().any():
-        raise ValueError("duplicate language metadata")
-    paired = paired.merge(meta, on="language", how="left", validate="many_to_one")
-    if paired["name"].isna().any():
-        raise ValueError("missing language metadata")
-    paired["family"] = paired.family.fillna("Unassigned")
-    paired["resource_availability"] = paired.resource_availability.fillna("UNKNOWN").str.upper()
-    records = []
-    for fold, rows in paired.groupby("fold", sort=True):
-        rows = rows.copy()
-        rows["w"] = 1 / (rows.trajectory_id.nunique() * rows.groupby("trajectory_id").language.transform("size"))
-        if not np.isclose(rows.w.sum(), 1):
-            raise ValueError("fold weights do not sum to one")
-        for dimension in ("all", "language", "resource_availability", "family", "production_script"):
-            groups = [("All", rows)] if dimension == "all" else rows.groupby(dimension, sort=True, dropna=False)
-            for group, part in groups:
-                weight = float(part.w.sum())
-                mse5 = float(np.sum(part.w * part.squared_error_5) / weight)
-                mse6 = float(np.sum(part.w * part.squared_error_6) / weight)
-                records.append(dict(fold=fold, dimension=dimension, group=group,
-                    rows=len(part), languages=part.language.nunique(), trajectories=part.trajectory_id.nunique(),
-                    scoring_weight=weight, rmse_m5=np.sqrt(mse5), rmse_m6=np.sqrt(mse6),
-                    rmse_change=np.sqrt(mse6)-np.sqrt(mse5),
-                    fold_mse_contribution=weight*(mse6-mse5)))
-    result = pd.DataFrame(records)
-    for fold, rows in result.groupby("fold"):
-        total = rows.loc[rows.dimension.eq("all"), "fold_mse_contribution"].iloc[0]
-        for dimension, part in rows.loc[~rows.dimension.eq("all")].groupby("dimension"):
-            np.testing.assert_allclose(part.fold_mse_contribution.sum(), total, rtol=1e-10, atol=1e-14)
-    return result
-
-
-def horizon_diagnostics(predictions):
-    rows = predictions.loc[predictions.split.eq("test")]
-    keys = ["model", "fold", "D_total", "trajectory_id"]
-    main = rows.groupby(keys)[["squared_error", "residual"]].mean().groupby(keys[:-1]).mean().reset_index()
-    main["rmse"] = np.sqrt(main.squared_error)
-    tail = rows.loc[rows.ladder.eq("D") & rows.E.eq(32) & rows.K.isin([12, 50])]
-    keys = ["model", "fold", "K", "D_total", "trajectory_id"]
-    tail = tail.groupby(keys)[["squared_error", "residual"]].mean().groupby(keys[:-1]).mean().reset_index()
-    tail["rmse"] = np.sqrt(tail.squared_error)
-    return main, tail
-
-
-def preservation_diagnostics(frame, policies, metadata, penalty):
-    from .smoothing import LearningCurve
-    policies = policies.query("base_K == 50 and target_K == 200 and cap == 2200000000 and baseline_F == 2 and method == 'smooth' and tolerance == 0")
-    meta = metadata.loc[metadata.tier.eq("K50")].set_index("language")
-    records, input_rows = [], []
-    for row in policies.itertuples():
-        old_ladder, old_e = row.baseline_config.split("/E")
-        new_ladder, new_e = row.config.split("/E")
-        old_tokens = row.baseline_F*1e18/(6*row.baseline_N_act)
-        for language in meta.index:
-            values = []
-            for role, ladder, experts, tier, tokens in (("reference", old_ladder, int(old_e), 50, old_tokens),
-                    ("expanded", new_ladder, int(new_e), 200, row.D_total)):
-                group = frame.loc[frame.ladder.eq(ladder) & frame.E.eq(experts) & frame.K.eq(tier) & frame.language.eq(language)].sort_values("D_total")
-                curve = LearningCurve.fit(group.D_total.to_numpy(), group.adjusted_loss.to_numpy(), penalty)
-                if tokens < group.D_total.min() or tokens > group.D_total.max():
-                    raise ValueError("preservation interpolation outside support")
-                values.append(float(curve(np.array([tokens]))[0]))
-                for point in group.itertuples():
-                    input_rows.append(dict(objective=row.objective, role=role, language=language,
-                        D_total=point.D_total, adjusted_loss=point.adjusted_loss, query_tokens=tokens))
-            records.append(dict(objective=row.objective, language=language, name=meta.loc[language, "name"],
-                resource=meta.loc[language, "resource_availability"], family=meta.loc[language, "family"],
-                script=meta.loc[language, "production_script"], reference_loss=values[0], expanded_loss=values[1],
-                loss_delta=values[1]-values[0], compute_multiplier=row.compute_multiplier,
-                config=row.config, unknown_continuations=row.unknown_continuations))
-    result = pd.DataFrame(records)
-    for row in policies.itertuples():
-        delta = result.loc[result.objective.eq(row.objective), "loss_delta"]
-        np.testing.assert_allclose([delta.mean(), delta.max()], [row.mean_delta, row.worst_delta], atol=1e-10, rtol=0)
-    return result, pd.DataFrame(input_rows)
-
-
-def allocation_margins(frame):
-    rows = frame.query("cap == 400000000 and method == 'smooth'")
-    records = []
-    for k, group in rows.groupby("K"):
-        for budget in (2., 4.):
-            values = []
-            for recipe, part in group.groupby("config"):
-                part = part.sort_values("F")
-                if not part.F.min() <= budget <= part.F.max():
-                    raise ValueError("margin query outside support")
-                values.append((recipe, float(np.interp(np.log(budget), np.log(part.F), part.loss))))
-            best = min(loss for _, loss in values)
-            for recipe, loss in values:
-                records.append(dict(K=k, F=budget, config=recipe, loss=loss, regret=loss-best,
-                                    near_005=loss-best <= .005, near_010=loss-best <= .01))
-    return pd.DataFrame(records)
+from result_analysis.scaling_law_fit.diagnostics import (
+    KEYS, matched_rows, composition_diagnostics, horizon_diagnostics,
+)
 
 
 def export_literature(destination):
@@ -275,8 +166,8 @@ def main():
     args = parser.parse_args()
     if args.output.exists():
         raise FileExistsError("reviewer outputs are create-only; choose a fresh directory")
-    from .joint_story import load_evidence
-    from .derive import load_primary
+    from result_analysis.compute_allocation.policy_validation import load_evidence
+    from result_analysis.capacity_response.tables import load_primary
     report, predictions, _, _, _, smooth, bindings = load_evidence()
     previous = json.loads((PREVIOUS/"manifest.json").read_text())
     for name, digest in previous["output_sha256"].items():

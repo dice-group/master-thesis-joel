@@ -73,7 +73,7 @@ class ExpertCoordinateTest(unittest.TestCase):
 
     def test_policy_raw_parity_and_physical_accounting(self):
         from multilingual_megatron.experiments.thesis.stage1_fit import expert_coordinate_reporting as reporting
-        from result_analysis.stage1_multilingual_pressure import joint_story as story
+        from result_analysis.compute_allocation import policy_validation as story
         problem, x, _ = fixture()
         selected = m.Profile(problem, .05).evaluate(x)[0]
         records = []

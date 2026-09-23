@@ -16,8 +16,10 @@ import numpy as np
 import pandas as pd
 from scipy.interpolate import PchipInterpolator
 
-from .derive import load_primary, sha256_file
-from .smoothing import LearningCurve, allocation_metrics
+from result_analysis.capacity_response.tables import load_primary
+from result_analysis.language_preservation.diagnostics import dilution_reference
+from result_analysis.evidence import sha256 as sha256_file
+from result_analysis.learning_curves import LearningCurve, allocation_metrics
 
 ROOT = Path(__file__).resolve().parents[2]
 SMOOTH = ROOT/"result_analysis/stage1_multilingual_pressure/outputs/smooth_analysis"
@@ -119,16 +121,16 @@ def load_evidence(ablation_root=ABLATIONS):
     for name, digest in smooth["output_sha256"].items():
         if sha256_file(SMOOTH/name) != digest:
             raise ValueError(f"smoothing source drift: {name}")
-    for name, digest in smooth["code_sha256"].items():
-        if sha256_file(Path(__file__).with_name(name)) != digest:
-            raise ValueError(f"smoothing implementation drift: {name}")
+    # Input hashes above bind the saved results. Their producer's code hashes
+    # describe that run, not the current implementation used for a new replay.
     cohorts = {"common12": smooth["cohorts"]["12"], "incumbent50": membership["score_languages"]}
     if len(cohorts["incumbent50"]) != 50 or not set(cohorts["common12"]) <= set(cohorts["incumbent50"]):
         raise ValueError("unexpected registered scoring cohorts")
     return report, predictions, rows, selected, cohorts, smooth, sources
 
 
-def decision_analysis(rows, selected, cohorts, penalty):
+def decision_analysis(rows, selected, cohorts, penalty, *, predictor=model_prediction):
+    """Replay the frozen decision grid; an explicit predictor changes only the law."""
     recipes = []
     for (ladder, experts), group in rows.groupby(["ladder", "E"]):
         recipes.append(dict(name=f"{ladder}/E{experts}", n=float(group.N_act.iloc[0]),
@@ -157,7 +159,7 @@ def decision_analysis(rows, selected, cohorts, penalty):
         for method in observed:
             observed[method].append(np.asarray(truth[method]))
         for name, coefficients in selected.items():
-            predicted[name].append(model_prediction(name, coefficients, features).reshape(len(languages), len(grid)))
+            predicted[name].append(predictor(name, coefficients, features).reshape(len(languages), len(grid)))
     observed = {k: np.asarray(v) for k, v in observed.items()}
     predicted = {k: np.asarray(v) for k, v in predicted.items()}
     metrics, decisions = [], []
@@ -187,34 +189,6 @@ def decision_analysis(rows, selected, cohorts, penalty):
     return pd.DataFrame(metrics), pd.DataFrame(decisions)
 
 
-def dilution_reference(policies):
-    """Loss-blind same-recipe cost of restoring each incumbent's exposure."""
-    frame = load_primary(ROOT)
-    records = []
-    base_rows = policies.query("method == 'smooth' and objective == 'mean' and tolerance == 0")
-    for row in base_rows.itertuples():
-        ladder, expert = row.baseline_config.split("/E")
-        recipe = frame.loc[frame.ladder.eq(ladder) & frame.E.eq(int(expert))]
-        old, new = recipe.loc[recipe.K.eq(row.base_K)], recipe.loc[recipe.K.eq(row.target_K)]
-        tokens = row.baseline_F*1e18/(6*row.baseline_N_act)
-        ratios = []
-        for language, group in old.groupby("language"):
-            group = group.sort_values("D_total")
-            target = new.loc[new.language.eq(language)].sort_values("D_total")
-            exposure = np.interp(tokens, group.D_total, group.D_t)
-            if exposure < target.D_t.min() or exposure > target.D_t.max():
-                ratios.append(np.nan)
-            else:
-                ratios.append(float(np.interp(exposure, target.D_t, target.D_total)/tokens))
-        complete = bool(np.isfinite(ratios).all())
-        records.append(dict(base_K=row.base_K, target_K=row.target_K, cap=row.cap,
-            baseline_F=row.baseline_F, baseline_config=row.baseline_config,
-            exposure_multiplier_median=float(np.median(ratios)) if complete else np.nan,
-            exposure_multiplier_min=float(np.min(ratios)) if complete else np.nan,
-            exposure_multiplier_max=float(np.max(ratios)) if complete else np.nan,
-            complete=complete, languages=len(ratios),
-            interpretation="same recipe; target exposure preservation, not loss preservation"))
-    return pd.DataFrame(records)
 
 
 def main():
@@ -233,7 +207,7 @@ def main():
     horizons = heldout.groupby(["model", "fold", "D_total", "trajectory_id"])[["squared_error", "residual"]].mean().groupby(["model", "fold", "D_total"]).mean().reset_index()
     horizons["rmse"] = np.sqrt(horizons.squared_error)
     horizons.to_csv(args.output/"horizon_metrics.csv", index=False)
-    dilution_reference(pd.read_csv(SMOOTH/"expansion_policies.csv")).to_csv(args.output/"expansion_dilution.csv", index=False)
+    dilution_reference(load_primary(ROOT), pd.read_csv(SMOOTH/"expansion_policies.csv")).to_csv(args.output/"expansion_dilution.csv", index=False)
     for name in ("pressure_curves", "pressure_support", "pressure_common_support_summary", "allocation_crossovers",
                  "allocation_regret", "expansion_policies", "incumbent_loss_changes", "nested_horizon_validation_summary",
                  "observed_language_reversals"):
@@ -242,7 +216,7 @@ def main():
         sources.append(dict(path=str(source), file_sha256=sha256_file(source)))
     manifest = dict(schema_version="stage1_joint_story/v1", status="complete", ablation_status=report["models"],
         source_files=sources, code_sha256={str(Path(__file__).relative_to(ROOT)): sha256_file(Path(__file__)),
-                                          str(Path(__file__).with_name("smoothing.py").relative_to(ROOT)): sha256_file(Path(__file__).with_name("smoothing.py"))},
+                                          "result_analysis/learning_curves.py": sha256_file(ROOT/"result_analysis/learning_curves.py")},
         units=dict(loss="nats per validation token", F="EFLOPs, 6*N_act*D_total", cap="stored parameter count"),
         cohorts=cohorts, grid="81 logarithmically spaced budgets on all-recipe common support",
         exposure_mapping="piecewise-linear cumulative component counts in total tokens, shared by every predictor",

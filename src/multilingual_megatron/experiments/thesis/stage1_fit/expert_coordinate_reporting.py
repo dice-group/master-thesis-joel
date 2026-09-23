@@ -32,7 +32,7 @@ def policy_metrics(plan, selected):
     decisions on dependent curves, not independent samples or new training runs.
     """
     from scipy.interpolate import PchipInterpolator
-    from result_analysis.stage1_multilingual_pressure import joint_story as j
+    from result_analysis.compute_allocation import policy_validation as j
     rows = pd.read_parquet(p.diagnosis.bound_file(plan["decision_inputs"]))
     recipes = []
     for (ladder, experts), group in rows.groupby(["ladder", "E"]):

@@ -8,12 +8,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from result_analysis.stage1_multilingual_pressure.allocation import (
+from result_analysis.compute_allocation.matched_compute import (
     allocation_contrasts,
     interpolate_fixed_compute,
     select_allocation_pairs,
 )
-from result_analysis.stage1_multilingual_pressure.derive import (
+from result_analysis.capacity_response.tables import (
     load_primary,
     matched_pressure,
     summarize,
@@ -95,7 +95,7 @@ class MatchedPressureUnitTests(unittest.TestCase):
     def test_duplicate_reference_exposure_fails(self) -> None:
         frame = self._frame()
         duplicate = frame.iloc[[0]].assign(readout_id="K12-duplicate")
-        with self.assertRaisesRegex(ValueError, "invalid reference exposure curve"):
+        with self.assertRaisesRegex(ValueError, "duplicate reference target exposure"):
             matched_pressure(pd.concat([frame, duplicate], ignore_index=True))
 
     def test_summary_weights_ladders_equally(self) -> None:
