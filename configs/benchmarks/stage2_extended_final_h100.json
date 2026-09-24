@@ -1,0 +1,183 @@
+{
+  "schema": "stage2_extended_final_profile/v1",
+  "repo_root": "../..",
+  "protocol": "docs/stage2_extended_benchmarks.md",
+  "controller_python": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",
+  "bridge_root": "external/Megatron-Bridge",
+  "harness_root": "external/lm-evaluation-harness",
+  "module_init": "/etc/profile.d/z00_lmod.sh",
+  "data_manifests": {
+    "core": "outputs/stage1_benchmark_jointmoe/stage1_full_final_h100_20260920/data/data_manifest.json",
+    "candidate": "outputs/stage1_benchmark_jointmoe/stage1_candidate_a40_20260921/data/full/data_manifest.json",
+    "extension": "outputs/stage1_benchmark_jointmoe/stage1_extension_full_a40_20260921/data/full/data_manifest.json"
+  },
+  "benchmarks": [
+    "belebele_cloze",
+    "global_mmlu_full",
+    "okapi_hellaswag",
+    "uhura_arc_easy",
+    "xcopa",
+    "xstorycloze",
+    "multiblimp",
+    "xcomps",
+    "x_csqa",
+    "flores_mono",
+    "ntrex_mono",
+    "arc_easy_eu20",
+    "sib200",
+    "taxi1500"
+  ],
+  "context_limit": 2048,
+  "evaluation": {
+    "expected_world_size": 1,
+    "micro_batch_size": 2,
+    "parity_requests": 8,
+    "max_gpu_hours": 24,
+    "require_moe_routing_diagnostics": false,
+    "required_gpu_name_substring": "H100",
+    "minimum_sequence_width": 64,
+    "batching": {
+      "mode": "auto",
+      "max_batch_size": 64,
+      "memory_fraction": 0.8,
+      "warmup_batches": 1,
+      "timed_batches": 3,
+      "max_calibration_seconds": 300,
+      "minimum_speedup": 1.02,
+      "score_abs_tolerance": 0.01
+    }
+  },
+  "environment_overrides": {
+    "PROOF_REQUIRE_TE_GROUPED_MLP_FUSED": "0",
+    "OMP_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "TOKENIZERS_PARALLELISM": "false",
+    "NCCL_ALGO": "Tree",
+    "CUBLAS_WORKSPACE_CONFIG": ":4096:8",
+    "NVTE_ALLOW_NONDETERMINISTIC_ALGO": "0"
+  },
+  "slurm": {
+    "bin": "/opt/software/slurm/25.11.5-1/bin",
+    "account": "hpc-prf-merlin",
+    "partition": "gpu_h100",
+    "gpu_type": "h100",
+    "cpus_per_task": 16,
+    "memory": "128G",
+    "smoke_minutes": 40,
+    "full_minutes": 1440,
+    "time_limit_status": "Per-task submission limits are selected from the accepted calibration report; full_minutes remains a 24-hour fallback cap."
+  },
+  "models": {
+    "baseline_l26_jointmoe_lr_69b": {
+      "completed_campaign": "outputs/stage2_benchmarks_20260914/parallel_full_v2/campaign.json",
+      "evaluation_overrides": [
+        "model.moe_token_dispatcher_type=\"alltoall\"",
+        "model.moe_flex_dispatcher_backend=\"deepep\"",
+        "model.tensor_model_parallel_size=1",
+        "model.pipeline_model_parallel_size=1",
+        "model.context_parallel_size=1",
+        "model.expert_tensor_parallel_size=1",
+        "model.use_transformer_engine_op_fuser=false",
+        "model.overlap_moe_expert_parallel_comm=false",
+        "model.pipeline_model_parallel_layout=null",
+        "model.moe_permute_fusion=false",
+        "model.expert_model_parallel_size=1",
+        "model.attention_backend=\"fused\"",
+        "model.deterministic_mode=true",
+        "model.cross_entropy_loss_fusion=false"
+      ],
+      "environment_overrides": {
+        "NVTE_FLASH_ATTN": "0",
+        "NVTE_FUSED_ATTN": "1",
+        "NVTE_UNFUSED_ATTN": "0"
+      }
+    },
+    "nemotron_l35_69b": {
+      "completed_campaign": "outputs/stage2_benchmarks_20260914/nemotron_recovery_v4/campaign.json",
+      "evaluation_overrides": [
+        "model.moe_token_dispatcher_type=\"allgather\"",
+        "model.moe_flex_dispatcher_backend=\"hybridep\"",
+        "model.tensor_model_parallel_size=1",
+        "model.pipeline_model_parallel_size=1",
+        "model.context_parallel_size=1",
+        "model.expert_tensor_parallel_size=1",
+        "model.overlap_moe_expert_parallel_comm=false",
+        "model.pipeline_model_parallel_layout=null",
+        "model.moe_permute_fusion=false",
+        "model.deterministic_mode=true",
+        "model.cross_entropy_loss_fusion=false",
+        "model.expert_model_parallel_size=1",
+        "model.use_transformer_engine_op_fuser=true",
+        "model.attention_backend=\"fused\""
+      ],
+      "environment_overrides": {
+        "NVTE_CUTEDSL_FUSED_GROUPED_MLP": "0",
+        "NVTE_FLASH_ATTN": "0",
+        "NVTE_FUSED_ATTN": "1",
+        "NVTE_UNFUSED_ATTN": "0"
+      }
+    },
+    "qwen_l33_69b": {
+      "training_bundle": "outputs/stage2_preparation_20260911/qwen_final_training_v3/bundle.json",
+      "checkpoint": "outputs/stage2_preparation_20260911/qwen_final_training_v3/tokens_0263220/checkpoints/iter_0263220",
+      "metadata_checkpoint": "outputs/stage2_preparation_20260911/qwen_final_training_v3/tokens_0210576/checkpoints/iter_0210576",
+      "evaluation_overrides": [
+        "model.moe_flex_dispatcher_backend=\"deepep\"",
+        "model.tensor_model_parallel_size=1",
+        "model.pipeline_model_parallel_size=1",
+        "model.context_parallel_size=1",
+        "model.expert_tensor_parallel_size=1",
+        "model.use_transformer_engine_op_fuser=false",
+        "model.overlap_moe_expert_parallel_comm=false",
+        "model.pipeline_model_parallel_layout=null",
+        "model.moe_permute_fusion=false",
+        "model.cross_entropy_loss_fusion=false",
+        "model.expert_model_parallel_size=1",
+        "model.moe_token_dispatcher_type=\"alltoall\"",
+        "model.deterministic_mode=true",
+        "model.attention_backend=\"fused\""
+      ],
+      "environment_overrides": {
+        "NCCL_ALGO": "Tree",
+        "CUBLAS_WORKSPACE_CONFIG": ":4096:8",
+        "NVTE_ALLOW_NONDETERMINISTIC_ALGO": "0",
+        "NVTE_FLASH_ATTN": "0",
+        "NVTE_FUSED_ATTN": "1",
+        "NVTE_UNFUSED_ATTN": "0"
+      },
+      "evaluation": {
+        "minimum_sequence_width": 1
+      }
+    },
+    "deepseek_l27_69b": {
+      "training_bundle": "outputs/stage2_preparation_20260911/deepseek_final_training_v2/bundle.json",
+      "checkpoint": "outputs/stage2_preparation_20260911/deepseek_final_training_v2/tokens_0263220/checkpoints/iter_0263220",
+      "metadata_checkpoint": "outputs/stage2_preparation_20260911/deepseek_final_training_v2/tokens_0210576/checkpoints/iter_0210576",
+      "evaluation_overrides": [
+        "model.tensor_model_parallel_size=1",
+        "model.pipeline_model_parallel_size=1",
+        "model.context_parallel_size=1",
+        "model.expert_tensor_parallel_size=1",
+        "model.overlap_moe_expert_parallel_comm=false",
+        "model.pipeline_model_parallel_layout=null",
+        "model.moe_permute_fusion=false",
+        "model.cross_entropy_loss_fusion=false",
+        "model.expert_model_parallel_size=1",
+        "model.moe_token_dispatcher_type=\"alltoall\"",
+        "model.use_transformer_engine_op_fuser=true",
+        "model.moe_flex_dispatcher_backend=\"deepep\"",
+        "model.attention_backend=\"fused\"",
+        "model.deterministic_mode=true"
+      ],
+      "environment_overrides": {
+        "NCCL_ALGO": "Tree",
+        "CUBLAS_WORKSPACE_CONFIG": ":4096:8",
+        "NVTE_ALLOW_NONDETERMINISTIC_ALGO": "0",
+        "NVTE_CUTEDSL_FUSED_GROUPED_MLP": "1",
+        "NVTE_FLASH_ATTN": "0",
+        "NVTE_FUSED_ATTN": "1",
+        "NVTE_UNFUSED_ATTN": "0"
+      }
+    }
+  }
+}

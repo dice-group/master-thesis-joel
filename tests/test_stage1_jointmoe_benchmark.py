@@ -285,6 +285,7 @@ class Stage1JointMoEBenchmarkTest(unittest.TestCase):
             tokenizer_type="SentencePieceTokenizer",
             tokenizer_model_path=Path("/tokenizer.model"),
             tokenizer_vocab_size=64_000,
+            moe_reduction_dtype="model",
         )
 
         configure_native_benchmark_scoring(config, spec)

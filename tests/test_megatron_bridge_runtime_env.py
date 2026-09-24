@@ -17,6 +17,83 @@ if str(SRC_ROOT) not in sys.path:
 
 
 class MegatronBridgeRuntimeEnvTest(unittest.TestCase):
+    def test_benchmark_single_node_isolates_rendezvous_multi_node_preserves_endpoint(self) -> None:
+        from multilingual_megatron.pipeline.backends.megatron_bridge import run_megatron_bridge_native_benchmark as launcher
+
+        args = SimpleNamespace(nnodes=1, nproc_per_node=1)
+        spec = SimpleNamespace(expected_world_size=1, recipe_name="fixture",
+                               sequence_length=16, source_path=Path("spec.json"), recipe_overrides=[])
+        with patch.object(launcher, "_launcher_python_cmd", return_value=[sys.executable]), \
+                patch.dict("os.environ", {"MASTER_ADDR": "occupied-host", "MASTER_PORT": "39730"}), \
+                patch.object(launcher, "_resolve_master_port", side_effect=AssertionError("must not probe a port")):
+            command = launcher.build_native_benchmark_command(args, spec)
+            self.assertIn("--standalone", command)
+            self.assertFalse(any(x.startswith(("--master_", "--node_rank")) for x in command))
+        args.nnodes = 2
+        spec.expected_world_size = 2
+        with patch.object(launcher, "_launcher_python_cmd", return_value=[sys.executable]), \
+                patch.object(launcher, "_resolve_master_addr", return_value="node0"), \
+                patch.object(launcher, "_resolve_master_port", return_value="24001"), \
+                patch.object(launcher, "_node_rank_arg", return_value="1"):
+            command = launcher.build_native_benchmark_command(args, spec)
+            self.assertNotIn("--standalone", command)
+            for arg in ("--master_addr=node0", "--master_port=24001", "--node_rank=1"):
+                self.assertIn(arg, command)
+
+    def test_deterministic_benchmark_configures_mamba_before_worker_import(self) -> None:
+        from multilingual_megatron.pipeline.backends.megatron_bridge import run_megatron_bridge_native_benchmark as launcher
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.dict("os.environ", {"MAMBA_DETERMINISTIC": "0", "TRITON_CACHE_AUTOTUNING": "1"}, clear=True), \
+                patch.object(launcher, "_prepare_pybind11_shim", return_value=None), \
+                patch.object(launcher, "_prepend_bridge_venv_cuda_libs"), \
+                patch.object(launcher, "_prepend_python_env_cuda_libs"):
+            for deterministic in (False, True):
+                env = launcher._runtime_environment(
+                    bridge_root=Path(tmp), output_dir=Path(tmp),
+                    python_executable=sys.executable, deterministic_mode=deterministic,
+                )
+                self.assertEqual(env["MAMBA_DETERMINISTIC"], "1" if deterministic else "0")
+                self.assertEqual(env["TRITON_CACHE_AUTOTUNING"], "0" if deterministic else "1")
+
+    def test_snapshot_bootstrap_preserves_mcore_override_from_launcher(self) -> None:
+        import ast
+        from importlib.machinery import PathFinder
+
+        # Execute the runner's actual bootstrap without importing CUDA engines.
+        source = SRC_ROOT / "multilingual_megatron/pipeline/backends/megatron_bridge/run_study_bridge_recipe.py"
+        nodes = ast.parse(source.read_text()).body
+        start = next(i for i, node in enumerate(nodes) if isinstance(node, ast.Assign)
+                     and any(isinstance(t, ast.Name) and t.id == "_REPO_ROOT" for t in node.targets))
+        end = next(i for i, node in enumerate(nodes) if isinstance(node, ast.ImportFrom)
+                   and node.module == "cpu_affinity")
+        bootstrap = compile(ast.Module(body=nodes[start:end], type_ignores=[]), str(source), "exec")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bridge = root / "engine"
+            bundled = bridge / "3rdparty/Megatron-LM"
+            override = root / "selected_mcore"
+            snapshot = root / "snapshot"
+            (bridge / "src").mkdir(parents=True)
+            (snapshot / "external").mkdir(parents=True)
+            (snapshot / "external/Megatron-Bridge").symlink_to(bridge, target_is_directory=True)
+            for engine in (bundled, override):
+                (engine / "megatron/core").mkdir(parents=True)
+                (engine / "megatron/core/__init__.py").write_text("")
+            for selected in (override, None):
+                with self.subTest(override=selected):
+                    paths = [str(snapshot), str(bridge / "src")]
+                    if selected:
+                        paths.append(str(selected))
+                    paths.append(str(bundled))
+                    scope = {"Path": Path, "__file__": str(source),
+                             "find_repo_root": lambda anchor: snapshot,
+                             "os": SimpleNamespace(environ={"PROOF_MCORE_OVERRIDE_PATH": str(selected)} if selected else {}),
+                             "sys": SimpleNamespace(path=paths)}
+                    exec(bootstrap, scope)
+                    spec = PathFinder.find_spec("megatron.core", [str(Path(p) / "megatron") for p in paths])
+                    self.assertEqual(Path(spec.origin), (selected or bundled) / "megatron/core/__init__.py")
+
     def test_multinode_nsys_reports_are_host_unique(self) -> None:
         from multilingual_megatron.pipeline.backends.megatron_bridge.run_megatron_bridge_training import (
             _with_nsys_profile,

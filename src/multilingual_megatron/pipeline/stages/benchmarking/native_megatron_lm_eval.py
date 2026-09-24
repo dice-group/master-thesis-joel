@@ -5,8 +5,8 @@ This module therefore keeps prompt construction and metric aggregation in the
 pinned lm-evaluation-harness environment, while scoring the resulting frozen
 ``loglikelihood`` requests with the original Megatron model and checkpoint.
 
-Only multiple-choice/loglikelihood tasks are supported.  Generation and
-rolling-perplexity requests fail closed.
+Multiple-choice/reference likelihood and explicitly frozen document token
+windows are supported. Generation and unfrozen rolling requests fail closed.
 """
 
 
@@ -24,6 +24,7 @@ from multilingual_megatron.contracts.hashing import (
     canonical_json_sha256 as _payload_sha256,
     sha256_file as _sha256_file,
 )
+from .native_megatron_batching import AutoBatchPolicy
 
 
 SCORE_SPEC_SCHEMA = "stage1_native_megatron_benchmark_score_spec/v1"
@@ -104,6 +105,10 @@ class NativeBenchmarkScoreSpec:
     require_moe_routing_diagnostics: bool
     expected_moe_layers: int | None
     required_gpu_name_substring: str
+    moe_reduction_dtype: str = "model"
+    batching: AutoBatchPolicy | None = None
+    minimum_sequence_width: int = 1
+    moe_compute_dtype: str = "model"
 
 
 def load_native_benchmark_score_spec(
@@ -174,16 +179,22 @@ def load_native_benchmark_score_spec(
         if not isinstance(tasks, list) or not tasks:
             raise ValueError("frozen request manifest contains no task metadata")
         if any(
-            not isinstance(item, dict) or item.get("output_type") != "multiple_choice"
+            not isinstance(item, dict) or item.get("output_type") not in {"multiple_choice", "loglikelihood", "frozen_document_loglikelihood"}
             for item in tasks
         ):
-            raise ValueError("native scorer only accepts frozen multiple-choice tasks")
+            raise ValueError("native scorer only accepts multiple-choice or reference-loglikelihood tasks")
+        reference_tasks = {item["task"] for item in tasks if item["output_type"] in {"loglikelihood", "frozen_document_loglikelihood"}}
+        window_tasks = {item["task"] for item in tasks if item["output_type"] == "frozen_document_loglikelihood"}
+        if window_tasks and not isinstance(payload.get("token_cache"), dict):
+            raise ValueError("frozen document windows require a bound token cache")
+        if any(item.get("metric") != "bits_per_byte" for item in tasks if item["task"] in reference_tasks):
+            raise ValueError("reference-loglikelihood tasks require bits_per_byte")
         requests = request_payload.get("requests")
         if not isinstance(requests, list) or not requests:
             raise ValueError("frozen request manifest contains no requests")
         if any(
             not isinstance(item, dict)
-            or item.get("request_type") != "loglikelihood"
+            or item.get("request_type") not in {"loglikelihood", "token_window_loglikelihood"}
             or not isinstance(item.get("request_id"), str)
             or len(item["request_id"]) != 64
             or not isinstance(item.get("context"), str)
@@ -200,6 +211,40 @@ def load_native_benchmark_score_spec(
             raise ValueError(
                 "frozen requests reference task names absent from task metadata"
             )
+        for item in requests:
+            if (item["task"] in window_tasks) != (item["request_type"] == "token_window_loglikelihood"):
+                raise ValueError("document-window request/task mismatch")
+            if item["task"] in window_tasks:
+                window = item.get("token_window")
+                if (not isinstance(window, dict) or any(not isinstance(window.get(k), int) or isinstance(window.get(k), bool)
+                        for k in ("context_start", "target_start", "target_end", "document_tokens"))):
+                    raise ValueError("invalid document-window metadata")
+                if not 0 <= window["context_start"] <= window["target_start"] < window["target_end"] <= window["document_tokens"]:
+                    raise ValueError("invalid document-window interval")
+                _require_sha256(window.get("window_token_ids_sha256"), field="window_token_ids_sha256")
+                _require_sha256(window.get("document_token_ids_sha256"), field="document_token_ids_sha256")
+            if item["task"] in reference_tasks and item.get("target_utf8_bytes") != len(item["continuation"].encode("utf-8")):
+                raise ValueError("reference target byte count does not match scored text")
+        if window_tasks:
+            from collections import defaultdict
+            documents = defaultdict(list)
+            for item in requests:
+                if item["task"] in window_tasks:
+                    documents[item["task"], item["doc_id"]].append(item)
+            for windows in documents.values():
+                windows.sort(key=lambda item: item["token_window"]["target_start"])
+                cursor = 0
+                identity = windows[0]["token_window"]["document_token_ids_sha256"]
+                text = windows[0]["continuation"]
+                count = windows[0]["token_window"]["document_tokens"]
+                for item in windows:
+                    window = item["token_window"]
+                    if (window["target_start"] != cursor or window["document_tokens"] != count
+                            or window["document_token_ids_sha256"] != identity or item["continuation"] != text):
+                        raise ValueError("document windows have a gap, overlap or source mismatch")
+                    cursor = window["target_end"]
+                if cursor != count:
+                    raise ValueError("document windows do not cover all targets")
         if request_manifest_cache is not None:
             request_manifest_cache[request_path] = (
                 request_sha256,
@@ -312,14 +357,27 @@ def load_native_benchmark_score_spec(
     if not isinstance(evaluation, dict):
         raise ValueError("evaluation must be an object")
     sequence_length = evaluation.get("sequence_length")
+    minimum_sequence_width = evaluation.get("minimum_sequence_width", 1)
     micro_batch_size = evaluation.get("micro_batch_size")
     expected_world_size = evaluation.get("expected_world_size")
     parity_requests = evaluation.get("parity_requests")
     max_gpu_hours = evaluation.get("max_gpu_hours")
     required_gpu_name_substring = evaluation.get("required_gpu_name_substring")
     expected_moe_layers = evaluation.get("expected_moe_layers")
+    batching = AutoBatchPolicy.from_mapping(evaluation.get("batching"))
+    if batching is not None and expected_model.get("moe_expert_capacity_factor") is not None:
+        raise ValueError("automatic batching requires dropless MoE routing")
+    moe_reduction_dtype = evaluation.get("moe_reduction_dtype", "model")
+    if moe_reduction_dtype not in ("model", "float64"):
+        raise ValueError("evaluation.moe_reduction_dtype must be model or float64")
+    moe_compute_dtype = evaluation.get("moe_compute_dtype", "model")
+    if moe_compute_dtype not in ("model", "float64"):
+        raise ValueError("evaluation.moe_compute_dtype must be model or float64")
+    if moe_compute_dtype == "float64" and expected_world_size != 1:
+        raise ValueError("FP64 expert evaluation requires single-GPU scoring")
     for field, value in (
         ("evaluation.sequence_length", sequence_length),
+        ("evaluation.minimum_sequence_width", minimum_sequence_width),
         ("evaluation.micro_batch_size", micro_batch_size),
         ("evaluation.expected_world_size", expected_world_size),
         ("evaluation.parity_requests", parity_requests),
@@ -341,6 +399,8 @@ def load_native_benchmark_score_spec(
         raise ValueError("evaluation.expected_moe_layers must be a positive integer or null")
     if expected_model.get("seq_length") != sequence_length:
         raise ValueError("evaluation sequence length does not match expected model contract")
+    if minimum_sequence_width > sequence_length:
+        raise ValueError("minimum scoring width exceeds the model sequence length")
     # Native tokenizers can have fewer IDs than the padded embedding/output
     # vocabulary (for example Qwen). Keep both identities in the spec: model
     # construction checks the embedding size, tokenization checks the ID range.
@@ -384,6 +444,10 @@ def load_native_benchmark_score_spec(
         ),
         expected_moe_layers=expected_moe_layers,
         required_gpu_name_substring=required_gpu_name_substring.strip(),
+        moe_reduction_dtype=moe_reduction_dtype,
+        batching=batching,
+        minimum_sequence_width=minimum_sequence_width,
+        moe_compute_dtype=moe_compute_dtype,
     )
 
 

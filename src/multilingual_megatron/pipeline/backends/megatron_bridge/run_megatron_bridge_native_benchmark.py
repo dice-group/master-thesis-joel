@@ -66,15 +66,16 @@ def build_native_benchmark_command(
             f"--nproc_per_node={nproc_per_node}",
         ]
     )
-    master_addr = (
-        _resolve_master_addr()
-        if nnodes > 1
-        else str(os.environ.get("MASTER_ADDR", "")).strip()
-    )
-    if master_addr:
-        command.append(f"--master_addr={master_addr}")
-    command.append(f"--master_port={_resolve_master_port()}")
-    if nnodes > 1:
+    if nnodes == 1:
+        # Let torchrun bind and retain an OS-assigned rendezvous port. Job-ID
+        # arithmetic can collide with other services or ephemeral sockets;
+        # probing a free port and closing it also leaves a race before launch.
+        command.append("--standalone")
+    else:
+        master_addr = _resolve_master_addr()
+        if master_addr:
+            command.append(f"--master_addr={master_addr}")
+        command.append(f"--master_port={_resolve_master_port()}")
         command.append(f"--node_rank={_node_rank_arg()}")
     command.extend(
         [
@@ -108,9 +109,17 @@ def _runtime_environment(
     bridge_root: Path,
     output_dir: Path,
     python_executable: str,
+    deterministic_mode: bool = False,
 ) -> dict[str, str]:
     repo_root = find_repo_root(Path(__file__))
     env = dict(os.environ)
+    if deterministic_mode:
+        # Mamba chooses Triton configurations at import time, before Bridge
+        # applies torch.use_deterministic_algorithms. Select its supported
+        # deterministic kernels before starting the worker processes. Cached
+        # autotuning would instead permit rank-specific kernel choices.
+        env["MAMBA_DETERMINISTIC"] = "1"
+        env["TRITON_CACHE_AUTOTUNING"] = "0"
     env["NEMO_EXPERIMENTS_DIR"] = str(output_dir / "nemo_experiments")
     if env.get("PROOF_ISOLATE_TRITON_CACHE", "").strip() != "1":
         env.setdefault("TRITON_CACHE_DIR", str(output_dir / "triton_cache"))
@@ -170,6 +179,7 @@ def main(argv: list[str] | None = None) -> int:
         bridge_root=bridge_root,
         output_dir=spec.output_dir,
         python_executable=str(args.python_executable),
+        deterministic_mode=bool(spec.model_contract.get("deterministic_mode", False)),
     )
     invocation = {
         "schema": "megatron_bridge_native_benchmark_invocation/v1",
@@ -184,6 +194,10 @@ def main(argv: list[str] | None = None) -> int:
         "nproc_per_node": int(args.nproc_per_node),
         "max_gpu_hours": spec.max_gpu_hours,
         "dry_run": bool(args.dry_run),
+        "deterministic_kernel_environment": {
+            key: env[key] for key in ("MAMBA_DETERMINISTIC", "TRITON_CACHE_AUTOTUNING")
+            if key in env
+        },
     }
     (spec.output_dir / "bridge_benchmark_command.json").write_text(
         json.dumps(invocation, indent=2, sort_keys=True) + "\n",

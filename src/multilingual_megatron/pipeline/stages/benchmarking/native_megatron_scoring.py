@@ -2,9 +2,13 @@
 
 import json
 import os
+from copy import copy
+from contextlib import contextmanager
 from dataclasses import dataclass
+from importlib import import_module
 from pathlib import Path
 from typing import Any, Mapping, Sequence
+from types import MethodType
 
 import torch
 
@@ -18,6 +22,109 @@ from .native_megatron_lm_eval import (
     REPLICA_SCORE_SUM_RELATIVE_TOLERANCE, NativeBenchmarkScoreSpec,
     _payload_sha256,
 )
+
+
+def _fp64_expert_forward(experts, hidden, counts, probabilities):
+    """Evaluate unchanged SwiGLU weights in FP64; retain the model output dtype."""
+    sizes = counts.tolist()
+    if (len(sizes) != experts.num_local_experts or any(n < 0 for n in sizes)
+            or sum(sizes) != hidden.shape[0] or probabilities.numel() != hidden.shape[0]):
+        raise ValueError("expert token counts or probabilities do not match dispatched inputs")
+    outputs, offset = [], 0
+    for index, count in enumerate(sizes):
+        count = int(count)
+        if count:
+            first = getattr(experts.linear_fc1, f"weight{index}")
+            second = getattr(experts.linear_fc2, f"weight{index}")
+            gate, value = torch.nn.functional.linear(
+                hidden[offset:offset + count].double(), first.double()
+            ).chunk(2, dim=-1)
+            activation = torch.nn.functional.silu(gate) * value
+            activation *= probabilities[offset:offset + count].double().reshape(count, 1)
+            outputs.append(torch.nn.functional.linear(activation, second.double()).to(hidden.dtype))
+        offset += count
+    return (torch.cat(outputs, dim=0) if outputs else hidden.clone()), None
+
+
+@contextmanager
+def expert_compute_precision(model, dtype: str):
+    """Opt-in FP64 router/expert arithmetic for local, bias-free Top-1 SwiGLU.
+
+    Stored parameters, expert assignments and probabilities retain the model's
+    definitions. Only evaluation arithmetic changes. FP64 temporaries are
+    allocated per expert, and every instance override is restored on exit.
+    """
+    if dtype == "model":
+        yield
+        return
+    if dtype != "float64":
+        raise ValueError("unsupported expert compute dtype")
+    from megatron.core.transformer.moe.moe_layer import MoELayer
+    from megatron.core.transformer.moe.experts import TEGroupedMLP
+
+    layers = [m for m in model.modules() if isinstance(m, MoELayer)]
+    if not layers:
+        raise ValueError("FP64 expert evaluation requires MoE layers")
+    for layer in layers:
+        cfg, experts = layer.config, layer.experts
+        if (layer.training or not isinstance(experts, TEGroupedMLP)
+                or any(getattr(cfg, key) != 1 for key in (
+                    "tensor_model_parallel_size", "expert_tensor_parallel_size",
+                    "expert_model_parallel_size", "pipeline_model_parallel_size",
+                    "context_parallel_size", "moe_router_topk"))
+                or cfg.moe_expert_capacity_factor is not None or cfg.add_bias_linear
+                or cfg.fp8 or cfg.fp4 or not cfg.gated_linear_unit
+                or cfg.moe_apply_probs_on_input or cfg.moe_single_grouped_weight
+                or cfg.moe_mlp_glu_interleave_size is not None
+                or cfg.activation_func_clamp_value is not None or cfg.glu_linear_offset != 0
+                or experts.activation_func is not torch.nn.functional.silu
+                or layer.router.bias is not None):
+            raise ValueError("FP64 expert evaluation supports only local, dropless, bias-free Top-1 SwiGLU")
+    restored = []
+    try:
+        for layer in layers:
+            experts, router = layer.experts, layer.router
+            restored.append((experts, experts.__dict__.get("forward"), router, router.config))
+            experts.forward = MethodType(_fp64_expert_forward, experts)
+            router.config = copy(router.config)
+            router.config.moe_router_dtype = "fp64"
+        yield
+    finally:
+        for experts, forward, router, config in reversed(restored):
+            if forward is None:
+                del experts.forward
+            else:
+                experts.forward = forward
+            router.config = config
+
+
+@contextmanager
+def expert_reduction_precision(dtype: str):
+    """Optionally reduce all-gather expert outputs in FP64 during scoring."""
+    if dtype == "model":
+        yield
+        return
+    if dtype != "float64":
+        raise ValueError(f"unsupported expert reduction dtype: {dtype}")
+    dispatcher = import_module("megatron.core.transformer.moe.token_dispatcher")
+    original = dispatcher.MoEAllGatherTokenDispatcher.token_combine
+
+    def token_combine(self, hidden_states):
+        if self.tp_size > 1 or self.ep_size > 1:
+            # Reduce-scatter can sum identical contributions in different orders
+            # for different destinations. BF16 rounding can amplify the resulting
+            # FP32 differences downstream. Preserve the incoming activation dtype.
+            hidden_states = dispatcher.reduce_scatter_to_sequence_parallel_region(
+                hidden_states.double(), group=self.tp_ep_group
+            ).to(hidden_states.dtype)
+        return hidden_states
+
+    dispatcher.MoEAllGatherTokenDispatcher.token_combine = token_combine
+    try:
+        yield
+    finally:
+        dispatcher.MoEAllGatherTokenDispatcher.token_combine = original
+
 
 def verify_native_benchmark_model_contract(config: Any, spec: NativeBenchmarkScoreSpec) -> None:
     mismatches: list[str] = []
@@ -33,6 +140,14 @@ def configure_native_benchmark_scoring(config: Any, spec: NativeBenchmarkScoreSp
     """Apply the frozen checkpoint and evaluation-only runtime settings."""
 
     verify_native_benchmark_model_contract(config, spec)
+    # JSON specifications name the backend; MCore requires its enum to check
+    # that the NVTE environment agrees with that choice.
+    if isinstance(getattr(config.model, "attention_backend", None), str):
+        from megatron.core.transformer.enums import AttnBackend
+
+        config.model.attention_backend = AttnBackend[config.model.attention_backend]
+    if spec.moe_reduction_dtype == "float64" and getattr(config.model, "moe_token_dispatcher_type", None) != "allgather":
+        raise ValueError("FP64 expert reduction requires all-gather token dispatch")
     model_parallel_size = (
         int(getattr(config.model, "tensor_model_parallel_size", 1) or 1)
         * int(getattr(config.model, "pipeline_model_parallel_size", 1) or 1)
@@ -160,11 +275,15 @@ def build_score_batch(
     sequences: Sequence[ScoredSequence],
     *,
     pad_token_id: int,
+    minimum_sequence_width: int = 1,
 ) -> dict[str, torch.Tensor]:
     if not sequences:
         raise ValueError("cannot build an empty score batch")
     batch_size = len(sequences)
-    width = max(len(item.input_ids) for item in sequences)
+    if not isinstance(minimum_sequence_width, int) or isinstance(minimum_sequence_width, bool) or minimum_sequence_width < 1:
+        raise ValueError("minimum scoring width must be a positive integer")
+    # Keep short inputs on the validated kernel path without adding targets.
+    width = max(minimum_sequence_width, max(len(item.input_ids) for item in sequences))
     tokens = torch.full((batch_size, width), int(pad_token_id), dtype=torch.int64)
     labels = torch.zeros((batch_size, width), dtype=torch.int64)
     loss_mask = torch.zeros((batch_size, width), dtype=torch.float32)
@@ -370,13 +489,20 @@ def _distributed_request_score_spread(score_values: Sequence[float]) -> dict[str
 def _distributed_replica_gate(
     score_rows: Sequence[Mapping[str, Any]],
     request_rows: Sequence[Mapping[str, Any]],
+    *, reference_tasks: set[str] | None = None,
 ) -> dict[str, Any]:
     import torch.distributed as dist
 
     score_values = [float(item["loglikelihood"]) for item in score_rows]
     score_sum = sum(score_values)
     request_count = len(score_values)
-    predictions = _choice_prediction_vector(score_rows, request_rows)
+    reference_tasks = reference_tasks or set()
+    score_by_id = {row["request_id"]: row for row in score_rows}
+    if (len(score_by_id) != len(score_rows) or len(score_rows) != len(request_rows)
+            or set(score_by_id) != {row["request_id"] for row in request_rows}):
+        raise RuntimeError("replica gate score coverage does not match requests")
+    choice_requests = [r for r in request_rows if r["task"] not in reference_tasks]
+    predictions = _choice_prediction_vector([score_by_id[r["request_id"]] for r in choice_requests], choice_requests)
     if not dist.is_initialized() or dist.get_world_size() == 1:
         return {
             "passed": True,
@@ -408,10 +534,11 @@ def _distributed_replica_gate(
     dist.all_reduce(score_maxima, op=dist.ReduceOp.MAX)
     request_spreads = score_maxima - score_minima
 
-    prediction_minima = torch.tensor(predictions, dtype=torch.int64, device=device)
+    prediction_minima = torch.tensor(predictions, dtype=torch.int64, device=device).reshape(-1, 3)
     prediction_maxima = prediction_minima.clone()
-    dist.all_reduce(prediction_minima, op=dist.ReduceOp.MIN)
-    dist.all_reduce(prediction_maxima, op=dist.ReduceOp.MAX)
+    if predictions:
+        dist.all_reduce(prediction_minima, op=dist.ReduceOp.MIN)
+        dist.all_reduce(prediction_maxima, op=dist.ReduceOp.MAX)
     prediction_mismatches = prediction_minima != prediction_maxima
 
     score_sum_min = float(minima[0].item())
@@ -437,6 +564,7 @@ def _distributed_replica_gate(
         and normalized_prediction_mismatches == 0
         and stripped_normalized_prediction_mismatches == 0
         and request_count_min == request_count_max
+        and (not reference_tasks or request_score_abs_spread_max <= EARLY_REPLICA_SCORE_ABS_TOLERANCE)
     )
     result = {
         "passed": passed,

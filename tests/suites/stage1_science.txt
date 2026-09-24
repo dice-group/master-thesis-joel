@@ -27,6 +27,10 @@ tests.test_stage1_pressure_smoothing
 tests.test_stage1_deep_analysis
 tests.test_stage1_interaction_diagnostics
 tests.test_stage1_jointmoe_benchmark
+tests.test_native_benchmark_batching
+tests.test_stage1_full_suite
+tests.test_stage1_candidate_benchmarks
+tests.test_stage1_extension_benchmarks
 tests.test_stage1_jointmoe_benchmark_all_readouts
 tests.test_stage1_jointmoe_benchmark_analysis
 tests.test_stage1_l26_e32_production_contract
@@ -47,3 +51,4 @@ tests.test_per_language_checkpoint_eval
 tests.test_routing_diagnostics_v2
 tests.test_stage1_routing_repair
 tests.test_stage1_routing_report
+tests.test_stage1_endpoint_analysis
