@@ -4,6 +4,10 @@ __pycache__/
 .mypy_cache/
 .pytest_cache/
 outputs/*
+
+# Frozen composition evidence is retained locally at the paper-cited paths.
+# Version its generator, method note and receipt, not regenerable row tables.
+result_analysis/stage1_composition_coverage_20260920/*.csv
 logs/
 nemo_experiments/
 *.log

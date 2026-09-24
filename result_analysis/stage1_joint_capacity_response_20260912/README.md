@@ -1,5 +1,22 @@
 # Result 1: active size, expert expansion and the response to broader training
 
+For current study navigation use the [analysis index](../../docs/stage1_analysis_index.md).
+Dated figure-selection suggestions below are historical; the author retained
+the current manuscript plots on 24 September 2026. Retained generators also
+produce numerical evidence and presentation inputs.
+
+The current manuscript uses the [two-panel capacity-response figure](../../external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/figures/main/fig_joint_capacity_response.pdf),
+which is generated from the retained native learning curves and interaction
+audit. The earlier [three-panel candidate](../../outputs/result1_main_capacity_interactions_20260914/Main_result1_capacity_interactions.pdf)
+remains available with its [numerical tables and verification](../../outputs/result1_main_capacity_interactions_20260914/README.md).
+
+**14 September update:** the completed [factorial interaction audit](interaction_audit_20260914.md)
+adds all expert/size pairs, shared-language controls, budget sensitivity and a
+ranked claim ledger. At 590M the common12 expert–breadth contrast changes sign
+between the observed 4B and 8B total-token budgets, while remaining positive
+in the matched-target-exposure window average. Read this audit before selecting
+the Result 1 figures or interpreting the earlier native-mean plots.
+
 **Recommendation: include both capacity axes jointly in Result 1.** The broader finding is that active size and expert expansion change whether expanding a multilingual mixture raises or lowers validation loss. “Attenuation” describes a positive penalty becoming smaller; it misses cases where broader training already helps and experts increase that benefit.
 
 This analysis uses the sealed primary observations and three independent reviewer checks. It creates review artifacts only. No manuscript, previous figure, or Overleaf file was changed.
@@ -118,6 +135,53 @@ At fixed exposure, E expands stored expert capacity at unchanged declared N_act,
 
 ## Reproduction and outputs
 
+### Visual selection booklet — 13 September 2026
+
+The superseded selection booklet, its figure files, and its dedicated generator
+were removed on 24 September 2026 after the author retained the current paper plots.
+Numerical exports and historical verification receipts remain in
+`outputs/result1_visual_review_20260913_final/`.
+
+The removed builder replayed `analyze.py` for matched-exposure results. For the new
+equal-compute views it interpolates each language's loss linearly in log
+`F = 6.0 * N_act * D_total`, within observed support, then averages the same
+12 incumbent languages equally. Floating-point FLOP arithmetic avoids int64
+overflow. The full active-size grid shares approximately 1.77–4.45 EFLOPs;
+2 and 4 EFLOPs are supported snapshots. Within-size plots also retain their
+larger supported compute ranges. Interpolated display nodes are not additional
+observations, and the curves do not fit a scaling law.
+
+The compute plots change the interpretation materially: in this common range,
+93M→590M can worsen loss because the larger model trains on fewer tokens. At
+4 EFLOPs this comparison improves the mean for E1 but worsens it for E32 at
+all three K values. This is a supported finite-grid, primary-seed comparison;
+it does not establish a universal size optimum. E1→32 improves mean loss
+throughout the displayed within-size compute ranges. The declared active-FLOP
+proxy omits storage and hardware overhead, so this is not a GPU-hour result.
+
+`manifest.json` binds source/output hashes, exact-anchor recovery, unigram-offset
+invariance, the expert/coverage difference-in-differences identity, and checks
+that plotted line/scatter points are inside their axes. `validation.json`
+records an independent scalar reconstruction of both compute snapshots,
+canonical-table replay checks, and PDF inspection. The numerical inputs are
+retained in `matched_exposure/` and `compute_*.csv`. No manuscript figure or
+fitting campaign is changed by this review.
+
+### Original matched-exposure replay
+
+The superseded five-page learning-curve booklet and its generator were removed
+on 24 September 2026. Numerical curves, exposure origins, and provenance remain
+in `outputs/result1_learning_curves_20260913/`.
+
+For the multilingual mean, use `q = D_t / D_0,t` on a logarithmic x-axis, with each
+language's origin taken from its full N/E/K common-support window. All 12 languages
+advance by the same factor over `1 <= q <= 4.692849`; every within-language
+comparison remains matched. This avoids labelling a language-specific exposure
+average as a universal absolute token count. It differs from the earlier relative
+log-window-position estimator: the multiplier is shared across languages and
+the least-wide window sets the endpoint. Means, per-language curves, origins,
+provenance, and the canonical early-response check are retained in that output directory.
+
 Run in the repository's `bridge-train` environment:
 
 ```bash
@@ -136,3 +200,18 @@ Primary outputs: `main_response_matrix.csv`, `response_summary.csv`, `expert_con
 The JSON receipts and reviewer notes beside these scripts document the original September 12 analysis. Their hashes describe that historical snapshot, not later command-line changes. New runs write their own receipts. The literature audit records a research interpretation and proposed follow-up, not a new confirmatory experiment.
 
 Staging validation (13 September 2026): a fresh CPU replay reproduced all 14 CSV tables and all three PNG figures byte-for-byte against the retained original outputs. The exposure receipt was unchanged; the verification receipt differed only in the expected builder hash. Reusing the output directory raised `FileExistsError` and left the result tables intact. The calculation and rendering changes only make output paths explicit; they do not change the estimators or styling.
+
+### Additional-value audit — 15 September 2026
+
+[Completed analysis](additional_value_audit_20260915.md) evaluates saved-law interaction prediction, held-out decision regret, language-level harm, capacity equivalence, and prefix-only duration forecasts. [Diagnostic PDF](../../outputs/stage1_additional_value_audit_20260915/Additional_value_diagnostics.pdf). The full law improves several outcomes but misses the observed 590M expert–breadth crossover; mean-optimal predictions do not establish protection of individual languages. This audit makes no new paper edits or training launches.
+
+### Plot-source cleanup — 24 September 2026
+
+The author retained the existing paper figures. The previously archived 12
+obsolete generators and 36 superseded output folders were hash-verified and
+deleted, along with the rejected September 24 candidates and three older
+visual-review generators. The two older review folders retain their numerical
+tables and historical receipts; their PDF/image drafts were removed.
+Current manuscript figures, their generation dependencies, and substantive
+analysis and audit evidence remain unchanged. Historical manifests describe
+the original complete review exports, not the cleaned directory contents.

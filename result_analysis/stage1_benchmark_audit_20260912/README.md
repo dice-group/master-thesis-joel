@@ -8,8 +8,17 @@ models or changing the paper.
 
 Run from the repository root in the `bridge-train` environment:
 
+This historical benchmark audit requires the restored evidence archive below;
+it is not included in a fresh Git checkout. Keep
+`benchmark_artifact_manifest.json` and `benchmark_training_membership_map.json`
+with the original raw metric payloads and sampling plan referenced by their
+paths and hashes. The following commands assume those inputs are available
+on the original analysis machine. Copying the table directory alone does not
+make this workflow portable. The current paper's completed benchmark summary
+is separately retained by its `scripts/benchmark_evidence_metrics.json`.
+
 ```bash
-benchmark_tables=external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/tables
+benchmark_tables=external/research/master_thesis/archive/stage1_paper_naacl2027_scaling_laws_unused_20260919/tables/appendix
 
 conda run -n bridge-train python -m result_analysis.stage1_benchmark_audit_20260912.exposure_analysis --tables "$benchmark_tables" --output outputs/benchmark_review/analysis
 conda run -n bridge-train python -m result_analysis.stage1_benchmark_audit_20260912.plot_ke_interaction --source outputs/benchmark_review/analysis --output outputs/benchmark_review/interaction
