@@ -133,7 +133,7 @@ def check_prefix(reference, candidate, count):
 def extract_exposures(manifest, reader, metadata):
     from multilingual_megatron.experiments.thesis.ab_v2.artifacts import _verified_receipt_evidence
     from multilingual_megatron.experiments.thesis.ab_v2.variant import variant_scope
-    from multilingual_megatron.experiments.thesis.stage1_scaling_fit import _exact_exposures
+    from multilingual_megatron.experiments.thesis.stage1_release.exposure import _exact_exposures
     from multilingual_megatron.experiments.thesis.language_composition.training.training_workflow import VARIANT
 
     root = reader.path(manifest["output_root"])

@@ -17,7 +17,7 @@ from multilingual_megatron.experiments.thesis.stage1_release.training import agg
 from multilingual_megatron.experiments.thesis.stage1_release.training import parse_megatron_training_log
 from multilingual_megatron.experiments.thesis.stage1_release.training import parse_nvidia_smi_csv
 from multilingual_megatron.experiments.thesis.stage1_release.validation import Stage1ValidationTables
-from multilingual_megatron.experiments.thesis.stage1_scaling_fit import (
+from multilingual_megatron.experiments.thesis.stage1_release.exposure import (
     _exact_exposures,
     _resolve_training_inputs,
 )

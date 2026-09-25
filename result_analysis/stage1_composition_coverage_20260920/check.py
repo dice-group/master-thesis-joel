@@ -10,12 +10,12 @@ import hashlib
 import json
 from pathlib import Path
 
-import multilingual_megatron.experiments.thesis.stage1_scaling_fit as exposure_source
+import multilingual_megatron.experiments.thesis.stage1_release.exposure as exposure_source
 import numpy as np
 import pandas as pd
 from scipy.interpolate import PchipInterpolator
 
-from multilingual_megatron.experiments.thesis.stage1_scaling_fit import (
+from multilingual_megatron.experiments.thesis.stage1_release.exposure import (
     _exact_exposures, _resolve_training_inputs,
 )
 

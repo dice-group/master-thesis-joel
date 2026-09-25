@@ -340,33 +340,6 @@ def _plot_outputs(tables: dict[str, Any], figure_dir: Path):
         "repetition_frontier",
     )
 
-    calibration = tables["fit_calibration"]
-
-    def plot_fit_diagnostics(ax: Any) -> None:
-        if not calibration.empty:
-            low = min(
-                calibration["weighted_mean_predicted_loss"].min(),
-                calibration["weighted_mean_observed_loss"].min(),
-            )
-            high = max(
-                calibration["weighted_mean_predicted_loss"].max(),
-                calibration["weighted_mean_observed_loss"].max(),
-            )
-            ax.plot([low, high], [low, high], color="0.35", linewidth=0.8)
-            ax.scatter(
-                calibration["weighted_mean_predicted_loss"],
-                calibration["weighted_mean_observed_loss"],
-                s=24,
-            )
-        ax.set_xlabel("Mean predicted loss")
-        ax.set_ylabel("Mean observed loss")
-
-    definitions["fit_calibration"] = (
-        plot_fit_diagnostics,
-        "Exploratory A-D fit calibration",
-        "fit_calibration",
-    )
-
     mapping: dict[str, dict[str, str]] = {}
     metadata = {
         "Title": "Stage 1 A-D deep analysis",

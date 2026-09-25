@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from multilingual_megatron.experiments.thesis.d_v1_spec import validate_d_v1_spec
-from multilingual_megatron.experiments.thesis.stage1_scaling_fit import write_json
 
 
 SCHEMA = "stage1_d_sentinel_readiness/v2"
@@ -20,6 +19,13 @@ PROMOTION_SCHEMA = "stage1_d_runtime_promotion/v1"
 
 class DReadinessError(ValueError):
     """Raised when D readiness evidence violates the contract."""
+
+
+def write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    temporary.replace(path)
 
 
 def _load(path: Path) -> dict[str, Any]:

@@ -12,6 +12,7 @@ import time
 from uuid import uuid4
 
 from multilingual_megatron.repo import find_repo_root
+from .evaluation_launch import EXPOSURE_SOURCE
 from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation import execution_env
 from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation import identity
 from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation import read
@@ -147,7 +148,7 @@ def prepare(root, profile_path):
     verify_files(provenance["files"])
     shutil.copytree(old_source, source, symlinks=True,
                     ignore=shutil.ignore_patterns("source_manifest.json", "__pycache__"))
-    overlays = (SOURCE, EVALUATION_SOURCE, EVALUATOR, PROFILE, LAUNCH_SOURCE, PACKAGE_SOURCE, INFERENCE)
+    overlays = (SOURCE, EVALUATION_SOURCE, EVALUATOR, PROFILE, LAUNCH_SOURCE, PACKAGE_SOURCE, EXPOSURE_SOURCE, INFERENCE)
     for relative in overlays:
         target = source / relative
         target.parent.mkdir(parents=True, exist_ok=True)

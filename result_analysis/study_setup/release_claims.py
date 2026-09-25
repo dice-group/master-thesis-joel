@@ -2,14 +2,9 @@
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
 from typing import Any
 
-from result_analysis.study_setup.release_common import (
-    DeepAnalysisError,
-    _read_table,
-)
+from result_analysis.study_setup.release_common import DeepAnalysisError
 from result_analysis.study_setup.release_constants import (
     LANGUAGE_COUNT_CONTRASTS,
     OFFICIAL_RELEASE_COUNTS,
@@ -17,46 +12,10 @@ from result_analysis.study_setup.release_constants import (
 )
 
 
-def _claim_ledger(release_dir: Path, source_hashes: dict[str, str]):
+def _claim_ledger():
     import pandas as pd
 
-    frozen_path = (
-        release_dir.parent
-        / "stage1_abcd_analysis_outputs"
-        / "scaling_fit"
-        / "frozen_cd_m1_score.json"
-    )
-    frozen_value: float | None = None
-    frozen_status = "receipt_missing"
-    if frozen_path.is_file():
-        receipt = json.loads(frozen_path.read_text(encoding="utf-8"))
-        if receipt.get("status") != "real_C_and_D_scored_with_frozen_A_B_model":
-            raise DeepAnalysisError("Frozen C/D score receipt status changed")
-        expected = receipt.get("source_sha256", {})
-        for name in (
-            "readouts",
-            "validation_language",
-            "data_exposure",
-            "model_configs",
-        ):
-            if expected.get(name) != source_hashes.get(name):
-                raise DeepAnalysisError(
-                    f"Frozen C/D receipt source hash does not match release: {name}"
-                )
-        try:
-            frozen_value = float(receipt["scores"]["combined"]["weighted_rmse"])
-        except (KeyError, TypeError, ValueError) as error:
-            raise DeepAnalysisError("Frozen C/D weighted RMSE is missing") from error
-        frozen_status = "validated_status_and_release_hashes"
     rows = [
-        {
-            "claim_id": "frozen_cd_m1_score",
-            "claim": "Sealed A/B-selected M1 prediction error on untouched C/D",
-            "status": frozen_status,
-            "value": frozen_value,
-            "evidence_label": "frozen_evidence",
-            "claim_boundary": "Do not replace with the post-outcome A-D refit",
-        },
         {
             "claim_id": "expert_gain",
             "claim": "Sparse expert capacity changes validation loss at matched D_t",

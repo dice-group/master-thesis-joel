@@ -11,6 +11,8 @@ stages. Follow `docs/engineering_contract.md` when adding code.
 |---|---|
 | Larger-model production and evaluation | `stage1_l26_e32/`: `production`, `evaluation`, `evaluation_launch`, `parity` |
 | Larger-model prediction analysis | `result_analysis/stage1_l26_e32/`: `prediction_comparison`, `diagnosis`, `evidence` |
+| Exact language exposure | `stage1_release/exposure.py`; used by release assembly, composition checks and L26 evaluation |
+| Validated release dataset | `result_analysis/study_setup/release_dataset.py`; observation loading without law fitting |
 | Stage 1 observation release | `stage1_release/`; public command `stage1_ad_release_builder` and shared contracts `stage1_ad_release` |
 | Stage 1 scaling-law fitting | `stage1_fit/`; start with its README and `paper_refit` command |
 | Stage 1 benchmark execution | `stage1_benchmarking/`; `stage1_benchmark` provides the public interface |
@@ -37,7 +39,6 @@ or have maintained callers. Their names or dates alone do not justify deletion.
 
 | Current files | Next owner / required review |
 |---|---|
-| `stage1_scaling_fit`, `stage1_thesis_fit`, `stage1_holdout_validation`, `stage1_scaling_readiness` | Earlier fitting family, still imported by release diagnostics and exposure reconstruction; do not substitute the final law |
 | `ab_v2_*`, `c_v1_*`, `d_v1_*` | Historical experiment contracts; distinguish reusable data/audit logic from completed recovery tools individually |
 | Manifest generation, H100 selection and reservation preflight | Experiment setup tools; retain until their configuration and source-snapshot callers are migrated |
 | `smoke_ab_v2_megatron_data`, migration commands | Retain: A/B provenance and language-composition preparation still use them |
@@ -92,3 +93,23 @@ is hash-bound by the historical L26 production contract and retains its original
 command spellings. For current code, use `stage1_training.c_production`,
 `stage1_training.d_production` and `stage1_training.cd_launch` instead.
 Historical contracts, manifests and source snapshots remain unchanged.
+
+## Retired preliminary fitting workflows
+
+The four root modules `stage1_scaling_fit`, `stage1_thesis_fit`,
+`stage1_holdout_validation` and `stage1_scaling_readiness`, and the old
+`result_analysis/scaling_law_fit/release_diagnostics.py`, are retired.
+Their original implementations remain at commit
+`1df49ad85a0f36cf03b0664c62ab044b54bb3a3b`.
+The paper's maintained fitting implementation is `stage1_fit/`; observation
+replay is `python -m multilingual_megatron.devtools.reproduce_paper`.
+
+Exact blend exposure and validated release loading were extracted unchanged
+numerically into the owners listed above. Dedicated tests of the retired
+optimizers, simulation gates and old holdouts were removed; exposure checks
+remain in the active scientific suite. The observed-release overview now uses
+schema `stage1-ad-deep-analysis-v3` and omits the obsolete parameter-basis refits,
+nested-model comparisons, the preliminary frozen-C/D fit claim, and old-fit
+residual/calibration tables and plot.
+Historical outputs and receipts were not edited. Reproducing those old reports
+requires their original checkout; do not reinterpret them as current-law fits.

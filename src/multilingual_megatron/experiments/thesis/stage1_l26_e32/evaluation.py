@@ -16,6 +16,7 @@ import tarfile
 from uuid import uuid4
 
 from multilingual_megatron.repo import find_repo_root
+from .evaluation_launch import EXPOSURE_SOURCE
 
 from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import MODULE
 from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import SOURCE
@@ -78,7 +79,7 @@ def prepare(root, profile_path):
         inspect_full_state_checkpoint, _load_torch_dict,
     )
     from multilingual_megatron.pipeline.stages.final_loss.per_language_checkpoint_eval import load_evaluation_spec
-    from multilingual_megatron.experiments.thesis.stage1_scaling_fit import _exact_exposures
+    from multilingual_megatron.experiments.thesis.stage1_release.exposure import _exact_exposures
     from multilingual_megatron.experiments.thesis.stage1_fit.m6_composition import load_language_metadata
 
     cfg = read(profile_path)
@@ -243,13 +244,13 @@ def snapshot(root, destination):
     mcore = subprocess.check_output(["git", "rev-parse", f"{bridge}:3rdparty/Megatron-LM"], cwd=bridge_repo, text=True).strip()
     archive(bridge_repo, bridge, destination / "external/Megatron-Bridge")
     archive(bridge_repo / "3rdparty/Megatron-LM", mcore, destination / "external/Megatron-Bridge/3rdparty/Megatron-LM")
-    for relative in (SOURCE, LAUNCH_SOURCE, PACKAGE_SOURCE, PROFILE):
+    for relative in (SOURCE, LAUNCH_SOURCE, PACKAGE_SOURCE, EXPOSURE_SOURCE, PROFILE):
         (destination / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / relative, destination / relative)
     (destination / "outputs").symlink_to(root / "outputs", target_is_directory=True)
     files = [identity(p) for folder in ("src", "configs", "external") for p in sorted((destination / folder).rglob("*")) if p.is_file()]
     write(destination / "source_manifest.json", {"base_commit": commit, "bridge_commit": bridge,
-        "megatron_commit": mcore, "overlays": [SOURCE, LAUNCH_SOURCE, PACKAGE_SOURCE, PROFILE], "files": files})
+        "megatron_commit": mcore, "overlays": [SOURCE, LAUNCH_SOURCE, PACKAGE_SOURCE, EXPOSURE_SOURCE, PROFILE], "files": files})
     for p in destination.rglob("*"):
         if p.is_file() and not p.is_symlink():
             p.chmod(p.stat().st_mode & ~0o222)

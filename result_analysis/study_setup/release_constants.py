@@ -1,11 +1,9 @@
 """Frozen constants for the Stage 1 deep-analysis release."""
 
-SCHEMA_VERSION = "stage1-ad-deep-analysis-v2"
+SCHEMA_VERSION = "stage1-ad-deep-analysis-v3"
 DEFAULT_SEED = 20260730
 PRIMARY_METRIC = "trained_equal_language_atlas_tao_unigram_adjusted_loss"
 OUTCOME_EQUIVALENCE_TOLERANCE = 1e-12
-PARAMETER_SENSITIVITY_STARTS = 4
-PARAMETER_SENSITIVITY_MAX_NFEV = 2_000
 OFFICIAL_VALIDATION_LANGUAGE_ROWS = 46_200
 OFFICIAL_RELEASE_COUNTS = {
     "trajectories": 64,

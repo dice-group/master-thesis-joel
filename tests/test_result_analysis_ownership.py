@@ -29,7 +29,6 @@ class AnalysisOwnership(unittest.TestCase):
             "downstream_evaluations.campaign.analysis": ("write_scientific_analysis_bundle",),
             "downstream_evaluations.campaign.analysis_plots": ("write_benchmark_scaling_visualizations",),
             "capacity_response.release_contrasts": ("_dense_equivalent_capacity",),
-            "scaling_law_fit.release_diagnostics": ("_parameter_basis_sensitivity",),
             "scaling_law_fit.release_repetition": ("_repetition_tables",),
             "routing_analysis.release_diagnostics": ("_routing_temporal_stability",),
             "study_setup.deep_analysis": ("run_deep_analysis",),

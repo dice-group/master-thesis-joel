@@ -7,10 +7,10 @@ import math
 from pathlib import Path
 from typing import Any, Sequence
 
-from multilingual_megatron.experiments.thesis.stage1_scaling_fit import Stage1FitError
+from multilingual_megatron.experiments.thesis.stage1_release.exposure import Stage1DataError
 
 
-class DeepAnalysisError(Stage1FitError):
+class DeepAnalysisError(Stage1DataError):
     """Raised when the release cannot support a defensible analysis."""
 
 
@@ -28,7 +28,6 @@ IMPLEMENTATION_DIGEST_ALGORITHM = "stage1-analysis-python-sources/v1"
 IMPLEMENTATION_SOURCE_PATHS = (
     "result_analysis/capacity_response/release_contrasts.py",
     "result_analysis/routing_analysis/release_diagnostics.py",
-    "result_analysis/scaling_law_fit/release_diagnostics.py",
     "result_analysis/scaling_law_fit/release_repetition.py",
     "result_analysis/study_setup/deep_analysis.py",
     "result_analysis/study_setup/release_claims.py",
@@ -37,8 +36,8 @@ IMPLEMENTATION_SOURCE_PATHS = (
     "result_analysis/study_setup/release_data.py",
     "result_analysis/study_setup/release_presentation.py",
     "result_analysis/study_setup/release_systems.py",
-    "src/multilingual_megatron/experiments/thesis/stage1_scaling_fit.py",
-    "src/multilingual_megatron/experiments/thesis/stage1_thesis_fit.py",
+    "src/multilingual_megatron/experiments/thesis/stage1_release/exposure.py",
+    "result_analysis/study_setup/release_dataset.py",
 )
 
 def _implementation_inventory(root: Path | None = None) -> dict[str, Path]:
