@@ -207,13 +207,13 @@ Staged rollout:
 | `h100_pilot_a_all_k` | Smallest-scale study pilot | ladder A, all `E` and `K`, first checkpoint | per-language loss and router diagnostics written |
 | `h100_pilot_d_endpoints` | Largest-scale endpoint check | ladder D MoE, `K={1,200}`, first checkpoint | largest active scale is launchable |
 
-Once shape probes finish, select the locked production candidates with:
-
-```bash
-PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.select_thesis_h100_local_configs \
-  --output-root outputs/pipeline_runs/thesis_switch_moe_scaling_law_h100 \
-  --output-dir reports/thesis_scaling_h100_local
-```
+The early H100 candidate-selection sweep is complete; its standalone selector
+has been retired. This section records the original planning process. Current
+Stage 1 production uses the reviewed configurations under
+`configs/scaling_law/multilingual_moe_{ab_v2,c_v1,d_v1}/` and the launchers in
+`multilingual_megatron.experiments.thesis.stage1_training`.
+See `src/multilingual_megatron/experiments/thesis/README.md` for current owners
+and historical reproduction instructions.
 
 ## Evaluation Outputs
 

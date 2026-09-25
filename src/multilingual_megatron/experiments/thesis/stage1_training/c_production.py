@@ -19,12 +19,10 @@ from multilingual_megatron.experiments.thesis.ab_v2.variant import (
     WorkflowVariant,
     variant_scope,
 )
-from multilingual_megatron.experiments.thesis.c_v1_spec import validate_c_v1_spec
-from multilingual_megatron.experiments.thesis.c_v1_workflow import (
-    C_E32_RUNTIME_ENV,
-    C_MBS,
-    C_VARIANT,
-)
+from multilingual_megatron.experiments.thesis.stage1_training.c_v1.spec import validate_c_v1_spec
+from multilingual_megatron.experiments.thesis.stage1_training.c_v1.workflow import C_E32_RUNTIME_ENV
+from multilingual_megatron.experiments.thesis.stage1_training.c_v1.workflow import C_MBS
+from multilingual_megatron.experiments.thesis.stage1_training.c_v1.workflow import C_VARIANT
 from multilingual_megatron.experiments.thesis.stage1_training.common import adopt_synchronous_preflight
 from multilingual_megatron.experiments.thesis.stage1_training.common import validate_clean_production_manifest
 from multilingual_megatron.experiments.thesis.stage1_training.common import validate_lr_only_runtime

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from multilingual_megatron.experiments.thesis import c_v1_workflow as workflow
+from multilingual_megatron.experiments.thesis.stage1_training.c_v1 import workflow
 from multilingual_megatron.experiments.thesis.ab_v2.common import _load_object
 from multilingual_megatron.experiments.thesis.ab_v2.contract import (
     _parse_slurm_duration,

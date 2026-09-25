@@ -61,15 +61,14 @@ class AbV2WorkflowStructureTest(unittest.TestCase):
     def test_c_and_d_imports_do_not_change_the_active_ab_variant(self) -> None:
         expected = AB_VARIANT
 
-        from multilingual_megatron.experiments.thesis import (  # noqa: F401
-            c_v1_workflow,
-            d_v1_workflow,
-        )
+        from multilingual_megatron.experiments.thesis.stage1_training.c_v1 import workflow as c_v1_workflow
+        from multilingual_megatron.experiments.thesis.stage1_training.d_v1 import workflow as d_v1_workflow
 
         self.assertIs(active_variant(), expected)
 
     def test_c_and_d_expose_immutable_variant_contracts(self) -> None:
-        from multilingual_megatron.experiments.thesis import c_v1_workflow, d_v1_workflow
+        from multilingual_megatron.experiments.thesis.stage1_training.c_v1 import workflow as c_v1_workflow
+        from multilingual_megatron.experiments.thesis.stage1_training.d_v1 import workflow as d_v1_workflow
 
         self.assertEqual(c_v1_workflow.C_VARIANT.policy.ladders, ("C",))
         self.assertEqual(d_v1_workflow.D_VARIANT.policy.ladders, ("D",))

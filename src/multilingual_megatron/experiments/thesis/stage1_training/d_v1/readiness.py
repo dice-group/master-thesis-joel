@@ -10,7 +10,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from multilingual_megatron.experiments.thesis.d_v1_spec import validate_d_v1_spec
+from multilingual_megatron.experiments.thesis.stage1_training.d_v1.spec import validate_d_v1_spec
 
 
 SCHEMA = "stage1_d_sentinel_readiness/v2"
@@ -544,7 +544,7 @@ def amend_cost_promotion(
         ),
     )
 
-    from multilingual_megatron.experiments.thesis import d_v1_workflow
+    from multilingual_megatron.experiments.thesis.stage1_training.d_v1 import workflow as d_v1_workflow
 
     production_manifest = d_v1_workflow.build_manifest(
         spec_path=spec_path,
@@ -716,7 +716,7 @@ def promote_runtime(
     )
     write_json(promotion_output, provisional)
 
-    from multilingual_megatron.experiments.thesis import d_v1_workflow
+    from multilingual_megatron.experiments.thesis.stage1_training.d_v1 import workflow as d_v1_workflow
 
     production_manifest = d_v1_workflow.build_manifest(
         spec_path=spec_path,

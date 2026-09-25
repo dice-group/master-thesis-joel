@@ -32,20 +32,27 @@ validation and accounting receipts. Its presentation code documents and exports
 that release; it does not own the paper's statistical analysis. The existing
 release CLI and shared contract imports are preserved.
 
-## Remaining consolidation work
+## Retained public interfaces
 
-These files are retained because they implement distinct experiment contracts
-or have maintained callers. Their names or dates alone do not justify deletion.
+The remaining root files are deliberate interfaces or active corpus tools:
 
-| Current files | Next owner / required review |
-|---|---|
-| `ab_v2_*`, `c_v1_*`, `d_v1_*` | Historical experiment contracts; distinguish reusable data/audit logic from completed recovery tools individually |
-| Manifest generation, H100 selection and reservation preflight | Experiment setup tools; retain until their configuration and source-snapshot callers are migrated |
-| `smoke_ab_v2_megatron_data`, migration commands | Retain: A/B provenance and language-composition preparation still use them |
+- `ab_v2_spec` and `ab_v2_workflow` expose the shared contract and worker API;
+  provenance inventories and current training variants bind these entry points.
+- `stage1_ad_release` and `stage1_ad_release_builder` expose release contracts
+  and assembly; their implementation helpers live in `stage1_release/`.
+- `stage1_benchmark` and `stage1_jointmoe_benchmark` are used by benchmark
+  preparation, Slurm scripts and downstream score readers.
+- `stage1_interaction_diagnostics` delegates to its `result_analysis` owner.
+- `k12_migration_workflow`, `migrate_ab_v2_k12_corpus` and
+  `smoke_ab_v2_megatron_data` remain part of corpus lineage, data validation
+  and language-composition preparation. K16 predecessor provenance is retained.
 
-Do not introduce a generic `utils`, `misc` or `legacy` package to hide these
-ownership decisions. Historical prepared campaigns execute their recorded
-source snapshots; changing live source paths does not authorize rewriting them.
+C and D adapters now live in `stage1_training/c_v1/` and
+`stage1_training/d_v1/`. Each owns `spec` and `workflow`; C also owns
+`performance_report`, and D owns `readiness`. A/B already has its own `ab_v2/`
+package. No generic catch-all package is needed.
+Historical prepared campaigns execute their recorded source snapshots;
+changing live source paths does not authorize rewriting those snapshots.
 
 ## Retired commands
 
@@ -113,3 +120,47 @@ nested-model comparisons, the preliminary frozen-C/D fit claim, and old-fit
 residual/calibration tables and plot.
 Historical outputs and receipts were not edited. Reproducing those old reports
 requires their original checkout; do not reinterpret them as current-law fits.
+
+## A/B/C/D workflow retirement review
+
+Retired the completed July A/B throughput and evaluation-microbatch tuning
+launchers (`ab_v2_performance`, `ab_v2_validation_performance`) and the
+manifest-specific C/K200 recovery launcher (`c_v1_recovery`), together with
+their dedicated tests. Their implementations remain at commit
+`b689a5950abbfe5db1c485413aeb9fb5822fc8d0`.
+
+The retained owners are:
+
+- `ab_v2/`, `ab_v2_workflow`, `ab_v2_spec`: shared execution, provenance,
+  corpus contracts and public worker/spec interfaces used by current variants.
+- `stage1_training/c_v1/workflow.py`, `stage1_training/c_v1/spec.py`: C geometry and execution settings inherited by
+  `stage1_training.c_production`.
+- `stage1_training/c_v1/performance_report.py`: creates validated throughput reports consumed by
+  C runtime planning; this is distinct from the retired one-off tuning jobs.
+- `stage1_training/d_v1/` (`workflow`, `spec`, `readiness`): D execution settings and
+  promotion-evidence validation, including dependencies of current production.
+
+Performance receipts, calibration results, historical recovery records and
+all configuration references to those artifacts remain unchanged. To rerun a
+retired tuning/recovery campaign, use its recorded source snapshot or the
+revision above; do not apply the old recovery tool to a new campaign.
+
+## Retired setup utilities
+
+`generate_thesis_scaling_manifest` generated the superseded K16 proposal grid;
+`select_thesis_h100_local_configs` selected candidates for the completed early
+H100 sweep; `reservation_preflight` was an unreferenced reservation diagnostic.
+These tools and the selector's dedicated tests were retired. Their source is
+preserved at commit `b689a5950abbfe5db1c485413aeb9fb5822fc8d0`.
+June planning documents retain their historical references; they do not define
+the submitted experiment. Current model/data configurations remain unchanged.
+
+For current C/D commands use, for example:
+
+```bash
+python -m multilingual_megatron.experiments.thesis.stage1_training.c_v1.workflow --help
+python -m multilingual_megatron.experiments.thesis.stage1_training.d_v1.readiness --help
+```
+
+Current JointMoE production still uses `stage1_training.c_production`,
+`stage1_training.d_production` and `stage1_training.cd_launch`.

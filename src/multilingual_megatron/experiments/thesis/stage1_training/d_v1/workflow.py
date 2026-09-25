@@ -42,7 +42,7 @@ from multilingual_megatron.experiments.thesis.ab_v2.variant import (
     WorkflowVariant,
     variant_scope,
 )
-from multilingual_megatron.experiments.thesis.d_v1_spec import validate_d_v1_spec
+from multilingual_megatron.experiments.thesis.stage1_training.d_v1.spec import validate_d_v1_spec
 
 
 DEFAULT_SPEC = Path("configs/scaling_law/multilingual_moe_d_v1/study_spec.json")
@@ -50,7 +50,7 @@ DEFAULT_RUNTIME = Path(
     "configs/scaling_law/multilingual_moe_d_v1/workflow_runtime_probe_merlin_phase1.json"
 )
 DEFAULT_OUTPUT = Path("outputs/pipeline_runs/h100_d_v1_probe_merlin_phase1_20260723")
-WORKFLOW_MODULE = "multilingual_megatron.experiments.thesis.d_v1_workflow"
+WORKFLOW_MODULE = "multilingual_megatron.experiments.thesis.stage1_training.d_v1.workflow"
 D_LADDERS = ("D",)
 D_MBS = {"D": {"1": 16, "4": 16, "16": 8, "32": 8}}
 D_REQUIRED_SENTINELS = {
@@ -183,8 +183,9 @@ D_VARIANT = WorkflowVariant(
     throughput_evidence_required=_d_throughput_evidence_required,
     provenance_files=(
         Path(__file__),
-        Path(__file__).with_name("d_v1_spec.py"),
-        Path(__file__).with_name("d_v1_readiness.py"),
+        Path(__file__).with_name("spec.py"),
+        Path(__file__).with_name("readiness.py"),
+        Path(__file__).with_name("__init__.py"),
     ),
 )
 
@@ -500,9 +501,7 @@ def build_manifest(
 ) -> dict[str, Any]:
     runtime = _load_object(runtime_path)
     if runtime.get("probe_only_unmeasured") is not True and not skip_promotion_validation:
-        from multilingual_megatron.experiments.thesis.d_v1_readiness import (
-            validate_runtime_promotion,
-        )
+        from multilingual_megatron.experiments.thesis.stage1_training.d_v1.readiness import validate_runtime_promotion
 
         receipt_path = Path(str(runtime.get("production_promotion_receipt_path", "")))
         validate_runtime_promotion(
