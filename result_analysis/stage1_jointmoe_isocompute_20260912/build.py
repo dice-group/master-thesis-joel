@@ -10,7 +10,7 @@ import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from matplotlib.ticker import NullLocator
 from scipy.optimize import minimize_scalar
-from result_analysis.stage1_multilingual_pressure.law_allocation import load,coefficients,values,optimum,sha
+from result_analysis.compute_allocation.law_allocation import load,coefficients,values,optimum,sha
 
 def main(bundle: Path, output: Path):
  rows,fits,_,_,shares,replay=load(bundle)

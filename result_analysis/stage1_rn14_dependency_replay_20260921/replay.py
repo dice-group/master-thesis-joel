@@ -46,14 +46,14 @@ class Replay:
         sys.path[:0] = [str(self.campaign / "source"), str(self.repo / "src"), str(self.repo)]
         from stage1_fit.coverage_laws import replay as frozen
         from multilingual_megatron.experiments.thesis.language_composition_study import analysis_models, analysis_statistics
-        from result_analysis.stage1_multilingual_pressure.smoothing import LearningCurve
+        from result_analysis.learning_curves import LearningCurve
         self.frozen, self.old_predict = frozen, analysis_models.predict
         self.comp_stats, self.LearningCurve = analysis_statistics, LearningCurve
         for p in (self.campaign / "source/stage1_fit").rglob("*.py"):
             self.bind(p)
         for module in (analysis_models, analysis_statistics):
             self.bind(Path(module.__file__))
-        self.bind(self.repo / "result_analysis/stage1_multilingual_pressure/smoothing.py")
+        self.bind(self.repo / "result_analysis/learning_curves.py")
         self.bind(Path(__file__).with_name("PROTOCOL.md"))
         self.bind(Path(__file__))
         current = {str(p.relative_to(self.paper)): sha(p) for p in self.paper.rglob("*")

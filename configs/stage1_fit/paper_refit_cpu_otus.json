@@ -1,0 +1,18 @@
+{
+  "inputs": "../../outputs/paper_refit/v1/manifest.json",
+  "output_root": "../../outputs/paper_refit/cpu_v1",
+  "primary_baseline_comparison": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/result_analysis/stage1_scaling_fit_baseline_recovery_v1/reports/primary_baseline_comparison.json",
+  "primary_ablation_plan": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/result_analysis/stage1_size_duration_ablations_v1/plan.json",
+  "reference_metrics": "../../outputs/law_search/law_improvement_round3_v1/report/comparison.csv",
+  "python_executable": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",
+  "account": "hpc-prf-merlin",
+  "partition": "normal",
+  "memory": "8G",
+  "grid_chunk_size": 12,
+  "starts_per_shard": 4,
+  "max_array_size": 20000,
+  "max_concurrent_cores": 256,
+  "concurrency": {"grid": 128, "native": 96, "repetition": 29, "shared": 3},
+  "minutes": {"grid": 180, "native": 120, "repetition": 240, "shared": 720, "certify": 720, "report": 60},
+  "max_reserved_core_hours": 60000
+}

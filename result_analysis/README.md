@@ -1,9 +1,97 @@
-# Result-analysis lifecycle
+# Result analysis
 
-`stage_1_main_results.ipynb` is the sole maintained reader notebook in this
-directory. It is a presentation and inspection entrypoint; sealed CSV, JSON,
-Parquet, manifests, and receipts remain the numerical and provenance authority.
+Six topic-owned modules serve both the paper and thesis. Each has an editable
+`<topic>_results.ipynb`, an in-memory analysis API, and a separate CPU command.
+No combined runner or study-setup step is required.
 
-Obsolete workflow-specific notebooks are not retained beside current results;
-Git history is their recovery path. Do not cite those historical notebooks as
-the current result surface.
+| Module | Analysis |
+|---|---|
+| [capacity_response](capacity_response/) | Matched target exposure, coverage gaps, capacity gains and controls |
+| [scaling_law_fit](scaling_law_fit/) | Baseline/law RMSE, coefficient replay, composition and ablations |
+| [compute_allocation](compute_allocation/) | Observed switches, fixed-M6-ND allocation and policy regret |
+| [language_preservation](language_preservation/) | Supported preservation policies and per-language losses |
+| [downstream_evaluations](downstream_evaluations/) | Language-balanced benchmark contrasts and answer transitions |
+| [routing_analysis](routing_analysis/) | Fixed-cohort routing contrasts and within-checkpoint associations |
+
+## Run an analysis
+
+Use `bridge-train` from the repository root. Substitute any module above and
+choose a fresh output directory; existing results are not overwritten.
+
+```bash
+conda run -n bridge-train env PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+  python -m result_analysis.compute_allocation \
+  --inputs outputs/paper_results/stage1_v2/evidence \
+  --output outputs/paper_results/allocation_review
+```
+
+The existing local evidence bundle supplies the recorded inputs. It is ignored
+data, not part of a fresh clone: copying the code alone is insufficient.
+The input inventory is versioned in `configs/result_analysis/stage1_paper_v2.json`;
+its checksums describe data, not scientific computation. To prepare a fresh copy
+or verify the existing bundle:
+
+```bash
+conda run -n bridge-train env PYTHONPATH=src:. python -m result_analysis.evidence prepare --profile configs/result_analysis/stage1_paper_v2.json --output NEW_EVIDENCE_DIR
+conda run -n bridge-train env PYTHONPATH=src:. python -m result_analysis.evidence verify --inputs outputs/paper_results/stage1_v2/evidence
+```
+
+Preparation needs the profile's source artifacts; an existing bundle is portable.
+Each command records checks, input/output provenance, numerical tables and figures.
+No command edits the manuscript or trains a model.
+
+For exploratory analysis, open the topic notebook, load schema-compatible
+observations, and edit explicit cohorts/settings. The notebook computes from
+inputs; it need not read previously generated result outputs. Record input
+provenance and settings with any new results.
+
+## Scientific boundaries
+
+- Languages, layers and checkpoints are not independent training replicates.
+- Interpolation support and extrapolations remain explicitly distinguished.
+- Scaling-law replay does not rerun the optimizer. RN14 is the proposed law;
+  the M6-ND allocation results must not be attributed to RN14.
+- Downstream evaluation does not rerun GPU scoring or bootstrap draws.
+- Routing recomputes contrasts/associations from saved summaries, not raw-count
+  or bootstrap replay. Its count-based API reuses experiment-owned estimators.
+- Shared code is limited to evidence I/O, checks, CLI parsing and learning-curve
+  mathematics. The six primary commands do not depend on each other's workflows.
+
+## Supplementary analysis ownership
+
+These implementations preserve additional diagnostics from the mixed analysis
+package. They are optional and are not prerequisites of the six primary commands.
+
+| Previous source | Current owner |
+|---|---|
+| `result1_capacity_response/*` | `capacity_response/*` |
+| `stage1_multilingual_pressure/derive.py`, `plot.py` | `capacity_response/tables.py`, `figures.py` |
+| `allocation.py`, `compute_allocation_review.py` | `compute_allocation/matched_compute.py`, `frontier.py` |
+| `smooth_analysis.py` | `compute_allocation/trajectory_analysis.py` plus topic-owned sensitivity functions |
+| `smoothing.py` | `learning_curves.py` |
+| `joint_story.py` | `compute_allocation/policy_validation.py` |
+| `review_breadth_cost.py` | `language_preservation/coverage_cost.py` |
+| `reviewer_revision.py` | `study_setup/reviewer_export.py` plus topic-owned diagnostics |
+
+The supplementary cross-topic reports call those estimators explicitly.
+Their saved source-artifact paths remain unchanged; an old directory name in
+an input path is not an import of removed code. Raw-input availability must be
+checked separately before rerunning a supplementary report.
+
+Two optional CPU analyses also belong to `compute_allocation`:
+
+```bash
+conda run -n bridge-train env PYTHONPATH=src:. python -m result_analysis.compute_allocation.inventory --inputs outputs/paper_results/stage1_v2/evidence --output NEW_INVENTORY_DIR
+conda run -n bridge-train env PYTHONPATH=src:. python -m result_analysis.compute_allocation.doubling --config configs/result_analysis/allocation_doubling_v1.json
+```
+
+The first checks study geometry and physical training costs. The second compares
+size/data doublings from fixed fits, retaining interpolation and extrapolation
+labels. Neither is a prerequisite for the six topic commands. See the
+[claim-to-analysis map](coverage.md) and [cleanup record](../docs/stage1_repository_cleanup.md).
+
+The mixed `stage_1_main_results.ipynb` is superseded by the topic notebooks and
+remains recoverable from Git history. Scientific review notes moved to
+`docs/stage1_results_review_2026-09-05.md`,
+`docs/stage1_routing_batch_sensitivity_2026-09-08.md`, and
+`docs/stage1_routing_repair_audit_2026-09-07.md`.

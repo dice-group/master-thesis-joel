@@ -13,7 +13,7 @@ from scipy.optimize import minimize_scalar
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from result_analysis.stage1_multilingual_pressure.derive import load_primary, sha256_file
+from result_analysis.capacity_response.tables import load_primary, sha256_file
 
 MODELS = ['C0', 'J0', 'J0-ND', 'M0', 'M1', 'M2', 'M5-ND', 'M6', 'M6-ND']
 ES = [1, 4, 16, 32]

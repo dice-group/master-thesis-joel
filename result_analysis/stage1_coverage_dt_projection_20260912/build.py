@@ -9,7 +9,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from matplotlib.ticker import LogLocator,LogFormatterMathtext,NullFormatter,MaxNLocator
-from result_analysis.stage1_multilingual_pressure.derive import load_primary,matched_pressure,COVERAGE_CONTRASTS,RELEASE_MANIFEST_SHA256,sha256_file
+from result_analysis.capacity_response.tables import load_primary,matched_pressure,COVERAGE_CONTRASTS,RELEASE_MANIFEST_SHA256,sha256_file
 EXPERTS=(1,4,16,32)
 COLORS=dict(zip(EXPERTS,plt.get_cmap('inferno')([.02,.32,.62,.82])))
 STYLES=dict(zip('ABCD',('-', '--', ':', '-.')))

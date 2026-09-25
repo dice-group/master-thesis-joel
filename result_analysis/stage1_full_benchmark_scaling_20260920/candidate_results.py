@@ -17,7 +17,7 @@ from multilingual_megatron.experiments.thesis.stage1_benchmarking.candidate_camp
 from multilingual_megatron.experiments.thesis.stage1_benchmarking.candidate_data import aggregate
 from multilingual_megatron.experiments.thesis.stage1_benchmarking.contracts import _verify_payload_hash
 from multilingual_megatron.experiments.thesis.stage1_benchmarking.full_suite_campaign import checked, read, ref, save
-from result_analysis.stage1_multilingual_pressure.derive import load_primary, load_release_table
+from result_analysis.capacity_response.tables import load_primary, load_release_table
 
 IDENTITY = ["model_id", "ladder", "E", "K", "seed"]
 METRICS = ["primary_accuracy", "primary_margin", "acc", "acc_token", "acc_byte", "acc_pmi", "tie", "acc_with_identical_pairs"]

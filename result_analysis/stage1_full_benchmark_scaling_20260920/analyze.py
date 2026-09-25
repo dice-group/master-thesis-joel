@@ -15,7 +15,7 @@ import pandas as pd
 from scipy.stats import spearmanr
 
 from multilingual_megatron.contracts.hashing import canonical_json_sha256
-from result_analysis.stage1_multilingual_pressure.derive import (
+from result_analysis.capacity_response.tables import (
     load_primary, load_release_table, sha256_file,
 )
 

@@ -26,12 +26,12 @@ For a fresh clone, follow the concise
 external/Megatron-Bridge/          # submodule: training framework
 external/lm-evaluation-harness/
 external/research/research-vault/  # submodule: durable research notes
-external/research/master_thesis/stage1_paper/ # canonical Stage 1 manuscript
+external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/ # current paper workstream
 configs/pipeline/                  # pipeline defaults and profiles
 configs/experiments/registry.json  # active, sealed, and archived experiment index
 src/multilingual_megatron/contracts/ # neutral frozen scientific contracts
 src/multilingual_megatron/pipeline/ # stage implementations, tokenization, and registry
-result_analysis/                   # one active reader plus sealed analysis artifacts
+result_analysis/                   # six topic-owned analysis modules and notebooks
 outputs/sample_data/fixtures/      # tiny multilingual smoke data
 envs/                              # environment specs
 ```
@@ -148,12 +148,14 @@ mms-pipeline --config configs/pipeline --profile bridge_smoke_local --dry-run
 
 ## Current Status
 
-The canonical publication manuscript is
-[`external/research/master_thesis/stage1_paper/`](external/research/master_thesis/stage1_paper/README.md).
-The alternative scaling-law narrative and the legacy NAACL snapshot are
-noncanonical and retained only as documented in the
-[publication-readiness contract](docs/publication_readiness.md). Stage 2 is
-excluded from the Stage 1 paper and reviewer bundle.
+The current Stage 1 paper workstream is
+[`stage1_paper_naacl2027_scaling_laws`](external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/README.md).
+Its [six topic-owned analysis modules](result_analysis/README.md) provide
+separate CPU commands, notebooks and local hash-bound evidence. The older `stage1_paper/`
+and `stage1_paper_scaling_law/` paths in historical version registers are absent
+from the pulled thesis revision; they are not runnable current-paper paths.
+See the [publication-readiness contract](docs/publication_readiness.md) for
+claim and distribution boundaries. Stage 2 remains excluded from this paper.
 
 The central Stage 2 status and production handoff index is
 [`docs/stage2_status.md`](docs/stage2_status.md). It links the track-specific

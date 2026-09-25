@@ -11,8 +11,8 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.colors import LogNorm, LinearSegmentedColormap
 from matplotlib.ticker import MultipleLocator, LogLocator, LogFormatterMathtext
-from result_analysis.stage1_multilingual_pressure.derive import load_primary, sha256_file
-from result_analysis.stage1_multilingual_pressure.law_allocation import load
+from result_analysis.capacity_response.tables import load_primary, sha256_file
+from result_analysis.compute_allocation.law_allocation import load
 
 FOLDS = [('largest_N_act', '(a) Largest size held out'),
          ('E32', r'(b) $E=32$ held out'),

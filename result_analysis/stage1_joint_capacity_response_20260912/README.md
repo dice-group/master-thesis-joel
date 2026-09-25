@@ -195,7 +195,7 @@ Primary outputs: `main_response_matrix.csv`, `response_summary.csv`, `expert_con
 
 ### Maintenance and evidence preservation
 
-`analyze.py` owns the calculations and reuses the existing sealed-release loader in `stage1_multilingual_pressure/derive.py`. `plot.py` only renders the resulting table. Neither modifies pipeline or training code. The analysis requires a new output directory and refuses to overwrite an existing run; choose a new directory for each rerun. Generated tables and figures belong under `outputs/`, outside the source commit.
+`analyze.py` owns the calculations and reuses the existing sealed-release loader in `capacity_response/tables.py`. `plot.py` only renders the resulting table. Neither modifies pipeline or training code. The analysis requires a new output directory and refuses to overwrite an existing run; choose a new directory for each rerun. Generated tables and figures belong under `outputs/`, outside the source commit.
 
 The JSON receipts and reviewer notes beside these scripts document the original September 12 analysis. Their hashes describe that historical snapshot, not later command-line changes. New runs write their own receipts. The literature audit records a research interpretation and proposed follow-up, not a new confirmatory experiment.
 

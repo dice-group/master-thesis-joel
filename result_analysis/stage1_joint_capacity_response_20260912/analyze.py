@@ -18,7 +18,7 @@ from scipy.interpolate import PchipInterpolator
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from result_analysis.stage1_multilingual_pressure.derive import (  # noqa: E402
+from result_analysis.capacity_response.tables import (  # noqa: E402
     COVERAGE_CONTRASTS, EXPERTS, RELEASE_MANIFEST_SHA256,
     load_primary, matched_pressure, sha256_file,
 )

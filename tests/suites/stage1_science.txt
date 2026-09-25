@@ -1,6 +1,20 @@
 # Current Stage 1 data, model-selection, robustness, and analysis contracts.
+tests.test_compute_allocation
+tests.test_allocation_diagnostics
+tests.test_language_preservation
+tests.test_downstream_evaluations
+tests.test_routing_analysis
 tests.test_stage1_fit_data
 tests.test_stage1_fit_fit
+tests.test_stage1_repetition
+tests.test_stage1_law_search
+tests.test_stage1_paper_refit
+tests.test_stage1_paper_refit_execution
+tests.test_stage1_coverage_laws
+tests.test_stage1_law_improvement_round2
+tests.test_stage1_law_improvement_round3
+tests.test_stage1_expert_transform
+tests.test_stage1_coverage_exponents
 tests.test_stage1_fit_execution_smoke
 tests.test_stage1_fit_campaign
 tests.test_stage1_fit_baseline_refit
@@ -24,6 +38,12 @@ tests.test_stage1_lr_confirmation_workflow
 tests.test_stage1_ad_release_provenance
 tests.test_stage1_multilingual_pressure
 tests.test_stage1_pressure_smoothing
+tests.test_stage1_paper_evidence
+tests.test_stage1_capacity_response
+tests.test_stage1_analysis_workflows
+tests.test_result_analysis_ownership
+tests.test_stage1_compute_inventory
+tests.test_stage1_paper_current
 tests.test_stage1_deep_analysis
 tests.test_stage1_interaction_diagnostics
 tests.test_stage1_jointmoe_benchmark
@@ -37,7 +57,6 @@ tests.test_stage1_l26_e32_production_contract
 tests.test_stage1_l26_e32_evaluation
 tests.test_stage1_l26_e32_prediction_comparison
 tests.test_stage1_l26_e32_diagnosis
-tests.test_stage1_repetition
 tests.test_stage1_simplification
 tests.test_language_composition_selection
 tests.test_language_composition_data_workflow
@@ -52,3 +71,4 @@ tests.test_routing_diagnostics_v2
 tests.test_stage1_routing_repair
 tests.test_stage1_routing_report
 tests.test_stage1_endpoint_analysis
+tests.test_stage1_allocation_doubling

@@ -16,7 +16,7 @@ import pandas as pd
 from result_analysis.stage1_full_benchmark_scaling_20260920.analyze import (
     BENCHMARKS, referenced, sealed,
 )
-from result_analysis.stage1_multilingual_pressure.derive import sha256_file
+from result_analysis.capacity_response.tables import sha256_file
 
 KEYS = ["E", "K", "benchmark", "language"]
 METRICS = ["acc_norm", "acc"]

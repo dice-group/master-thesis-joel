@@ -1,6 +1,7 @@
 from dataclasses import replace
 from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -8,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from multilingual_megatron.experiments.thesis.stage1_fit import fit, repetition_model as m
-from multilingual_megatron.experiments.thesis.stage1_fit.repetition_campaign import inventories, partition, selected_attempt, render_job
+from multilingual_megatron.experiments.thesis.stage1_fit.repetition_campaign import inventories, partition, selected_attempt, render_job, validate_output, binding, verify
 from multilingual_megatron.experiments.thesis.stage1_fit.repetition_reporting import score
 
 
@@ -25,6 +26,51 @@ def fixture():
 
 
 class RepetitionTest(unittest.TestCase):
+    def test_output_cannot_overlap_upstream_or_escape_workspace(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            workspace, upstream = root/'workspace', root/'upstream'
+            workspace.mkdir(); upstream.mkdir()
+            profile = {"workspace_root": str(workspace), "read_only_root": str(upstream),
+                       "output_root": str(workspace/'results')}
+            self.assertEqual(validate_output(profile), workspace/'results')
+            for output in (workspace, upstream/'results', root/'elsewhere'):
+                with self.assertRaises(ValueError):
+                    validate_output(profile | {"output_root": str(output)})
+            (workspace/'link').symlink_to(upstream, target_is_directory=True)
+            with self.assertRaises(ValueError):
+                validate_output(profile | {"output_root": str(workspace/'link'/'results')})
+
+    def test_input_binding_rejects_changed_bytes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary)/'input.json'
+            path.write_text('{}')
+            entry = binding(path)
+            self.assertEqual(verify(entry), path)
+            path.write_text('{"changed": true}')
+            with self.assertRaisesRegex(ValueError, "changed bound input"):
+                verify(entry)
+
+    def test_synthetic_optimization_and_direct_replay(self):
+        p, u, x = fixture()
+        x = np.r_[x, .4]
+        cap, data, _, _ = m.terms(x, p, u)
+        p = replace(p, y=-5.+.3*cap+.4*data,
+                    regularization=fit.M5M6Regularization(0., .001))
+        # Fix shape coordinates and exercise real optimization of the new rate
+        # and exponent plus profiled language coefficients, using no study data.
+        bounds = [m.Bound(str(i), float(v), float(v), "signed") for i, v in enumerate(x)]
+        bounds[15] = m.Bound('lambda_repetition', .01, 1., 'nonnegative')
+        bounds[16] = m.Bound('rho', -1., 1., 'signed')
+        initial = x.copy(); initial[15:] = [.15, .2]
+        profile = m.Profile(p, .15, u, constrained=True)
+        selected = profile.run(initial, bounds)
+        self.assertTrue(selected['success'], selected['message'])
+        np.testing.assert_allclose(m.predict(p, u, selected), p.y, atol=1e-5, rtol=0)
+        direct = m.Direct(profile, selected, bounds).run()
+        self.assertTrue(direct['success'], direct['message'])
+        np.testing.assert_allclose(m.predict(p, u, direct), m.predict(p, u, selected), atol=1e-5, rtol=0)
+
     def test_fit_and_audit_logs_are_scoped_without_moving_results(self):
         plan_path = Path("/tmp/repetition with spaces/plan.json")
         plan = {"sha256": "a"*64, "profile": {"python_executable": "/env/bin/python", "account": "fixture",

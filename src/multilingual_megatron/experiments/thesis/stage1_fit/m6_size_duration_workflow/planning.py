@@ -253,8 +253,8 @@ def prepare(profile_path):
     predictions.to_parquet(baseline_path, index=False)
     bindings += [binding(baseline_path), *scripts(output, profile)]
     source_paths = sorted(Path(__file__).parents[1].rglob("*.py"))
-    pressure = root/"result_analysis/stage1_multilingual_pressure"
-    source_paths += [pressure/"derive.py", pressure/"__init__.py"]
+    source_paths += [root/"result_analysis/capacity_response"/name
+                     for name in ("__init__.py", "matched_exposure.py", "tables.py")]
     source_paths += [root/"tests/test_stage1_m6_size_duration.py"]
     # Include package initializers outside stage1_fit as well.
     source_paths += [p/"__init__.py" for p in Path(__file__).parents[2:7] if (p/"__init__.py").is_file()]

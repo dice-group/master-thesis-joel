@@ -161,7 +161,7 @@ def prepare(profile_path):
                                   starts=starts, bounds=bounds, raw_parent_selected=winner))
     # Decision inputs use existing, verified physical counts and cohort definitions.
     # This read checks old predictions only; no new heldout prediction is made.
-    from result_analysis.stage1_multilingual_pressure import joint_story as story
+    from result_analysis.compute_allocation import policy_validation as story
     _, _, rows, _, cohorts, smooth, story_bindings = story.load_evidence(ab_root)
     protected += story_bindings
     protected = list({b["path"]: b for b in protected}.values())
@@ -171,8 +171,12 @@ def prepare(profile_path):
     rows.to_parquet(output/"decision_inputs.parquet", index=False)
     extra = [Path(__file__), Path(__file__).with_name("expert_coordinate_reporting.py"),
              root/"tests/test_stage1_expert_coordinate_side_study.py",
-             root/"result_analysis/stage1_multilingual_pressure/joint_story.py",
-             root/"result_analysis/stage1_multilingual_pressure/smoothing.py"]
+             root/"result_analysis/compute_allocation/policy_validation.py"]
+    extra += [root/"result_analysis"/name for name in (
+        "learning_curves.py", "evidence.py",
+        "capacity_response/__init__.py", "capacity_response/matched_exposure.py", "capacity_response/tables.py",
+        "language_preservation/__init__.py", "language_preservation/diagnostics.py",
+        "compute_allocation/__init__.py")]
     # A self-contained snapshot permits unrelated checkout edits while jobs run.
     sources = [Path(b["path"]) for b in parent["sources"]] + list(Path(__file__).parent.rglob("*.py")) + extra
     runtime, snapshot_sources, archive = freeze(output, sources, root)

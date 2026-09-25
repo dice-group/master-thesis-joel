@@ -1,5 +1,11 @@
 # Stage 1 reviewer bundle
 
+This template belongs to `configs/publication/stage1_reviewer_bundle_v1.json`,
+whose manuscript paths describe an earlier paper revision. It is not a ready
+export of the current paper; see [publication readiness](../../docs/publication_readiness.md).
+Keep the access notice with any bundle. Packaging and anonymization require a
+separate review before distribution.
+
 This bundle contains the anonymous Stage 1 manuscript, its claim/evidence
 ledger, deterministic presentation code, the sealed analysis tables consumed
 by that code, and only the tests that guard the included scientific surface.

@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from result_analysis.stage1_multilingual_pressure.derive import (
+from result_analysis.capacity_response.tables import (
     load_release_table,
     sha256_file,
 )

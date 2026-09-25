@@ -13,7 +13,7 @@ import numpy as np
 from result_analysis.stage1_compute_projection_20260911.build import (
     COLORS, MARKERS, STYLE, checkpoint_means, legend,
 )
-from result_analysis.stage1_multilingual_pressure.derive import (
+from result_analysis.capacity_response.tables import (
     load_primary, RELEASE_MANIFEST_SHA256, sha256_file,
 )
 

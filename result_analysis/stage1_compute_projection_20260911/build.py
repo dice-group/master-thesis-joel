@@ -20,7 +20,7 @@ import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.lines import Line2D
 
-from result_analysis.stage1_multilingual_pressure.derive import (
+from result_analysis.capacity_response.tables import (
     RELEASE,
     RELEASE_MANIFEST_SHA256,
     load_primary,
@@ -320,7 +320,7 @@ def main() -> None:
         "status": "exploratory_plot_review", "release": str(RELEASE),
         "release_manifest_sha256": RELEASE_MANIFEST_SHA256,
         "source_verification": "load_primary checks manifest, three table hashes, counts and joins; checkpoint means also verify validation_aggregates",
-        "loader_sha256": sha256_file(root / "result_analysis/stage1_multilingual_pressure/derive.py"),
+        "loader_sha256": sha256_file(root / "result_analysis/capacity_response/tables.py"),
         "generator_sha256": sha256_file(Path(__file__)),
         "observations": len(frame), "trajectories": frame.trajectory_id.nunique(),
         "endpoints": frame.readout_id.nunique(), "languages": frame.language.nunique(),

@@ -7,7 +7,7 @@ import json
 import numpy as np
 import pandas as pd
 from scipy.stats import spearmanr
-from result_analysis.stage1_multilingual_pressure.derive import load_primary, load_release_table
+from result_analysis.capacity_response.tables import load_primary, load_release_table
 
 ROOT=Path(__file__).resolve().parents[2]
 

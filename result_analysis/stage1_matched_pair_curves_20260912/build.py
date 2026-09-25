@@ -9,7 +9,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from matplotlib.ticker import LogFormatterMathtext,NullLocator
-from result_analysis.stage1_multilingual_pressure.law_allocation import load,coefficients,values,sha
+from result_analysis.compute_allocation.law_allocation import load,coefficients,values,sha
 
 def main(bundle: Path, output: Path):
  rows,fits,_,recipes,shares,replay=load(bundle)

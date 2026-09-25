@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import asdict
 import gzip
+from importlib.metadata import version
 import json
 import os
 from pathlib import Path
@@ -24,7 +25,7 @@ import pandas as pd
 import scipy
 
 from . import execution as core, fit, repetition_model as model
-from .data import canonical_json_sha256, sha256_file
+from .data import canonical_json_sha256, sha256_file, load_canonical_fit_data, FIT_ROW_COLUMNS
 
 SCHEMA = "stage1_repetition_round/v1"
 PROTOCOL = {
@@ -109,13 +110,27 @@ def problem(rows, regularization):
         D_other=rows.D_other.to_numpy(), regularization=fit.M5M6Regularization.from_mapping(regularization))
 
 
+def validate_output(profile):
+    """Reject source-tree writes, including through existing symlinks."""
+    output = Path(profile["output_root"]).resolve()
+    if "workspace_root" in profile:
+        workspace = Path(profile["workspace_root"]).resolve()
+        if output == workspace or not output.is_relative_to(workspace):
+            raise ValueError("output must be a dedicated directory within workspace_root")
+    if "read_only_root" in profile:
+        source = Path(profile["read_only_root"]).resolve()
+        if output.is_relative_to(source) or source.is_relative_to(output):
+            raise ValueError("output overlaps read-only upstream source")
+    return output
+
+
 def prepare(profile_path):
     profile_path = Path(profile_path).resolve()
     profile = json.loads(profile_path.read_text())
     protocol = round_protocol(profile.get("round", 1))
     if str(Path(sys.executable).resolve()) != str(Path(profile["python_executable"]).resolve()):
         raise ValueError("prepare with the configured bridge-train interpreter")
-    output = Path(profile["output_root"]).resolve()
+    output = validate_output(profile)
     if output.exists():
         raise ValueError("repetition preparation is create-only")
     comparison = Path(profile["comparison"]).resolve()
@@ -123,10 +138,37 @@ def prepare(profile_path):
     for item in [*receipt["inputs"], *receipt["outputs"]]:
         verify(item)
     shared, literature = Path(profile["shared_fits"]), Path(profile["literature"])
+    consumed = [profile_path, comparison/"manifest.json", Path(profile["parent_plan"]),
+                *(shared/n for n in ("selected.json", "folds.json", "fit_rows.parquet", "predictions.parquet")),
+                *(literature/n for n in ("packets.json.gz", "predictions.parquet", "model_status.csv"))]
+    input_bindings = [binding(p) for p in consumed]
+    upstream = None
+    if "read_only_root" in profile:
+        source = profile["read_only_root"]
+        upstream = {"root": str(Path(source).resolve()),
+                    "git_head": subprocess.check_output(["git", "-C", source, "rev-parse", "HEAD"], text=True).strip(),
+                    "git_status": subprocess.check_output(["git", "-C", source, "status", "--short"], text=True)}
     selected = json.loads((shared/"selected.json").read_text())
     folds = json.loads((shared/"folds.json").read_text())
     parent = json.loads(Path(profile["parent_plan"]).read_text())
     rows = pd.read_parquet(shared/"fit_rows.parquet")
+    if "canonical_input_receipt" in profile:
+        receipt_path = Path(profile["canonical_input_receipt"])
+        canonical = json.loads(receipt_path.read_text())
+        validated = load_canonical_fit_data(canonical["release_root"],
+            archive_manifest_path=canonical["archive_manifest_path"],
+            release_contract_path=canonical["release_contract_path"])
+        if validated.content_sha256 != canonical["fit_rows_content_sha256"]:
+            raise ValueError("canonical corrected release content changed")
+        keys = ["trajectory_id", "readout_id", "language"]
+        expected = pd.DataFrame([r.to_dict() for r in validated.rows])
+        pd.testing.assert_frame_equal(
+            rows[list(FIT_ROW_COLUMNS)].sort_values(keys).reset_index(drop=True),
+            expected[list(FIT_ROW_COLUMNS)].sort_values(keys).reset_index(drop=True),
+            check_dtype=False, check_exact=True)
+        input_bindings.extend([binding(receipt_path), binding(canonical["archive_manifest_path"]),
+                               binding(canonical["release_contract_path"]),
+                               *(binding(t["path"]) for t in canonical["source_tables"])])
     packets = json.loads(gzip.decompress((literature/"packets.json.gz").read_bytes()))
     inv = inventories(packets)
     rows["U_t"] = [inv[l, int(k)] for l, k in zip(rows.language, rows.K)]
@@ -188,26 +230,36 @@ def prepare(profile_path):
                 starts = [[*x[:15], x[15]*multiplier] for multiplier in protocol["control_rate_multipliers"]]
             for initial in starts:
                 tasks.append({"task_id": len(tasks), "cell_id": cell["cell_id"], "initial": initial})
-    output.mkdir(parents=True)
-    rows.to_parquet(output/"training_grid.parquet", index=False)
-    endpoint.to_parquet(output/"endpoint.parquet", index=False)
-    # A standalone frozen package avoids dirty-worktree/commit changes at runtime.
-    frozen = output/"source"/"stage1_fit"
-    shutil.copytree(Path(__file__).parent, frozen, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     baseline = pd.read_parquet(shared/"predictions.parquet").query("split == 'test'")
     native = pd.read_parquet(literature/"predictions.parquet").query("split == 'test'")
     statuses = pd.read_csv(literature/"model_status.csv")
     eligible = set(statuses.loc[statuses.status.eq("certified"), "model"])
     native = native[native.model.isin(eligible)]
     keep = ["fold", "model", "trajectory_id", "readout_id", "language", "adjusted_loss", "prediction"]
-    pd.concat([baseline[keep], native[keep]], ignore_index=True).to_parquet(output/"baseline_grid.parquet", index=False)
+    baselines = pd.concat([baseline[keep], native[keep]], ignore_index=True)
+    endpoint_baselines = pd.read_csv(comparison/"predictions.csv")
+    for entry in [*input_bindings, *receipt["inputs"], *receipt["outputs"], *prior_inputs]:
+        verify(entry)
+    output.mkdir(parents=True)
+    rows.to_parquet(output/"training_grid.parquet", index=False)
+    endpoint.to_parquet(output/"endpoint.parquet", index=False)
+    # A standalone frozen package avoids dirty-worktree/commit changes at runtime.
+    frozen = output/"source"/"stage1_fit"
+    shutil.copytree(Path(__file__).parent, frozen, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    baselines.to_parquet(output/"baseline_grid.parquet", index=False)
     shutil.copy2(comparison/"predictions.csv", output/"baseline_endpoint.csv")
     shutil.copy2(literature/"model_status.csv", output/"baseline_status.csv")
     plan = {"schema": SCHEMA, "protocol": protocol, "profile": profile, "cells": cells,
             "tasks": tasks, "preflight": preflight, "environment": environment(),
+            "runtime": {"python_executable": str(Path(sys.executable).resolve()), "pyarrow": version("pyarrow")},
             "git_head": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
-            "inputs": [binding(profile_path), binding(comparison/"manifest.json"), binding(profile["parent_plan"]),
-                       *receipt["inputs"], *receipt["outputs"], *prior_inputs],
+            "git_status": subprocess.check_output(["git", "status", "--short"], text=True),
+            "upstream": upstream,
+            "command": shlex.join([sys.executable, "-m", __spec__.name, "prepare", "--profile", str(profile_path)]),
+            "baseline_models": {"grid": sorted(baselines.model.unique()),
+                                "endpoint": sorted(endpoint_baselines.model.unique()),
+                                "unresolved_literature": sorted(statuses.loc[~statuses.status.eq("certified"), "model"])},
+            "inputs": [*input_bindings, *receipt["inputs"], *receipt["outputs"], *prior_inputs],
             "frozen_inputs": [binding(output/n) for n in ("training_grid.parquet", "endpoint.parquet",
                 "baseline_grid.parquet", "baseline_endpoint.csv", "baseline_status.csv")],
             "source": [binding(p) for p in sorted(frozen.rglob("*.py"))]}
@@ -255,7 +307,20 @@ def load(plan_path):
         verify(entry)
     if plan["environment"] != environment():
         raise ValueError("numerical environment changed")
+    if "runtime" in plan and plan["runtime"] != {
+            "python_executable": str(Path(sys.executable).resolve()), "pyarrow": version("pyarrow")}:
+        raise ValueError("pinned interpreter or parquet runtime changed")
     return plan
+
+
+def verify_preparation(plan_path):
+    """Read-only check of the frozen package and its external input bindings."""
+    plan = load(plan_path)
+    for entry in plan["inputs"]:
+        verify(entry)
+    print(json.dumps({"status": "prepared_not_run", "plan_sha256": plan["sha256"],
+                      "models": plan["protocol"]["models"], "fit_starts": len(plan["tasks"]),
+                      "audit_cells": len(plan["cells"]), "input_bindings": len(plan["inputs"])}))
 
 
 def selected_attempt(attempts):
@@ -322,13 +387,15 @@ def worker(plan_path, action, task_id):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("prepare", "fit", "audit", "report"))
+    parser.add_argument("action", choices=("prepare", "verify", "fit", "audit", "report"))
     parser.add_argument("--profile", type=Path)
     parser.add_argument("--plan", type=Path)
     parser.add_argument("--task", type=int)
     args = parser.parse_args()
     if args.action == "prepare":
         prepare(args.profile)
+    elif args.action == "verify":
+        verify_preparation(args.plan)
     elif args.action == "report":
         from .repetition_reporting import report
         report(args.plan)

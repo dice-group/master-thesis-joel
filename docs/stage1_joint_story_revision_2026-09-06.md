@@ -1,5 +1,9 @@
 # Stage 1: pressure, duration coupling, and practical allocation
 
+Historical 2026-09-06 revision record. The current paper uses RN14 and five
+main results; use the [current CPU modules](../result_analysis/README.md).
+The dated model roles and values below are retained, not current selection.
+
 The NAACL paper now follows three results: measured multilingual pressure,
 the M6-ND predictive law, and supported compute/capacity decisions. This
 revision uses existing training data and CPU fits only. No new GPU training,
@@ -77,14 +81,15 @@ composition term. Repeated budgets are dependent descriptive evaluations.
 
 - Paper: `external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/`.
 - Revised PDF: paper `build/joint_story_review/acl_latex.pdf`.
-- Analysis: `result_analysis/stage1_multilingual_pressure/joint_story.py`;
+- Analysis: `result_analysis/compute_allocation/policy_validation.py`;
   hash-bound outputs: `result_analysis/stage1_joint_story_v1/`.
 - Fixed ablation implementation:
   `src/multilingual_megatron/experiments/thesis/stage1_fit/size_duration_ablations.py`.
 - CPU config: `configs/stage1_fit/slurm_cpu_otus_size_duration_ablations_v1.json`.
 - Ablation plan, reports, predictions, source archive, submission and accounting:
   `result_analysis/stage1_size_duration_ablations_v1/`.
-- Reader: `result_analysis/stage_1_main_results.ipynb`, revised-story cells.
+- Current readers: [topic-owned results notebooks](../result_analysis/README.md).
+  The former mixed `stage_1_main_results.ipynb` is recoverable from Git history.
 - Paper exporter: `scripts/generate_joint_story_artifacts.py`; manifest and
   generated numbers: paper `tables/joint_story_v1/`.
 
@@ -92,7 +97,7 @@ Use the repository `bridge-train` environment (the profile's explicit prefix
 is valid when its environment name cannot be resolved):
 
 ```bash
-PYTHONPATH=src:. conda run -n bridge-train python -m result_analysis.stage1_multilingual_pressure.joint_story
+PYTHONPATH=src:. conda run -n bridge-train python -m result_analysis.compute_allocation.policy_validation
 PYTHONPATH=src:. conda run -n bridge-train python external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/scripts/generate_joint_story_artifacts.py
 PYTHONPATH=src:. conda run -n bridge-train python external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/scripts/generate_joint_story_artifacts.py --verify
 PYTHONPATH=src:. conda run -n bridge-train python -m multilingual_megatron.devtools.run_test_suite stage1_science
