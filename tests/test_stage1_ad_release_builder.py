@@ -13,17 +13,17 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from multilingual_megatron.experiments.thesis.stage1_ad_release_builder import (  # noqa: E402
+from multilingual_megatron.experiments.thesis.stage1_release.builder import (  # noqa: E402
     _assign_qa_issue_ids,
     _canonical_qa_evidence_cell,
     _jointmoe_learning_rate_qa,
     _jointmoe_scope_disclosures,
     _validation_scope_rows,
 )
-from multilingual_megatron.experiments.thesis import (  # noqa: E402
-    stage1_ad_release_builder as release_builder,
+from multilingual_megatron.experiments.thesis.stage1_release import (  # noqa: E402
+    builder as release_builder,
 )
-from multilingual_megatron.experiments.thesis.stage1_ad_release import (  # noqa: E402
+from multilingual_megatron.experiments.thesis.stage1_release.contracts import (  # noqa: E402
     Stage1ReleaseError,
     load_release_build_spec,
 )

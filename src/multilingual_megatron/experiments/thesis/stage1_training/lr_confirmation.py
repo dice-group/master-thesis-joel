@@ -24,7 +24,7 @@ from multilingual_megatron.experiments.thesis.ab_v2.variant import (
     WorkflowPolicy,
     WorkflowVariant,
 )
-from multilingual_megatron.experiments.thesis.ab_v2_spec import validate_ab_v2_spec
+from multilingual_megatron.experiments.thesis.ab_v2.spec import validate_ab_v2_spec
 
 
 DEFAULT_SPEC = Path("configs/scaling_law/stage1_lr_confirmation_v1/study_spec.json")

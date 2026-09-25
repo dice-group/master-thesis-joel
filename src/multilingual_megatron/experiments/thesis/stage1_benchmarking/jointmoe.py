@@ -11,7 +11,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from multilingual_megatron.experiments.thesis.stage1_benchmark import (
+from multilingual_megatron.experiments.thesis.stage1_benchmarking.api import (
     METRICS_SCHEMA,
     BenchmarkProfile,
     _atomic_json,
@@ -477,8 +477,8 @@ def preflight(profile_path: Path) -> Path:
     runtime_source_relatives = (
         "scripts/slurm/run_stage1_jointmoe_benchmark_job.sh",
         "scripts/slurm/submit_stage1_jointmoe_benchmark.sh",
-        "src/multilingual_megatron/experiments/thesis/stage1_jointmoe_benchmark.py",
-        "src/multilingual_megatron/experiments/thesis/stage1_benchmark.py",
+        "src/multilingual_megatron/experiments/thesis/stage1_benchmarking/jointmoe.py",
+        "src/multilingual_megatron/experiments/thesis/stage1_benchmarking/api.py",
         "src/multilingual_megatron/experiments/thesis/stage1_benchmarking/campaign_profile.py",
         "src/multilingual_megatron/experiments/thesis/stage1_benchmarking/campaign_models.py",
         "src/multilingual_megatron/experiments/thesis/stage1_benchmarking/contracts.py",

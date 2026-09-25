@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from multilingual_megatron.experiments.thesis import migrate_ab_v2_k12_corpus as migration
+from multilingual_megatron.experiments.thesis.k12_migration import corpus as migration
 from multilingual_megatron.experiments.thesis.k12_migration import (
     planning as migration_planning,
 )

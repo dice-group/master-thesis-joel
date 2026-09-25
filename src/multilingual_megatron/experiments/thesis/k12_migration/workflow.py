@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
-from multilingual_megatron.experiments.thesis import migrate_ab_v2_k12_corpus as migration
+from multilingual_megatron.experiments.thesis.k12_migration import corpus as migration
 from multilingual_megatron.experiments.thesis.ab_v2.common import (
     _load_object as _load_inherited_object,
 )
@@ -46,9 +46,9 @@ WORKFLOW_ID = "multilingual_moe_ab_v2_k12_migration"
 SCHEMA_VERSION = 1
 MANIFEST_NAME = "launch_manifest.json"
 STATE_NAME = "submission_state.json"
-MODULE = "multilingual_megatron.experiments.thesis.k12_migration_workflow"
+MODULE = "multilingual_megatron.experiments.thesis.k12_migration.workflow"
 MIGRATION_MODULE = (
-    "multilingual_megatron.experiments.thesis.migrate_ab_v2_k12_corpus"
+    "multilingual_megatron.experiments.thesis.k12_migration.corpus"
 )
 BOOTSTRAP_MODULE = (
     "multilingual_megatron.pipeline.stages.sampling.tools.bootstrap_fineweb_v2"
@@ -416,9 +416,8 @@ def _fixed_input_paths(runtime_path: Path, predecessor: Path, paths: Paths) -> l
         predecessor / "corpus" / "tokenized" / "tokenization_report.json",
         _abs("configs/data_sources/fineweb2_v2_1_1_source_lock.json"),
         *(_language_map(k) for k in LANGUAGE_COUNTS),
-        Path(__file__).resolve(),
-        _abs("src/multilingual_megatron/experiments/thesis/ab_v2_workflow.py"),
-        Path(migration.__file__).resolve(),
+        *sorted(Path(__file__).resolve().parent.glob("*.py")),
+        _abs("src/multilingual_megatron/experiments/thesis/ab_v2/workflow.py"),
         _abs("src/multilingual_megatron/pipeline/stages/sampling/tools/bootstrap_fineweb_v2.py"),
         _abs("src/multilingual_megatron/pipeline/stages/sampling/fineweb_v2_policy.py"),
         _abs("src/multilingual_megatron/pipeline/stages/sampling/tools/build_fineweb_v2_sampling_plan.py"),

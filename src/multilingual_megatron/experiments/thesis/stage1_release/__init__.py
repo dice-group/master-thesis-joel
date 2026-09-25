@@ -1,1 +1,1 @@
-"""Stage 1 observation-release assembly and provenance; public CLI: stage1_ad_release_builder."""
+"""Stage 1 observation release; CLI: stage1_release.builder."""

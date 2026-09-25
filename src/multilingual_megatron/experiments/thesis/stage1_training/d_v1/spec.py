@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import Any, Mapping
 
-from multilingual_megatron.experiments.thesis.ab_v2_spec import validate_ab_v2_spec
+from multilingual_megatron.experiments.thesis.ab_v2.spec import validate_ab_v2_spec
 from multilingual_megatron.repo import find_repo_root
 
 

@@ -174,7 +174,7 @@ class Stage1JointMoEBenchmarkTest(unittest.TestCase):
         self.assertFalse(estimate["method"]["queue_time_included"])
 
     def test_request_and_a40_slurm_contracts_are_consistent(self) -> None:
-        from multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark import (
+        from multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe import (
             _pilot_profile,
         )
 

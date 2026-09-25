@@ -8,7 +8,7 @@ from pathlib import Path
 import shutil
 from typing import Any
 
-from multilingual_megatron.experiments.thesis.stage1_ad_release import (
+from multilingual_megatron.experiments.thesis.stage1_release.contracts import (
     SCHEMA,
     Stage1ReleaseError,
     _require_analysis_stack,
@@ -357,7 +357,7 @@ def _snapshot_generation_code(
 
     thesis_dir = repo_root / "src/multilingual_megatron/experiments/thesis"
     sources = {
-        *thesis_dir.glob("stage1_ad_*.py"),
+        *(thesis_dir / "stage1_release").rglob("*.py"),
         *(repo_root / "tests").glob("test_stage1_ad_*.py"),
         repo_root / "scripts/build_stage1_ad_analysis_notebook.py",
         *(Path(path) for path in extra_sources),

@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from multilingual_megatron.experiments.thesis.stage1_benchmark import (
+from multilingual_megatron.experiments.thesis.stage1_benchmarking.api import (
     _load_json,
     _sha256_file,
 )

@@ -13,9 +13,9 @@ stages. Follow `docs/engineering_contract.md` when adding code.
 | Larger-model prediction analysis | `result_analysis/stage1_l26_e32/`: `prediction_comparison`, `diagnosis`, `evidence` |
 | Exact language exposure | `stage1_release/exposure.py`; used by release assembly, composition checks and L26 evaluation |
 | Validated release dataset | `result_analysis/study_setup/release_dataset.py`; observation loading without law fitting |
-| Stage 1 observation release | `stage1_release/`; public command `stage1_ad_release_builder` and shared contracts `stage1_ad_release` |
+| Stage 1 observation release | `stage1_release/`; command `stage1_release.builder` and contracts `stage1_release.contracts` |
 | Stage 1 scaling-law fitting | `stage1_fit/`; start with its README and `paper_refit` command |
-| Stage 1 benchmark execution | `stage1_benchmarking/`; `stage1_benchmark` provides the public interface |
+| Stage 1 benchmark execution | `stage1_benchmarking/`; `stage1_benchmarking.api` provides the shared interface |
 | Corrected routing evaluation | `stage1_routing_repair/`; see `docs/stage1_routing_repair.md` |
 | Stage 1 training and confirmations | `stage1_training/`: `ab_production`, `c_production`, `d_production`, `cd_launch`, `seed_confirmation`, `lr_confirmation`, `lr_confirmation_a` |
 | Stage 2 benchmarks | `stage2_benchmarking/`: `preparation`, `campaign`, `calibration`, `extended`, `flores` |
@@ -23,36 +23,42 @@ stages. Follow `docs/engineering_contract.md` when adding code.
 | Qwen production and accounting | `qwen3/`: `production`, `calibration_accounting`, `budget_accounting`, `budget_overhead`, `budget_production`, `budget_trajectory` |
 | Language-composition experiment | `language_composition/` |
 | Original A/B data and execution contracts | `ab_v2/` |
-| K16-to-K12 corpus lineage | `k12_migration/` and its existing command interfaces |
-| Post-fit interaction diagnostics | `result_analysis/scaling_law_fit/interaction_diagnostics.py`; old command delegates there |
+| K16-to-K12 corpus lineage | `k12_migration/` with `workflow`, `corpus`, and `data_smoke` |
+| Post-fit interaction diagnostics | `result_analysis/scaling_law_fit/interaction_diagnostics.py`; use the analysis module directly |
 
 `stage1_release/training.py` and `validation.py` parse training and validation
 observations. `stage1_release/` assembles observations and provenance from training,
 validation and accounting receipts. Its presentation code documents and exports
-that release; it does not own the paper's statistical analysis. The existing
-release CLI and shared contract imports are preserved.
+that release; it does not own the paper's statistical analysis. The release CLI and shared contracts live in the same package.
 
-## Retained public interfaces
+## Package entry points
 
-The remaining root files are deliberate interfaces or active corpus tools:
+All current interfaces now live with their owning package:
 
-- `ab_v2_spec` and `ab_v2_workflow` expose the shared contract and worker API;
-  provenance inventories and current training variants bind these entry points.
-- `stage1_ad_release` and `stage1_ad_release_builder` expose release contracts
-  and assembly; their implementation helpers live in `stage1_release/`.
-- `stage1_benchmark` and `stage1_jointmoe_benchmark` are used by benchmark
-  preparation, Slurm scripts and downstream score readers.
-- `stage1_interaction_diagnostics` delegates to its `result_analysis` owner.
-- `k12_migration_workflow`, `migrate_ab_v2_k12_corpus` and
-  `smoke_ab_v2_megatron_data` remain part of corpus lineage, data validation
-  and language-composition preparation. K16 predecessor provenance is retained.
+| Previous root module | Current module |
+|---|---|
+| `ab_v2_spec` | `ab_v2.spec` |
+| `ab_v2_workflow` | `ab_v2.workflow` |
+| `k12_migration_workflow` | `k12_migration.workflow` |
+| `migrate_ab_v2_k12_corpus` | `k12_migration.corpus` |
+| `smoke_ab_v2_megatron_data` | `k12_migration.data_smoke` |
+| `stage1_ad_release` | `stage1_release.contracts` |
+| `stage1_ad_release_builder` | `stage1_release.builder` |
+| `stage1_benchmark` | `stage1_benchmarking.api` |
+| `stage1_jointmoe_benchmark` | `stage1_benchmarking.jointmoe` |
+| `stage1_interaction_diagnostics` | `result_analysis.scaling_law_fit.interaction_diagnostics` |
 
-C and D adapters now live in `stage1_training/c_v1/` and
-`stage1_training/d_v1/`. Each owns `spec` and `workflow`; C also owns
-`performance_report`, and D owns `readiness`. A/B already has its own `ab_v2/`
-package. No generic catch-all package is needed.
-Historical prepared campaigns execute their recorded source snapshots;
-changing live source paths does not authorize rewriting those snapshots.
+Except for the analysis module, prefix these names with
+`multilingual_megatron.experiments.thesis` for imports and `python -m`
+commands. Current callers and new source inventories use these locations.
+The root forwarding modules have been removed. This intentionally changes
+the old import/CLI paths without changing scientific calculations.
+
+Historical prepared campaigns execute their recorded source snapshots.
+Historical contracts, configurations and hash-bound documents retain their
+original paths and must be used with those snapshots, not the current checkout.
+C and D adapters live in `stage1_training/c_v1/` and
+`stage1_training/d_v1/`.
 
 ## Retired commands
 
@@ -131,7 +137,7 @@ their dedicated tests. Their implementations remain at commit
 
 The retained owners are:
 
-- `ab_v2/`, `ab_v2_workflow`, `ab_v2_spec`: shared execution, provenance,
+- `ab_v2/`, including `workflow` and `spec`: shared execution, provenance,
   corpus contracts and public worker/spec interfaces used by current variants.
 - `stage1_training/c_v1/workflow.py`, `stage1_training/c_v1/spec.py`: C geometry and execution settings inherited by
   `stage1_training.c_production`.

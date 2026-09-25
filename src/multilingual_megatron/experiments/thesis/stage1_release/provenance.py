@@ -7,7 +7,7 @@ import hashlib
 from pathlib import Path
 from typing import Any
 
-from multilingual_megatron.experiments.thesis.stage1_ad_release import (
+from multilingual_megatron.experiments.thesis.stage1_release.contracts import (
     Stage1ReleaseError,
     _canonical_bytes,
     _json_cell,

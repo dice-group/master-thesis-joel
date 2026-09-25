@@ -22,7 +22,7 @@ import json
 from pathlib import Path
 
 from multilingual_megatron.experiments.thesis.stage1_release.execution_specs import build_execution_spec_rows
-from multilingual_megatron.experiments.thesis.stage1_ad_release import (
+from multilingual_megatron.experiments.thesis.stage1_release.contracts import (
     EXPECTED_COUNTS,
     LADDER_COUNTS,
     PROVENANCE_CLASSES,

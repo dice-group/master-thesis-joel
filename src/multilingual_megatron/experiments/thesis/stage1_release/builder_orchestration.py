@@ -10,7 +10,7 @@ import sys
 from typing import Any
 
 from multilingual_megatron.experiments.thesis.stage1_release.execution_specs import build_execution_spec_rows
-from multilingual_megatron.experiments.thesis.stage1_ad_release import (
+from multilingual_megatron.experiments.thesis.stage1_release.contracts import (
     PROVENANCE_CLASSES,
     SCHEMA,
     ReleaseBuildSpec,
@@ -633,7 +633,7 @@ def build_release(
         "table_inventory": table_metadata,
         "release_build": {
             "entrypoint": (
-                "multilingual_megatron.experiments.thesis.stage1_ad_release_builder"
+                "multilingual_megatron.experiments.thesis.stage1_release.builder"
             ),
             "repo_root_argument": ".",
             "output_argument": f"result_analysis/{release_name}",
@@ -646,7 +646,7 @@ def build_release(
             "slurm_missing_policy": slurm_missing_policy,
             "command": (
                 "PYTHONPATH=src:. python -m multilingual_megatron.experiments."
-                "thesis.stage1_ad_release_builder "
+                "thesis.stage1_release.builder "
                 + (
                     ""
                     if build_spec_path is None

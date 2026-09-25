@@ -476,7 +476,7 @@ def write_benchmark_scaling_visualizations(profile_path: Path | str) -> Path:
         "regeneration_command": (
             "PYTHONPATH=src:external/lm-evaluation-harness:. "
             "conda run -n bridge-train python -m "
-            "multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark "
+            "multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe "
             "--profile configs/benchmarks/"
             "stage1_abcd_jointmoe_all_readouts_a40_v2.json visualize"
         ),

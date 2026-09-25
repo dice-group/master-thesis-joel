@@ -235,7 +235,7 @@ def write_scientific_analysis_bundle(profile_path: Path | str) -> Path:
         "regeneration_command": (
             "PYTHONPATH=src:external/lm-evaluation-harness:. "
             f"{profile.lm_eval_python} -m "
-            "multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark "
+            "multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe "
             "--profile configs/benchmarks/stage1_abcd_jointmoe_all_readouts_a40_v2.json "
             "analyze"
         ),

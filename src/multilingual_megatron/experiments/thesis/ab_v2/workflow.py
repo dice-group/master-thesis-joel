@@ -11,15 +11,15 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Sequence
 
-from .ab_v2 import api as _api
-from .ab_v2.common import (
+from . import api as _api
+from .common import (
     DEFAULT_OUTPUT,
     DEFAULT_RUNTIME,
     DEFAULT_SPEC,
     Paths,
     WorkflowError,
 )
-from .ab_v2.policy import AB_VARIANT
+from .policy import AB_VARIANT
 
 
 def build_manifest(*, spec_path: Path, runtime_path: Path, output_root: Path):

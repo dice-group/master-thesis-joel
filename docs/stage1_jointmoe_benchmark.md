@@ -45,12 +45,12 @@ LM_EVAL_PYTHON="$(jq -r '.lm_eval_python' "$PROFILE")"
 
 PYTHONPATH=src:external/lm-evaluation-harness:. \
   "$LM_EVAL_PYTHON" \
-  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  -m multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe \
   --profile "$PROFILE" validate
 
 PYTHONPATH=src:external/lm-evaluation-harness:. \
   "$LM_EVAL_PYTHON" \
-  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  -m multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe \
   --profile "$PROFILE" prepare
 ```
 
@@ -83,7 +83,7 @@ metric aggregation. After all eight finish, derive the campaign estimate:
 ```bash
 PYTHONPATH=src:external/lm-evaluation-harness:. \
   "$LM_EVAL_PYTHON" \
-  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  -m multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe \
   --profile "$PROFILE" estimate-runtime
 ```
 
@@ -116,7 +116,7 @@ After all 82 jobs complete:
 ```bash
 PYTHONPATH=src:external/lm-evaluation-harness:. \
   "$LM_EVAL_PYTHON" \
-  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  -m multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe \
   --profile "$PROFILE" report
 ```
 
@@ -149,12 +149,12 @@ LM_EVAL_PYTHON="$(jq -r '.lm_eval_python' configs/benchmarks/stage1_abcd_jointmo
 
 PYTHONPATH=src:external/lm-evaluation-harness:. \
   "$LM_EVAL_PYTHON" \
-  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  -m multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe \
   --profile "$PROFILE" validate
 
 PYTHONPATH=src:external/lm-evaluation-harness:. \
   "$LM_EVAL_PYTHON" \
-  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  -m multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe \
   --profile "$PROFILE" prepare
 
 scripts/slurm/submit_stage1_jointmoe_benchmark.sh \
@@ -178,7 +178,7 @@ receipt also writes an analysis-ready model inventory under
 ```bash
 PYTHONPATH=src:external/lm-evaluation-harness:. \
   "$LM_EVAL_PYTHON" \
-  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  -m multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe \
   --profile "$PROFILE" status
 ```
 
@@ -202,7 +202,7 @@ result bundle:
 ```bash
 PYTHONPATH=src:external/lm-evaluation-harness:. \
   "$LM_EVAL_PYTHON" \
-  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  -m multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe \
   --profile "$PROFILE" analyze
 ```
 
@@ -237,7 +237,7 @@ scientific bundle with the Bridge environment, which provides Matplotlib:
 ```bash
 PYTHONPATH=src:external/lm-evaluation-harness:. \
   conda run -n bridge-train python \
-  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  -m multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe \
   --profile "$PROFILE" visualize
 ```
 

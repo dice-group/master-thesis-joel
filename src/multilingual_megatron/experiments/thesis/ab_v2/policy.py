@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from multilingual_megatron.experiments.thesis.ab_v2_spec import validate_ab_v2_spec
+from multilingual_megatron.experiments.thesis.ab_v2.spec import validate_ab_v2_spec
 
 from .common import (
     DEFAULT_OUTPUT,
@@ -33,7 +33,7 @@ AB_POLICY = WorkflowPolicy(
 
 AB_VARIANT = WorkflowVariant(
     identifier="ab_v2",
-    worker_module="multilingual_megatron.experiments.thesis.ab_v2_workflow",
+    worker_module="multilingual_megatron.experiments.thesis.ab_v2.workflow",
     policy=AB_POLICY,
 )
 

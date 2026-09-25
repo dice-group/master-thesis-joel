@@ -10,7 +10,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from multilingual_megatron.experiments.thesis import k12_migration_workflow as engine
+from multilingual_megatron.experiments.thesis.k12_migration import workflow as engine
 from multilingual_megatron.experiments.thesis.ab_v2.artifact_data import (
     _run_data_audit,
     _run_megatron_data_smoke,
@@ -94,7 +94,7 @@ def _fixed_additions(runtime_path: Path) -> tuple[Path, ...]:
         *tuple(sorted(audit_package.glob("*.py"))),
         (REPO_ROOT / "src/multilingual_megatron/pipeline/stages/audit/fineweb_v2_release.py").resolve(),
         (REPO_ROOT / "src/multilingual_megatron/experiments/thesis/ab_v2/artifact_data.py").resolve(),
-        (REPO_ROOT / "src/multilingual_megatron/experiments/thesis/smoke_ab_v2_megatron_data.py").resolve(),
+        (REPO_ROOT / "src/multilingual_megatron/experiments/thesis/k12_migration/data_smoke.py").resolve(),
         (
             REPO_ROOT
             / "external/Megatron-Bridge/3rdparty/Megatron-LM/megatron/core/datasets/indexed_dataset.py"

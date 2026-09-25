@@ -86,7 +86,7 @@ from multilingual_megatron.experiments.thesis.ab_v2.training_profile import (
     _profile_payload,
 )
 from multilingual_megatron.experiments.thesis.ab_v2.variant import variant_scope
-from multilingual_megatron.experiments.thesis.ab_v2_workflow import (
+from multilingual_megatron.experiments.thesis.ab_v2.workflow import (
     DEFAULT_RUNTIME,
     DEFAULT_SPEC,
     Paths,
@@ -205,7 +205,7 @@ class AbV2WorkflowTest(unittest.TestCase):
             runtime_path=REPO_ROOT / DEFAULT_RUNTIME,
             output_root=root / "workflow",
         )
-        workflow_path = "src/multilingual_megatron/experiments/thesis/ab_v2_workflow.py"
+        workflow_path = "src/multilingual_megatron/experiments/thesis/ab_v2/workflow.py"
         launch_sha = "1" * 64
         execution_sha = _sha(REPO_ROOT / workflow_path)
         manifest["fixed_input_sha256"][workflow_path] = launch_sha
@@ -976,7 +976,7 @@ class AbV2WorkflowTest(unittest.TestCase):
             manifest_path.write_text(json.dumps(manifest) + "\n", encoding="utf-8")
             with (
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2_workflow.validate_manifest"
+                    "multilingual_megatron.experiments.thesis.ab_v2.workflow.validate_manifest"
                 ),
                 patch(
                     "multilingual_megatron.experiments.thesis.ab_v2.runner._run_storage_preflight"
@@ -1629,7 +1629,7 @@ class AbV2WorkflowTest(unittest.TestCase):
                 json.dumps(completion) + "\n", encoding="utf-8"
             )
             with patch(
-                "multilingual_megatron.experiments.thesis.k12_migration_workflow.status",
+                "multilingual_megatron.experiments.thesis.k12_migration.workflow.status",
                 return_value={
                     "complete": True,
                     "manifest_sha256": migration_manifest_sha,
@@ -2106,7 +2106,7 @@ class AbV2WorkflowTest(unittest.TestCase):
             )
             with (
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2_workflow.validate_manifest"
+                    "multilingual_megatron.experiments.thesis.ab_v2.workflow.validate_manifest"
                 ),
                 patch(
                     "multilingual_megatron.experiments.thesis.ab_v2.scheduler._query_states",
@@ -3019,7 +3019,7 @@ class AbV2WorkflowTest(unittest.TestCase):
             )
             with (
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2_workflow.validate_manifest"
+                    "multilingual_megatron.experiments.thesis.ab_v2.workflow.validate_manifest"
                 ),
                 self.assertRaisesRegex(Exception, "prior phase lacks complete"),
             ):
@@ -3120,7 +3120,7 @@ class AbV2WorkflowTest(unittest.TestCase):
             fake = FakeExecutor()
             with (
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2_workflow.validate_manifest"
+                    "multilingual_megatron.experiments.thesis.ab_v2.workflow.validate_manifest"
                 ),
                 patch(
                     "multilingual_megatron.experiments.thesis.ab_v2.scheduler._resource_executor",
@@ -3230,7 +3230,7 @@ class AbV2WorkflowTest(unittest.TestCase):
             fake = FakeExecutor()
             with (
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2_workflow.validate_manifest"
+                    "multilingual_megatron.experiments.thesis.ab_v2.workflow.validate_manifest"
                 ),
                 patch(
                     "multilingual_megatron.experiments.thesis.ab_v2.scheduler._resource_executor",

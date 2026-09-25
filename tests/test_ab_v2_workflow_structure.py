@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from multilingual_megatron.experiments.thesis import ab_v2_workflow
+from multilingual_megatron.experiments.thesis.ab_v2 import workflow as ab_v2_workflow
 from multilingual_megatron.experiments.thesis.ab_v2 import common, common_provenance
 from multilingual_megatron.experiments.thesis.ab_v2.policy import AB_VARIANT
 from multilingual_megatron.experiments.thesis.ab_v2.variant import active_variant
@@ -15,7 +15,7 @@ THESIS_ROOT = REPO_ROOT / "src/multilingual_megatron/experiments/thesis"
 
 class AbV2WorkflowStructureTest(unittest.TestCase):
     def test_public_facade_is_small_and_does_not_export_private_owners(self) -> None:
-        facade = THESIS_ROOT / "ab_v2_workflow.py"
+        facade = THESIS_ROOT / "ab_v2/workflow.py"
         source = facade.read_text(encoding="utf-8")
         self.assertLessEqual(len(source.splitlines()), 140)
         self.assertNotIn("_install_hook", source)
@@ -24,7 +24,7 @@ class AbV2WorkflowStructureTest(unittest.TestCase):
 
     def test_hash_contract_covers_the_complete_workflow_source_bundle(self) -> None:
         expected = {
-            (THESIS_ROOT / "ab_v2_workflow.py").resolve(),
+            (THESIS_ROOT / "ab_v2/workflow.py").resolve(),
             *(path.resolve() for path in (THESIS_ROOT / "ab_v2").rglob("*.py")),
         }
         self.assertEqual(set(common._workflow_source_files()), expected)
