@@ -96,13 +96,13 @@ Run using `bridge-train`, with `PYTHONPATH=src:.`, `OPENBLAS_NUM_THREADS=1`, and
 `OMP_NUM_THREADS=1`:
 
 ```bash
-python -m multilingual_megatron.experiments.thesis.stage1_l26_e32_prediction_comparison \
+python -m result_analysis.stage1_l26_e32.prediction_comparison \
   --evaluation outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/evaluation/retry1 \
   --shared-bundle external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/joint_story_supplement_final \
   --literature external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/evidence/literature_v10 \
   --architecture configs/stage2/l26_e32/architecture_stage1_l26_e32_v1.json \
   --all-data-report result_analysis/stage1_scaling_fit_jointmoe_x1_v1/reports/l26_e32_m2_prediction.json \
-  --output result_analysis/stage1_l26_e32_prediction_comparison_v2
+  --output outputs/reproduction/l26_e32/comparison
 ```
 
 Output creation is one-shot: use a new empty path for replay. `metrics.csv`

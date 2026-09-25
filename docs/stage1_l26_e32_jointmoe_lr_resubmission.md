@@ -136,7 +136,7 @@ After the calibration receipt exists, select the physical checkpoint with:
 
 ```bash
 PYTHONPATH=src:. /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python \
-  -m multilingual_megatron.experiments.thesis.stage1_l26_e32_production \
+  -m multilingual_megatron.experiments.thesis.stage1_l26_e32.production \
   --profiles configs/pipeline \
   --profile stage1_l26_e32_k200_jointmoe_lr_trunk_production_v1 \
   --calibration-receipt outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/preflight/calibration_receipt.json \

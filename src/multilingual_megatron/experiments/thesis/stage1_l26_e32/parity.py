@@ -12,13 +12,21 @@ import time
 from uuid import uuid4
 
 from multilingual_megatron.repo import find_repo_root
-from .stage1_l26_e32_evaluation import execution_env, identity, read, verify_files, write
-from .stage1_l26_e32_evaluation_launch import (
-    LAUNCH_SOURCE, allocation, attempt_logs, render_script, submission_command, step_command, worker_command,
-)
+from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation import execution_env
+from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation import identity
+from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation import read
+from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation import verify_files
+from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation import write
+from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import LAUNCH_SOURCE, SOURCE as EVALUATION_SOURCE, PACKAGE_SOURCE
+from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import allocation
+from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import attempt_logs
+from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import render_script
+from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import submission_command
+from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import step_command
+from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import worker_command
 
-MODULE = "multilingual_megatron.experiments.thesis.stage1_l26_e32_parity"
-SOURCE = "src/multilingual_megatron/experiments/thesis/stage1_l26_e32_parity.py"
+MODULE = "multilingual_megatron.experiments.thesis.stage1_l26_e32.parity"
+SOURCE = "src/multilingual_megatron/experiments/thesis/stage1_l26_e32/parity.py"
 EVALUATOR = "src/multilingual_megatron/pipeline/stages/final_loss/per_language_checkpoint_eval.py"
 INFERENCE = "src/multilingual_megatron/pipeline/backends/megatron_bridge/checkpoint_inference.py"
 PROFILE = "configs/stage2/production/stage1_l26_e32_parity_v2.json"
@@ -139,9 +147,10 @@ def prepare(root, profile_path):
     verify_files(provenance["files"])
     shutil.copytree(old_source, source, symlinks=True,
                     ignore=shutil.ignore_patterns("source_manifest.json", "__pycache__"))
-    overlays = (SOURCE, EVALUATOR, PROFILE, LAUNCH_SOURCE, INFERENCE)
+    overlays = (SOURCE, EVALUATION_SOURCE, EVALUATOR, PROFILE, LAUNCH_SOURCE, PACKAGE_SOURCE, INFERENCE)
     for relative in overlays:
         target = source / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
         if target.exists():
             target.chmod(0o644)
         shutil.copyfile(root / relative, target)

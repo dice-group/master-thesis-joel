@@ -61,11 +61,11 @@ Run tests and stage the implementation first. The user reviews and creates the c
 
 ```bash
 PYTHONPATH=src:. /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python \
-  -m multilingual_megatron.experiments.thesis.stage1_training.c_production \
+  -m multilingual_megatron.experiments.thesis.stage1_c_jointmoe_x1_production_workflow \
   plan
 
 PYTHONPATH=src:. /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python \
-  -m multilingual_megatron.experiments.thesis.stage1_training.d_production \
+  -m multilingual_megatron.experiments.thesis.stage1_d_jointmoe_x1_production_workflow \
   plan
 ```
 
@@ -73,17 +73,17 @@ Validate the combined DAG and inspect the non-submitting order preview:
 
 ```bash
 PYTHONPATH=src:. /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python \
-  -m multilingual_megatron.experiments.thesis.stage1_training.cd_launch validate
+  -m multilingual_megatron.experiments.thesis.stage1_cd_jointmoe_x1_launch validate
 
 PYTHONPATH=src:. /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python \
-  -m multilingual_megatron.experiments.thesis.stage1_training.cd_launch submit --dry-run
+  -m multilingual_megatron.experiments.thesis.stage1_cd_jointmoe_x1_launch submit --dry-run
 ```
 
 The real submission command, used only after the final readiness audit, is:
 
 ```bash
 PYTHONPATH=src:. /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python \
-  -m multilingual_megatron.experiments.thesis.stage1_training.cd_launch submit
+  -m multilingual_megatron.experiments.thesis.stage1_cd_jointmoe_x1_launch submit
 ```
 
 The launcher queues all jobs consecutively with no holds in this order:

@@ -13,14 +13,10 @@ from multilingual_megatron.experiments.thesis.stage1_ad_release import (
     _load_json,
     _sha256,
 )
-from multilingual_megatron.experiments.thesis.stage1_ad_training import (
-    aggregate_job_training,
-    parse_megatron_training_log,
-    parse_nvidia_smi_csv,
-)
-from multilingual_megatron.experiments.thesis.stage1_ad_validation import (
-    Stage1ValidationTables,
-)
+from multilingual_megatron.experiments.thesis.stage1_release.training import aggregate_job_training
+from multilingual_megatron.experiments.thesis.stage1_release.training import parse_megatron_training_log
+from multilingual_megatron.experiments.thesis.stage1_release.training import parse_nvidia_smi_csv
+from multilingual_megatron.experiments.thesis.stage1_release.validation import Stage1ValidationTables
 from multilingual_megatron.experiments.thesis.stage1_scaling_fit import (
     _exact_exposures,
     _resolve_training_inputs,

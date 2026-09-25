@@ -9,6 +9,8 @@ stages. Follow `docs/engineering_contract.md` when adding code.
 
 | Area | Owner / entry point |
 |---|---|
+| Larger-model production and evaluation | `stage1_l26_e32/`: `production`, `evaluation`, `evaluation_launch`, `parity` |
+| Larger-model prediction analysis | `result_analysis/stage1_l26_e32/`: `prediction_comparison`, `diagnosis`, `evidence` |
 | Stage 1 observation release | `stage1_release/`; public command `stage1_ad_release_builder` and shared contracts `stage1_ad_release` |
 | Stage 1 scaling-law fitting | `stage1_fit/`; start with its README and `paper_refit` command |
 | Stage 1 benchmark execution | `stage1_benchmarking/`; `stage1_benchmark` provides the public interface |
@@ -22,7 +24,8 @@ stages. Follow `docs/engineering_contract.md` when adding code.
 | K16-to-K12 corpus lineage | `k12_migration/` and its existing command interfaces |
 | Post-fit interaction diagnostics | `result_analysis/scaling_law_fit/interaction_diagnostics.py`; old command delegates there |
 
-`stage1_release/` assembles observations and provenance from training,
+`stage1_release/training.py` and `validation.py` parse training and validation
+observations. `stage1_release/` assembles observations and provenance from training,
 validation and accounting receipts. Its presentation code documents and exports
 that release; it does not own the paper's statistical analysis. The existing
 release CLI and shared contract imports are preserved.
@@ -34,8 +37,6 @@ or have maintained callers. Their names or dates alone do not justify deletion.
 
 | Current files | Next owner / required review |
 |---|---|
-| `stage1_ad_training`, `stage1_ad_validation` | Observation parsing; review integration with `stage1_release/` |
-| `stage1_l26_e32_*` | Larger-model confirmation package; keep production/evaluation distinct from prediction analysis |
 | `stage1_scaling_fit`, `stage1_thesis_fit`, `stage1_holdout_validation`, `stage1_scaling_readiness` | Earlier fitting family, still imported by release diagnostics and exposure reconstruction; do not substitute the final law |
 | `ab_v2_*`, `c_v1_*`, `d_v1_*` | Historical experiment contracts; distinguish reusable data/audit logic from completed recovery tools individually |
 | Manifest generation, H100 selection and reservation preflight | Experiment setup tools; retain until their configuration and source-snapshot callers are migrated |
@@ -80,3 +81,14 @@ payloads merely to follow the new layout. Historical LR follow-ups likewise run
 from their original snapshots; fresh calibration uses the grouped packages.
 New production copies can refresh the grouped orchestration without modifying
 the original calibration snapshot or its training kernels.
+
+L26/E32 production, evaluation and parity commands now use
+`multilingual_megatron.experiments.thesis.stage1_l26_e32.<module>`.
+Prediction analysis commands use `result_analysis.stage1_l26_e32.<module>`;
+see that package's README for the comparison-to-diagnosis replay order.
+
+The C/D production protocol in `docs/stage1_cd_jointmoe_x1_production_protocol.md`
+is hash-bound by the historical L26 production contract and retains its original
+command spellings. For current code, use `stage1_training.c_production`,
+`stage1_training.d_production` and `stage1_training.cd_launch` instead.
+Historical contracts, manifests and source snapshots remain unchanged.

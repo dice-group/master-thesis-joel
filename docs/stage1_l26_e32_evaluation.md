@@ -23,7 +23,7 @@ PP4/PP1 control and its remaining measurement limits are documented in
 `docs/stage1_law_generalization_task.md`.
 
 The diagnostic CLI is `conda run -n bridge-train env PYTHONPATH=src:. python -m
-multilingual_megatron.experiments.thesis.stage1_l26_e32_parity`: `prepare
+multilingual_megatron.experiments.thesis.stage1_l26_e32.parity`: `prepare
 --profile configs/stage2/production/stage1_l26_e32_parity_v2.json` creates a new
 frozen attempt, then `submit --plan <attempt-root>/plan.json` preflights and
 submits it once. The v2 attempt is already submitted; do not recreate it or remove
@@ -32,7 +32,7 @@ against the approved cumulative budget. Historical v1 source remains in its froz
 evidence directory, not a maintained launch profile.
 
 Run through `conda run -n bridge-train env PYTHONPATH=src:. python -m
-multilingual_megatron.experiments.thesis.stage1_l26_e32_evaluation`:
+multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation`:
 
 - `prepare`: audit checkpoints and stream continuity, write the pinned spec and
   exact per-language exposures under the profile's `output_subdir` (currently
@@ -54,7 +54,7 @@ Plans, release receipts and source snapshots retain their stable paths. Existing
 completed attempts keep their original root-level logs; no frozen files are moved.
 Do not treat partial files as a completed release.
 
-`stage1_l26_e32_evaluation_launch` owns pure script/command construction and
+`stage1_l26_e32.evaluation_launch` owns pure script/command construction and
 allocation validation; the existing entrypoint owns checkpoint eligibility,
 submission execution and result collection. Submission, preflight and workers
 validate profile nodes/GPUs against the recorded runtime hardware. Both `srun`

@@ -94,10 +94,8 @@ from multilingual_megatron.experiments.thesis.stage1_release.validation_qa impor
 from multilingual_megatron.experiments.thesis.stage1_release.validation_qa import validate_routing_rows
 from multilingual_megatron.experiments.thesis.stage1_release.validation_qa import validate_validation_identities
 from multilingual_megatron.experiments.thesis.stage1_release.slurm import collect_slurm_accounting
-from multilingual_megatron.experiments.thesis.stage1_ad_validation import (
-    build_direct_cd_ledger,
-    build_stage1_ad_validation,
-)
+from multilingual_megatron.experiments.thesis.stage1_release.validation import build_direct_cd_ledger
+from multilingual_megatron.experiments.thesis.stage1_release.validation import build_stage1_ad_validation
 
 
 def _parser() -> argparse.ArgumentParser:

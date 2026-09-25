@@ -364,9 +364,7 @@ class Stage1L26E32JointMoELRResubmissionTests(unittest.TestCase):
         )
 
     def test_selected_physical_checkpoint_preserves_the_final_horizon(self) -> None:
-        from multilingual_megatron.experiments.thesis.stage1_l26_e32_production import (
-            build_plan_from_profile,
-        )
+        from multilingual_megatron.experiments.thesis.stage1_l26_e32.production import build_plan_from_profile
 
         trunk = self.profiles[
             "stage1_l26_e32_k200_jointmoe_lr_trunk_production_v1"

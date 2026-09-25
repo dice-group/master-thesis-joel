@@ -183,14 +183,17 @@ packet builder, log parser and learning-slope helper. It writes one create-only
 output directory, retains its source files, and records dependency/input/output
 hashes. No core training code or paper/submodule files were changed.
 
-Run in `bridge-train` with one-thread BLAS:
+First replay the comparison using the command in
+`docs/stage1_l26_e32_prediction_comparison.md`. Historical comparison manifests
+bind the original implementation path and require that source checkout; keep
+them unchanged. Then run in `bridge-train` with one-thread BLAS:
 
 ```bash
 PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
-python -m multilingual_megatron.experiments.thesis.stage1_l26_e32_diagnosis \
-  --comparison result_analysis/stage1_l26_e32_prediction_comparison_v2 \
+python -m result_analysis.stage1_l26_e32.diagnosis \
+  --comparison outputs/reproduction/l26_e32/comparison \
   --grid-release result_analysis/stage1_abcd_jointmoe_x1_v1 \
-  --output result_analysis/stage1_l26_e32_prediction_diagnosis_v2
+  --output outputs/reproduction/l26_e32/diagnosis
 ```
 
 The retained v2 output adds an explicit bias bridge and frozen diagnostic source

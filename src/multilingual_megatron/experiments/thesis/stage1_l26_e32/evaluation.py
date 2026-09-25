@@ -17,10 +17,16 @@ from uuid import uuid4
 
 from multilingual_megatron.repo import find_repo_root
 
-from .stage1_l26_e32_evaluation_launch import (
-    MODULE, SOURCE, LAUNCH_SOURCE, PROFILE, allocation, attempt_logs,
-    render_script, submission_command, step_command, worker_command,
-)
+from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import MODULE
+from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import SOURCE
+from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import LAUNCH_SOURCE
+from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import PROFILE, PACKAGE_SOURCE
+from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import allocation
+from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import attempt_logs
+from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import render_script
+from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import submission_command
+from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import step_command
+from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import worker_command
 
 
 def read(path):
@@ -237,12 +243,13 @@ def snapshot(root, destination):
     mcore = subprocess.check_output(["git", "rev-parse", f"{bridge}:3rdparty/Megatron-LM"], cwd=bridge_repo, text=True).strip()
     archive(bridge_repo, bridge, destination / "external/Megatron-Bridge")
     archive(bridge_repo / "3rdparty/Megatron-LM", mcore, destination / "external/Megatron-Bridge/3rdparty/Megatron-LM")
-    for relative in (SOURCE, LAUNCH_SOURCE, PROFILE):
+    for relative in (SOURCE, LAUNCH_SOURCE, PACKAGE_SOURCE, PROFILE):
+        (destination / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / relative, destination / relative)
     (destination / "outputs").symlink_to(root / "outputs", target_is_directory=True)
     files = [identity(p) for folder in ("src", "configs", "external") for p in sorted((destination / folder).rglob("*")) if p.is_file()]
     write(destination / "source_manifest.json", {"base_commit": commit, "bridge_commit": bridge,
-        "megatron_commit": mcore, "overlays": [SOURCE, LAUNCH_SOURCE, PROFILE], "files": files})
+        "megatron_commit": mcore, "overlays": [SOURCE, LAUNCH_SOURCE, PACKAGE_SOURCE, PROFILE], "files": files})
     for p in destination.rglob("*"):
         if p.is_file() and not p.is_symlink():
             p.chmod(p.stat().st_mode & ~0o222)

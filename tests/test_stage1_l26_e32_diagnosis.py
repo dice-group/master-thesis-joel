@@ -7,10 +7,12 @@ import pandas as pd
 
 from multilingual_megatron.experiments.thesis.stage1_fit.fit import SharedParameters
 from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow.model import Spec, predict
-from multilingual_megatron.experiments.thesis.stage1_l26_e32_diagnosis import (
-    error_decomposition, matched_experts, native_terms, shared_terms,
-)
-from multilingual_megatron.experiments.thesis.stage1_l26_e32_evidence import audit_resume, require_equal_stream
+from result_analysis.stage1_l26_e32.diagnosis import error_decomposition
+from result_analysis.stage1_l26_e32.diagnosis import matched_experts
+from result_analysis.stage1_l26_e32.diagnosis import native_terms
+from result_analysis.stage1_l26_e32.diagnosis import shared_terms
+from result_analysis.stage1_l26_e32.evidence import audit_resume
+from result_analysis.stage1_l26_e32.evidence import require_equal_stream
 
 
 class DiagnosisTest(unittest.TestCase):
