@@ -47,7 +47,8 @@ bootstrap draws, raw routing counts or every original figure-layout script.
 Retained numerical inputs and assets are identified explicitly. Checkpoints
 and languages remain nested measurements, not new training replications.
 
-Only historical provenance strings may be anonymized.
+Only historical provenance strings and manuscript comments are anonymized.
+Active manuscript text and scientific table annotations remain unchanged.
 `BUNDLE_MANIFEST.json` records source and delivered hashes. Table projections
 protect **categorical identities as well as numeric values**; the listed
 provenance columns are the only exceptions. Opaque `source:` identifiers retain

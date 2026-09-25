@@ -1,5 +1,10 @@
 {
   "schema": "stage1_reviewer_bundle/v2",
+  "omit_tex_comments": [
+    "paper/acl_latex.tex",
+    "paper/my_commands.tex",
+    "paper/my_content.tex"
+  ],
   "include": [
     "configs/result_analysis/paper_reproduction.json",
     "envs/paper-cpu.txt",

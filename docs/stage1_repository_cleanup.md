@@ -69,6 +69,39 @@ The minimal Python 3.12 environment also exposed a missing Jinja2 table-renderin
 dependency; its version and MarkupSafe are now pinned. With these dependencies,
 full CPU replay passes all 845 checks without the training stack.
 
+## Final verification and delivery
+
+The fresh source checkout and independently relocated anonymous export both
+passed full replay with the original workspace, network and scheduler access
+blocked. Their new Python 3.12 environments contain no Torch, Transformers or
+Megatron. The fresh-checkout replay took 39 seconds after installation.
+
+| Check | Outcome |
+|---|---|
+| Scientific preservation | All 195 original input files and their original manifest unchanged; all four submodule gitlinks unchanged; no existing result artifact removed or edited |
+| Full numerical replay | 845 checks passed; seven claim sets and 78 tables match the pre-change baseline at absolute tolerance `1e-10`, zero relative tolerance |
+| Visual/asset preservation | Eight regenerated review PNGs are byte-identical; all 11 retained manuscript PDFs and three tables verify against their original hashes |
+| Maintained regression suites | 899 tests, no failures/errors, one optional real-input smoke skipped; real-input export tests run separately |
+| Packaging checks | Six publication tests pass after the final anonymization/output-separation changes; portable/full configuration validation passes |
+| Export integrity and real-input smoke | Nine tests pass in the relocated final export with its released input bundle; no optional smoke skipped there |
+| Anonymous delivery | 276 payload files plus manifest/checksums; numerical and categorical scientific table values preserved; all 11 PDF texts/metadata checked for identifying markers |
+
+Detailed logs, receipts, inventory and parity checks are under
+`outputs/repository_cleanup/submission_20260925/`. The final export is
+`dist/stage1-reviewer-submission/`, with a compressed copy and checksum beside
+it. These remain ignored artifacts. Earlier test exports are not the submission
+package. Manuscript comments are anonymized only in the delivered copy;
+the original paper source remains unchanged.
+
+The Git audit inspected 3,416 reachable text blobs and found no high-confidence
+secret-pattern matches. It also identified 12 historical blobs above 1 MiB and
+597 text blobs containing private provenance. This is a pattern audit, not a
+proof that history is suitable for public distribution. The reviewer export
+excludes history entirely; no history rewriting or pushing was performed.
+Publishing the prepared archive and registering its durable download URL remain
+separate distribution actions. Full training and optimizer refitting were not
+rerun and are not prerequisites of the tested reviewer workflow.
+
 ## Earlier cleanup passes
 
 Baseline: integrated main commit `376e0e8`. The first post-integration pass

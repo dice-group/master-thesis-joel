@@ -9,7 +9,8 @@ Corpus documents and benchmark instances are not bundled;
 the included derived tabular evidence remains subject to the underlying data
 and institutional access constraints.
 
-Path redaction changes provenance strings only. The bundle manifest records
+Anonymization changes provenance strings and removes manuscript comments.
+Active scientific content remains unchanged. The bundle manifest records
 both pre-redaction and delivered hashes so this distinction is auditable. For
 redacted tables it additionally seals the numeric and categorical scientific
 columns. Only explicitly listed historical provenance columns are exempt.

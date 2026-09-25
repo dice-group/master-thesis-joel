@@ -101,6 +101,9 @@ The old ICLR export configuration is recoverable from baseline commit
 Packaging changes only the new copy. Numeric and categorical scientific
 columns must match exactly; only the explicit historical provenance fields
 may change. JSON/text provenance paths become stable opaque identifiers.
+Author notes in manuscript comments are omitted from the copy while preserving
+TeX's comment markers and newline behavior; active text and table annotations
+are unchanged.
 All executable input paths resolve inside the export. The original and
 delivered hashes, scientific projections and exact file inventory are recorded.
 Run the exported README after moving it into an otherwise empty directory.

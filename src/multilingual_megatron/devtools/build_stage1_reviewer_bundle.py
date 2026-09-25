@@ -451,7 +451,7 @@ def _check_table_anonymity(path):
             raise ValueError(f"unredacted private provenance in {path.name}")
 
 
-def _copy_current(source: Path, destination: Path, provenance_columns: list[str]) -> dict:
+def _copy_current(source: Path, destination: Path, provenance_columns: list[str], *, omit_tex_comments=False) -> dict:
     destination.parent.mkdir(parents=True, exist_ok=True)
     redactions = []
     projection = None
@@ -489,11 +489,14 @@ def _copy_current(source: Path, destination: Path, provenance_columns: list[str]
     elif source.suffix in TEXT_SUFFIXES:
         original = source.read_text()
         rendered = _provenance_text(original)
+        if omit_tex_comments:
+            # Retain the comment marker: TeX must still suppress that newline.
+            rendered = re.sub(r"(?<!\\)%[^\n]*", "%", rendered)
         if rendered == original:
             shutil.copyfile(source, destination)
         else:
             destination.write_text(rendered)
-            redactions = ["historical provenance strings"]
+            redactions = ["historical provenance strings or manuscript comments"]
     else:
         shutil.copyfile(source, destination)
     if projection is not None and _current_projection(destination, provenance_columns) != projection:
@@ -508,16 +511,22 @@ def _build_current(repo_root, config, output, inputs, paper_assets):
     from result_analysis.reproduce import validate_inputs, verify_assets
 
     evidence = Evidence(inputs)
+    if output == evidence.root or output.is_relative_to(evidence.root) or evidence.root.is_relative_to(output):
+        raise ValueError("reviewer output must be separate from immutable inputs")
     contract = json.loads((repo_root / "configs/result_analysis/paper_reproduction.json").read_text())
     validate_inputs(evidence, contract)
     paper_assets = paper_assets or repo_root / contract["asset_source"]
+    asset_root = paper_assets.resolve()
+    if output == asset_root or output.is_relative_to(asset_root) or asset_root.is_relative_to(output):
+        raise ValueError("reviewer output must be separate from manuscript assets")
     verify_assets(paper_assets, contract)
     sources = _configured_sources(repo_root, config)
     output.mkdir(parents=True, exist_ok=False)
     records = []
 
-    def copy(source, name, columns=()):
-        record = _copy_current(source, output / _safe_relative(name), list(columns))
+    def copy(source, name, columns=(), *, omit_tex_comments=False):
+        record = _copy_current(source, output / _safe_relative(name), list(columns),
+                               omit_tex_comments=omit_tex_comments)
         records.append({"path": name, **record})
         return record
 
@@ -530,7 +539,8 @@ def _build_current(repo_root, config, output, inputs, paper_assets):
     copy(repo_root / "publication/reviewer_bundle/NOTICE.md", "NOTICE.md")
     files = {}
     for name, original in evidence.manifest["files"].items():
-        record = copy(evidence.path(name), "inputs/" + name, config.get("provenance_columns", {}).get(name, []))
+        record = copy(evidence.path(name), "inputs/" + name, config.get("provenance_columns", {}).get(name, []),
+                      omit_tex_comments=name in config.get("omit_tex_comments", []))
         files[name] = {"sha256": record["bundle_sha256"], "source_sha256": original["sha256"]}
     # These paths are all relative to inputs/. Original histories remain in
     # the private bundle; source hashes preserve their identity without paths.

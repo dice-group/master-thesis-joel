@@ -27,6 +27,15 @@ class PublicationToolsTest(unittest.TestCase):
         for value in ("/absolute/file", "../escape", "configs/stage2/example.json"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 _safe_relative(value)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            inputs = root / "dist/inputs"
+            inputs.mkdir(parents=True)
+            (inputs / "manifest.json").write_text(json.dumps({"schema": "stage1-paper-inputs/v1"}))
+            config = root / "config.json"
+            config.write_text(json.dumps({"schema": "stage1_reviewer_bundle/v2", "include": []}))
+            with self.assertRaisesRegex(ValueError, "separate from immutable"):
+                build_bundle(repo_root=root, config_path=config, output_dir=inputs / "nested", inputs=inputs)
 
     def test_path_redaction_preserves_scientific_values(self) -> None:
         source = f'{REPO_ROOT}/result.json loss=0.050668 user={"joel" + "dag"}'
@@ -55,6 +64,10 @@ class PublicationToolsTest(unittest.TestCase):
             self.assertEqual(record["scientific_projection"]["columns"], ["language", "loss"])
             self.assertEqual(delivered.checkpoint_path.nunique(), 2)
             self.assertTrue(delivered.checkpoint_path.str.startswith("source:").all())
+            source_tex, target_tex = root / "input.tex", root / "output.tex"
+            source_tex.write_text("Loss = 0.03332; 50\\% supported. % private author note\n")
+            _copy_current(source_tex, target_tex, [], omit_tex_comments=True)
+            self.assertEqual(target_tex.read_text(), "Loss = 0.03332; 50\\% supported. %\n")
 
     def test_delivered_bundle_verifies_scientific_parquet_projection(self) -> None:
         import pandas as pd
