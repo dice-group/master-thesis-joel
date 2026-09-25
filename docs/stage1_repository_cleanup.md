@@ -1,5 +1,69 @@
 # Submission cleanup — 25 September 2026
 
+## Current preservation contract
+
+This pass starts at `42d9b3fc537987145d69961c99b0203a1f87895a`.
+It changes maintained source, interfaces and documentation only. All existing
+result artifacts, including tracked receipts and generated results, stay in
+place with unchanged bytes. All four submodule gitlinks stay unchanged.
+The older untracking operation described below is complete and is not repeated.
+
+The full 1,250-entry inventory, source hashes, dependency-reference audit and
+pre-change test logs are in `outputs/repository_cleanup/submission_20260925/`.
+The inventory initially assigns 1,238 entries KEEP, nine CONSOLIDATE and three
+ARCHIVE. KEEP is conservative: a dated file is not obsolete when a release,
+configuration, scientific test or maintained workflow still depends on it.
+Additional changes required by the reviewer interface are recorded in Git.
+
+The existing 195-file input bundle verified before edits. All six primary
+replays and the study inventory passed: **845 numerical/population checks**.
+Their outputs are in `baseline_replay/` under that directory. The baseline
+manifest records every tracked source hash; original inputs are never updated
+to make a replay pass. The broader test-suite outcome is reported separately
+from successful paper replay.
+
+The pre-change maintained suites ran 895 tests with one error:
+`test_tensor_ipc_uses_the_short_temporary_directory` timed out waiting for a
+PyTorch data-loader worker after 15 seconds. No scientific assertion failed.
+The isolated retry and final suite results are kept beside the original log;
+the timeout threshold is not changed as part of cleanup.
+
+### Reviewable batches
+
+1. Record the scientific contract, asset map and complete tracked inventory.
+2. Retire proven-unused source; retain referenced historical recovery paths.
+3. Add the CPU reviewer command, pinned environment and relevant safeguards.
+4. Refresh the experiment registry and document paper versus full-experiment
+   reproduction. Correct current entry points rather than historical receipts.
+5. Build and test a portable anonymous export in an isolated environment;
+   compare numerical outputs and audit preservation before committing.
+
+### Source recovery index
+
+The following source-only retirement candidates were checked against all
+tracked text, including configs, tests and manifests. Original versions remain
+available at the baseline commit above; no result artifact belongs to this list.
+
+| Source | Decision and replacement |
+|---|---|
+| `scripts/setup_bridge_train_env.sh` | Retire: no caller; superseded by `scripts/env/create_bridge_train.sh`. |
+| `src/multilingual_megatron/experiments/throughput/check_h100_moe_phase01.py` | Retire: June-only diagnostic, referenced only by its dedicated historical test and three historical documents. Current runtime checks use `check_h100_runtime`. |
+| `tests/test_h100_moe_phase01_check.py` | Retire with the diagnostic; no maintained scientific assertions are removed. |
+
+Recover one file into a **new destination**, for example:
+
+```bash
+git show 42d9b3fc:scripts/setup_bridge_train_env.sh > /tmp/historical_setup.sh
+```
+
+The notebook generator, K12 migration implementation, benchmark campaign
+helpers and source-bound configurations remain: release building, composition
+data preparation, and current benchmark execution still use them. Historical
+reports retain their original commands; those commands refer to their recorded
+revision, not necessarily the current checkout.
+
+## Earlier cleanup passes
+
 Baseline: integrated main commit `376e0e8`. The first post-integration pass
 removes 22 generated data/downloaded PDF files (21,033,140 bytes) from Git
 tracking. Their original local files are unchanged. Each was copied into a
