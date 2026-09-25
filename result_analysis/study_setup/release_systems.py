@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from multilingual_megatron.experiments.thesis.stage1_analysis.common import (
+from result_analysis.study_setup.release_common import (
     DeepAnalysisError,
     _read_table,
 )

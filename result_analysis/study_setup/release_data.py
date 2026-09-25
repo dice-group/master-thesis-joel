@@ -5,11 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from multilingual_megatron.experiments.thesis.stage1_analysis.common import (
+from result_analysis.study_setup.release_common import (
     DeepAnalysisError,
     _read_table,
 )
-from multilingual_megatron.experiments.thesis.stage1_analysis.constants import (
+from result_analysis.study_setup.release_constants import (
     OFFICIAL_RELEASE_COUNTS,
     OFFICIAL_VALIDATION_LANGUAGE_ROWS,
     OUTCOME_EQUIVALENCE_TOLERANCE,

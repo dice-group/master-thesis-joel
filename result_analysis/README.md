@@ -100,3 +100,35 @@ remains recoverable from Git history. Scientific review notes moved to
 `docs/stage1_results_review_2026-09-05.md`,
 `docs/stage1_routing_batch_sensitivity_2026-09-08.md`, and
 `docs/stage1_routing_repair_audit_2026-09-07.md`.
+
+
+## Additional release diagnostics
+
+The former `src/.../thesis/stage1_analysis/` implementation and
+`stage1_deep_analysis.py` launcher now live entirely in this directory.
+Their supplementary diagnostics have these owners:
+
+| Owner | Preserved analyses |
+|---|---|
+| `capacity_response/release_contrasts.py` | Fixed-budget/exposure contrasts, dense-equivalent capacity, conditional stability, language effects and K1 zero-shot comparisons |
+| `scaling_law_fit/release_diagnostics.py`, `release_repetition.py` | Parameter-basis sensitivity, nested fits, residuals and token-repetition diagnostics |
+| `routing_analysis/release_diagnostics.py` | Release-table routing distributions, temporal stability and loss associations |
+| `study_setup/release_*.py` | Release loading, constants, source inventory, physical accounting and cross-topic reporting |
+| `study_setup/deep_analysis.py` | Optional combined release report using those topic-owned implementations |
+
+Run the combined report with:
+
+```bash
+PYTHONPATH=src:. conda run -n bridge-train python -m result_analysis.study_setup.deep_analysis --release RELEASE_DIR --output NEW_OUTPUT_DIR
+```
+
+This is the older release-schema analysis, including optional refitting; it is
+not required by the six primary paper commands. Its matching rules and output
+schema differ from the current topic APIs, so those estimators have not been
+silently substituted. Routing diagnostics require validated routing inputs;
+moving this code does not certify historical routing data.
+
+The move preserves scientific calculations and existing artifacts. New source
+inventories use repository-relative paths and invalidate caches from the old
+layout. Recover exact historical source-bound runs at their recorded Git
+revision; do not rewrite their hashes to match the new paths.

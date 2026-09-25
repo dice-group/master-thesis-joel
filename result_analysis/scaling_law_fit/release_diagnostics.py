@@ -6,11 +6,11 @@ import json
 from pathlib import Path
 from typing import Any
 
-from multilingual_megatron.experiments.thesis.stage1_analysis.common import (
+from result_analysis.study_setup.release_common import (
     DeepAnalysisError,
     _read_table,
 )
-from multilingual_megatron.experiments.thesis.stage1_analysis.constants import (
+from result_analysis.study_setup.release_constants import (
     PARAMETER_SENSITIVITY_MAX_NFEV,
     PARAMETER_SENSITIVITY_STARTS,
 )

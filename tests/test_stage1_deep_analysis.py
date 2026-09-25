@@ -18,9 +18,9 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from multilingual_megatron.experiments.thesis import stage1_deep_analysis as analysis  # noqa: E402
-from multilingual_megatron.experiments.thesis.stage1_analysis import (  # noqa: E402
-    common as analysis_common,
+from result_analysis.study_setup import deep_analysis as analysis  # noqa: E402
+from result_analysis.study_setup import (  # noqa: E402
+    release_common as analysis_common,
 )
 
 
@@ -691,23 +691,16 @@ class Stage1DeepAnalysisTest(unittest.TestCase):
     def test_composite_implementation_digest_changes_with_helper_module(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            analysis_dir = root / "stage1_analysis"
-            analysis_dir.mkdir()
-            (root / "stage1_deep_analysis.py").write_text(
-                "from .stage1_analysis import helper\n", encoding="utf-8"
-            )
-            (root / "stage1_scaling_fit.py").write_text(
-                "FIT = 1\n", encoding="utf-8"
-            )
-            (root / "stage1_thesis_fit.py").write_text(
-                "THESIS = 1\n", encoding="utf-8"
-            )
-            helper = analysis_dir / "helper.py"
+            for relative in analysis_common.IMPLEMENTATION_SOURCE_PATHS:
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("VALUE = 1\n", encoding="utf-8")
+            helper = root / "result_analysis/capacity_response/release_contrasts.py"
             helper.write_text("VALUE = 1\n", encoding="utf-8")
 
             before = analysis._implementation_sha256(root)
             inventory = analysis._implementation_file_sha256(root)
-            self.assertIn("stage1_analysis/helper.py", inventory)
+            self.assertIn("result_analysis/capacity_response/release_contrasts.py", inventory)
 
             helper.write_text("VALUE = 2\n", encoding="utf-8")
             after = analysis._implementation_sha256(root)
@@ -717,22 +710,15 @@ class Stage1DeepAnalysisTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             implementation = root / "implementation"
-            analysis_dir = implementation / "stage1_analysis"
             release = root / "release"
             output = root / "output"
-            analysis_dir.mkdir(parents=True)
             release.mkdir()
             output.mkdir()
-            (implementation / "stage1_deep_analysis.py").write_text(
-                "ENTRYPOINT = True\n", encoding="utf-8"
-            )
-            (implementation / "stage1_scaling_fit.py").write_text(
-                "FIT = 1\n", encoding="utf-8"
-            )
-            (implementation / "stage1_thesis_fit.py").write_text(
-                "THESIS = 1\n", encoding="utf-8"
-            )
-            helper = analysis_dir / "helper.py"
+            for relative in analysis_common.IMPLEMENTATION_SOURCE_PATHS:
+                path = implementation / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("VALUE = 1\n", encoding="utf-8")
+            helper = implementation / "result_analysis/capacity_response/release_contrasts.py"
             helper.write_text("VALUE = 1\n", encoding="utf-8")
             manifest = {
                 "schema_version": analysis.SCHEMA_VERSION,

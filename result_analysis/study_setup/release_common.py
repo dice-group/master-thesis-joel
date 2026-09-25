@@ -25,27 +25,32 @@ def _sha256(path: Path) -> str:
 IMPLEMENTATION_DIGEST_ALGORITHM = "stage1-analysis-python-sources/v1"
 
 
-def _implementation_inventory(root: Path | None = None) -> dict[str, Path]:
-    """Return the complete, canonically named Stage 1 analysis source surface."""
+IMPLEMENTATION_SOURCE_PATHS = (
+    "result_analysis/capacity_response/release_contrasts.py",
+    "result_analysis/routing_analysis/release_diagnostics.py",
+    "result_analysis/scaling_law_fit/release_diagnostics.py",
+    "result_analysis/scaling_law_fit/release_repetition.py",
+    "result_analysis/study_setup/deep_analysis.py",
+    "result_analysis/study_setup/release_claims.py",
+    "result_analysis/study_setup/release_common.py",
+    "result_analysis/study_setup/release_constants.py",
+    "result_analysis/study_setup/release_data.py",
+    "result_analysis/study_setup/release_presentation.py",
+    "result_analysis/study_setup/release_systems.py",
+    "src/multilingual_megatron/experiments/thesis/stage1_scaling_fit.py",
+    "src/multilingual_megatron/experiments/thesis/stage1_thesis_fit.py",
+)
 
-    thesis_dir = (root or Path(__file__).resolve().parents[1]).resolve()
-    facade = thesis_dir / "stage1_deep_analysis.py"
-    analysis_dir = thesis_dir / "stage1_analysis"
-    required_dependencies = (
-        thesis_dir / "stage1_scaling_fit.py",
-        thesis_dir / "stage1_thesis_fit.py",
-    )
-    paths = [facade, *required_dependencies, *sorted(analysis_dir.rglob("*.py"))]
-    missing = [path for path in paths[:3] if not path.is_file()]
-    if missing or not analysis_dir.is_dir() or len(paths) == 3:
-        details = ", ".join(str(path) for path in missing) or str(analysis_dir)
+def _implementation_inventory(root: Path | None = None) -> dict[str, Path]:
+    """Return relocated analysis sources and their existing fit dependencies."""
+    repo = (root or Path(__file__).resolve().parents[2]).resolve()
+    paths = {relative: repo / relative for relative in IMPLEMENTATION_SOURCE_PATHS}
+    missing = [str(path) for path in paths.values() if not path.is_file()]
+    if missing:
         raise DeepAnalysisError(
-            f"Stage 1 analysis implementation is incomplete: {details}"
+            "Stage 1 analysis implementation is incomplete: " + ", ".join(missing)
         )
-    return {
-        path.relative_to(thesis_dir).as_posix(): path
-        for path in paths
-    }
+    return paths
 
 
 def _implementation_file_sha256(root: Path | None = None) -> dict[str, str]:

@@ -36,7 +36,7 @@ from multilingual_megatron.experiments.thesis.stage1_thesis_fit import (
 )
 
 
-from multilingual_megatron.experiments.thesis.stage1_analysis.constants import (
+from result_analysis.study_setup.release_constants import (
     DEFAULT_SEED,
     EXPERT_ORDER,
     LANGUAGE_COUNT_CONTRASTS,
@@ -51,7 +51,7 @@ from multilingual_megatron.experiments.thesis.stage1_analysis.constants import (
 )
 
 
-from multilingual_megatron.experiments.thesis.stage1_analysis.common import (
+from result_analysis.study_setup.release_common import (
     DeepAnalysisError,
     IMPLEMENTATION_DIGEST_ALGORITHM,
     _implementation_file_sha256,
@@ -61,13 +61,13 @@ from multilingual_megatron.experiments.thesis.stage1_analysis.common import (
     _sha256,
     _table_path,
 )
-from multilingual_megatron.experiments.thesis.stage1_analysis.data import (
+from result_analysis.study_setup.release_data import (
     _analysis_rows,
     _common_language_sets,
     _outcome_basis_equivalence,
     _outcome_basis_equivalence_from_frame,
 )
-from multilingual_megatron.experiments.thesis.stage1_analysis.contrasts import (
+from result_analysis.capacity_response.release_contrasts import (
     _conditional_stability,
     _dense_equivalent_capacity,
     _exposure_matched_expert_contrasts,
@@ -78,7 +78,7 @@ from multilingual_megatron.experiments.thesis.stage1_analysis.contrasts import (
     _k1_zero_shot,
     _language_effects,
 )
-from multilingual_megatron.experiments.thesis.stage1_analysis.routing import (
+from result_analysis.routing_analysis.release_diagnostics import (
     _js_divergence,
     _routing_counts,
     _routing_language_associations,
@@ -86,27 +86,27 @@ from multilingual_megatron.experiments.thesis.stage1_analysis.routing import (
     _routing_tables,
     _routing_temporal_stability,
 )
-from multilingual_megatron.experiments.thesis.stage1_analysis.repetition import (
+from result_analysis.scaling_law_fit.release_repetition import (
     _repetition_tables,
 )
-from multilingual_megatron.experiments.thesis.stage1_analysis.systems import (
+from result_analysis.study_setup.release_systems import (
     _pareto_flags,
     _systems_tables,
 )
-from multilingual_megatron.experiments.thesis.stage1_analysis.diagnostics import (
+from result_analysis.scaling_law_fit.release_diagnostics import (
     _fit_diagnostics,
     _fit_residual_tables,
     _nested_model_comparison,
     _parameter_basis_sensitivity,
     _parameter_basis_table,
 )
-from multilingual_megatron.experiments.thesis.stage1_analysis.claims import (
+from result_analysis.study_setup.release_claims import (
     _analysis_support,
     _claim_ledger,
     _extension_priorities,
     _release_audit,
 )
-from multilingual_megatron.experiments.thesis.stage1_analysis.presentation import (
+from result_analysis.study_setup.release_presentation import (
     _language_count_plot_summary,
     _plot_outputs,
     _write_table,

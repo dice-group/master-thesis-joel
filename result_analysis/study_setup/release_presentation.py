@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from multilingual_megatron.experiments.thesis.stage1_analysis.common import (
+from result_analysis.study_setup.release_common import (
     DeepAnalysisError,
     IMPLEMENTATION_DIGEST_ALGORITHM,
     _implementation_file_sha256,
@@ -14,7 +14,7 @@ from multilingual_megatron.experiments.thesis.stage1_analysis.common import (
     _sha256,
     _table_path,
 )
-from multilingual_megatron.experiments.thesis.stage1_analysis.constants import (
+from result_analysis.study_setup.release_constants import (
     LANGUAGE_COUNT_CONTRASTS,
     SCHEMA_VERSION,
 )
