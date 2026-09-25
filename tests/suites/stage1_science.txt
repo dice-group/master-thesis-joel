@@ -39,6 +39,7 @@ tests.test_stage1_ad_release_provenance
 tests.test_stage1_multilingual_pressure
 tests.test_stage1_pressure_smoothing
 tests.test_stage1_paper_evidence
+tests.test_paper_reproduction
 tests.test_stage1_capacity_response
 tests.test_stage1_analysis_workflows
 tests.test_result_analysis_ownership

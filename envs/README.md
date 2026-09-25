@@ -1,5 +1,18 @@
 # Environment Layout
 
+## paper CPU replay
+
+Use Python 3.12 with `envs/paper-cpu.txt` for reviewer analysis. It pins direct
+and transitive scientific/table-rendering packages and needs no GPU stack.
+Create a new virtual environment, install that requirements file, then install
+this source checkout with `pip install --no-deps --no-build-isolation -e .`.
+The [paper guide](../docs/paper_reproduction.md) separates numerical replay
+from expensive optimizer refitting and full experiments.
+
+The anonymous export uses the same requirements and module commands without
+installing the full orchestration package. Do not install training libraries
+merely to reproduce the paper's released observation tables.
+
 ## bridge-pipeline
 
 Use `bridge-pipeline` for lightweight orchestration work:

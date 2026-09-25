@@ -2,7 +2,8 @@
 
 Six topic-owned modules serve both the paper and thesis. Each has an editable
 `<topic>_results.ipynb`, an in-memory analysis API, and a separate CPU command.
-No combined runner or study-setup step is required.
+Each can run independently. `mms-reproduce-paper` provides the optional
+reviewer smoke/full workflow by calling these same owners.
 
 | Module | Analysis |
 |---|---|
@@ -18,7 +19,8 @@ current model identities and the distinction between analysis replay and trainin
 
 ## Run an analysis
 
-Use `bridge-train` from the repository root. Substitute any module above and
+Use the pinned CPU environment in `envs/paper-cpu.txt` (or `bridge-train`)
+from the source-checkout root. Substitute any module above and
 choose a fresh output directory; existing results are not overwritten.
 
 ```bash

@@ -20,6 +20,7 @@ analysis = [
   "scipy==1.17.1",
   "matplotlib==3.11.0",
   "openpyxl==3.1.5",
+  "Jinja2==3.1.6",
 ]
 
 [project.scripts]
@@ -30,6 +31,7 @@ mms-check-h100-runtime = "multilingual_megatron.experiments.throughput.check_h10
 mms-validate-repo = "multilingual_megatron.devtools.validate_repo_config:main"
 mms-test-suite = "multilingual_megatron.devtools.run_test_suite:main"
 mms-build-stage1-reviewer-bundle = "multilingual_megatron.devtools.build_stage1_reviewer_bundle:main"
+mms-reproduce-paper = "multilingual_megatron.devtools.reproduce_paper:main"
 mms-build-hq-token-plan = "multilingual_megatron.pipeline.stages.sampling.tools.build_hq_first_token_plan:main"
 mms-build-hq-source-availability = "multilingual_megatron.pipeline.stages.sampling.tools.build_hq_source_availability:main"
 mms-sample-hq-token-plan = "multilingual_megatron.pipeline.stages.sampling.tools.sample_hq_token_plan:main"

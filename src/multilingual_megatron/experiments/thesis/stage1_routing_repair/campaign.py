@@ -10,8 +10,6 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.campaign_models import resolve_checkpoint_models
-
 SCHEMA = "stage1_routing_repair_campaign/v2"
 RECOVERY_SCHEMA = "stage1_routing_repair_campaign/v3"
 
@@ -99,6 +97,9 @@ def freeze_sources(repo, destination):
 
 
 def prepare(profile_path):
+    # Checkpoint resolution needs the training runtime; summary replay does not.
+    from multilingual_megatron.experiments.thesis.stage1_benchmarking.campaign_models import resolve_checkpoint_models
+
     profile_path = Path(profile_path).resolve()
     profile = read(profile_path)
     if profile['schema'] not in ('stage1_routing_repair_profile/v2', 'stage1_routing_repair_profile/v3'):
