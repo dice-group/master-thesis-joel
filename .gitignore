@@ -44,6 +44,7 @@ result_analysis/stage1_repetition_round_v2
 
 # Regenerable local outputs from Stage 1 analysis notebooks/workflows.
 result_analysis/stage1_abcd_analysis_outputs/
+result_analysis/stage1_ab_v2_per_language_candidate_ladder_v2.json
 result_analysis/stage1_abcd_deep_analysis_outputs/
 result_analysis/stage1_cd_analysis/
 result_analysis/stage1_scaling_fit_d1_d17_v1/

@@ -13,7 +13,6 @@ are distinct analyses; historical model-selection labels are not current authori
 | Robustness to K12 language composition | [Composition check](../result_analysis/stage1_composition_coverage_20260920/README.md) |
 | Fixed-law composition, policy and allocation comparisons | [RN14 replay](../result_analysis/stage1_rn14_dependency_replay_20260921/README.md) |
 | Historical benchmark exposure analysis | [Benchmark audit](../result_analysis/stage1_benchmark_audit_20260912/README.md) |
-| Frozen September 21 writer handoff | [Archive pointer](../result_analysis/stage1_writing_handover_20260921/README.md) |
 
 The retained `plot_*` scripts also export scientific inputs. Preserve
 `plot_native_mean_learning_curves.py`, `plot_main_capacity_interactions.py`,
