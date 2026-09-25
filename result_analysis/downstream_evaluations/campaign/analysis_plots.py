@@ -15,12 +15,12 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from multilingual_megatron.contracts.hashing import canonical_json_sha256
-from multilingual_megatron.experiments.thesis.stage1_benchmarking import (
+from result_analysis.downstream_evaluations.campaign import (
     paper_plots,
     visualization_data,
     visualization_plots,
 )
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.analysis_artifacts import (
+from result_analysis.downstream_evaluations.campaign.analysis_artifacts import (
     BenchmarkAnalysisError,
     EXPECTED_CAMPAIGN_ID,
     _artifact_reference,
@@ -35,14 +35,14 @@ from multilingual_megatron.experiments.thesis.stage1_benchmarking.analysis_artif
 from multilingual_megatron.experiments.thesis.stage1_benchmarking.campaign_profile import (
     load_campaign_profile,
 )
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.paper_plots import (
+from result_analysis.downstream_evaluations.campaign.paper_plots import (
     PAPER_FIGURE_FILES,
     plot_b_seed_task_curves,
     plot_composite_slope_map,
     plot_full_grid_compute_curves,
     plot_task_signal,
 )
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.visualization_data import (
+from result_analysis.downstream_evaluations.campaign.visualization_data import (
     LANGUAGE_COUNTS,
     build_b_seed_task_curve_rows,
     build_scaling_plot_rows,
@@ -50,7 +50,7 @@ from multilingual_megatron.experiments.thesis.stage1_benchmarking.visualization_
     build_task_endpoint_rows,
     build_task_slope_rows,
 )
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.visualization_plots import (
+from result_analysis.downstream_evaluations.campaign.visualization_plots import (
     plot_scaling_grid,
     plot_slope_heatmap,
 )

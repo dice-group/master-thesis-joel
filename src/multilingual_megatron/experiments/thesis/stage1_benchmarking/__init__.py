@@ -1,1 +1,1 @@
-"""Stage 1 benchmark protocol, replay, analysis, and visualization."""
+"""Stage 1 benchmark execution, task protocols, and score collection."""

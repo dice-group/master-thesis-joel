@@ -9,7 +9,7 @@ from itertools import chain
 from typing import Any, Iterable, Mapping, Sequence
 
 from multilingual_megatron.contracts.hashing import canonical_json_sha256
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.analysis_artifacts import (
+from result_analysis.downstream_evaluations.campaign.analysis_artifacts import (
     COMMON_ENGLISH_SLICE,
     EXPECTED_FINAL_READOUTS,
     EXPECTED_LADDERS,

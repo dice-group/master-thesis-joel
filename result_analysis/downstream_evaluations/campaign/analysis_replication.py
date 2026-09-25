@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Any, Mapping, Sequence
 
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.analysis_artifacts import (
+from result_analysis.downstream_evaluations.campaign.analysis_artifacts import (
     EXPECTED_CAMPAIGN_ID,
     EXPECTED_TRAJECTORIES,
     FINDINGS_SCHEMA,
@@ -16,7 +16,7 @@ from multilingual_megatron.experiments.thesis.stage1_benchmarking.analysis_artif
     REPLICATED_B_TOKENS,
     BenchmarkAnalysisError,
 )
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.analysis_scores import (
+from result_analysis.downstream_evaluations.campaign.analysis_scores import (
     _direction,
     _mean,
     _sample_summary,

@@ -255,8 +255,10 @@ ranges over the three independent B seeds only for
 `E={1,16,32}, K={1,12,200}`. Every other curve is explicitly single-seed and
 descriptive; readout checkpoints are not treated as replications.
 
-The benchmark analysis has one experiment-owned command and focused modules
-under `stage1_benchmarking/`. `analysis.py` is the stable orchestration facade;
+Benchmark analysis and plotting live exclusively under
+`result_analysis/downstream_evaluations/campaign/`.
+The existing campaign `analyze` and `visualize` commands delegate there;
+`analysis.py` owns analysis orchestration;
 `analysis_artifacts.py`, `analysis_scores.py`, `analysis_replication.py`, and
 `analysis_reporting.py` respectively own artifact contracts, score
 derivations, bounded seed comparisons, and reports. For visualization,
@@ -264,3 +266,10 @@ derivations, bounded seed comparisons, and reports. For visualization,
 plot-table derivations, and `visualization_plots.py` plus `paper_plots.py` own
 the audit and compact renderers. There is no duplicate paper-only analysis
 command.
+
+
+Execution, task definitions, request construction, scoring specifications and
+score collection remain in `src/.../stage1_benchmarking/`, shared with Stage 2.
+Moving the analysis preserves numerical definitions and existing result
+artifacts. New analysis receipts hash the relocated source files. Exact replay
+of source-bound historical bundles requires their recorded Git revision.

@@ -132,3 +132,17 @@ The move preserves scientific calculations and existing artifacts. New source
 inventories use repository-relative paths and invalidate caches from the old
 layout. Recover exact historical source-bound runs at their recorded Git
 revision; do not rewrite their hashes to match the new paths.
+
+
+## Benchmark campaign analysis
+
+`downstream_evaluations/campaign/` owns the completed 508-readout benchmark
+campaign's analysis, seed comparisons, reporting, plot data and renderers.
+It complements the topic's primary portable replay, which consumes released
+observations. Existing `stage1_jointmoe_benchmark analyze` and `visualize`
+commands delegate to this owner; their CLI arguments remain unchanged.
+See [the campaign protocol](../docs/stage1_jointmoe_benchmark.md).
+
+Benchmark execution and score collection remain in the experiment package.
+No analysis copies remain there. Existing observations, manifests and figures
+are unchanged; new receipts record the relocated implementation paths/hashes.

@@ -8,11 +8,11 @@ import tempfile
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.analysis_artifacts import (
+from result_analysis.downstream_evaluations.campaign.analysis_artifacts import (
     BenchmarkAnalysisError,
     _artifact_reference,
 )
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.visualization_data import (
+from result_analysis.downstream_evaluations.campaign.visualization_data import (
     EXPECTED_READOUTS_BY_LADDER,
     EXPERTS,
     LADDERS,

@@ -771,9 +771,9 @@ def status(profile_path: Path) -> Path:
 
 
 def analyze(profile_path: Path) -> Path:
-    """Build the experiment-owned, seed-aware scientific analysis bundle."""
+    """Delegate completed-campaign analysis to result_analysis."""
 
-    from multilingual_megatron.experiments.thesis.stage1_benchmarking.analysis import (
+    from result_analysis.downstream_evaluations.campaign.analysis import (
         write_scientific_analysis_bundle,
     )
 
@@ -783,7 +783,7 @@ def analyze(profile_path: Path) -> Path:
 def visualize(profile_path: Path) -> Path:
     """Render the optional, deterministic benchmark-scaling figure bundle."""
 
-    from multilingual_megatron.experiments.thesis.stage1_benchmarking.analysis_plots import (
+    from result_analysis.downstream_evaluations.campaign.analysis_plots import (
         write_benchmark_scaling_visualizations,
     )
 

@@ -5,15 +5,15 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.analysis_artifacts import (
+from result_analysis.downstream_evaluations.campaign.analysis_artifacts import (
     BenchmarkAnalysisError,
 )
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.visualization_data import (
+from result_analysis.downstream_evaluations.campaign.visualization_data import (
     EXPERTS,
     LADDERS,
     LANGUAGE_COUNTS,
 )
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.visualization_plots import (
+from result_analysis.downstream_evaluations.campaign.visualization_plots import (
     configure_matplotlib,
     save_figure,
 )

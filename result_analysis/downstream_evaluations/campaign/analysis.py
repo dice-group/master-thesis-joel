@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from multilingual_megatron.contracts.hashing import canonical_json_sha256
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.analysis_artifacts import (
+from result_analysis.downstream_evaluations.campaign.analysis_artifacts import (
     ANALYSIS_BUNDLE_SCHEMA,
     ANALYSIS_IMPLEMENTATION_FILES,
     EXPECTED_CAMPAIGN_ID,
@@ -25,16 +25,16 @@ from multilingual_megatron.experiments.thesis.stage1_benchmarking.analysis_artif
     _write_table,
     validate_generated_bundle,
 )
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.analysis_replication import (
+from result_analysis.downstream_evaluations.campaign.analysis_replication import (
     _build_b_seed_cell_summary,
     _build_b_seed_contrasts,
     _build_initial_findings,
 )
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.analysis_reporting import (
+from result_analysis.downstream_evaluations.campaign.analysis_reporting import (
     _render_initial_analysis,
     _render_readme,
 )
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.analysis_scores import (
+from result_analysis.downstream_evaluations.campaign.analysis_scores import (
     _build_final_tables,
     _build_model_scores,
     _build_threshold_crossings,

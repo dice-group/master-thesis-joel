@@ -12,12 +12,12 @@ import statistics
 from collections import defaultdict
 from typing import Any, Mapping, Sequence
 
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.analysis_artifacts import (
+from result_analysis.downstream_evaluations.campaign.analysis_artifacts import (
     BenchmarkAnalysisError,
     REPLICATED_B_EXPERTS,
     REPLICATED_B_LANGUAGES,
 )
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.analysis_scores import (
+from result_analysis.downstream_evaluations.campaign.analysis_scores import (
     _ols_slope,
 )
 from multilingual_megatron.experiments.thesis.stage1_benchmarking.campaign_profile import (
