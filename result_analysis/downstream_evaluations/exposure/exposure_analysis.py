@@ -9,7 +9,7 @@ import pandas as pd
 from scipy.stats import spearmanr
 from result_analysis.capacity_response.tables import load_primary, load_release_table
 
-ROOT=Path(__file__).resolve().parents[2]
+ROOT=Path(__file__).resolve().parents[3]
 
 def sha(p): return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 def macro(g,col): return g.groupby('task')[col].mean().mean()

@@ -51,7 +51,7 @@ Use the `bridge-train` environment. Pass explicit roots to avoid introducing
 machine-specific paths into the implementation:
 
 ```bash
-python result_analysis/stage1_rn14_dependency_replay_20260921/replay.py \
+python result_analysis/scaling_law_fit/dependency_replay.py \
   --campaign /path/to/simpler_law/outputs/law_search/law_improvement_round3_v1 \
   --scoring /path/to/simpler_law/outputs/law_search/law_search_v1/scoring \
   --evidence /path/to/paper/build/conference_revision_20260920/evidence_package/evidence \

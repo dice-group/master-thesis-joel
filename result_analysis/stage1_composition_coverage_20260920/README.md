@@ -88,8 +88,8 @@ The six CSVs below are frozen local evidence at paths cited by the paper; they
 are deliberately excluded from Git. Keep `verification.json` as the historical
 input/estimator receipt. It does not hash the output CSVs. Restore the tables
 from the evidence handoff or reproduce into a **new** directory; do not
-overwrite this snapshot. The script's historical default output is its source
-directory, so always pass `--output` explicitly.
+overwrite this snapshot. The current command requires `--output` explicitly, preventing accidental
+writes into the implementation directory.
 
 - `summary.csv`: means and percentage reductions, including all three interpolators.
 - `summary_by_seed.csv`: seed-specific means and reductions.
@@ -102,7 +102,7 @@ From the repository root, with the `bridge-train` environment:
 
 ```bash
 PYTHONPATH=src:. conda run -n bridge-train python \
-  result_analysis/stage1_composition_coverage_20260920/check.py \
+  result_analysis/capacity_response/composition_coverage.py \
   --data-root /scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study \
   --output outputs/stage1_composition_coverage_new
 ```

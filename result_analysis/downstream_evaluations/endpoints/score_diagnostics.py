@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 from scipy.special import logsumexp
 
-from result_analysis.stage1_full_benchmark_scaling_20260920.analyze import (
+from result_analysis.downstream_evaluations.endpoints.analyze import (
     BENCHMARKS, referenced, sealed,
 )
 from result_analysis.capacity_response.tables import sha256_file

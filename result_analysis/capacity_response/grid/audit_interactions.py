@@ -6,9 +6,9 @@ from pathlib import Path
 import sys
 import numpy as np
 import pandas as pd
-ROOT=Path(__file__).resolve().parents[2]
+ROOT=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(ROOT))
-from result_analysis.stage1_joint_capacity_response_20260912.analyze import evaluate,METHODS
+from result_analysis.capacity_response.grid.analyze import evaluate,METHODS
 from result_analysis.capacity_response.tables import load_primary,sha256_file,RELEASE_MANIFEST_SHA256
 
 

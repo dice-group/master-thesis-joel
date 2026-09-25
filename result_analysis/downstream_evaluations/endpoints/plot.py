@@ -12,7 +12,7 @@ from matplotlib.lines import Line2D
 import numpy as np
 import pandas as pd
 
-from result_analysis.stage1_full_benchmark_scaling_20260920.analyze import BENCHMARKS
+from result_analysis.downstream_evaluations.endpoints.analyze import BENCHMARKS
 from result_analysis.capacity_response.tables import sha256_file
 
 COLORS = {12: "#48186a", 50: "#bc3754", 200: "#ed9b27"}

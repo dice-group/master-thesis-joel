@@ -2,10 +2,10 @@
 import unittest
 import numpy as np
 
-from result_analysis.stage1_full_benchmark_scaling_20260920.example_diagnostics import (
+from result_analysis.downstream_evaluations.endpoints.example_diagnostics import (
     paired_bootstrap, observations, f1_scores,
 )
-from result_analysis.stage1_full_benchmark_scaling_20260920.endpoint_diagnostics import orientation, scale
+from result_analysis.downstream_evaluations.endpoints.endpoint_diagnostics import orientation, scale
 
 
 class EndpointAnalysisTest(unittest.TestCase):

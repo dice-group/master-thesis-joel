@@ -54,7 +54,7 @@ class Replay:
         for module in (analysis_models, analysis_statistics):
             self.bind(Path(module.__file__))
         self.bind(self.repo / "result_analysis/learning_curves.py")
-        self.bind(Path(__file__).with_name("PROTOCOL.md"))
+        self.bind(self.repo / "result_analysis/stage1_rn14_dependency_replay_20260921/PROTOCOL.md")
         self.bind(Path(__file__))
         current = {str(p.relative_to(self.paper)): sha(p) for p in self.paper.rglob("*")
                    if p.is_file() and "build" not in p.relative_to(self.paper).parts

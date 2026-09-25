@@ -16,7 +16,7 @@ import pandas as pd
 from scipy.integrate import trapezoid
 from scipy.interpolate import PchipInterpolator
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 from result_analysis.capacity_response.tables import (  # noqa: E402
     COVERAGE_CONTRASTS, EXPERTS, RELEASE_MANIFEST_SHA256,

@@ -1,5 +1,7 @@
 # Result 1: active size, expert expansion and the response to broader training
 
+Current implementation: [`capacity_response/grid`](../capacity_response/grid/). Supplementary allocation generators are mapped in [cleanup.md](../cleanup.md). Historical reports and artifact paths below are preserved.
+
 For current study navigation use the [analysis index](../../docs/stage1_analysis_index.md).
 Dated figure-selection suggestions below are historical; the author retained
 the current manuscript plots on 24 September 2026. Retained generators also
@@ -185,8 +187,8 @@ provenance, and the canonical early-response check are retained in that output d
 Run in the repository's `bridge-train` environment:
 
 ```bash
-conda run -n bridge-train python result_analysis/stage1_joint_capacity_response_20260912/analyze.py --output outputs/result1_review
-conda run -n bridge-train python result_analysis/stage1_joint_capacity_response_20260912/plot.py --directory outputs/result1_review
+conda run -n bridge-train python result_analysis/capacity_response/grid/analyze.py --output outputs/result1_review
+conda run -n bridge-train python result_analysis/capacity_response/grid/plot.py --directory outputs/result1_review
 ```
 
 In this session the conda wrapper returned `NoWritableEnvsDirError`; both scripts were run with the same environment's interpreter at `/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python`.

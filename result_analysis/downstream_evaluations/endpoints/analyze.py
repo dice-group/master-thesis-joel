@@ -19,7 +19,7 @@ from result_analysis.capacity_response.tables import (
     load_primary, load_release_table, sha256_file,
 )
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 BENCHMARKS = {
     "belebele_cloze": "Belebele", "global_mmlu_full": "Global MMLU",
     "okapi_hellaswag": "HellaSwag", "uhura_arc_easy": "ARC Easy / Uhura",

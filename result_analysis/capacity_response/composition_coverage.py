@@ -23,7 +23,7 @@ from multilingual_megatron.experiments.thesis.stage1_release.exposure import (
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-root", type=Path, required=True)
-    parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parent)
+    parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     root, out = args.data_root.resolve(), args.output.resolve()
     out.mkdir(parents=True, exist_ok=True)

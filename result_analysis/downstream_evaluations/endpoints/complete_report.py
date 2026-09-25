@@ -461,6 +461,6 @@ This diagnoses prediction concentration without identifying its cause.
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=Path,default=Path(__file__).resolve().parents[2]);p.add_argument('--analysis',type=Path,required=True)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=Path,default=Path(__file__).resolve().parents[3]);p.add_argument('--analysis',type=Path,required=True)
     p.add_argument('--report-name', default='report_final')
     a=p.parse_args();main(a.root.resolve(),a.analysis.resolve(),a.report_name)

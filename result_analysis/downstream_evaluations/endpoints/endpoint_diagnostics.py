@@ -14,7 +14,7 @@ import pandas as pd
 
 from multilingual_megatron.experiments.thesis.stage1_benchmarking.candidate_campaign import load, result_for, reduce_scores
 from multilingual_megatron.experiments.thesis.stage1_benchmarking.full_suite_campaign import checked, read, ref, save
-from result_analysis.stage1_full_benchmark_scaling_20260920.analyze import load_inputs, sealed
+from result_analysis.downstream_evaluations.endpoints.analyze import load_inputs, sealed
 
 LOSS = {"flores_mono", "ntrex_mono"}
 IDENTITY = ["model_id", "ladder", "E", "K", "seed", "benchmark"]
@@ -212,7 +212,7 @@ def main(root: Path, output: Path, require_complete: bool = False):
 
 if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--root',type=Path,default=Path(__file__).resolve().parents[2])
+    parser.add_argument('--root',type=Path,default=Path(__file__).resolve().parents[3])
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--require-complete', action='store_true')
     args=parser.parse_args();main(args.root.resolve(),args.output.resolve(),args.require_complete)

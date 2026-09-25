@@ -12,9 +12,9 @@ Run from the repository root in the `bridge-train` environment:
 ```bash
 allocation_bundle=external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/joint_story_supplement_final
 
-conda run -n bridge-train python -m result_analysis.stage1_parameter_matches_20260912.inventory --output outputs/allocation_review/inventory
-conda run -n bridge-train python -m result_analysis.stage1_jointmoe_isocompute_20260912.build --bundle "$allocation_bundle" --output outputs/allocation_review/isocompute
-conda run -n bridge-train python -m result_analysis.stage1_matched_pair_curves_20260912.build --bundle "$allocation_bundle" --output outputs/allocation_review/matched_pairs
+conda run -n bridge-train python -m result_analysis.compute_allocation.review.parameter_matches --output outputs/allocation_review/inventory
+conda run -n bridge-train python -m result_analysis.compute_allocation.review.isocompute --bundle "$allocation_bundle" --output outputs/allocation_review/isocompute
+conda run -n bridge-train python -m result_analysis.compute_allocation.review.matched_pairs --bundle "$allocation_bundle" --output outputs/allocation_review/matched_pairs
 ```
 
 Each output directory must be new. The inventory requires the sealed primary
@@ -24,13 +24,13 @@ inputs are not included in this source commit. Both loaders verify input hashes.
 
 ## Ownership and outputs
 
-- `stage1_parameter_matches_20260912/inventory.py` enumerates parameter matches
+- `compute_allocation/review/parameter_matches.py` enumerates parameter matches
   and shared compute support without selecting on loss.
-- `stage1_multilingual_pressure/law_allocation.py` owns bundle loading,
+- `compute_allocation/law_allocation.py` owns bundle loading,
   prediction, analytic optima, and numerical checks. It has no plotting or CLI.
-- `stage1_jointmoe_isocompute_20260912/build.py` computes predictions once and
+- `compute_allocation/review/isocompute.py` computes predictions once and
   renders both total-token and active-parameter views.
-- `stage1_matched_pair_curves_20260912/build.py` renders observed interpolation
+- `compute_allocation/review/matched_pairs.py` renders observed interpolation
   and frozen-law predictions for the two closest stored-parameter pairs.
 
 Tables, figures, captions, reports, and manifests are generated under

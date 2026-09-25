@@ -10,7 +10,7 @@ from matplotlib.lines import Line2D
 from matplotlib.ticker import FixedLocator, LogFormatterSciNotation, MultipleLocator, NullFormatter
 import numpy as np
 
-from result_analysis.stage1_compute_projection_20260911.build import (
+from result_analysis.compute_allocation.review.compute_projection import (
     COLORS, MARKERS, STYLE, checkpoint_means, legend,
 )
 from result_analysis.capacity_response.tables import (

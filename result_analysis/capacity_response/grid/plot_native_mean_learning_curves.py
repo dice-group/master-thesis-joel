@@ -12,7 +12,7 @@ from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.ticker import FixedLocator, FixedFormatter, NullLocator
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 from result_analysis.capacity_response.tables import (
     load_primary, sha256_file, RELEASE_MANIFEST_SHA256)

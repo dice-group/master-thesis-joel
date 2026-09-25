@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from result_analysis.stage1_full_benchmark_scaling_20260920.analyze import (
+from result_analysis.downstream_evaluations.endpoints.analyze import (
     BENCHMARKS, referenced, sealed,
 )
 from result_analysis.capacity_response.tables import sha256_file
@@ -155,7 +155,7 @@ def plot_comparison(gains, output):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    from result_analysis.stage1_full_benchmark_scaling_20260920.plot import save, style
+    from result_analysis.downstream_evaluations.endpoints.plot import save, style
     plt.rcParams.update({"font.size": 10, "pdf.fonttype": 42})
     fig, axes = plt.subplots(2, 3, figsize=(13, 7.5), sharey=True)
     colors = ["#777777", "#237c98", "#be4160"]

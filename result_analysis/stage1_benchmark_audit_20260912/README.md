@@ -1,5 +1,7 @@
 # Stage 1 benchmark analysis
 
+Current implementation: [`downstream_evaluations/exposure`](../downstream_evaluations/exposure/). Supplementary allocation generators are mapped in [cleanup.md](../cleanup.md). Historical reports and artifact paths below are preserved.
+
 This workflow joins benchmark accuracy to training membership and realized
 target-language exposure. It preserves the existing results without running
 models or changing the paper.
@@ -20,9 +22,9 @@ is separately retained by its `scripts/benchmark_evidence_metrics.json`.
 ```bash
 benchmark_tables=external/research/master_thesis/archive/stage1_paper_naacl2027_scaling_laws_unused_20260919/tables/appendix
 
-conda run -n bridge-train python -m result_analysis.stage1_benchmark_audit_20260912.exposure_analysis --tables "$benchmark_tables" --output outputs/benchmark_review/analysis
-conda run -n bridge-train python -m result_analysis.stage1_benchmark_audit_20260912.plot_ke_interaction --source outputs/benchmark_review/analysis --output outputs/benchmark_review/interaction
-conda run -n bridge-train python -m result_analysis.stage1_benchmark_audit_20260912.plot_exposure_results --source outputs/benchmark_review/analysis --output outputs/benchmark_review/exposure
+conda run -n bridge-train python -m result_analysis.downstream_evaluations.exposure.exposure_analysis --tables "$benchmark_tables" --output outputs/benchmark_review/analysis
+conda run -n bridge-train python -m result_analysis.downstream_evaluations.exposure.plot_ke_interaction --source outputs/benchmark_review/analysis --output outputs/benchmark_review/interaction
+conda run -n bridge-train python -m result_analysis.downstream_evaluations.exposure.plot_exposure_results --source outputs/benchmark_review/analysis --output outputs/benchmark_review/exposure
 ```
 
 Add `--paper` to the interaction plot command and choose another new output

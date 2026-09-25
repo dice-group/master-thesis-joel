@@ -1,5 +1,7 @@
 # Complete benchmarks versus validation-loss scaling
 
+Current implementation: [`downstream_evaluations/endpoints`](../downstream_evaluations/endpoints/). Supplementary allocation generators are mapped in [cleanup.md](../cleanup.md). Historical reports and artifact paths below are preserved.
+
 ## Paired decision accounting (2026-09-22)
 
 `outputs/benchmark_review/stage1_transfer_accounting_20260922_v3/findings.md`
@@ -16,7 +18,7 @@ Reproduce using the bridge-train environment:
 ```bash
 PYTHONPATH=src:. OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
 MPLCONFIGDIR=/tmp/stage1-full-mpl conda run --no-capture-output -n bridge-train \
-python -m result_analysis.stage1_full_benchmark_scaling_20260920.transfer_accounting \
+python -m result_analysis.downstream_evaluations.endpoints.transfer_accounting \
   --analysis outputs/benchmark_review/stage1_complete_diagnostics_20260921_v2 \
   --output outputs/benchmark_review/stage1_transfer_accounting_NEW
 ```
@@ -61,13 +63,13 @@ export PYTHONPATH=src:.
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MPLCONFIGDIR=/tmp/stage1-full-mpl
 analysis_output=outputs/benchmark_review/stage1_complete_diagnostics_NEW
 conda run --no-capture-output -n bridge-train python -m \
-  result_analysis.stage1_full_benchmark_scaling_20260920.endpoint_diagnostics \
+  result_analysis.downstream_evaluations.endpoints.endpoint_diagnostics \
   --require-complete --output "$analysis_output"
 conda run --no-capture-output -n bridge-train python -m \
-  result_analysis.stage1_full_benchmark_scaling_20260920.example_diagnostics \
+  result_analysis.downstream_evaluations.endpoints.example_diagnostics \
   --analysis "$analysis_output" --output "$analysis_output/examples"
 conda run --no-capture-output -n bridge-train python -m \
-  result_analysis.stage1_full_benchmark_scaling_20260920.complete_report \
+  result_analysis.downstream_evaluations.endpoints.complete_report \
   --analysis "$analysis_output"
 ```
 
@@ -401,17 +403,17 @@ benchmarks at matched target exposure, not interpolation from these endpoints.
 Run from the repository root in the bridge-train environment:
 
 ```bash
-PYTHONPATH=src:. conda run -n bridge-train python -m result_analysis.stage1_full_benchmark_scaling_20260920.analyze \
+PYTHONPATH=src:. conda run -n bridge-train python -m result_analysis.downstream_evaluations.endpoints.analyze \
   --campaign outputs/stage1_benchmark_jointmoe/stage1_full_final_h100_20260920 \
   --source-campaign outputs/stage1_benchmark_jointmoe/stage1_abcd_jointmoe_all_readouts_a40_v2 \
   --membership-map external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/tables/benchmark_training_membership_map.json \
   --output outputs/benchmark_review/full_final_scaling_new
 
-PYTHONPATH=src:. conda run -n bridge-train python -m result_analysis.stage1_full_benchmark_scaling_20260920.plot \
+PYTHONPATH=src:. conda run -n bridge-train python -m result_analysis.downstream_evaluations.endpoints.plot \
   --source outputs/benchmark_review/full_final_scaling_new \
   --output outputs/benchmark_review/full_final_scaling_new/figures
 
-PYTHONPATH=src:. conda run -n bridge-train python -m result_analysis.stage1_full_benchmark_scaling_20260920.compare_paper \
+PYTHONPATH=src:. conda run -n bridge-train python -m result_analysis.downstream_evaluations.endpoints.compare_paper \
   --paper external/research/master_thesis/stage1_paper_naacl2027_scaling_laws \
   --analysis outputs/benchmark_review/full_final_scaling_new \
   --output outputs/benchmark_review/full_final_scaling_new/paper_comparison

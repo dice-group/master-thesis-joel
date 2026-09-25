@@ -10,12 +10,12 @@ Run from the repository root in `bridge-train`. Each output directory must be
 new; builders refuse to overwrite it.
 
 ```bash
-conda run -n bridge-train python -m result_analysis.stage1_compute_projection_20260911.build --output outputs/figure_review/compute
-conda run -n bridge-train python -m result_analysis.stage1_compute_projection_20260911.build_checkpoint_trajectories --output outputs/figure_review/trajectories
-conda run -n bridge-train python -m result_analysis.stage1_coverage_dt_projection_20260912.build --output outputs/figure_review/exposure
+conda run -n bridge-train python -m result_analysis.compute_allocation.review.compute_projection --output outputs/figure_review/compute
+conda run -n bridge-train python -m result_analysis.compute_allocation.review.checkpoint_trajectories --output outputs/figure_review/trajectories
+conda run -n bridge-train python -m result_analysis.capacity_response.grid.exposure_projection --output outputs/figure_review/exposure
 
 figure_bundle=external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/joint_story_supplement_final
-conda run -n bridge-train python -m result_analysis.stage1_prediction_parity_20260912.build --bundle "$figure_bundle" --compact --output outputs/figure_review/parity
+conda run -n bridge-train python -m result_analysis.scaling_law_fit.prediction_parity --bundle "$figure_bundle" --compact --output outputs/figure_review/parity
 ```
 
 All builders accept `--root` for a different repository/input root. The sealed

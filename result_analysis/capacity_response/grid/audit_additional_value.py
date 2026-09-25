@@ -11,7 +11,7 @@ import pandas as pd
 from scipy.interpolate import PchipInterpolator
 from scipy.optimize import minimize_scalar
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 from result_analysis.capacity_response.tables import load_primary, sha256_file
 
@@ -277,7 +277,7 @@ def main(source,audit,output):
     manifest=dict(source=str(source),prediction_sha256=sha256_file(predpath),observed_rows_verified=len(parity),max_observation_replay_error=error,
         primary_trajectories=raw.trajectory_id.nunique(),primary_readouts=raw.readout_id.nunique(),languages=languages,
         inputs={str(p):sha256_file(p) for p in [audit/'language_losses.csv.gz',audit/'target_exposure_support.csv',audit/'observed_expert_gains.csv']},
-        builder_sha256=sha256_file(Path(__file__)),protocol_sha256=sha256_file(Path(__file__).with_name('value_audit_protocol_20260915.md')),
+        builder_sha256=sha256_file(Path(__file__)),protocol_sha256=sha256_file(Path(__file__).resolve().parents[3] / 'result_analysis/stage1_joint_capacity_response_20260912/value_audit_protocol_20260915.md'),
         outputs={p.name:sha256_file(p) for p in output.iterdir() if p.is_file()})
     (output/'verification.json').write_text(json.dumps(manifest,indent=2)+'\n')
 

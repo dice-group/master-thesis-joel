@@ -231,5 +231,5 @@ def main(root, analysis, output):
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=Path,default=Path(__file__).resolve().parents[2]);p.add_argument('--analysis',type=Path,required=True);p.add_argument('--output',type=Path,required=True)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=Path,default=Path(__file__).resolve().parents[3]);p.add_argument('--analysis',type=Path,required=True);p.add_argument('--output',type=Path,required=True)
     a=p.parse_args();main(a.root.resolve(),a.analysis.resolve(),a.output.resolve())

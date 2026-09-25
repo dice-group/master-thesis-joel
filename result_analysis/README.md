@@ -112,7 +112,7 @@ Their supplementary diagnostics have these owners:
 | Owner | Preserved analyses |
 |---|---|
 | `capacity_response/release_contrasts.py` | Fixed-budget/exposure contrasts, dense-equivalent capacity, conditional stability, language effects and K1 zero-shot comparisons |
-| `scaling_law_fit/release_diagnostics.py`, `release_repetition.py` | Parameter-basis sensitivity, nested fits, residuals and token-repetition diagnostics |
+| `scaling_law_fit/release_repetition.py` | Token-repetition diagnostics |
 | `routing_analysis/release_diagnostics.py` | Release-table routing distributions, temporal stability and loss associations |
 | `study_setup/release_*.py` | Release loading, constants, source inventory, physical accounting and cross-topic reporting |
 | `study_setup/deep_analysis.py` | Optional combined release report using those topic-owned implementations |
@@ -123,8 +123,8 @@ Run the combined report with:
 PYTHONPATH=src:. conda run -n bridge-train python -m result_analysis.study_setup.deep_analysis --release RELEASE_DIR --output NEW_OUTPUT_DIR
 ```
 
-This is the older release-schema analysis, including optional refitting; it is
-not required by the six primary paper commands. Its matching rules and output
+This is a measured-observation report for the older release schema; it does
+not refit scaling laws and is not required by the six primary paper commands. Its matching rules and output
 schema differ from the current topic APIs, so those estimators have not been
 silently substituted. Routing diagnostics require validated routing inputs;
 moving this code does not certify historical routing data.
@@ -140,10 +140,39 @@ revision; do not rewrite their hashes to match the new paths.
 `downstream_evaluations/campaign/` owns the completed 508-readout benchmark
 campaign's analysis, seed comparisons, reporting, plot data and renderers.
 It complements the topic's primary portable replay, which consumes released
-observations. Existing `stage1_jointmoe_benchmark analyze` and `visualize`
+observations. The `stage1_benchmarking.jointmoe analyze` and `visualize`
 commands delegate to this owner; their CLI arguments remain unchanged.
 See [the campaign protocol](../docs/stage1_jointmoe_benchmark.md).
 
 Benchmark execution and score collection remain in the experiment package.
 No analysis copies remain there. Existing observations, manifests and figures
 are unchanged; new receipts record the relocated implementation paths/hashes.
+
+
+## Supplementary generators and historical evidence
+
+The primary replay uses saved observations, predictions and summaries.
+The generators below rebuild additional upstream summaries and manuscript
+exports; they remain necessary even when the primary replay does not import them.
+
+| Owner | Purpose |
+|---|---|
+| `capacity_response/grid/` | Capacity/coverage contrasts, interaction audits and native learning-curve exports |
+| `capacity_response/composition_coverage.py` | Matched-exposure sensitivity across K12 compositions |
+| `compute_allocation/review/` | IsoFLOP, matched-parameter, compute-savings and fixed-law frontier diagnostics |
+| `downstream_evaluations/endpoints/` | Complete benchmark endpoint, example, score and transfer diagnostics |
+| `downstream_evaluations/exposure/` | Benchmark exposure and cohort checks |
+| `scaling_law_fit/dependency_replay.py` | Fixed-RN14 comparison using historical estimators |
+| `scaling_law_fit/prediction_parity.py` | Held-out loss parity plots |
+| `stage1_lr_confirmation_analysis.py`, `stage1_lr_confirmation_panel_statistics.py` | Hash-bound learning-rate evidence; retained at original paths |
+| `stage1_l26_e32/` | Independent larger-model prediction checks |
+
+Run these using `PYTHONPATH=src:. python -m result_analysis.<owner>.<module>`.
+For example, `python -m result_analysis.downstream_evaluations.endpoints.endpoint_diagnostics --help`.
+Always choose a fresh output directory when reproducing historical analyses.
+
+Dated directories now retain reports, protocols, manifests and source snapshots.
+Those are evidence, not alternative maintained implementations. Their recorded
+input/output paths and hashes are preserved. Historical source-bound replay
+requires the recorded revision; current commands produce new source receipts.
+See [the relocation and retirement record](cleanup.md) for the full path map.
