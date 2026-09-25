@@ -4,7 +4,7 @@ This analysis sidecar has its own source binding and cannot alter a frozen
 campaign's fitting code, equations, selector, or output receipts.
 """
 
-from .law_search_replay import shared_equation
+from .replay import shared_equation
 import argparse
 import gzip
 import json
@@ -14,10 +14,11 @@ import time
 import numpy as np
 import pandas as pd
 
-from . import execution as io, law_search_replay as replay
-from .law_search_state import load_plan
-from .law_search_protocol import PRIMARY
-from .artifacts import binding
+from .. import execution as io
+from . import replay
+from .state import load_plan
+from .protocol import PRIMARY
+from ..artifacts import binding
 
 
 def reproduce(plan_path):

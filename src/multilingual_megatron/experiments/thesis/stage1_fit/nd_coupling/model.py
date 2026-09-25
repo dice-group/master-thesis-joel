@@ -3,7 +3,9 @@ from dataclasses import replace
 
 import numpy as np
 
-from .. import fit, law_search_model as legacy, repetition_model
+from .. import fit
+from ..law_search import model as legacy
+from .. import repetition_model
 from .contracts import ABLATIONS, BASELINES, FORMS, RULES
 
 

@@ -5,7 +5,8 @@ refuses nested allocations, duplicate attempts, or concurrent campaign waves.
 """
 from __future__ import annotations
 
-from .law_search_state import load_plan, prerequisites
+from .state import load_plan
+from .state import prerequisites
 import argparse
 from importlib.metadata import version
 import gzip
@@ -21,14 +22,26 @@ import time
 import numpy as np
 import pandas as pd
 
-from . import execution as io, fit, law_search_data as data, law_search_model as model
-from .problems import counts
-from .data import canonical_json_sha256
-from .law_search_protocol import PROTOCOL, SCHEMA, PRIMARY, INNER, SECONDARY, SHARED, check_budget
-from .artifacts import binding, verify, validate_output, environment
-from .problems import inventories
-from .repetition_campaign import load as load_control
-from .artifacts import copy_dependency_snapshot
+from .. import execution as io
+from .. import fit
+from . import data
+from . import model
+from ..problems import counts
+from ..data import canonical_json_sha256
+from .protocol import PROTOCOL
+from .protocol import SCHEMA
+from .protocol import PRIMARY
+from .protocol import INNER
+from .protocol import SECONDARY
+from .protocol import SHARED
+from .protocol import check_budget
+from ..artifacts import binding
+from ..artifacts import verify
+from ..artifacts import validate_output
+from ..artifacts import environment
+from ..problems import inventories
+from ..repetition_campaign import load as load_control
+from ..artifacts import copy_dependency_snapshot
 
 
 def registered_tasks(specs):
@@ -151,7 +164,7 @@ def prepare(profile_path):
             np.savez_compressed(path/"sources.npz",**sources.__dict__)
             inner_scoring[fold] = [binding(path/n) for n in ("rows.parquet","sources.npz")]
     frozen = root/"source"/"stage1_fit"
-    copy_dependency_snapshot(frozen, ("law_search", "law_search_driver", "law_search_recovery", "law_search_atlas_followup"))
+    copy_dependency_snapshot(frozen, ("law_search.__main__", "law_search.driver", "law_search.recovery", "law_search.atlas_followup"))
     for directory in ("results","logs","submissions"):
         (root/directory).mkdir()
     plan = dict(schema=SCHEMA,protocol=PROTOCOL,profile=profile,tasks=tasks,memberships=memberships,
@@ -311,14 +324,15 @@ def main():
     elif args.action == "verify":
         plan=load_plan(args.plan,all_inputs=True); print(json.dumps(dict(verified=True,plan_sha256=plan["sha256"])))
     elif args.action == "worker":
-        from .law_search_worker import worker
+        from .worker import worker
         worker(args.plan,args.task)
     elif args.action == "submit":
         submit(args.plan,args.stage,test_only=args.test_only,limit=args.limit)
     elif args.action == "status":
         status(args.plan)
     else:
-        from .law_search_reporting import select, report
+        from .reporting import select
+        from .reporting import report
         (select if args.action == "select" else report)(args.plan)
 
 

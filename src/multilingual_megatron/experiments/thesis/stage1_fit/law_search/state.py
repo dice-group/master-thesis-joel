@@ -3,10 +3,15 @@ from importlib.metadata import version
 from pathlib import Path
 import sys
 
-from . import execution as io, law_search_data as data
-from .data import canonical_json_sha256
-from .artifacts import environment, validate_output, verify
-from .law_search_protocol import SCHEMA, PROTOCOL, check_budget
+from .. import execution as io
+from . import data
+from ..data import canonical_json_sha256
+from ..artifacts import environment
+from ..artifacts import validate_output
+from ..artifacts import verify
+from .protocol import SCHEMA
+from .protocol import PROTOCOL
+from .protocol import check_budget
 
 
 def load_plan(path, *, all_inputs=False):

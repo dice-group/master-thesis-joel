@@ -6,10 +6,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import execution as core, fit, repetition_campaign as reuse
-from . import simplification_campaign as campaign, simplification_model as model
-from .repetition_reporting import KEYS
-from .scoring import score
+from .. import execution as core
+from .. import fit
+from .. import repetition_campaign as reuse
+from . import campaign
+from . import model
+from ..repetition_reporting import KEYS
+from ..scoring import score
 
 
 def report(plan_path):

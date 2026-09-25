@@ -13,9 +13,9 @@ import pandas as pd
 from scipy.optimize._numdiff import approx_derivative
 
 from multilingual_megatron.experiments.thesis.stage1_fit import fit
-from multilingual_megatron.experiments.thesis.stage1_fit import simplification_model as s
-from multilingual_megatron.experiments.thesis.stage1_fit import simplification_campaign as campaign
-from multilingual_megatron.experiments.thesis.stage1_fit import simplification_reporting as reporting
+from multilingual_megatron.experiments.thesis.stage1_fit.simplification import model as s
+from multilingual_megatron.experiments.thesis.stage1_fit.simplification import campaign
+from multilingual_megatron.experiments.thesis.stage1_fit.simplification import reporting
 from multilingual_megatron.experiments.thesis.stage1_fit.data import canonical_json_sha256
 from multilingual_megatron.experiments.thesis.stage1_fit.m6_size_duration_workflow import model as parent
 

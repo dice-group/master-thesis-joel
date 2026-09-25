@@ -111,10 +111,10 @@ the scheduled report owns that output directory.
 ## Code ownership and checks
 
 - `paper_refit.py`: the single CLI and existing public preparation interface.
-- `paper_inputs.py`: standalone inputs, split validation and input bindings.
-- `paper_refit_backend.py`: exact primary contracts and numerical adapters.
-- `paper_refit_runner.py`: source snapshots, CPU task lifecycle, submission/status.
-- `paper_refit_report.py`: certified scoring and reference comparisons.
+- `paper_refit_workflow/inputs.py`: standalone inputs, split validation and input bindings.
+- `paper_refit_workflow/backend.py`: exact primary contracts and numerical adapters.
+- `paper_refit_workflow/runner.py`: source snapshots, CPU task lifecycle, submission/status.
+- `paper_refit_workflow/report.py`: certified scoring and reference comparisons.
 
 The numerical adapters call `shared_numerics`, `duration_ablation`, and the
 native/repetition kernels directly. New plans copy the required local Python

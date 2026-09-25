@@ -3,7 +3,8 @@ import os
 from pathlib import Path
 import sys
 
-from .. import execution as io, law_search_data as data
+from .. import execution as io
+from ..law_search import data
 from ..data import canonical_json_sha256
 from ..artifacts import binding, environment, validate_output, verify
 from ..problems import problem

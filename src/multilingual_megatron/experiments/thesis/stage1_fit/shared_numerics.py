@@ -2,7 +2,8 @@
 from dataclasses import asdict
 import time
 import numpy as np
-from . import execution as io, law_search_model as m
+from . import execution as io
+from .law_search import model as m
 
 
 def best_attempt(attempts):

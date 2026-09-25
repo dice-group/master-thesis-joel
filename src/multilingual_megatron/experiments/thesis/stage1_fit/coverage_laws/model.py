@@ -4,7 +4,8 @@ from dataclasses import replace
 import numpy as np
 from scipy.stats import qmc
 
-from .. import law_search_model as legacy, repetition_model
+from ..law_search import model as legacy
+from .. import repetition_model
 from ..nd_coupling.model import Reduction
 from .contracts import ALL_FORMS, DATA_EXPONENT_FORMS, EXPERT_FORMS, EXPERT_RULES, ROUND2_FORMS, ROUND3_FORMS, RULES
 

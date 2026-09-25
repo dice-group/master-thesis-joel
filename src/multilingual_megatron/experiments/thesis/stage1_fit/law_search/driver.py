@@ -17,9 +17,10 @@ import subprocess
 import sys
 import time
 
-from . import execution as io
-from .law_search_state import load_plan
-from .artifacts import binding, verify
+from .. import execution as io
+from .state import load_plan
+from ..artifacts import binding
+from ..artifacts import verify
 
 STAGES=("calibration","inner","baselines","final","secondary","stability")
 
@@ -43,8 +44,9 @@ def stage_state(plan,root,stage):
 
 def final_accounting(plan,root,frozen):
     """Check the last wave too, including separately registered roundoff audits."""
-    from .law_search_protocol import check_budget
-    from .law_search_recovery import load as load_recovery, seal_accounting
+    from .protocol import check_budget
+    from .recovery import load as load_recovery
+    from .recovery import seal_accounting
     paths=sorted((root/"submissions").glob("*.json"))
     receipts=[io.read_json(p) for p in paths]
     if any(not r.get("job_id") for r in receipts):
@@ -85,10 +87,10 @@ def run(plan_path,poll_seconds=30):
     for entry in [*replay["inputs"],*replay["source"]]:
         verify(entry)
     sys.path.insert(0,str(root/"source"))
-    frozen=importlib.import_module("stage1_fit.law_search")
-    selector=importlib.import_module("stage1_fit.law_search_reporting")
+    frozen=importlib.import_module("stage1_fit.law_search.campaign")
+    selector=importlib.import_module("stage1_fit.law_search.reporting")
     # Only the source-bound reporting-only arithmetic amendment uses live code.
-    from .law_search_reporting import report
+    from .reporting import report
     events=root/"driver_events";events.mkdir(exist_ok=True)
     def event(payload):
         payload=dict(payload,plan_sha256=plan["sha256"],pid=os.getpid(),
@@ -102,7 +104,7 @@ def run(plan_path,poll_seconds=30):
         try:
             for stage in STAGES:
                 if stage=="final":
-                    from .law_search_recovery import drive as recover
+                    from .recovery import drive as recover
                     event(dict(action="roundoff_recovery_started",maximum_extra_core_hours=10.5))
                     recover(plan_path,poll_seconds)
                     event(dict(action="roundoff_recovery_finished"))
@@ -136,7 +138,7 @@ def run(plan_path,poll_seconds=30):
                     # submit() verifies actual accounting, charges previous caps,
                     # and permits only one homogeneous <=32-core array at a time.
                     if (root/"native_box_recovery/accounting.json").exists():
-                        from .law_search_protocol import check_budget
+                        from .protocol import check_budget
                         accounting=io.read_json(root/"native_box_recovery/accounting.json")
                         check_budget(plan["tasks"],[dict(phase="baselines",allocated_core_hours=
                             max(accounting["allocated_core_hours"],accounting["reserved_core_hours"]))])
@@ -168,12 +170,12 @@ def detach(plan_path):
     launches=root/"driver_launches";launches.mkdir(exist_ok=True)
     index=len(list(launches.glob("*.json")))
     snapshot=root/f"analysis_source_{index:03d}"/"law_search_analysis"
-    shutil.copytree(Path(__file__).parent,snapshot,ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
+    shutil.copytree(Path(__file__).parents[1],snapshot,ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
     prefix=str(Path(plan["profile"]["python_executable"]).parent.parent)
     command=shlex.join([shutil.which("conda"),"run","-p",prefix,"--no-capture-output","env",
         "PYTHONDONTWRITEBYTECODE=1","PYTHONPATH="+str(snapshot.parent),
         "OPENBLAS_NUM_THREADS=1","OMP_NUM_THREADS=1",
-        "python","-m","law_search_analysis.law_search_driver","--plan",str(Path(plan_path).resolve())])
+        "python","-m","law_search_analysis.law_search.driver","--plan",str(Path(plan_path).resolve())])
     # The new session runs only this graph; no existing tmux pane is used.
     subprocess.run(["tmux","new-session","-d","-s",session,"-c",plan["profile"]["workspace_root"],command],check=True)
     receipt=dict(session=session,command=command,plan_sha256=plan["sha256"],

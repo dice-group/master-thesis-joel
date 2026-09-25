@@ -1,9 +1,13 @@
 """Bounded CPU workers. Imports never open scoring tables or choose a law."""
 from __future__ import annotations
 
-from .shared_numerics import best_attempt, agreement, geometry, fit_cell
+from ..shared_numerics import best_attempt
+from ..shared_numerics import agreement
+from ..shared_numerics import geometry
+from ..shared_numerics import fit_cell
 
-from dataclasses import asdict, replace
+from dataclasses import asdict
+from dataclasses import replace
 import os
 from pathlib import Path
 import signal
@@ -12,10 +16,15 @@ import traceback
 
 import numpy as np
 
-from . import execution as io, fit, law_search_data as data, law_search_model as m
-from .atlas_comparison_workflow import model as native, numerics
-from .data import canonical_json_sha256
-from .artifacts import binding, verify
+from .. import execution as io
+from .. import fit
+from . import data
+from . import model as m
+from ..atlas_comparison_workflow import model as native
+from ..atlas_comparison_workflow import numerics
+from ..data import canonical_json_sha256
+from ..artifacts import binding
+from ..artifacts import verify
 
 
 def calibration(rows,sources,packets,deadline,sink):
@@ -157,7 +166,7 @@ def execute(task, plan, root, deadline):
 
 
 def worker(plan_path, task_id):
-    from .law_search_state import load_plan
+    from .state import load_plan
     if not os.environ.get("SLURM_JOB_ID") or int(os.environ.get("SLURM_CPUS_PER_TASK","0")) != 1:
         raise ValueError("real fitting requires its single-core CPU Slurm task")
     if any(os.environ.get(k) not in (None,"","0") for k in ("SLURM_GPUS","SLURM_GPUS_ON_NODE","SLURM_JOB_GPUS")):

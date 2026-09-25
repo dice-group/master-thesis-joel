@@ -19,12 +19,15 @@ import time
 
 import numpy as np
 
-from . import execution as io, law_search_data as data
-from .atlas_comparison_workflow import model as m, numerics as n
-from .data import canonical_json_sha256
-from .law_search_state import load_plan
-from .law_search_protocol import check_budget
-from .artifacts import binding, verify
+from .. import execution as io
+from . import data
+from ..atlas_comparison_workflow import model as m
+from ..atlas_comparison_workflow import numerics as n
+from ..data import canonical_json_sha256
+from .state import load_plan
+from .protocol import check_budget
+from ..artifacts import binding
+from ..artifacts import verify
 
 RULES=dict(schema="stage1_native_box_ulp_audit/v1",maximum_ulps=8,
            minutes_per_model=15,maximum_models=42,max_concurrent_cores=32,
@@ -110,7 +113,7 @@ def prepare(parent_path):
     allocations=check_budget([*parent["tasks"],*tasks])
     output.mkdir()
     source=output/"source"/"stage1_recovery"
-    shutil.copytree(Path(__file__).parent,source,ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
+    shutil.copytree(Path(__file__).parents[1],source,ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
     plan=dict(rules=RULES,parent_plan=binding(Path(parent_path).resolve()),parent_plan_sha256=parent["sha256"],
         tasks=tasks,allocations_including_original_caps=allocations,profile=parent["profile"],
         training=parent["training"]["all_grid"],calibration=binding(root/"results/cal-all_grid.json"),
@@ -176,7 +179,8 @@ def drive(parent_path,poll_seconds=30):
         time.sleep(poll_seconds)
     # Native recovery is in addition to, not a replacement for, all original
     # allocations. Refuse unknown/mismatched observed allocation counts.
-    from .law_search import scheduler_records, accounted_reservations
+    from .campaign import scheduler_records
+    from .campaign import accounted_reservations
     accounted=accounted_reservations(parent,receipts,scheduler_records(jobs))
     plan=prepare(parent_path);path=root/"native_box_recovery/plan.json";plan=load(path)
     check_budget(plan["tasks"],accounted)
@@ -186,7 +190,7 @@ def drive(parent_path,poll_seconds=30):
         intent=output/"submission_intent.json"
         if intent.exists():raise ValueError("reconcile unresolved recovery submission intent")
         p=plan["profile"];(output/"logs").mkdir(exist_ok=True)
-        command=shlex.join([p["python_executable"],"-m","stage1_recovery.law_search_recovery","worker","--plan",str(path)])
+        command=shlex.join([p["python_executable"],"-m","stage1_recovery.law_search.recovery","worker","--plan",str(path)])
         script="\n".join(["#!/bin/bash",f"#SBATCH --account={p['account']}",f"#SBATCH --partition={p['partition']}",
             "#SBATCH --job-name=lawsearch_box_audit","#SBATCH --ntasks=1","#SBATCH --cpus-per-task=1",f"#SBATCH --mem={p['memory']}",
             "#SBATCH --time=15",f"#SBATCH --array=0-{len(plan['tasks'])-1}%32",

@@ -11,7 +11,9 @@ import time
 import numpy as np
 import pandas as pd
 
-from .. import execution as io, law_search_data as data, law_search_model as legacy
+from .. import execution as io
+from ..law_search import data
+from ..law_search import model as legacy
 from ..data import canonical_json_sha256
 from ..shared_numerics import agreement
 from ..scoring import checked_score
@@ -39,7 +41,7 @@ def prepare(parent, output):
     source = output / "source" / "stage1_fit"
     shutil.copytree(parent.parent / "source" / "stage1_fit", source)
     live = Path(__file__).resolve().parent.parent
-    for relative in ("law_search_model.py", "coverage_laws/recovery.py", "coverage_laws/campaign.py"):
+    for relative in ("law_search/model.py", "coverage_laws/recovery.py", "coverage_laws/campaign.py"):
         shutil.copy2(live / relative, source / relative)
     seal(output / "plan.json", dict(parent=binding(parent),
         original=binding(result_path(parent.parent, task)), cell=CELL,

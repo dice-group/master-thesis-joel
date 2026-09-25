@@ -1,5 +1,8 @@
 """Versioned scientific decisions, independent of results and scheduler state."""
-from .law_search_model import CANDIDATES, PARAMETER_COUNTS, POOLED, TAUS
+from .model import CANDIDATES
+from .model import PARAMETER_COUNTS
+from .model import POOLED
+from .model import TAUS
 
 SCHEMA = "stage1_law_search/v1"
 PRIMARY = ("largest_N_act", "E32", "K200_common_languages")

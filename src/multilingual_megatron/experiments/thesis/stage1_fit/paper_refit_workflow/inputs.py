@@ -13,11 +13,13 @@ import shutil
 import numpy as np
 import pandas as pd
 
-from . import execution as io, fit, law_search_data as data
-from .atlas_comparison_workflow.model import panel
-from .data import canonical_json_sha256, sha256_file
-from .law_search_protocol import PRIMARY
-from .artifacts import binding, verify
+from .. import execution as io
+from .. import fit
+from ..law_search import data
+from ..atlas_comparison_workflow.model import panel
+from ..data import canonical_json_sha256, sha256_file
+from ..law_search.protocol import PRIMARY
+from ..artifacts import binding, verify
 
 SCHEMA = "stage1_paper_refit_inputs/v1"
 FOLDS = (*PRIMARY, "all_grid")

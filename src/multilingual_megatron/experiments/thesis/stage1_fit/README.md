@@ -32,10 +32,13 @@ For inexpensive reproduction from saved observations and coefficients, use
 | Owner | Responsibility |
 |---|---|
 | `paper_refit.py` | Public CLI and compatibility exports |
-| `paper_inputs.py` | Portable data bundle, membership checks, independent training/evaluation reads |
-| `paper_refit_backend.py` | Exact primary/all-grid numerical adapters and imported training-only starts |
-| `paper_refit_runner.py` | Source snapshot, CPU task lifecycle, submission and status |
-| `paper_refit_report.py` | Certified, population-matched scoring and saved-reference comparison |
+| `paper_refit_workflow/inputs.py` | Portable data bundle, membership checks, independent training/evaluation reads |
+| `paper_refit_workflow/backend.py` | Exact primary/all-grid numerical adapters and imported training-only starts |
+| `paper_refit_workflow/runner.py` | Source snapshot, CPU task lifecycle, submission and status |
+| `paper_refit_workflow/report.py` | Certified, population-matched scoring and saved-reference comparison |
+| `law_search/__main__.py`, `law_search/driver.py` | Search CLI and declared task-graph entry points |
+| `law_search/` | Search-plan validation, bounded workers, selection/reporting, and independent reproduction |
+| `simplification/` | Compact-law equations, campaign execution and reporting |
 | `data.py`, `selection.py` | Immutable observations, realized exposure, whole-configuration splits and weighting |
 | `fit.py` | Original equations, bounded variable projection, Huber loss, derivatives and solver checks |
 | `problems.py`, `artifacts.py` | Fit-problem/count validation and bound-file/runtime metadata |
@@ -43,7 +46,7 @@ For inexpensive reproduction from saved observations and coefficients, use
 | `duration_ablation.py`, `m6_size_duration_workflow/model.py` | Fixed duration restrictions and numerical profiles |
 | `execution.py` | Existing immutable manifests, chunk coverage and numerical result serialization |
 | `scoring.py` | Prediction membership, equation replay and balanced fit scores |
-| `artifacts.py`, `workflow_source.py` | Dependency snapshots and the unchanged legacy source-bundle validator |
+| `workflow_source.py` | Unchanged legacy source-bundle validator |
 
 Independent equation replay is deliberately separate from the implementation
 used during fitting. Preserve these checks, along with each protocol's bounds,
@@ -64,18 +67,26 @@ main-table fit and label the result equivalent.
 | Finite-inventory search and broader matched baselines | `law_search`; [runbook](../../../../../docs/stage1_law_search_v1.md) |
 | Full native ATLAS/JointMoE comparisons | `atlas_comparison_workflow` model, numerical and recovery modules |
 | Duration/composition evidence and controls | `m5_m6_workflow`, `m6_size_duration_workflow`, `size_duration_ablations`, `m6_null_control` |
-| Earlier repetition and simplification controls | `repetition_model`, `nd_coupling`, `simplification_model`; [local runbook](../../../../../docs/stage1_local_law_search.md) |
+| Earlier repetition and simplification controls | `repetition_model`, `nd_coupling`, `simplification`; [local runbook](../../../../../docs/stage1_local_law_search.md) |
 
 Within `coverage_laws`, `contracts` defines forms and comparisons, `model` and
 `numerics` fit them, `replay` independently checks predictions, `state` validates
 bound plans/results, and `campaign` handles execution. Reporting cannot treat
 missing certification as a poor baseline score.
 
-The analogous search owners are `law_search_protocol`, `law_search_data`,
-`law_search_model`, `law_search_state`, `law_search_worker`, and
-`law_search_reporting`. `law_search_driver` handles the declared task graph;
+The search package owns `protocol`, `data`, `model`, `replay`, `state`,
+`worker`, `reporting`, and `reproduction`.
+`law_search/driver.py` handles the declared task graph;
 recovery/follow-up modules are explicit opt-in procedures, not automatic retries.
 Runtime paths, accounts, partitions and limits belong in named profiles.
+Run search with `python -m multilingual_megatron.experiments.thesis.stage1_fit.law_search`
+and simplification with `python -m multilingual_megatron.experiments.thesis.stage1_fit.simplification`.
+Search driver, recovery and ATLAS follow-up commands now use
+`law_search.driver`, `law_search.recovery` and `law_search.atlas_followup`.
+Historical prepared runs keep their original source snapshots and commands.
+The remaining top-level modules include public commands, shared numerical
+contracts, and historically source-bound workflows. Moving those requires a
+separate compatibility and evidence-binding review.
 
 `extrapolation_diagnostics` collects source-validated prediction rows;
 `result_analysis.scaling_law_fit.residuals` calculates descriptive statistics

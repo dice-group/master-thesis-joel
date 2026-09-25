@@ -8,7 +8,7 @@ import pandas as pd
 from result_analysis import evidence as io
 from result_analysis.checks import Checks
 from multilingual_megatron.experiments.thesis.stage1_fit.coverage_laws import replay
-from multilingual_megatron.experiments.thesis.stage1_fit import law_search_replay
+from multilingual_megatron.experiments.thesis.stage1_fit.law_search import replay as law_search_replay
 from . import composition as analysis_statistics
 from . import plots
 

@@ -11,9 +11,10 @@ import sys
 import time
 import traceback
 
-from . import execution as io, paper_inputs as inputs, paper_refit_backend as backend
-from .artifacts import environment
-from .artifacts import copy_dependency_snapshot
+from .. import execution as io
+from . import inputs, backend
+from ..artifacts import environment
+from ..artifacts import copy_dependency_snapshot
 
 SCHEMA = "stage1_paper_refit_execution/v1"
 POOLS = ("grid", "native", "repetition", "shared")
@@ -191,7 +192,7 @@ def cpu_guard(path, plan):
         raise ValueError("numerical libraries must use one thread")
     if environment() != plan["environment"] or Path(sys.executable).resolve() != Path(plan["profile"]["python_executable"]).resolve():
         raise ValueError("numerical runtime changed")
-    if Path(__file__).resolve().parent != Path(path).resolve().parent / "source/paper_fit_snapshot":
+    if Path(__file__).resolve().parent != Path(path).resolve().parent / "source/paper_fit_snapshot/paper_refit_workflow":
         raise ValueError("workers must execute the prepared source snapshot")
 
 

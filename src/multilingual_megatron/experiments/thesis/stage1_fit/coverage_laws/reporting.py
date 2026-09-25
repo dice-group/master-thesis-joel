@@ -4,7 +4,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .. import execution as io, law_search_data as data, law_search_model as legacy
+from .. import execution as io
+from ..law_search import data
+from ..law_search import model as legacy
 from ..data import canonical_json_sha256
 from ..scoring import checked_score
 from ..artifacts import binding, verify

@@ -8,12 +8,20 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import execution as io, fit, law_search_model as model, m6_composition, selection
-from .atlas_exposure import exposure_components
-from .data import FitRow, FIT_ROW_COLUMNS, canonical_json_sha256
-from .law_search_protocol import INNER, PRIMARY
-from .artifacts import binding, verify
-from .problems import problem
+from .. import execution as io
+from .. import fit
+from . import model
+from .. import m6_composition
+from .. import selection
+from ..atlas_exposure import exposure_components
+from ..data import FitRow
+from ..data import FIT_ROW_COLUMNS
+from ..data import canonical_json_sha256
+from .protocol import INNER
+from .protocol import PRIMARY
+from ..artifacts import binding
+from ..artifacts import verify
+from ..problems import problem
 
 KEYS = ["trajectory_id", "readout_id", "language"]
 RESPONSES = {"adjusted_loss", "raw_nll", "nll_sum", "token_count", "unigram_log_probability_sum"}

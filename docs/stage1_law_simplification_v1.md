@@ -39,10 +39,10 @@ screen does not justify replacing it.
 
 ## Ownership and inputs
 
-- `simplification_model.py`: restrictions, mapped gradients, predictions, and
+- `simplification/model.py`: restrictions, mapped gradients, predictions, and
   independent joint-optimizer checks.
-- `simplification_campaign.py`: frozen preparation and bounded CPU workers.
-- `simplification_reporting.py`: complete scorecard; no law selection.
+- `simplification/campaign.py`: frozen preparation and bounded CPU workers.
+- `simplification/reporting.py`: complete scorecard; no law selection.
 - `configs/stage1_fit/simplification_v1.json`: runtime profile and input paths.
 - `tests/test_stage1_simplification.py`: twelve scientific invariant checks,
   included in the existing Stage 1 science suite.
@@ -77,7 +77,7 @@ PYTHONPATH=src:. conda run -n bridge-train python -m unittest tests.test_stage1_
 ```
 
 The canonical CLI is
-`python -m multilingual_megatron.experiments.thesis.stage1_fit.simplification_campaign`.
+`python -m multilingual_megatron.experiments.thesis.stage1_fit.simplification`.
 It provides `prepare --profile PATH`, `worker --plan PATH --task INDEX`, and
 `report --plan PATH`. Preparation and reporting require new destinations;
 completed workers cannot be rerun. Workers require a one-core Slurm allocation.

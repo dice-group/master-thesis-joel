@@ -16,9 +16,11 @@ import traceback
 import numpy as np
 import pandas as pd
 
-from . import execution as core, repetition_campaign as reuse, simplification_model as model
-from .data import canonical_json_sha256
-from .m6_size_duration_workflow import planning
+from .. import execution as core
+from .. import repetition_campaign as reuse
+from . import model
+from ..data import canonical_json_sha256
+from ..m6_size_duration_workflow import planning
 
 SCHEMA = "stage1_simplification/v1"
 PROTOCOL = {
@@ -139,7 +141,7 @@ def prepare(profile_path):
     for filename in ("predictions.parquet", "metrics.csv"):
         shutil.copy2(prior_root/"report"/filename, output/f"recent_{filename}")
     frozen = output/"source"/"stage1_fit"
-    shutil.copytree(Path(__file__).parent, frozen, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    shutil.copytree(Path(__file__).parents[1], frozen, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     test_path = Path(profile["test_file"]).resolve()
     shutil.copy2(test_path, output/"test_stage1_simplification.py")
     plan = {"schema": SCHEMA, "protocol": PROTOCOL, "profile": profile, "cells": cells,
@@ -151,7 +153,7 @@ def prepare(profile_path):
                 + [reuse.binding(p) for p in sorted((output/"packets").glob("*.parquet"))]
                 + [reuse.binding(output/"test_stage1_simplification.py")],
             "new_heldout_scores_computed": False}
-    command = shlex.join([profile["python_executable"], "-m", "stage1_fit.simplification_campaign",
+    command = shlex.join([profile["python_executable"], "-m", "stage1_fit.simplification",
                          "worker", "--plan", str(output/"plan.json")])
     script = ["#!/bin/bash", "#SBATCH --job-name=stage1_simple", "#SBATCH --array=0-8%8",
               f"#SBATCH --account={profile['account']}", f"#SBATCH --partition={profile['partition']}",
@@ -246,7 +248,7 @@ def main():
     elif args.action == "worker":
         result = worker(args.plan, args.task)
     else:
-        from .simplification_reporting import report
+        from .reporting import report
         result = report(args.plan)
     print(json.dumps(result, indent=2))
 

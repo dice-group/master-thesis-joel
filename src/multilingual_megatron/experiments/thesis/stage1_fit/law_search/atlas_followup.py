@@ -13,14 +13,19 @@ import time
 import numpy as np
 import pandas as pd
 
-from . import execution as io, law_search_data as data
-from .atlas_comparison_workflow import model as m, numerics as n, recovery_numerics as recovery
-from .data import canonical_json_sha256
-from .law_search_state import load_plan
-from .law_search import scheduler_records
-from .law_search_reporting import load_result
-from .scoring import predict_result, checked_score
-from .artifacts import binding, verify
+from .. import execution as io
+from . import data
+from ..atlas_comparison_workflow import model as m
+from ..atlas_comparison_workflow import numerics as n
+from ..atlas_comparison_workflow import recovery_numerics as recovery
+from ..data import canonical_json_sha256
+from .state import load_plan
+from .campaign import scheduler_records
+from .reporting import load_result
+from ..scoring import predict_result
+from ..scoring import checked_score
+from ..artifacts import binding
+from ..artifacts import verify
 
 RULES = dict(schema="stage1_atlas_followup/v1",minutes_per_model=24,report_minutes=15,
     maximum_models=29,maximum_core_hours=12.,max_concurrent_cores=32,
@@ -84,7 +89,7 @@ def prepare(parent_path):
         path=output/"previous"/(task["id"]+".json")
         io.write_json_once(path,previous[task["id"]]);task["previous"]=binding(path)
     source=output/"source"/"atlas_followup"
-    shutil.copytree(Path(__file__).parent,source,ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
+    shutil.copytree(Path(__file__).parents[1],source,ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
     plan=dict(rules=RULES,parent=binding(Path(parent_path).resolve()),parent_sha256=parent["sha256"],
         atlas_panel=[s.payload() for s in specs.values()],
         profile=parent["profile"],tasks=tasks,training=parent["training"]["all_grid"],
@@ -116,7 +121,7 @@ def resume(previous_path):
     extra=extended_budget(len(tasks))
     output.mkdir()
     source=output/"source"/"atlas_followup"
-    shutil.copytree(Path(__file__).parent,source,ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
+    shutil.copytree(Path(__file__).parents[1],source,ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
     plan=previous|dict(rules=EXTENDED_RULES,tasks=tasks,extra_reserved_core_hours=extra,
         previous_followup=binding(Path(previous_path).resolve()),previous_report=binding(old_root/"report.json"),
         previous_results=reused,
@@ -201,7 +206,7 @@ def script(path,plan,report=False):
     root=Path(path).resolve().parent;p=plan["profile"]
     rules=plan.get("rules",RULES)
     action="report" if report else "worker"
-    command=shlex.join([p["python_executable"],"-m","atlas_followup.law_search_atlas_followup",action,"--plan",str(Path(path).resolve())])
+    command=shlex.join([p["python_executable"],"-m","atlas_followup.law_search.atlas_followup",action,"--plan",str(Path(path).resolve())])
     lines=["#!/bin/bash",f"#SBATCH --account={p['account']}",f"#SBATCH --partition={p['partition']}",
         f"#SBATCH --job-name=atlas_followup_{action}","#SBATCH --ntasks=1","#SBATCH --cpus-per-task=1",
         f"#SBATCH --mem={p['memory']}",f"#SBATCH --time={rules['report_minutes'] if report else rules['minutes_per_model']}",

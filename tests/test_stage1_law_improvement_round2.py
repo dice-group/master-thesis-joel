@@ -6,7 +6,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_fit import law_search_model as legacy
+from multilingual_megatron.experiments.thesis.stage1_fit.law_search import model as legacy
 from multilingual_megatron.experiments.thesis.stage1_fit.coverage_laws import contracts, diagnostics, replay
 from multilingual_megatron.experiments.thesis.stage1_fit.coverage_laws.model import Model, Reduction, starts, validate
 from tests.test_stage1_law_search import source_fixture

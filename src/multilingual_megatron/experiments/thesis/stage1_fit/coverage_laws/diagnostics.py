@@ -4,7 +4,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .. import execution as io, law_search_data as data
+from .. import execution as io
+from ..law_search import data
 from ..artifacts import binding, verify
 from . import replay
 from .state import cpu_guard, load

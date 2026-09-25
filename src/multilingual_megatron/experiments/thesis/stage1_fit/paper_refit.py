@@ -2,7 +2,7 @@
 import argparse
 import json
 from pathlib import Path
-from .paper_inputs import (
+from .paper_refit_workflow.inputs import (
     cells,
     sealed,
     read_sealed,
@@ -54,10 +54,10 @@ def main():
     elif args.command == "verify":
         result = verify_bundle(args.manifest)
     elif args.command == "report":
-        from .paper_refit_report import report
+        from .paper_refit_workflow.report import report
         result = report(args.plan)
     else:
-        from . import paper_refit_runner as runner
+        from .paper_refit_workflow import runner
         if args.command == "plan":
             result = runner.prepare(args.profile, models=args.models, output=args.output)
         elif args.command == "submit":

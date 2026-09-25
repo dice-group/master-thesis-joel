@@ -5,16 +5,20 @@ from pathlib import Path
 
 import numpy as np
 
-from . import execution as io, fit, law_search_data as data, law_search_model as shared
-from . import paper_inputs as inputs, duration_ablation as ablation
-from .atlas_comparison_workflow import model as native, numerics, recovery_numerics
-from .baseline_refit_workflow import recovery_numerics as conditioned
-from .coverage_laws import model as repetition, numerics as repetition_numerics, replay
-from .law_search_replay import native as native_replay
-from .law_search_replay import shared_equation
-from .shared_numerics import fit_cell
-from .m6_size_duration_workflow import model as duration
-from .problems import problem
+from .. import execution as io
+from .. import fit
+from ..law_search import data
+from ..law_search import model as shared
+from .. import duration_ablation as ablation
+from . import inputs
+from ..atlas_comparison_workflow import model as native, numerics, recovery_numerics
+from ..baseline_refit_workflow import recovery_numerics as conditioned
+from ..coverage_laws import model as repetition, numerics as repetition_numerics, replay
+from ..law_search.replay import native as native_replay
+from ..law_search.replay import shared_equation
+from ..shared_numerics import fit_cell
+from ..m6_size_duration_workflow import model as duration
+from ..problems import problem
 
 
 def primary_problem(rows):

@@ -1,7 +1,10 @@
 """Population-matched fit scoring with independent prediction checks."""
 from dataclasses import asdict
 import numpy as np
-from . import fit, law_search_data as data, law_search_model as model, law_search_replay as replay
+from . import fit
+from .law_search import data
+from .law_search import model
+from .law_search import replay
 from .atlas_comparison_workflow import model as native
 KEYS = ["trajectory_id", "readout_id", "language"]
 
@@ -40,7 +43,7 @@ def coefficients_predict(result,rows,sources,packets=()):
             term=replay.native(fitted.spec.payload(),np.r_[0.,0.,1.,selected["coordinates"]],item["train"])
             independent[idx]=c[idx,0]+c[idx,1]*cap+c[idx,2]*term
     else:
-        from .law_search_replay import shared_equation
+        from .law_search.replay import shared_equation
         long=result["model"] in ("M6","M6-ND","M5-ND","J0-ND")
         x=selected["coordinates"]
         parameters=fit.shared_from_outer("M6" if long else result["model"],x[:14] if long else x)

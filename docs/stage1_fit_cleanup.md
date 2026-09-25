@@ -13,7 +13,7 @@ separate when reproducing the paper and its appendix.
 
 | Result | Required inputs and retained implementation | Expected outputs |
 |---|---|---|
-| Main prediction table | `paper_refit_v1.json`, bound observations/exposures/memberships, native-law packets and original training-only calibration; `paper_inputs`, `paper_refit_backend` | Certified coefficients and population-matched predictions for eight laws on three primary holdouts |
+| Main prediction table | `paper_refit_v1.json`, bound observations/exposures/memberships, native-law packets and original training-only calibration; `paper_refit_workflow.inputs`, `paper_refit_workflow.backend` | Certified coefficients and population-matched predictions for eight laws on three primary holdouts |
 | Larger L26–E32 comparison | Same eight laws fitted to the full original grid; separately bound L26 observations | Eight all-grid fits and equal-language L26 scores; L26 excluded from coefficient fitting |
 | Repetition and stored-size ablations | `coverage_laws` with `law_improvement_round2_v1.json` and `law_improvement_round3_v1.json`; source inventories, actual stored parameters and original calibrations | Per-cell certificates, RMSE tables, predictions and explicit unavailable cells |
 | Expert transformation and coverage exponents | `coverage_laws`, `expert_transform*.json`, `coverage_exponents_v1.json`; their bound protocol documents | Matched raw/transformed-E and coverage-exponent comparisons with unchanged parameter counts and selection rules |
@@ -36,7 +36,7 @@ optimizer is substituted during cleanup.
 
 ## Ownership after cleanup
 
-- `paper_refit.py` is the public CLI; `paper_inputs.py` owns portable input
+- `paper_refit.py` is the public CLI; `paper_refit_workflow/inputs.py` owns portable input
   preparation and validation. The backend, runner and report own numerical
   adapters, execution and certified scoring respectively.
 - `problems.py` owns fit-problem construction, exposure inventories and design
@@ -44,8 +44,15 @@ optimizer is substituted during cleanup.
 - `shared_numerics.py` and `duration_ablation.py` own the existing numerical
   procedures previously embedded in campaign drivers. Historical entrypoints
   reexport these functions without maintaining duplicate bodies.
-- `law_search_state.py` and `coverage_laws/state.py` own plan/result validation.
+- `law_search/state.py` and `coverage_laws/state.py` own plan/result validation.
   Workers and reports no longer import launchers just to validate a result.
+- Search now lives entirely in `law_search/`, including its equations, replay,
+  campaign, driver and recovery tools. `simplification/` owns its model,
+  campaign and reporting. Both packages provide `python -m` entry points.
+  Imports, new source snapshots, Slurm command paths and the reviewer source
+  inventory use the package layout; historical evidence and snapshots retain
+  their original paths. Verification: 634 science tests (one optional skip),
+  five isolated snapshot CLI checks and all 845 paper replay checks pass.
 - `artifacts.py` copies the local import dependencies needed by each
   maintained entrypoint, including deferred imports and package initializers.
   Explicit entrypoints also cover dynamically invoked search commands.

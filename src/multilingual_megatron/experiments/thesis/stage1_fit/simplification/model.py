@@ -11,8 +11,8 @@ import time
 import numpy as np
 from scipy.optimize import minimize
 
-from . import fit
-from .m6_size_duration_workflow import model as parent
+from .. import fit
+from ..m6_size_duration_workflow import model as parent
 
 MODELS = ("S8", "S7-no-ND", "S7-no-EK")
 NAMES = ("alpha", "beta", "delta", "omega", "phi_e1", "phi_e32", "psi", "zeta")

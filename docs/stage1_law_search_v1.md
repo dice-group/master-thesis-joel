@@ -340,11 +340,11 @@ Boundary contacts and weak identification are disclosed even if scores win.
 
 ## Ownership, isolation, and budget
 
-`law_search_protocol.py` owns the immutable choices; `law_search_data.py` owns
-split-first packets and exposure assembly; `law_search_model.py` owns equations
-and projected/direct numerics; `law_search_worker.py` owns bounded fits;
-`law_search_reporting.py` owns selection and subsequent scoring;
-`law_search_replay.py` supplies independent equations; `law_search.py` owns
+`law_search/protocol.py` owns the immutable choices; `law_search/data.py` owns
+split-first packets and exposure assembly; `law_search/model.py` owns equations
+and projected/direct numerics; `law_search/worker.py` owns bounded fits;
+`law_search/reporting.py` owns selection and subsequent scoring;
+`law_search/replay.py` supplies independent equations; `law_search/campaign.py` owns
 preparation, submissions and accounting. The read-only historical-reproduction
 sidecar has its own source-bound receipt and cannot change frozen fit code.
 
@@ -391,7 +391,7 @@ joint audit. Larger violations and unrelated failures remain unresolved.
 Original receipts are preserved; `native_box_recovery/` owns its separately
 frozen protocol, sources, inputs, CPU accounting and overlay receipts.
 
-`law_search_driver.py` advances this same registered graph from the login host.
+`law_search/driver.py` advances this same registered graph from the login host.
 It holds a kernel lock, records immutable `driver_events/`, waits for complete
 scheduler accounting between arrays, and stops if calibration or inner
 certification is missing. It never invents tasks, retries failed fits, submits
@@ -444,7 +444,7 @@ To advance the whole bounded graph automatically, after a successful
 ```bash
 conda run -p /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train --no-capture-output \
   env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
-  python -m multilingual_megatron.experiments.thesis.stage1_fit.law_search_driver \
+  python -m multilingual_megatron.experiments.thesis.stage1_fit.law_search.driver \
     --plan outputs/law_search/law_search_v1/plan.json --detach
 ```
 
@@ -529,7 +529,7 @@ comparators, using the same `1e-10` threshold as for candidates and native fits.
 
 ### CPU-only ATLAS follow-up, authorized 2026-09-14
 
-`law_search_atlas_followup.py` owns a separate, create-only
+`law_search/atlas_followup.py` owns a separate, create-only
 `atlas_followup_v1/` under the original campaign. This is an all-grid L26
 comparison, not a refit of RN or a replacement of the frozen selection.
 It covers 18 unresolved all-grid ATLAS variants plus 11 historically excluded
@@ -551,9 +551,9 @@ the original full RN coefficients. It writes separate metrics, predictions,
 audit coverage and CPU accounting without replacing the original report.
 
 Prepare with the usual explicit bridge-train environment and current source:
-`python -m multilingual_megatron.experiments.thesis.stage1_fit.law_search_atlas_followup prepare --plan outputs/law_search/law_search_v1/plan.json`.
+`python -m multilingual_megatron.experiments.thesis.stage1_fit.law_search.atlas_followup prepare --plan outputs/law_search/law_search_v1/plan.json`.
 Submit with current `PYTHONPATH=src:.` and
-`python -m multilingual_megatron.experiments.thesis.stage1_fit.law_search_atlas_followup submit --plan outputs/law_search/law_search_v1/atlas_followup_v1/plan.json`.
+`python -m multilingual_megatron.experiments.thesis.stage1_fit.law_search.atlas_followup submit --plan outputs/law_search/law_search_v1/atlas_followup_v1/plan.json`.
 This submitter-only amendment queries the user's active queue because old
 completed job IDs can expire from `squeue`. Scheduler errors still fail closed.
 The launch receipt binds the submitter source separately; workers and reporting
@@ -593,7 +593,7 @@ retaining domain-invalid and uncertified models rather than counting them as
 defeated. A longer limit cannot guarantee numerical certification.
 
 With the usual explicit bridge-train environment and `PYTHONPATH=src:.`, prepare:
-`python -m multilingual_megatron.experiments.thesis.stage1_fit.law_search_atlas_followup resume --plan outputs/law_search/law_search_v1/atlas_followup_v1/plan.json`.
+`python -m multilingual_megatron.experiments.thesis.stage1_fit.law_search.atlas_followup resume --plan outputs/law_search/law_search_v1/atlas_followup_v1/plan.json`.
 Then submit the new package with `submit --plan outputs/law_search/law_search_v1/atlas_followup_v2/plan.json`.
 Both old output directories and reports remain unchanged. New worker and report
 jobs run the v2 source snapshot, and the report follows an `afterany` dependency.

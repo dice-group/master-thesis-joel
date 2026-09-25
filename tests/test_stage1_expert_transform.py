@@ -15,7 +15,8 @@ from multilingual_megatron.experiments.thesis.stage1_fit.coverage_laws import (
 from multilingual_megatron.experiments.thesis.stage1_fit.coverage_laws.model import (
     Model, Reduction, starts, validate,
 )
-from multilingual_megatron.experiments.thesis.stage1_fit import execution as io, law_search_model as legacy
+from multilingual_megatron.experiments.thesis.stage1_fit import execution as io
+from multilingual_megatron.experiments.thesis.stage1_fit.law_search import model as legacy
 from tests.test_stage1_law_improvement_round2 import fixture
 from tests.test_stage1_law_search import source_fixture
 

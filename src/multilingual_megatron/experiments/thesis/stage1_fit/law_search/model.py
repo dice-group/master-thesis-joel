@@ -8,14 +8,17 @@ from dataclasses import dataclass
 import time
 
 import numpy as np
-from scipy.optimize import LinearConstraint, lsq_linear, minimize
+from scipy.optimize import LinearConstraint
+from scipy.optimize import lsq_linear
+from scipy.optimize import minimize
 from scipy.special import expit
 from scipy.stats import qmc
 
-from . import fit, repetition_model as repetition
-from .atlas_full_model import saturation
-from .atlas_comparison_workflow import model as native
-from .m6_size_duration_workflow import model as duration
+from .. import fit
+from .. import repetition_model as repetition
+from ..atlas_full_model import saturation
+from ..atlas_comparison_workflow import model as native
+from ..m6_size_duration_workflow import model as duration
 
 CANDIDATES = ("RN", "RN-no-composition", "RN-no-gamma", "SOURCE-RN", "SOURCE-RP")
 PARAMETER_COUNTS = dict(zip(CANDIDATES, (17, 14, 16, 17, 17)))

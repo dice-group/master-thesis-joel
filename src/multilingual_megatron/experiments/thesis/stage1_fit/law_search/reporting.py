@@ -1,19 +1,30 @@
 """Inner-only selector, then a separate seven-case scorecard and sensitivity report."""
 from __future__ import annotations
 
-from .scoring import coefficients_predict, checked_score, predict_result
+from ..scoring import coefficients_predict
+from ..scoring import checked_score
+from ..scoring import predict_result
 
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from . import execution as io, fit, law_search_data as data, law_search_model as model, law_search_replay as replay
-from .atlas_comparison_workflow import model as native
-from .data import canonical_json_sha256
-from .law_search_protocol import INNER, PRIMARY, SECONDARY, PROTOCOL, choose_procedure
-from .artifacts import binding, verify
-from .scoring import score
+from .. import execution as io
+from .. import fit
+from . import data
+from . import model
+from . import replay
+from ..atlas_comparison_workflow import model as native
+from ..data import canonical_json_sha256
+from .protocol import INNER
+from .protocol import PRIMARY
+from .protocol import SECONDARY
+from .protocol import PROTOCOL
+from .protocol import choose_procedure
+from ..artifacts import binding
+from ..artifacts import verify
+from ..scoring import score
 
 
 def load_result(root,plan,task_id):
@@ -27,13 +38,13 @@ def load_result(root,plan,task_id):
     for entry in result.get("dependencies",[]):
         verify(entry)
     if task["kind"]=="native":
-        from .law_search_recovery import overlay
+        from .recovery import overlay
         result=overlay(root,plan,task_id,result)
     return result
 
 
 def select(plan_path):
-    from .law_search_state import load_plan
+    from .state import load_plan
     plan = load_plan(plan_path)
     root = Path(plan_path).resolve().parent
     if (root/"selection.json").exists():
@@ -100,8 +111,8 @@ def endpoint_sensitivity(candidate,baseline,rows):
 
 
 def report(plan_path):
-    from .law_search_state import load_plan
-    from . import law_search_reproduction
+    from .state import load_plan
+    from . import reproduction as law_search_reproduction
     plan = load_plan(plan_path,all_inputs=True)
     root = Path(plan_path).resolve().parent
     selection = io.read_json(root/"selection.json")
