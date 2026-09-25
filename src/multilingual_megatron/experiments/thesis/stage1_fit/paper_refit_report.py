@@ -4,9 +4,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import execution as io, law_search_data as data, paper_refit as inputs
+from . import execution as io, law_search_data as data, paper_inputs as inputs
 from . import paper_refit_backend as backend, paper_refit_runner as runner
-from .law_search_reporting import checked_score, predict_result
+from .scoring import checked_score, predict_result
 
 
 def report(path):

@@ -3,6 +3,8 @@
 This analysis sidecar has its own source binding and cannot alter a frozen
 campaign's fitting code, equations, selector, or output receipts.
 """
+
+from .law_search_replay import shared_equation
 import argparse
 import gzip
 import json
@@ -13,27 +15,9 @@ import numpy as np
 import pandas as pd
 
 from . import execution as io, law_search_replay as replay
-from .law_search import load_plan
+from .law_search_state import load_plan
 from .law_search_protocol import PRIMARY
-from .repetition_campaign import binding
-
-
-def shared_equation(record,rows):
-    p=record["shared_parameters"]
-    n,e,k=rows.N_act.to_numpy()/1e8,rows.E.to_numpy(),rows.K.to_numpy()
-    loge=np.log(e)
-    hinge=np.maximum(np.log(k/12.),0.)/np.log(200./12.)
-    alpha=p["alpha_0"]+p["alpha_1"]*loge+p.get("gamma_n",0.)*hinge
-    beta=p["beta_0"]+p["beta_1"]*loge+p.get("gamma_d",0.)*hinge
-    phi=p["phi_0"]+p["phi_1"]*loge
-    psi=p["psi_0"]+p["psi_1"]*loge
-    dt,df,ds,do=(rows[c].to_numpy() for c in ("D_t","D_family","D_script","D_other"))
-    cap=e**p["delta"]*k**phi*n**(-alpha)*(1+do/(dt+df+ds))**p.get("gamma_other",0.)
-    effective=dt*(1+df/dt)**p.get("eta_family",0.)*(1+ds/dt)**p.get("eta_script",0.)
-    term=e**p["omega"]*k**psi*(effective/1e9)**(-beta)*n**record["zeta"]
-    nuisance={r["language"]:r for r in record["language_coefficients"]}
-    c=np.array([[nuisance[l][k] for k in ("L_inf","A","B")] for l in rows.language])
-    return c[:,0]+c[:,1]*cap+c[:,2]*term
+from .artifacts import binding
 
 
 def reproduce(plan_path):

@@ -9,7 +9,7 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_fit import extrapolation_analysis as a
+from result_analysis.scaling_law_fit import residuals as a
 from multilingual_megatron.experiments.thesis.stage1_fit import extrapolation_diagnostics as d
 from multilingual_megatron.experiments.thesis.stage1_fit import execution, fit
 from multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow.contracts import seal

@@ -8,7 +8,8 @@ import pandas as pd
 
 from . import execution as core, fit, repetition_campaign as reuse
 from . import simplification_campaign as campaign, simplification_model as model
-from .repetition_reporting import KEYS, score
+from .repetition_reporting import KEYS
+from .scoring import score
 
 
 def report(plan_path):

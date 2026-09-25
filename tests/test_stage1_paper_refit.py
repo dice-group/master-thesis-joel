@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from multilingual_megatron.experiments.thesis.stage1_fit import (
-    execution as io, law_search_data as data, paper_refit as refit)
+    execution as io, law_search_data as data, paper_inputs as refit)
 from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import numerics
 
 

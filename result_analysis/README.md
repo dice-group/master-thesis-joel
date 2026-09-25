@@ -77,6 +77,7 @@ package. They are optional and are not prerequisites of the six primary commands
 | `joint_story.py` | `compute_allocation/policy_validation.py` |
 | `review_breadth_cost.py` | `language_preservation/coverage_cost.py` |
 | `reviewer_revision.py` | `study_setup/reviewer_export.py` plus topic-owned diagnostics |
+| `stage1_fit/extrapolation_analysis.py` | `scaling_law_fit/residuals.py` |
 
 The supplementary cross-topic reports call those estimators explicitly.
 Their saved source-artifact paths remain unchanged; an old directory name in

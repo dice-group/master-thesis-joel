@@ -6,15 +6,15 @@ from pathlib import Path
 import numpy as np
 
 from . import execution as io, fit, law_search_data as data, law_search_model as shared
-from . import paper_refit as inputs, size_duration_ablations as ablation
+from . import paper_inputs as inputs, duration_ablation as ablation
 from .atlas_comparison_workflow import model as native, numerics, recovery_numerics
 from .baseline_refit_workflow import recovery_numerics as conditioned
 from .coverage_laws import model as repetition, numerics as repetition_numerics, replay
 from .law_search_replay import native as native_replay
-from .law_search_reproduction import shared_equation
-from .law_search_worker import fit_cell
-from .m6_size_duration_workflow import model as duration, execution as duration_execution
-from .repetition_campaign import problem
+from .law_search_replay import shared_equation
+from .shared_numerics import fit_cell
+from .m6_size_duration_workflow import model as duration
+from .problems import problem
 
 
 def primary_problem(rows):
@@ -126,7 +126,7 @@ def run_grid(task, rows, calibration, contract, sink=None):
         bounds = tuple(fit.OuterBound(**b) for b in contract["fit"]["bounds"])
     for index in task["start_indices"]:
         if name == "M5-ND":
-            result = duration_execution.run_attempt(profiler, contract["starts"][index], bounds)
+            result = duration.run_attempt(profiler, contract["starts"][index], bounds)
             result["start_index"] = index
         else:
             settings = contract["fit"]

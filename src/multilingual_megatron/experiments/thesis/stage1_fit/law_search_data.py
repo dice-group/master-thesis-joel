@@ -12,7 +12,8 @@ from . import execution as io, fit, law_search_model as model, m6_composition, s
 from .atlas_exposure import exposure_components
 from .data import FitRow, FIT_ROW_COLUMNS, canonical_json_sha256
 from .law_search_protocol import INNER, PRIMARY
-from .repetition_campaign import binding, verify, problem
+from .artifacts import binding, verify
+from .problems import problem
 
 KEYS = ["trajectory_id", "readout_id", "language"]
 RESPONSES = {"adjusted_loss", "raw_nll", "nll_sum", "token_count", "unigram_log_probability_sum"}

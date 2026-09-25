@@ -196,3 +196,13 @@ def numerical_health(profile, selected, bounds):
         "rank_scope": "bound-scaled shared prediction Jacobian, nuisance held fixed; not global identifiability",
         "rejected_boundary_contacts": rejected, "boundary_contacts": contacts,
         "minimum_alpha": float(min(alpha)), "minimum_beta": float(min(beta)), "projected_gradient_inf": kkt}
+
+
+def run_attempt(profile, start, bounds):
+    began = time.monotonic()
+    try:
+        record = profile.run(start["coordinates"], bounds)
+    except (ValueError, RuntimeError, FloatingPointError, np.linalg.LinAlgError) as error:
+        record = {"success": False, "message": f"{type(error).__name__}: {error}",
+            "runtime_seconds": time.monotonic()-began}
+    return record | {"start_id": start["start_id"], "fold": start["fold"], "initial_coordinates": start["coordinates"]}

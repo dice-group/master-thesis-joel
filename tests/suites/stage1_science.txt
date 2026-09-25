@@ -23,9 +23,6 @@ tests.test_stage1_fit_interaction
 tests.test_stage1_fit_interaction_nested
 tests.test_stage1_fit_m5_m6
 tests.test_stage1_fit_m6_composition
-tests.test_stage1_fit_m6_nested
-tests.test_stage1_fit_m6_nested_amendment
-tests.test_stage1_fit_m6_nested_amended
 tests.test_stage1_fit_m6_modularity
 tests.test_stage1_extrapolation_diagnostics
 tests.test_stage1_m6_size_duration

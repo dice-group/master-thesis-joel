@@ -19,7 +19,8 @@ from .stage1_l26_e32_prediction_comparison import endpoint_packet, shared_predic
 from .stage1_l26_e32_evidence import audit
 from .stage1_fit import fit
 from .stage1_fit.atlas_comparison_workflow.model import Spec, predict as native_predict
-from .stage1_fit.extrapolation_analysis import learning_slopes
+from result_analysis.scaling_law_fit import residuals
+from result_analysis.scaling_law_fit.residuals import learning_slopes
 
 NATIVE = ("ATLAS-full-active-positive-T100-L10", "ATLAS-full-total-positive-T100-L10",
           "ATLAS-other-active-positive-T100-L100", "JointMoE-JH-local", "Chinchilla-total-local")
@@ -216,7 +217,7 @@ def run(comparison, grid_release, output):
         Path(__file__).with_name("stage1_l26_e32_evaluation.py"),
         Path(__file__).parent/"stage1_fit/atlas_comparison_workflow/model.py",
         Path(__file__).parent/"stage1_fit/atlas_full_model.py",
-        Path(__file__).parent/"stage1_fit/extrapolation_analysis.py"]
+        Path(residuals.__file__)]
     (output/"source").mkdir()
     for path in source_files:
         shutil.copyfile(path, output/"source"/path.name)

@@ -81,3 +81,21 @@ def score(observed,prediction,trajectory_ids,endpoint=False):
         weights = np.array([1/(len(ids)*counts[np.flatnonzero(ids==i)[0]]) for i in trajectory_ids])
     return dict(rmse=float(np.sqrt(np.sum(weights*error*error))),mae=float(np.sum(weights*abs(error))),
                 bias=float(np.sum(weights*error)))
+
+
+def shared_equation(record,rows):
+    p=record["shared_parameters"]
+    n,e,k=rows.N_act.to_numpy()/1e8,rows.E.to_numpy(),rows.K.to_numpy()
+    loge=np.log(e)
+    hinge=np.maximum(np.log(k/12.),0.)/np.log(200./12.)
+    alpha=p["alpha_0"]+p["alpha_1"]*loge+p.get("gamma_n",0.)*hinge
+    beta=p["beta_0"]+p["beta_1"]*loge+p.get("gamma_d",0.)*hinge
+    phi=p["phi_0"]+p["phi_1"]*loge
+    psi=p["psi_0"]+p["psi_1"]*loge
+    dt,df,ds,do=(rows[c].to_numpy() for c in ("D_t","D_family","D_script","D_other"))
+    cap=e**p["delta"]*k**phi*n**(-alpha)*(1+do/(dt+df+ds))**p.get("gamma_other",0.)
+    effective=dt*(1+df/dt)**p.get("eta_family",0.)*(1+ds/dt)**p.get("eta_script",0.)
+    term=e**p["omega"]*k**psi*(effective/1e9)**(-beta)*n**record["zeta"]
+    nuisance={r["language"]:r for r in record["language_coefficients"]}
+    c=np.array([[nuisance[l][k] for k in ("L_inf","A","B")] for l in rows.language])
+    return c[:,0]+c[:,1]*cap+c[:,2]*term

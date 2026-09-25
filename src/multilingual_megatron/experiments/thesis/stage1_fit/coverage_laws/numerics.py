@@ -5,7 +5,7 @@ import time
 import numpy as np
 
 from .. import execution as io, law_search_model as legacy
-from ..law_search_worker import agreement, best_attempt
+from ..shared_numerics import agreement, best_attempt
 from ..nd_coupling.model import Reduction
 from . import replay
 from .contracts import ALL_FORMS, RULES

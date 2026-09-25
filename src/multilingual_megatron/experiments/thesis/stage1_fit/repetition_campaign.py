@@ -5,6 +5,9 @@ separate action; inspected holdouts and L26 remain development diagnostics.
 """
 from __future__ import annotations
 
+from .artifacts import binding, verify, environment, validate_output
+from .problems import inventories, partition, problem
+
 import argparse
 from dataclasses import asdict
 import gzip
@@ -12,7 +15,6 @@ from importlib.metadata import version
 import json
 import os
 from pathlib import Path
-import platform
 import shlex
 import shutil
 import subprocess
@@ -22,10 +24,9 @@ import traceback
 
 import numpy as np
 import pandas as pd
-import scipy
 
 from . import execution as core, fit, repetition_model as model
-from .data import canonical_json_sha256, sha256_file, load_canonical_fit_data, FIT_ROW_COLUMNS
+from .data import canonical_json_sha256, load_canonical_fit_data, FIT_ROW_COLUMNS
 
 SCHEMA = "stage1_repetition_round/v1"
 PROTOCOL = {
@@ -57,71 +58,6 @@ def round_protocol(number):
         "inner_amendment": "existing strict IRLS fallback for BVLS out-of-bounds initialization only",
         "max_core_hours": 12., "time_limit": "00:30:00",
         "reason": "v1 wins primary grid but not L26; test one size/repetition interaction and same-optimizer control"}
-
-
-def binding(path):
-    path = Path(path).resolve()
-    return {"path": str(path), "sha256": sha256_file(path)}
-
-
-def verify(entry):
-    path = Path(entry["path"])
-    if sha256_file(path) != entry["sha256"]:
-        raise ValueError(f"changed bound input: {path}")
-    return path
-
-
-def environment():
-    return {"python": platform.python_version(), "numpy": np.__version__,
-            "scipy": scipy.__version__, "pandas": pd.__version__}
-
-
-def inventories(packets):
-    values = {}
-    for packet in packets:
-        for k, u in zip(packet["support"]["K"], packet["support"]["U"]):
-            key, value = (packet["language"], int(k)), float(u[0])
-            if not np.isfinite(value) or value <= 0 or (key in values and values[key] != value):
-                raise ValueError("missing or inconsistent unique target inventory")
-            values[key] = value
-    return values
-
-
-def partition(rows, membership, split):
-    train, test = set(membership["train_trajectory_ids"]), set(membership["test_trajectory_ids"])
-    if train & test:
-        raise ValueError("primary trajectory split overlaps")
-    selected = rows[rows.trajectory_id.isin(train if split == "train" else test)].copy()
-    if split == "test":
-        selected = selected[selected.language.isin(membership["score_languages"])]
-    if selected.empty:
-        raise ValueError("empty training/test partition")
-    if split == "train" and selected.D_total.max() > 33e9:
-        raise ValueError("long-run endpoint entered training")
-    return selected.reset_index(drop=True)
-
-
-def problem(rows, regularization):
-    return fit.ProjectedProblem(y=rows.adjusted_loss.to_numpy(),
-        weights=fit.trajectory_weights(rows.trajectory_id.tolist()),
-        N=rows.N_act.to_numpy(), D=rows.D_t.to_numpy(), E=rows.E.to_numpy(), K=rows.K.to_numpy(),
-        language_ids=tuple(rows.language), physical_floors=-rows.unigram_nll.to_numpy(),
-        D_family=rows.D_family.to_numpy(), D_script=rows.D_script.to_numpy(),
-        D_other=rows.D_other.to_numpy(), regularization=fit.M5M6Regularization.from_mapping(regularization))
-
-
-def validate_output(profile):
-    """Reject source-tree writes, including through existing symlinks."""
-    output = Path(profile["output_root"]).resolve()
-    if "workspace_root" in profile:
-        workspace = Path(profile["workspace_root"]).resolve()
-        if output == workspace or not output.is_relative_to(workspace):
-            raise ValueError("output must be a dedicated directory within workspace_root")
-    if "read_only_root" in profile:
-        source = Path(profile["read_only_root"]).resolve()
-        if output.is_relative_to(source) or source.is_relative_to(output):
-            raise ValueError("output overlaps read-only upstream source")
-    return output
 
 
 def prepare(profile_path):

@@ -5,6 +5,7 @@ refuses nested allocations, duplicate attempts, or concurrent campaign waves.
 """
 from __future__ import annotations
 
+from .law_search_state import load_plan, prerequisites
 import argparse
 from importlib.metadata import version
 import gzip
@@ -21,10 +22,13 @@ import numpy as np
 import pandas as pd
 
 from . import execution as io, fit, law_search_data as data, law_search_model as model
-from .atlas_comparison_workflow.campaign import counts
+from .problems import counts
 from .data import canonical_json_sha256
 from .law_search_protocol import PROTOCOL, SCHEMA, PRIMARY, INNER, SECONDARY, SHARED, check_budget
-from .repetition_campaign import binding, verify, validate_output, environment, inventories, load as load_control
+from .artifacts import binding, verify, validate_output, environment
+from .problems import inventories
+from .repetition_campaign import load as load_control
+from .artifacts import copy_dependency_snapshot
 
 
 def registered_tasks(specs):
@@ -147,7 +151,7 @@ def prepare(profile_path):
             np.savez_compressed(path/"sources.npz",**sources.__dict__)
             inner_scoring[fold] = [binding(path/n) for n in ("rows.parquet","sources.npz")]
     frozen = root/"source"/"stage1_fit"
-    shutil.copytree(Path(__file__).parent,frozen,ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
+    copy_dependency_snapshot(frozen, ("law_search", "law_search_driver", "law_search_recovery", "law_search_atlas_followup"))
     for directory in ("results","logs","submissions"):
         (root/directory).mkdir()
     plan = dict(schema=SCHEMA,protocol=PROTOCOL,profile=profile,tasks=tasks,memberships=memberships,
@@ -164,40 +168,6 @@ def prepare(profile_path):
     print(json.dumps(dict(plan_sha256=plan["sha256"],tasks=len(tasks),reserved_core_hours=sum(plan["allocations"].values()),
                           training_packets=len(training),preflight={k:v for k,v in preflight.items() if k not in ("secondary_holdouts","generalization_holdout")})))
     return plan
-
-
-def load_plan(path, *, all_inputs=False):
-    plan = io.read_json(Path(path))
-    unsigned = dict(plan); digest = unsigned.pop("sha256")
-    if digest != canonical_json_sha256(unsigned) or plan["schema"] != SCHEMA or plan["protocol"] != PROTOCOL:
-        raise ValueError("changed search protocol or plan")
-    validate_output(plan["profile"])
-    if Path(plan["profile"]["output_root"]).resolve() != Path(path).resolve().parent:
-        raise ValueError("plan moved outside its frozen output root")
-    if plan["environment"] != environment() or plan["runtime"] != {
-        "python_executable":str(Path(sys.executable).resolve()),"pyarrow":version("pyarrow")}:
-        raise ValueError("fitting runtime differs from the frozen package")
-    for entry in plan["source"]:
-        verify(entry)
-    if all_inputs:
-        for entry in [*plan["inputs"],*plan["scoring"],*plan["training"].values(),
-                      *(e for group in plan["inner_scoring"].values() for e in group)]:
-            verify(entry)
-        for entry in plan["training"].values():
-            data.read_training(entry)
-    check_budget(plan["tasks"])
-    return plan
-
-
-def prerequisites(task,root,plan):
-    required = []
-    if task["kind"] != "calibrate" and task["fold"] not in plan["calibration"]:
-        required.append(root/"results"/f"cal-{task['fold']}.json")
-    if task.get("model") == "selected":
-        required.append(root/"selection.json")
-    if task["kind"] in ("rho_profile","bootstrap","no_EK"):
-        required.append(root/"results"/"selected-all_grid.json")
-    return required
 
 
 def scheduler_records(job_ids):

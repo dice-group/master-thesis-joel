@@ -1,7 +1,8 @@
 """Inner-only selector, then a separate seven-case scorecard and sensitivity report."""
 from __future__ import annotations
 
-from dataclasses import asdict
+from .scoring import coefficients_predict, checked_score, predict_result
+
 from pathlib import Path
 
 import numpy as np
@@ -11,8 +12,8 @@ from . import execution as io, fit, law_search_data as data, law_search_model as
 from .atlas_comparison_workflow import model as native
 from .data import canonical_json_sha256
 from .law_search_protocol import INNER, PRIMARY, SECONDARY, PROTOCOL, choose_procedure
-from .repetition_campaign import binding, verify
-from .repetition_reporting import score
+from .artifacts import binding, verify
+from .scoring import score
 
 
 def load_result(root,plan,task_id):
@@ -31,47 +32,8 @@ def load_result(root,plan,task_id):
     return result
 
 
-def coefficients_predict(result,rows,sources,packets=()):
-    fitted = data.make_model(result["model"],rows,sources,packets,result["regularization"],result["tau"],result["delta"])
-    selected = result["selected"]
-    predicted = model.predict(fitted,selected)
-    coefficients = {r["language"]:r for r in selected["language_coefficients"]}
-    c = np.array([[coefficients[l][k] for k in ("L_inf","A","B")] for l in rows.language])
-    if result["model"] in model.CANDIDATES:
-        cap,term = replay.candidate(result["model"],selected["coordinates"],rows,sources)
-        independent = c[:,0]+c[:,1]*cap+c[:,2]*term
-    elif fitted.spec:
-        independent = np.full(len(rows),np.nan)
-        for item in packets:
-            idx=np.asarray(item["indices"],int)
-            cap=replay.native(fitted.spec.payload(),np.r_[0.,1.,0.,selected["coordinates"]],item["train"])
-            term=replay.native(fitted.spec.payload(),np.r_[0.,0.,1.,selected["coordinates"]],item["train"])
-            independent[idx]=c[idx,0]+c[idx,1]*cap+c[idx,2]*term
-    else:
-        from .law_search_reproduction import shared_equation
-        long=result["model"] in ("M6","M6-ND","M5-ND","J0-ND")
-        x=selected["coordinates"]
-        parameters=fit.shared_from_outer("M6" if long else result["model"],x[:14] if long else x)
-        independent=shared_equation(dict(shared_parameters=asdict(parameters),
-            zeta=float(x[14]) if long else 0.,language_coefficients=selected["language_coefficients"]),rows)
-    np.testing.assert_allclose(predicted,independent,rtol=0,atol=1e-10)
-    return predicted
-
-
-def checked_score(predictions,reference,endpoint=False):
-    value = score(predictions,reference,endpoint=endpoint)
-    if value["complete"]:
-        aligned = predictions.set_index(data.KEYS).loc[reference.set_index(data.KEYS).index]
-        independent = replay.score(reference.adjusted_loss.to_numpy(),aligned.prediction.to_numpy(),
-                                   reference.trajectory_id.to_numpy(),endpoint)
-        for key in ("rmse","mae","bias"):
-            if abs(value[key]-independent[key]) > 1e-10:
-                raise ValueError("independent score replay disagrees")
-    return value
-
-
 def select(plan_path):
-    from .law_search import load_plan
+    from .law_search_state import load_plan
     plan = load_plan(plan_path)
     root = Path(plan_path).resolve().parent
     if (root/"selection.json").exists():
@@ -100,43 +62,6 @@ def select(plan_path):
         evidence=PROTOCOL["evidence"])
     io.write_json_once(root/"selection.json",result)
     print(chosen["chosen"])
-
-
-def predict_result(result,rows,universe,inventories,metadata,*,selected=None):
-    output = rows[data.KEYS+["adjusted_loss"]].copy()
-    output["prediction"] = np.nan
-    if selected is not None:
-        result = result | {"selected":selected}
-    if "groups" in result:
-        for group in result["groups"]:
-            subset = rows[rows.language.eq(group["language"])]
-            if subset.empty or not group.get("selected"):
-                continue
-            packet = data.donor_covariates(subset,universe,inventories,metadata,group["language"],group["donors"])
-            packet["training_minimum"] = group["training_minimum"]
-            spec = native.Spec(**group["spec"])
-            try:
-                values = native.predict(spec,group["selected"]["coordinates"],packet)[0]
-                independent = replay.native(group["spec"],group["selected"]["coordinates"],packet)
-                np.testing.assert_allclose(values,independent,rtol=0,atol=1e-10)
-                output.loc[subset.index,"prediction"] = values-group["unigram_nll"]
-            except (ValueError,FloatingPointError):
-                pass  # Domain-invalid rows remain present and NaN, never clipped.
-        return output
-    if not result.get("selected"):
-        return output
-    sources = data.source_arrays(rows,universe,inventories,metadata)
-    packets = []
-    if result["model"] in {s.name for s in model.POOLED}:
-        for item in result["native_metadata"]:
-            idx = np.flatnonzero(rows.language.eq(item["language"]))
-            if not len(idx):
-                continue
-            packet = data.donor_covariates(rows.iloc[idx],universe,inventories,metadata,item["language"],item["donors"])
-            packet["training_minimum"] = item["training_minimum"]
-            packets.append(dict(indices=idx.tolist(),train=packet))
-    output["prediction"] = coefficients_predict(result,rows,sources,packets)
-    return output
 
 
 def paired_bootstrap(candidate,baseline,replicates=10000):
@@ -175,7 +100,7 @@ def endpoint_sensitivity(candidate,baseline,rows):
 
 
 def report(plan_path):
-    from .law_search import load_plan
+    from .law_search_state import load_plan
     from . import law_search_reproduction
     plan = load_plan(plan_path,all_inputs=True)
     root = Path(plan_path).resolve().parent

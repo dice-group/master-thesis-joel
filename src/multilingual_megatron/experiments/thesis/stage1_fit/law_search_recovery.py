@@ -22,9 +22,9 @@ import numpy as np
 from . import execution as io, law_search_data as data
 from .atlas_comparison_workflow import model as m, numerics as n
 from .data import canonical_json_sha256
-from .law_search import load_plan
+from .law_search_state import load_plan
 from .law_search_protocol import check_budget
-from .repetition_campaign import binding, verify
+from .artifacts import binding, verify
 
 RULES=dict(schema="stage1_native_box_ulp_audit/v1",maximum_ulps=8,
            minutes_per_model=15,maximum_models=42,max_concurrent_cores=32,

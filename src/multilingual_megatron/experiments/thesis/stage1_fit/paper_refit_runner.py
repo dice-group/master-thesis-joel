@@ -11,8 +11,9 @@ import sys
 import time
 import traceback
 
-from . import execution as io, paper_refit as inputs, paper_refit_backend as backend
-from .repetition_campaign import environment
+from . import execution as io, paper_inputs as inputs, paper_refit_backend as backend
+from .artifacts import environment
+from .artifacts import copy_dependency_snapshot
 
 SCHEMA = "stage1_paper_refit_execution/v1"
 POOLS = ("grid", "native", "repetition", "shared")
@@ -131,7 +132,7 @@ def prepare(profile_path, *, models=None, output=None):
     root.mkdir(parents=True)
     shutil.copytree(source_input.parent, root / "inputs")
     snapshot = root / "source/paper_fit_snapshot"
-    shutil.copytree(Path(__file__).parent, snapshot, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    copy_dependency_snapshot(snapshot, ("paper_refit",))
     io.write_json_once(root / "provenance.json", dict(inputs=provenance, calibration="reused training-only values and start anchors"))
     reference = None
     if profile.get("reference_metrics"):
