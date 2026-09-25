@@ -13,6 +13,9 @@ No combined runner or study-setup step is required.
 | [downstream_evaluations](downstream_evaluations/) | Language-balanced benchmark contrasts and answer transitions |
 | [routing_analysis](routing_analysis/) | Fixed-cohort routing contrasts and within-checkpoint associations |
 
+See [paper reproduction](../docs/paper_reproduction.md) for input restoration,
+current model identities and the distinction between analysis replay and training.
+
 ## Run an analysis
 
 Use `bridge-train` from the repository root. Substitute any module above and
@@ -21,7 +24,7 @@ choose a fresh output directory; existing results are not overwritten.
 ```bash
 conda run -n bridge-train env PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
   python -m result_analysis.compute_allocation \
-  --inputs outputs/paper_results/stage1_v2/evidence \
+  --inputs PATH_TO_VERIFIED_EVIDENCE \
   --output outputs/paper_results/allocation_review
 ```
 
@@ -33,7 +36,7 @@ or verify the existing bundle:
 
 ```bash
 conda run -n bridge-train env PYTHONPATH=src:. python -m result_analysis.evidence prepare --profile configs/result_analysis/stage1_paper_v2.json --output NEW_EVIDENCE_DIR
-conda run -n bridge-train env PYTHONPATH=src:. python -m result_analysis.evidence verify --inputs outputs/paper_results/stage1_v2/evidence
+conda run -n bridge-train env PYTHONPATH=src:. python -m result_analysis.evidence verify --inputs PATH_TO_VERIFIED_EVIDENCE
 ```
 
 Preparation needs the profile's source artifacts; an existing bundle is portable.
@@ -81,7 +84,7 @@ checked separately before rerunning a supplementary report.
 Two optional CPU analyses also belong to `compute_allocation`:
 
 ```bash
-conda run -n bridge-train env PYTHONPATH=src:. python -m result_analysis.compute_allocation.inventory --inputs outputs/paper_results/stage1_v2/evidence --output NEW_INVENTORY_DIR
+conda run -n bridge-train env PYTHONPATH=src:. python -m result_analysis.compute_allocation.inventory --inputs PATH_TO_VERIFIED_EVIDENCE --output NEW_INVENTORY_DIR
 conda run -n bridge-train env PYTHONPATH=src:. python -m result_analysis.compute_allocation.doubling --config configs/result_analysis/allocation_doubling_v1.json
 ```
 

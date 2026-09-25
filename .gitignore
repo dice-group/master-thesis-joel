@@ -139,3 +139,28 @@ result_analysis/stage1_checkpoint_registry_20260730/*.parquet
 result_analysis/stage1_ab_v2_per_language_candidate_ladder_v2_smoke.json
 
 build/lib.linux-x86_64-cpython-312
+
+# Submission hygiene: external evidence stays at its original local path.
+# Inventory and verified recovery archive: docs/submission_external_assets.json
+/docs/papers/scaling_laws/02_training_compute_optimal_llms.pdf
+/docs/papers/scaling_laws/ATLAS Adaptive Transfer Scaling Laws for Multilingual Pretraining, Finetuning, and Decoding the Curse of Multilinguality.pdf
+/docs/papers/scaling_laws/Joint MoE Scaling Laws.pdf
+/docs/papers/scaling_laws/SCALING LAWS FOR FINE-GRAINED.pdf
+/docs/papers/scaling_laws/Scaling Laws for Multilingual Language Models_ye_family_based.pdf
+/result_analysis/fit_input_validation_loss_joined.csv
+/result_analysis/stage1_abcd_deep_analysis_outputs/tables/language_count_exposure_matched.parquet
+/result_analysis/stage1_abcd_v1/tables/data_exposure.parquet
+/result_analysis/stage1_abcd_v1/tables/model_configs.parquet
+/result_analysis/stage1_abcd_v1/tables/validation_language.parquet
+/result_analysis/stage1_atlas_comparison_v10_consolidated/reports/model_status.csv
+/result_analysis/stage1_checkpoint_registry_20260730/checkpoint_root_catalog.csv
+/result_analysis/stage1_checkpoint_registry_20260730/current_ab_surviving_checkpoints.csv
+/result_analysis/stage1_checkpoint_registry_20260730/physical_checkpoint_inventory.csv
+/result_analysis/stage1_checkpoint_registry_20260730/readout_checkpoints.csv
+/result_analysis/stage1_checkpoint_registry_20260730/training_job_final_checkpoints.csv
+/result_analysis/stage1_lr_confirmation_h100_v1/boundary_e1_k1_diagnostics.csv
+/result_analysis/stage1_lr_confirmation_h100_v1/candidate_summary.csv
+/result_analysis/stage1_lr_confirmation_h100_v1/cell_winners.csv
+/result_analysis/stage1_lr_confirmation_h100_v1/cross_cluster_comparison.csv
+/result_analysis/stage1_lr_confirmation_h100_v1/h100_results.csv
+/result_analysis/stage1_lr_confirmation_h100_v1/noctua2_reference.csv

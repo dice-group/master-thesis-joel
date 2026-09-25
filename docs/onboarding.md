@@ -9,8 +9,8 @@ GitHub SSH access is required for the root repository and its private
 submodules.
 
 ```bash
-git clone --recurse-submodules git@github.com:JoelDag/multilingual-megatron-study.git
-cd multilingual-megatron-study
+git clone --recurse-submodules git@github.com:dice-group/master-thesis-joel.git
+cd master-thesis-joel
 git submodule sync --recursive
 git submodule update --init --recursive
 git submodule status --recursive
@@ -51,6 +51,12 @@ unavailable. Run repository Python and tests as
 `conda run -n bridge-train env PYTHONPATH=src:. ...`.
 
 ## 3. Restore non-Git artifacts
+
+For the current RN14 paper and six analysis workflows, follow
+[paper reproduction](paper_reproduction.md). The older release restoration
+below supports historical fits and release audits; it is not the complete
+current-paper reproduction package.
+
 
 The smoke fixture is tracked and works after cloning. Real corpora, checkpoints,
 generated experiment outputs, the local paper-source cache, and the sealed

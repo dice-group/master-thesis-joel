@@ -1,4 +1,26 @@
-# Stage 1 cleanup — 2026-09-23
+# Submission cleanup — 25 September 2026
+
+Baseline: integrated main commit `376e0e8`. The first post-integration pass
+removes 22 generated data/downloaded PDF files (21,033,140 bytes) from Git
+tracking. Their original local files are unchanged. Each was copied into a
+verified archive before untracking; hashes, original paths, source commit and
+archive location are recorded in `submission_external_assets.json`.
+Two compact immutable analysis reference tables remain tracked.
+This reduces the current tracked tree, not existing Git history.
+
+`paper_reproduction.md` is the current restoration/replay guide; onboarding now
+separates it from historical release instructions. One notebook-source-string
+test was removed; numerical, provenance, population and runtime checks remain.
+No training, fitting, scoring or manuscript behavior changed. Benchmark profiles
+remain because older campaign and calibration paths still reference them.
+
+The archive is local, not a remote publication. A durable artifact download and
+clean-machine restoration check remain submission tasks. Do not remove local
+inputs or archived evidence during subsequent source cleanup.
+
+## Earlier branch cleanup record
+
+### Stage 1 cleanup — 2026-09-23
 
 Keep the fixed main-table refit workflow, appendix ablations, six analysis
 owners, scientific checks and compact result/evidence notes. Numerical kernels,
