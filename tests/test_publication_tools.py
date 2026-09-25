@@ -11,12 +11,13 @@ from multilingual_megatron.devtools.build_stage1_reviewer_bundle import (
     _sanitize_text,
     build_bundle,
     verify_bundle,
+    _copy_current,
 )
 from multilingual_megatron.devtools.validate_repo_config import main as validate_repo
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-BUNDLE_CONFIG = REPO_ROOT / "configs/publication/stage1_reviewer_bundle_v1.json"
+BUNDLE_CONFIG = REPO_ROOT / "configs/publication/stage1_reviewer_bundle_v2.json"
 class PublicationToolsTest(unittest.TestCase):
     def test_repo_validation_supports_portable_and_full_scopes(self) -> None:
         self.assertEqual(validate_repo(["--scope", "portable"]), 0)
@@ -35,9 +36,25 @@ class PublicationToolsTest(unittest.TestCase):
 
     def test_bundle_whitelist_is_stage1_only(self) -> None:
         config = json.loads(BUNDLE_CONFIG.read_text(encoding="utf-8"))
-        self.assertEqual(config["schema"], "stage1_reviewer_bundle/v1")
+        self.assertEqual(config["schema"], "stage1_reviewer_bundle/v2")
         self.assertFalse(any("stage2" in value.lower() for value in config["include"]))
-        self.assertFalse("stage2" in config["sealed_input_manifest"].lower())
+        self.assertTrue(all((REPO_ROOT / value).is_file() for value in config["include"]))
+
+    def test_current_export_preserves_categories_and_numeric_values(self):
+        import pandas as pd
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / "input.parquet", root / "output.parquet"
+            original = pd.DataFrame({"language": ["eng_Latn", "tha_Thai"], "loss": [1.125, 2.25],
+                "checkpoint_path": ["/scratch/private/a", "/scratch/private/b"]})
+            original.to_parquet(source, index=False)
+            record = _copy_current(source, destination, ["checkpoint_path"])
+            delivered = pd.read_parquet(destination)
+            pd.testing.assert_frame_equal(original.drop(columns="checkpoint_path"),
+                                          delivered.drop(columns="checkpoint_path"), check_exact=True)
+            self.assertEqual(record["scientific_projection"]["columns"], ["language", "loss"])
+            self.assertEqual(delivered.checkpoint_path.nunique(), 2)
+            self.assertTrue(delivered.checkpoint_path.str.startswith("source:").all())
 
     def test_delivered_bundle_verifies_scientific_parquet_projection(self) -> None:
         import pandas as pd

@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import argparse
+import csv
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -15,6 +17,7 @@ from multilingual_megatron.repo import find_repo_root
 
 
 CONFIG_SCHEMA = "stage1_reviewer_bundle/v1"
+CURRENT_CONFIG_SCHEMA = "stage1_reviewer_bundle/v2"
 BUNDLE_SCHEMA = "stage1_reviewer_bundle/v2"
 TEXT_SUFFIXES = {
     ".bib",
@@ -173,7 +176,7 @@ def _parquet_scientific_projection(frame: Any) -> dict[str, Any]:
 
 def _load_config(path: Path) -> dict[str, Any]:
     payload = json.loads(path.read_text(encoding="utf-8"))
-    if payload.get("schema") != CONFIG_SCHEMA or not isinstance(payload.get("include"), list):
+    if payload.get("schema") not in (CONFIG_SCHEMA, CURRENT_CONFIG_SCHEMA) or not isinstance(payload.get("include"), list):
         raise ValueError(f"invalid reviewer-bundle config: {path}")
     return payload
 
@@ -194,7 +197,8 @@ def _configured_sources(repo_root: Path, config: dict[str, Any]) -> list[Path]:
     return sorted(unique.values(), key=lambda path: path.relative_to(repo_root).as_posix())
 
 
-def build_bundle(*, repo_root: Path, config_path: Path, output_dir: Path) -> dict[str, Any]:
+def build_bundle(*, repo_root: Path, config_path: Path, output_dir: Path,
+                 inputs: Path | None = None, paper_assets: Path | None = None) -> dict[str, Any]:
     repo_root = repo_root.resolve()
     output_dir = output_dir.resolve()
     try:
@@ -205,6 +209,10 @@ def build_bundle(*, repo_root: Path, config_path: Path, output_dir: Path) -> dic
         raise FileExistsError(f"bundle output already exists: {output_dir}")
 
     config = _load_config(config_path)
+    if config["schema"] == CURRENT_CONFIG_SCHEMA:
+        if inputs is None:
+            raise ValueError("the current reviewer export requires --inputs")
+        return _build_current(repo_root, config, output_dir, inputs, paper_assets)
     sources = _configured_sources(repo_root, config)
     output_dir.mkdir(parents=True)
     records: list[dict[str, Any]] = []
@@ -320,11 +328,15 @@ def verify_bundle(bundle_root: Path) -> dict[str, Any]:
         if projection is not None:
             import pandas as pd
 
-            observed_projection = _parquet_scientific_projection(pd.read_parquet(path))
+            observed_projection = (_current_projection(path, projection["provenance_columns"])
+                                   if "provenance_columns" in projection
+                                   else _parquet_scientific_projection(pd.read_parquet(path)))
             if observed_projection != projection:
                 raise ValueError(
                     f"reviewer-bundle scientific projection mismatch: {relative_text}"
                 )
+            if "provenance_columns" in projection:
+                _check_table_anonymity(path)
         expected_sums.append(f"{observed_sha256}  {relative_text}")
 
     expected_sums.append(
@@ -356,7 +368,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--config",
         type=Path,
-        default=Path("configs/publication/stage1_reviewer_bundle_v1.json"),
+        default=Path("configs/publication/stage1_reviewer_bundle_v2.json"),
     )
     parser.add_argument(
         "--output-dir",
@@ -368,6 +380,8 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="verify an existing delivered bundle instead of building it",
     )
+    parser.add_argument("--inputs", type=Path, help="verified current paper evidence bundle")
+    parser.add_argument("--paper-assets", type=Path, help="retained manuscript asset root")
     return parser
 
 
@@ -385,9 +399,166 @@ def main(argv: Sequence[str] | None = None) -> int:
         repo_root=repo_root,
         config_path=(repo_root / args.config).resolve(),
         output_dir=(repo_root / args.output_dir).resolve(),
+        inputs=args.inputs,
+        paper_assets=args.paper_assets,
     )
     print(f"[OK] Stage 1 reviewer bundle: {args.output_dir} ({len(manifest['files'])} files)")
     return 0
+
+
+def _provenance_text(text: str) -> str:
+    # Stable opaque identifiers preserve equality of historical locations. They
+    # are metadata, never fallback paths for the portable analysis readers.
+    rendered = ABSOLUTE_HPC_PATH.sub(
+        lambda match: "source:" + _sha256_bytes(match[0].encode()), text)
+    return rendered.replace(REDACTED_USERNAME, "anonymous")
+
+
+def _current_projection(path: Path, provenance_columns: list[str]) -> dict[str, Any]:
+    """Seal every scientific column, including categorical population identities."""
+    if path.suffix == ".parquet":
+        import pandas as pd
+        frame = pd.read_parquet(path).drop(columns=provenance_columns)
+        # JSON alone would round floats; pandas hashes preserve their binary values.
+        payload = pd.util.hash_pandas_object(frame, index=True, categorize=False).values.tobytes()
+        columns, rows = list(frame.columns), len(frame)
+        dtypes = [str(dtype) for dtype in frame.dtypes]
+    else:
+        opener = gzip.open if path.suffix == ".gz" else open
+        with opener(path, "rt", newline="") as stream:
+            table = list(csv.reader(stream))
+        keep = [i for i, column in enumerate(table[0]) if column not in provenance_columns]
+        columns, rows = [table[0][i] for i in keep], len(table)-1
+        payload = json.dumps([[row[i] for i in keep] for row in table[1:]], ensure_ascii=True).encode()
+        dtypes = ["original CSV text"] * len(columns)
+    return {"provenance_columns": provenance_columns, "columns": columns, "rows": rows,
+            "dtypes": dtypes, "sha256": _sha256_bytes(payload)}
+
+
+def _check_table_anonymity(path):
+    # Compressed Parquet/gzip bytes alone cannot reveal embedded private paths.
+    if path.suffix == ".parquet":
+        import pandas as pd
+        frame = pd.read_parquet(path)
+        for column in frame.select_dtypes(include=["object", "str", "category"]):
+            if frame[column].map(lambda value: isinstance(value, str) and _provenance_text(value) != value).any():
+                raise ValueError(f"unredacted private provenance in {path.name}:{column}")
+    else:
+        opener = gzip.open if path.suffix == ".gz" else open
+        with opener(path, "rt") as stream:
+            text = stream.read()
+        if _provenance_text(text) != text:
+            raise ValueError(f"unredacted private provenance in {path.name}")
+
+
+def _copy_current(source: Path, destination: Path, provenance_columns: list[str]) -> dict:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    redactions = []
+    projection = None
+    if source.suffix == ".parquet":
+        import pandas as pd
+        frame = pd.read_parquet(source)
+        changed = frame.copy()
+        for column in provenance_columns:
+            changed[column] = frame[column].map(lambda value: _provenance_text(value) if isinstance(value, str) else value)
+        if not frame.equals(changed):
+            changed.to_parquet(destination, index=False)
+            pd.testing.assert_frame_equal(changed, pd.read_parquet(destination), check_exact=True)
+            redactions = ["historical provenance columns"]
+        else:
+            shutil.copyfile(source, destination)
+        projection = _current_projection(source, provenance_columns)
+    elif source.suffix in (".csv", ".gz"):
+        opener = gzip.open if source.suffix == ".gz" else open
+        with opener(source, "rt", newline="") as stream:
+            rows = list(csv.reader(stream))
+        positions = [rows[0].index(column) for column in provenance_columns]
+        changed = False
+        for row in rows[1:]:
+            for index in positions:
+                value = _provenance_text(row[index])
+                changed |= value != row[index]
+                row[index] = value
+        if changed:
+            with opener(destination, "wt", newline="") as stream:
+                csv.writer(stream).writerows(rows)
+            redactions = ["historical provenance columns"]
+        else:
+            shutil.copyfile(source, destination)
+        projection = _current_projection(source, provenance_columns)
+    elif source.suffix in TEXT_SUFFIXES:
+        original = source.read_text()
+        rendered = _provenance_text(original)
+        if rendered == original:
+            shutil.copyfile(source, destination)
+        else:
+            destination.write_text(rendered)
+            redactions = ["historical provenance strings"]
+    else:
+        shutil.copyfile(source, destination)
+    if projection is not None and _current_projection(destination, provenance_columns) != projection:
+        raise ValueError(f"anonymization changed scientific values or categories: {source.name}")
+    return {"source_sha256": _sha256_file(source), "bundle_sha256": _sha256_file(destination),
+            "bytes": destination.stat().st_size, "redactions": redactions,
+            **({"scientific_projection": projection} if projection is not None else {})}
+
+
+def _build_current(repo_root, config, output, inputs, paper_assets):
+    from result_analysis.evidence import Evidence
+    from result_analysis.reproduce import validate_inputs, verify_assets
+
+    evidence = Evidence(inputs)
+    contract = json.loads((repo_root / "configs/result_analysis/paper_reproduction.json").read_text())
+    validate_inputs(evidence, contract)
+    paper_assets = paper_assets or repo_root / contract["asset_source"]
+    verify_assets(paper_assets, contract)
+    sources = _configured_sources(repo_root, config)
+    output.mkdir(parents=True, exist_ok=False)
+    records = []
+
+    def copy(source, name, columns=()):
+        record = _copy_current(source, output / _safe_relative(name), list(columns))
+        records.append({"path": name, **record})
+        return record
+
+    # Only the declared current replay sources enter this export. No submodule
+    # tree, raw documents, model weights, Stage 2 campaigns or Git history.
+    for source in sources:
+        name = source.relative_to(repo_root).as_posix()
+        copy(source, name)
+    copy(repo_root / "publication/reviewer_bundle/README.md", "README.md")
+    copy(repo_root / "publication/reviewer_bundle/NOTICE.md", "NOTICE.md")
+    files = {}
+    for name, original in evidence.manifest["files"].items():
+        record = copy(evidence.path(name), "inputs/" + name, config.get("provenance_columns", {}).get(name, []))
+        files[name] = {"sha256": record["bundle_sha256"], "source_sha256": original["sha256"]}
+    # These paths are all relative to inputs/. Original histories remain in
+    # the private bundle; source hashes preserve their identity without paths.
+    manifest = {key: value for key, value in evidence.manifest.items()
+                if key not in ("files", "roots_at_preparation")}
+    manifest["files"] = files
+    manifest["delivery"] = "anonymous; provenance identifiers are not executable paths"
+    manifest_path = output / "inputs/manifest.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+    records.append({"path": "inputs/manifest.json", "source_sha256": _sha256_file(evidence.root / "manifest.json"),
+                    "bundle_sha256": _sha256_file(manifest_path), "bytes": manifest_path.stat().st_size,
+                    "redactions": ["relative input paths and delivered checksums"]})
+    for asset in contract["assets"]:
+        copy(paper_assets / asset["path"], "paper_assets/" + asset["path"])
+    result = {"schema": BUNDLE_SCHEMA, "scope": "Stage 1 only; Stage 2 excluded",
+              "private_repository_no_license_grant": True,
+              "paper_commit": contract["paper_commit"], "analysis": contract["analysis"],
+              "verification": {"command": "sha256sum --strict --check SHA256SUMS",
+                  "scientific_columns": "All numeric and categorical columns except explicitly listed provenance fields are unchanged.",
+                  "replay": "PYTHONPATH=src:. python -m result_analysis.reproduce --inputs inputs --output ../paper-results --mode full"},
+              "files": sorted(records, key=lambda record: record["path"])}
+    manifest_path = output / "BUNDLE_MANIFEST.json"
+    manifest_path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
+    sums = [f"{record['bundle_sha256']}  {record['path']}" for record in result["files"]]
+    sums.append(f"{_sha256_file(manifest_path)}  BUNDLE_MANIFEST.json")
+    (output / "SHA256SUMS").write_text("\n".join(sums) + "\n")
+    verify_bundle(output)
+    return result
 
 
 if __name__ == "__main__":

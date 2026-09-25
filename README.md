@@ -1,191 +1,114 @@
 # Multilingual Megatron Study
 
-Experiment orchestration for massively multilingual pretraining with Megatron
-Bridge.
+Reproducible multilingual pretraining experiments and analysis for the Stage 1
+scaling paper and Stage 2 architecture comparison.
 
-The goal is to compare modern pretraining approaches for massively multilingual
-foundation models, scaling from small smoke tests toward 200-language and then
-500+ language studies. This repo is no longer centered on LoRA-adapter
-extension; it reuses the old multilingual pipeline shape while replacing the
-training target with Megatron Bridge pretraining recipes and architecture
-comparisons.
+## Paper results: five-minute quickstart
 
-This repo combines:
+Use a source checkout and Python 3.12 on Linux. Obtain the **195-file paper
+input bundle** from the maintainer; code alone does not contain the observations.
+The anonymous export includes these inputs. Installation/download time is
+separate from the replay time below. No GPU or training submodule is needed for
+the numerical smoke.
 
-- a modular multilingual sampling, tokenization, training, export, evaluation,
-  and summary pipeline
-- Megatron Bridge as the training engine
-- maintained smoke profiles for local and Slurm/H100 validation
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r envs/paper-cpu.txt
+python -m pip install --no-deps --no-build-isolation -e .
+export PYTHONPATH=src:.
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+export MPLCONFIGDIR="$(mktemp -d)"
+mms-reproduce-paper --inputs PATH_TO_EVIDENCE --output outputs/paper-smoke --mode smoke
+```
 
-For a fresh clone, follow the concise
-[new-machine onboarding guide](docs/onboarding.md).
+Choose a new output directory on every invocation. Smoke verifies all 195
+inputs and runs 30 checks on the matched-exposure and scaling-law results.
+For all six topics, study inventory and manuscript-asset verification:
 
-## Layout
+```bash
+mms-reproduce-paper --inputs PATH_TO_EVIDENCE --output outputs/paper-full --mode full \
+  --paper-assets PATH_TO_RETAINED_PAPER_ASSETS
+```
+
+Full replay runs **845 checks** and writes numerical tables, review figures,
+claims and provenance receipts. It also verifies/copies 11 retained manuscript
+figures and three tables; it does not claim pixel-identical figure regeneration.
+The asset root is optional when the pinned paper submodule or the anonymous
+export's `paper_assets/` is present.
+
+Start with [paper reproduction](docs/paper_reproduction.md), the
+[claim/asset map](result_analysis/coverage.md), and
+[analysis modules and notebooks](result_analysis/README.md).
+The main predictor is **RN14-stored-reuse**; **M6-ND** owns the fitted allocation
+illustration. Observed allocation and preservation use measured learning curves.
+Keep these results distinct.
+
+## Repository ownership
+
+| Location | Responsibility |
+|---|---|
+| `result_analysis/` | Six topic-owned CPU analyses, numerical checks and notebooks |
+| `src/multilingual_megatron/pipeline/` | Stable pipeline contracts and stage-owned sampling, tokenization, training and evaluation |
+| `src/multilingual_megatron/experiments/` | Study recipes, campaign orchestration and scientific fitting |
+| `src/multilingual_megatron/contracts/` | Shared scientific contracts |
+| `configs/` | Scientific specifications, deployment profiles and experiment registry |
+| `tests/suites/` | Maintained pipeline, Stage 1 and Stage 2 suites; opt-in historical/cluster checks |
+| `envs/` | Pinned CPU reviewer dependencies and separate training environments |
+| `external/` | Pinned training engine, evaluation harness and private research submodules |
+| `outputs/`, `dist/` | Ignored results, execution packages and reviewer exports |
+
+Follow [the engineering contract](docs/engineering_contract.md): experiment
+choices belong in configurations/experiment modules; reusable runtime behavior
+belongs to its pipeline stage. Preserve source-bound manifests and scientific
+semantics. The [cleanup record](docs/stage1_repository_cleanup.md) documents
+source retirement and recovery; it does not authorize deleting result artifacts.
+
+## Full experiments and model fitting
+
+The separate [full-experiment path](docs/paper_reproduction.md#full-experiment-reproduction)
+covers corpus/tokenizer preparation, training, cooldown endpoints, evaluation
+and observation release. It requires licensed data, checkpoints, cluster
+profiles and GPU dependencies. The CPU reviewer path does not require it.
+For fresh machines, use [onboarding](docs/onboarding.md) and
+[environment setup](envs/README.md); submodule revisions come from Git links.
+
+The generic pipeline is:
 
 ```text
-external/Megatron-Bridge/          # submodule: training framework
-external/lm-evaluation-harness/
-external/research/research-vault/  # submodule: durable research notes
-external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/ # current paper workstream
-configs/pipeline/                  # pipeline defaults and profiles
-configs/experiments/registry.json  # active, sealed, and archived experiment index
-src/multilingual_megatron/contracts/ # neutral frozen scientific contracts
-src/multilingual_megatron/pipeline/ # stage implementations, tokenization, and registry
-result_analysis/                   # six topic-owned analysis modules and notebooks
-outputs/sample_data/fixtures/      # tiny multilingual smoke data
-envs/                              # environment specs
+sample -> tokenizer_train -> tokenize -> audit -> train
+-> checkpoint_conversion -> final_loss -> benchmark -> baseline_eval -> summary
 ```
 
-## Pipeline Overview
+[The smoke runbook](docs/pipeline_smoke_runbook.md) explains its dry-run and
+training checks. Stage artifacts stay under each profile's `output_root`;
+attempt logs stay under `logs/attempts/<attempt_id>/`. Separate experiments
+must use separate output roots.
 
-The pipeline is a profile-driven sequence. Profiles in `configs/pipeline/`
-select data sources, tokenizer settings, Bridge recipes, executors, benchmark
-tasks, and output locations. Each stage writes explicit artifacts under
-`outputs/pipeline_runs/<profile>/` so later stages can consume manifests rather
-than infer state from loose files.
+[Fixed-law refitting](docs/stage1_paper_refit.md) preserves the original
+32 model/fold fits and optimizer settings. It is an expensive optional path,
+distinct from replaying saved coefficients and predictions.
+[Stage 2 status](docs/stage2_status.md) records the four completed final-token
+benchmark collections; the approximately 500-GPU-hour comparison remains a
+separate prepared study.
 
-![Pipeline overview](docs/assets/pipeline-overview.svg)
+## Verification and distribution
 
-| Stage | Role | Main artifacts |
-| --- | --- | --- |
-| `sample` | Materializes reproducible multilingual JSONL shards from fixture, corpus-blend, or FineWeb2-style source configs. | sampled shards, sample manifests, corpus/source audit files |
-| `tokenizer_train` | Optionally trains or resolves tokenizer artifacts for one or more tokenizer variants. | tokenizer directories, `tokenizer_manifest.json` |
-| `tokenize` | Converts sampled shards into Megatron GPT `bin/idx` prefixes owned by the in-repo tokenization stage. | `megatron_data_manifest.json`, `dataset_info.json`, `state.json` |
-| `audit` | Checks tokenized manifests, language coverage, and tokenization health before training. | `audit/tokenization_audit.json` |
-| `train` | Launches one or more Megatron Bridge pretraining recipes from the tokenized data manifest. | per-run checkpoints, logs, `train_results.json` |
-| `checkpoint_conversion` | Optionally exports Bridge checkpoints to downstream formats such as Hugging Face. | per-run export manifests, `checkpoint_exports.json` |
-| `final_loss` | Extracts comparable final-loss values from training artifacts. | final-loss metrics and summaries |
-| `benchmark` | Runs cheap artifact summaries or real lm-eval jobs against exported checkpoints. | per-run benchmark metrics, `benchmark_summary.json` |
-| `baseline_eval` | Optionally records or plans baseline model evaluations for comparison. | baseline cache and baseline result manifests |
-| `summary` | Aggregates training, loss, benchmark, baseline, and lineage information into the final run report. | `summary.csv`, `gate.json`, lineage artifacts |
-
-## Outputs and Logs
-
-Each profile owns one `output_root`, usually
-`outputs/pipeline_runs/<profile>/`. Stage artifacts stay directly under that
-root so later stages can consume stable manifests:
-
-```text
-<output_root>/
-  sampled/
-  tokenizers/
-  tokenized_megatron/
-  audit/
-  runs/<run_id>/
-  checkpoint_exports/<run_id>/
-  final_loss/<run_id>/
-  benchmarks/<run_id>/
-  summary.csv
-  gate.json
-  lineage/
-  state/
-```
-
-Logs are invocation-scoped. Every CLI run writes to a unique attempt directory:
-
-```text
-<output_root>/logs/attempts/<attempt_id>/
-  pipeline.log
-  pipeline.jsonl
-  summary.json
-  stages/<stage>/
-  stages/train/<run_id>/
-```
-
-Use unique `output_root` values for independent experiments, and unique
-`training.runs[*].id` values for model variants launched in parallel. The
-optional `--attempt-id` flag can label logs for a known run attempt, but it does
-not isolate artifacts.
-
-## First Smoke
-
-Initialize submodules:
+Run maintained suites in the full `bridge-train` environment:
 
 ```bash
-git submodule update --init --recursive
+conda run -n bridge-train env PYTHONPATH=src:. python -m \
+  multilingual_megatron.devtools.run_test_suite core_pipeline stage1_science stage2_active
+conda run -n bridge-train env PYTHONPATH=src:. python -m \
+  multilingual_megatron.devtools.validate_repo_config --scope full
 ```
 
-Run a dry-run:
+The [experiment registry](configs/experiments/registry.json) distinguishes
+maintained, completed and historical workflows. Successful replay is not new
+training, optimizer refitting, bootstrap resampling or independent replication.
+Known evidence boundaries are in the [claim map](result_analysis/coverage.md).
 
-```bash
-PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
-  --config configs/pipeline \
-  --profile bridge_smoke_local \
-  --start-at tokenize \
-  --stop-after summary \
-  --dry-run
-```
-
-Run the local fixture smoke:
-
-```bash
-PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
-  --config configs/pipeline \
-  --profile bridge_smoke_local \
-  --start-at tokenize \
-  --stop-after summary
-```
-
-Run the maintained H100 train-checkpoint-export-eval smoke when a real
-end-to-end proof is needed:
-
-```bash
-PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
-  --config configs/pipeline \
-  --profile bridge_h100_2step_checkpoint_eval_smoke \
-  --start-at tokenize \
-  --stop-after summary
-```
-
-See `docs/pipeline_smoke_runbook.md` for the merge-readiness checklist and
-expected artifacts.
-
-After editable installation, the same CLI is available as:
-
-```bash
-mms-pipeline --config configs/pipeline --profile bridge_smoke_local --dry-run
-```
-
-## Current Status
-
-The current Stage 1 paper workstream is
-[`stage1_paper_naacl2027_scaling_laws`](external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/README.md).
-Its [six topic-owned analysis modules](result_analysis/README.md) provide
-separate CPU commands, notebooks and local hash-bound evidence. The older `stage1_paper/`
-and `stage1_paper_scaling_law/` paths in historical version registers are absent
-from the pulled thesis revision; they are not runnable current-paper paths.
-See the [publication-readiness contract](docs/publication_readiness.md) for
-claim and distribution boundaries. Stage 2 remains excluded from this paper.
-
-The central Stage 2 status and production handoff index is
-[`docs/stage2_status.md`](docs/stage2_status.md). It links the track-specific
-contracts, receipts, and next gates.
-
-The Stage 1 language-composition side study has separate canonical records for
-the [sealed K12 selection](docs/language_composition_selection_decisions.md)
-and the
-[data, training, and authorization protocol](docs/stage1_language_composition_protocol.md).
-The current long-smoke attempt is blocked on input-performance stability; it is
-not production authorization.
-
-The [experiment lifecycle](docs/experiment_lifecycle.md) defines what is
-actively maintained, immutable scientific evidence, or retained historical
-provenance. Its registry also selects the narrow maintained test surface for
-each active experiment. The
-[Stage 1 dataset and validation card](docs/stage1_dataset_validation_card.md)
-states the sampling, independence, contamination, and claim boundaries used by
-the analysis code.
-
-The maintained refactor path is stage-complete for the smoke pipeline:
-
-```text
-sample -> tokenizer_train -> tokenize -> audit -> train -> checkpoint_conversion
--> final_loss -> benchmark -> baseline_eval -> summary
-```
-
-Historical H100 smoke receipts verify Bridge training, checkpoint export to
-Hugging Face, lm-eval benchmarking, final-loss extraction, and summary/gate
-generation for their recorded profile and runtime. They are not evidence of
-current cluster health or production authorization. Active, sealed, and
-retired experiment states are tracked by the experiment registry and curated
-verification suites.
+Build a private anonymous reviewer export using the
+[documented packaging command](docs/paper_reproduction.md#anonymous-reviewer-export).
+The repository remains private; see [publication readiness](docs/publication_readiness.md).
+A durable public/anonymous download location is a separate distribution step.

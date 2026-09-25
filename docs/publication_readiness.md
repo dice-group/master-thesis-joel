@@ -7,7 +7,7 @@ repository's private licensing status.
 
 - The current Stage 1 working manuscript for the paper-analysis workstream is
   `external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/`
-  at pulled thesis revision `6e0f3eca`. Its current sections and saved evidence,
+  at pinned thesis revision `aa9de18bdfe25354a34d1390a1645fa590af8522`. Its current sections and saved evidence,
   not a historical notebook, define the analysis scope.
 - Earlier `stage1_paper/`, `stage1_paper_scaling_law/` and `stage1_paper_naacl2027/`
   directory references describe historical versions and are absent from this
@@ -19,9 +19,11 @@ repository's private licensing status.
   selection receipt and M6-ND allocation attribution. See the explicit
   [recalculated-versus-retained coverage](../result_analysis/coverage.md).
   The prepared local evidence bundle is private and contains source provenance;
-  it is **not** an anonymized reviewer bundle. Historical reviewer packaging
-  needs a separate scope/path audit before use with this manuscript revision.
-- Stage 2 evidence is thesis-only and must not enter a Stage 1 reviewer bundle.
+  it is **not** an anonymized reviewer bundle. The current explicit export is
+  `configs/publication/stage1_reviewer_bundle_v2.json`; build it using
+  [the paper guide](paper_reproduction.md). Its original inputs remain unchanged.
+- Unrelated Stage 2 architecture-comparison evidence is thesis-only. The L26
+  prediction stress test is part of Stage 1 and remains in the reviewer bundle.
   Its current evidence index is `docs/stage2_status.md`.
 
 ## Refactor invariants
@@ -60,7 +62,9 @@ configuration validation offers portable and full scopes. A reviewer bundle is
 built into ignored `dist/` from an explicit Stage 1 whitelist and is rejected
 if it contains Stage 2 material or absolute cluster paths. The delivered bundle
 is self-verifying: byte hashes protect every file and redacted Parquet tables
-also carry a digest of their non-text scientific columns.
+also carry a digest of numeric and categorical scientific columns; explicitly
+listed historical provenance fields are the only exceptions. Full replay
+must pass after relocation with no access to the original workspace.
 
 ## Distribution boundary
 

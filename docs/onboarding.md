@@ -3,6 +3,11 @@
 This restores the exact code state and identifies the local artifacts required
 for training or Stage-1 analysis. Run commands from the repository root.
 
+For CPU paper replay only, start with [paper reproduction](paper_reproduction.md).
+That path needs the released input bundle and pinned CPU environment, but no
+private submodule, CUDA installation or raw corpus. The steps below describe
+the separate full-experiment/development setup.
+
 ## 1. Clone the pinned code state
 
 GitHub SSH access is required for the root repository and its private

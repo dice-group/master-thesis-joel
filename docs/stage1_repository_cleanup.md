@@ -49,6 +49,7 @@ available at the baseline commit above; no result artifact belongs to this list.
 | `scripts/setup_bridge_train_env.sh` | Retire: no caller; superseded by `scripts/env/create_bridge_train.sh`. |
 | `src/multilingual_megatron/experiments/throughput/check_h100_moe_phase01.py` | Retire: June-only diagnostic, referenced only by its dedicated historical test and three historical documents. Current runtime checks use `check_h100_runtime`. |
 | `tests/test_h100_moe_phase01_check.py` | Retire with the diagnostic; no maintained scientific assertions are removed. |
+| `configs/publication/stage1_reviewer_bundle_v1.json` | Retire: 27 of 49 included paths were absent and targeted an older manuscript. Current export uses the explicit v2 allowlist; verification of old delivered bundles remains supported. |
 
 Recover one file into a **new destination**, for example:
 
@@ -61,6 +62,12 @@ helpers and source-bound configurations remain: release building, composition
 data preparation, and current benchmark execution still use them. Historical
 reports retain their original commands; those commands refer to their recorded
 revision, not necessarily the current checkout.
+
+The isolated IPC retry exposed a sandbox Unix-socket permission error. It
+passed unchanged with local socket permissions (one test, 1.84 seconds).
+The minimal Python 3.12 environment also exposed a missing Jinja2 table-rendering
+dependency; its version and MarkupSafe are now pinned. With these dependencies,
+full CPU replay passes all 845 checks without the training stack.
 
 ## Earlier cleanup passes
 
