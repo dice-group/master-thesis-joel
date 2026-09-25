@@ -1,5 +1,10 @@
 # Throughput Scaling Study Plan
 
+> Historical configuration reference: the retired scaling matrices in this document
+> are preserved at Git revision `46775d9a23bc6b6934ebce0cd5180b4de832ef5c`.
+> Recover them with `git show 46775d9a23bc6b6934ebce0cd5180b4de832ef5c:configs/scaling/<filename>`.
+> Commands using those matrices require a separate checkout of that revision.
+
 ## Goal
 
 Before launching longer T1.5 or larger training runs, measure how every

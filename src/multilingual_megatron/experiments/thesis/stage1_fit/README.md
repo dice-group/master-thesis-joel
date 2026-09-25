@@ -1,5 +1,29 @@
 # Stage 1 scaling-law fitter
 
+## Retired scheduler profiles
+
+The following historical execution profiles were retired during repository cleanup:
+
+- `slurm_cpu_otus.json`
+- `slurm_cpu_otus_generalization_v1.json`
+- `slurm_cpu_otus_m2_heavy.json`
+- `slurm_cpu_otus_m15_interaction_ablation_v1.json`
+- `slurm_cpu_otus_m2_k_interaction_v1.json`
+- `slurm_cpu_otus_audit_amendment.json`
+
+Their original contents and the historical commands below are recoverable at Git
+revision `46775d9a23bc6b6934ebce0cd5180b4de832ef5c`. Use a separate checkout of that revision for
+historical execution, or retrieve an individual file with:
+
+```bash
+git show 46775d9a23bc6b6934ebce0cd5180b4de832ef5c:configs/stage1_fit/<filename>
+```
+
+For the current main-table fitting workflow, see
+[paper refit](../../../../../docs/stage1_paper_refit.md).
+Scientific fit definitions and result artifacts remain unchanged.
+
+
 This experiment-layer package implements the frozen D1--D16 Stage 1 contract in
 a stable core plus explicitly owned analysis sidecars. It reads either the
 sealed historical
@@ -452,7 +476,7 @@ lineage rather than rewriting the completed evidence.
 
 ## Otus production profile
 
-`configs/stage1_fit/slurm_cpu_otus.json` is the definitive CPU execution
+`configs/stage1_fit/slurm_cpu_otus.json` was the historical CPU execution
 profile.  Its concurrency value equals Otus's array-size ceiling, so each
 manifest is effectively uncapped and Slurm controls placement through normal
 priority, backfill, core, and memory accounting.  Do not select the

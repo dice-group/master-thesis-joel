@@ -1,5 +1,10 @@
 # Multilingual MoE Scaling Study
 
+> Historical configuration reference: the retired scaling matrices in this document
+> are preserved at Git revision `46775d9a23bc6b6934ebce0cd5180b4de832ef5c`.
+> Recover them with `git show 46775d9a23bc6b6934ebce0cd5180b4de832ef5c:configs/scaling/<filename>`.
+> Commands using those matrices require a separate checkout of that revision.
+
 > Historical document. Referenced retired profiles, tools, and files are available
 > at Git revision `cc245086924aa88bc78bb4f8407ef35cc72bd5b1`. Recover an individual file with
 > `git show cc245086924aa88bc78bb4f8407ef35cc72bd5b1:<path>`, or use a separate checkout of that revision
