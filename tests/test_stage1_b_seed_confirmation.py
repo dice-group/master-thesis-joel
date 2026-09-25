@@ -8,18 +8,16 @@ from multilingual_megatron.experiments.thesis.ab_v2.common import _load_object
 from multilingual_megatron.experiments.thesis.ab_v2.training_profile import (
     _training_overrides,
 )
-from multilingual_megatron.experiments.thesis.stage1_b_seed_confirmation_workflow import (
-    BASELINE_MANIFEST,
-    COMPLETE_SEEDS,
-    DEFAULT_RUNTIME,
-    DEFAULT_SPEC,
-    HORIZONS,
-    NEW_SEEDS,
-    SELECTED_EXPERTS,
-    SELECTED_LANGUAGE_COUNTS,
-    build_manifest,
-    validate_manifest,
-)
+from multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation import BASELINE_MANIFEST
+from multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation import COMPLETE_SEEDS
+from multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation import DEFAULT_RUNTIME
+from multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation import DEFAULT_SPEC
+from multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation import HORIZONS
+from multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation import NEW_SEEDS
+from multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation import SELECTED_EXPERTS
+from multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation import SELECTED_LANGUAGE_COUNTS
+from multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation import build_manifest
+from multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation import validate_manifest
 from multilingual_megatron.experiments.thesis.ab_v2.job_validation import _topological
 
 

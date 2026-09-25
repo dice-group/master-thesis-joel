@@ -18,12 +18,13 @@ import shlex
 import subprocess
 
 from multilingual_megatron.contracts.hashing import canonical_json_sha256
-from . import stage2_benchmark_campaign as runtime
-from .stage2_benchmarks import MODEL_FIELDS, build_spec
-from .stage1_benchmarking.contracts import _verify_payload_hash
-from .stage1_benchmarking.full_suite_data import aggregate_metrics
-from .stage1_benchmarking.candidate_data import aggregate as aggregate_candidate
-from .stage1_benchmarking.extension_data import aggregate as aggregate_extension
+from . import campaign as runtime
+from .preparation import MODEL_FIELDS
+from .preparation import build_spec
+from ..stage1_benchmarking.contracts import _verify_payload_hash
+from ..stage1_benchmarking.full_suite_data import aggregate_metrics
+from ..stage1_benchmarking.candidate_data import aggregate as aggregate_candidate
+from ..stage1_benchmarking.extension_data import aggregate as aggregate_extension
 from multilingual_megatron.pipeline.stages.benchmarking.native_megatron_scoring import (
     encode_lm_eval_pair, prepare_scored_sequence,
 )
@@ -31,7 +32,7 @@ from multilingual_megatron.pipeline.stages.benchmarking.native_token_cache impor
     TokenCacheWriter, document_windows, tokenizer_cache_identity, token_window_sha256,
 )
 
-MODULE = "multilingual_megatron.experiments.thesis.stage2_extended_benchmarks"
+MODULE = "multilingual_megatron.experiments.thesis.stage2_benchmarking.extended"
 read, checked, ref, save = runtime.read, runtime.checked, runtime.reference, runtime.save
 LOSS = {"flores_mono", "ntrex_mono"}
 

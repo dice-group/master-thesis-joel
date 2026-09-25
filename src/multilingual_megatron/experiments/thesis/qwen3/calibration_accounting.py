@@ -8,12 +8,10 @@ import subprocess
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
-from .qwen3_production import (
-    Qwen3ProductionError,
-    ProductionContract,
-    load_contract,
-    payload_sha256,
-)
+from .production import Qwen3ProductionError
+from .production import ProductionContract
+from .production import load_contract
+from .production import payload_sha256
 
 
 SCHEMA = "stage2_qwen3_calibration_budget_receipt/v1"

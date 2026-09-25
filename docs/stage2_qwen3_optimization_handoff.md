@@ -75,7 +75,7 @@ gate.  The calibration source lock must remain unchanged until every v1 gate
 finishes.
 
 Once those gates pass, materialize and source-lock the separate v2 contract
-with `multilingual_megatron.experiments.thesis.qwen3_500h_production`, then
+with `multilingual_megatron.experiments.thesis.qwen3.budget_production`, then
 submit exactly one restart-safe (at most 7,000-step) segment at a time with
 `scripts/slurm/submit_qwen3_merlin_phase2_2node_500h.sh next --submit` and
 `QWEN_AUTHORIZE_500H_PRODUCTION=1`.  Each segment must produce a training

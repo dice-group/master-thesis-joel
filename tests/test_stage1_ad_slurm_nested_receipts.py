@@ -12,9 +12,7 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from multilingual_megatron.experiments.thesis.stage1_ad_slurm import (  # noqa: E402
-    discover_slurm_attempts,
-)
+from multilingual_megatron.experiments.thesis.stage1_release.slurm import discover_slurm_attempts
 
 
 class NestedReceiptDiscoveryTest(unittest.TestCase):

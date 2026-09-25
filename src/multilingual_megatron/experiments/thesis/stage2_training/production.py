@@ -23,9 +23,36 @@ import time
 
 from multilingual_megatron.contracts.hashing import sha256_file
 from multilingual_megatron.repo import find_repo_root
-from .stage2_lr_calibration import read, write, digest, verify_file, overrides, _execute, select_rate, load_launcher_profile
+from .lr_calibration import read
+from .lr_calibration import write
+from .lr_calibration import digest
+from .lr_calibration import verify_file
+from .lr_calibration import overrides
+from .lr_calibration import _execute
+from .lr_calibration import select_rate
+from .lr_calibration import load_launcher_profile
 
-MODULE = "multilingual_megatron.experiments.thesis.stage2_final_training"
+MODULE = "multilingual_megatron.experiments.thesis.stage2_training.production"
+
+
+def refresh_orchestration(repo, source):
+    """Refresh launcher code in a new execution copy, including pre-layout snapshots."""
+    thesis = Path("src/multilingual_megatron/experiments/thesis")
+    for name in ("stage2_training/__init__.py", "stage2_training/production.py",
+                 "stage2_training/lr_runtime.py", "stage2_training/lr_calibration.py",
+                 "qwen3/__init__.py", "qwen3/production.py"):
+        relative = thesis / name
+        (source / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(repo / relative, source / relative)
+    # Migrate only the import installed by calibration; keep calibrated kernels intact.
+    runner = source / "src/multilingual_megatron/pipeline/backends/megatron_bridge/run_study_bridge_recipe.py"
+    if runner.is_file():
+        text = runner.read_text()
+        updated = text.replace(
+            "from multilingual_megatron.experiments.thesis.stage2_lr_runtime import install",
+            "from multilingual_megatron.experiments.thesis.stage2_training.lr_runtime import install")
+        if updated != text:
+            runner.write_text(updated)
 
 
 def verify_bundle(bundle):
@@ -308,9 +335,7 @@ def prepare(config_path):
     shutil.copytree(base["source"], source, symlinks=True, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     # Kernels, data, model and evaluator come from the completed calibration.
     # Refresh only the experiment launcher, endpoint orchestration and runtime guards.
-    for filename in ("stage2_final_training.py", "stage2_lr_runtime.py", "stage2_lr_calibration.py"):
-        relative = Path("src/multilingual_megatron/experiments/thesis") / filename
-        shutil.copy2(repo / relative, source / relative)
+    refresh_orchestration(repo, source)
     bundle = deepcopy(base)
     bundle.update(root=str(root), source=str(source), launcher=launcher)
     bundle["config"].update(steps=plan["total_steps"], slurm=cfg["slurm"], warmup_steps=496)
@@ -374,7 +399,7 @@ def finalize(bundle_path):
             raise ValueError(f"LR selection changed the calibrated model/data definition: {key}")
     relative_hashes = lambda b: {str(Path(p).relative_to(b["source"])): h for p, h in b["source_hashes"].items()}
     old, new = relative_hashes(base), relative_hashes(selected_bundle)
-    allowed = "src/multilingual_megatron/experiments/thesis/stage2_lr_calibration.py"
+    allowed = "src/multilingual_megatron/experiments/thesis/stage2_training/lr_calibration.py"
     if any(old.get(p) != new.get(p) for p in old.keys() | new.keys() if p != allowed):
         raise ValueError("LR selection training/evaluation source differs from the completed base campaign")
     selection_path = Path(selected_bundle["root"]) / "lr_selection.json"
@@ -437,7 +462,7 @@ def run_segment(bundle_path, name):
         raise ValueError("Invalid output checkpoint")
     # Per-update callbacks stop immediately on nonfinite loss/gradients or skips;
     # the independent dispatcher counter additionally verifies no dropped tokens.
-    from .qwen3_production import _DROP_LINE
+    from ..qwen3.production import _DROP_LINE
     drops = [m.groupdict() for line in (output / "training.log").read_text(errors="replace").splitlines()
              if (m := _DROP_LINE.search(line))]
     if ([int(x["step"]) for x in drops] != list(range(s["start"] + 1, s["end"] + 1))

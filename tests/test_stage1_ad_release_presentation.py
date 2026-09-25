@@ -7,12 +7,10 @@ from pathlib import Path
 
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_ad_release_presentation import (
-    build_neurips_checklist,
-    build_table_catalog,
-    render_release_readme,
-    write_excel_workbook,
-)
+from multilingual_megatron.experiments.thesis.stage1_release.presentation import build_neurips_checklist
+from multilingual_megatron.experiments.thesis.stage1_release.presentation import build_table_catalog
+from multilingual_megatron.experiments.thesis.stage1_release.presentation import render_release_readme
+from multilingual_megatron.experiments.thesis.stage1_release.presentation import write_excel_workbook
 
 
 FINAL_TABLE_PRIMARY_KEYS = {

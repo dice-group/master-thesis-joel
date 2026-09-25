@@ -22,14 +22,13 @@ import subprocess
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
-from .qwen3_500h_production import (
-    Production500hContract,
-    Qwen3500hProductionError,
-    _load_segment_receipt,
-    _write_new_json,
-    load_contract,
-)
-from .qwen3_production import payload_sha256, sha256_file
+from .budget_production import Production500hContract
+from .budget_production import Qwen3500hProductionError
+from .budget_production import _load_segment_receipt
+from .budget_production import _write_new_json
+from .budget_production import load_contract
+from .production import payload_sha256
+from .production import sha256_file
 
 
 SCHEMA = "stage2_qwen3_l33_500h_actual_compute_ledger/v1"

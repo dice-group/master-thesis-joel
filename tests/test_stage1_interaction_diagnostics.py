@@ -6,9 +6,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis import (
-    stage1_interaction_diagnostics as diagnostics,
-)
+from result_analysis.scaling_law_fit import interaction_diagnostics as diagnostics
 
 
 def _canonical_fixture() -> pd.DataFrame:

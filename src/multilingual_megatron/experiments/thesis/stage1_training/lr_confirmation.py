@@ -33,7 +33,7 @@ DEFAULT_RUNTIME = Path(
 )
 DEFAULT_OUTPUT = Path("outputs/pipeline_runs/stage1_lr_confirmation_h100_v1")
 WORKFLOW_MODULE = (
-    "multilingual_megatron.experiments.thesis.stage1_lr_confirmation_workflow"
+    "multilingual_megatron.experiments.thesis.stage1_training.lr_confirmation"
 )
 PROTOCOL = "stage1_jointmoe_lr_confirmation_v1"
 

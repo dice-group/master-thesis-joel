@@ -55,14 +55,10 @@ from multilingual_megatron.experiments.thesis.ab_v2.variant import (
     WorkflowVariant,
     variant_scope,
 )
-from multilingual_megatron.experiments.thesis.stage1_ab_jointmoe_x1_production_workflow import (
-    DEFAULT_SPEC as TEMPLATE_SPEC,
-    VARIANT as TEMPLATE_VARIANT,
-    validate_production_spec,
-)
-from multilingual_megatron.experiments.thesis.stage1_jointmoe_x1_production_common import (
-    LR_ANALYSIS_EVIDENCE,
-)
+from multilingual_megatron.experiments.thesis.stage1_training.ab_production import DEFAULT_SPEC as TEMPLATE_SPEC
+from multilingual_megatron.experiments.thesis.stage1_training.ab_production import VARIANT as TEMPLATE_VARIANT
+from multilingual_megatron.experiments.thesis.stage1_training.ab_production import validate_production_spec
+from multilingual_megatron.experiments.thesis.stage1_training.common import LR_ANALYSIS_EVIDENCE
 
 
 DEFAULT_SPEC = Path(
@@ -79,7 +75,7 @@ BASELINE_MANIFEST = Path(
     "outputs/pipeline_runs/stage1_ab_jointmoe_x1_production_v1/control/launch_manifest.json"
 )
 WORKFLOW_MODULE = (
-    "multilingual_megatron.experiments.thesis.stage1_b_seed_confirmation_workflow"
+    "multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation"
 )
 
 PARENT_SPEC_SHA256 = "9cb33c326755e9e45fa8f70a32200a2c2067c2bad2b7cbd82b56e8940924e80e"

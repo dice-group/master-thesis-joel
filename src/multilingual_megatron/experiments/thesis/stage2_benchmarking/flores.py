@@ -12,7 +12,7 @@ from multilingual_megatron.contracts.hashing import canonical_json_sha256, sha25
 from multilingual_megatron.pipeline.stages.benchmarking.native_megatron_lm_eval import (
     REQUEST_MANIFEST_SCHEMA, load_native_benchmark_score_spec,
 )
-from .stage2_benchmarks import build_spec
+from .preparation import build_spec
 
 
 def load_devtest(archive, codes):

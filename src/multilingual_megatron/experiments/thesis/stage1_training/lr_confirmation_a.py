@@ -20,7 +20,7 @@ from multilingual_megatron.experiments.thesis.ab_v2_spec import validate_ab_v2_s
 DEFAULT_SPEC = Path("configs/scaling_law/stage1_lr_confirmation_a_h100_v1/study_spec.json")
 DEFAULT_RUNTIME = Path("configs/scaling_law/stage1_lr_confirmation_a_h100_v1/workflow_runtime.json")
 DEFAULT_OUTPUT = Path("outputs/pipeline_runs/stage1_lr_confirmation_a_h100_v1")
-WORKFLOW_MODULE = "multilingual_megatron.experiments.thesis.stage1_lr_confirmation_a_workflow"
+WORKFLOW_MODULE = "multilingual_megatron.experiments.thesis.stage1_training.lr_confirmation_a"
 PROTOCOL = "stage1_jointmoe_lr_confirmation_v1"
 
 

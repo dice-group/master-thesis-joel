@@ -29,7 +29,10 @@ EXPECTED_BRANCHES = 400
 EXPECTED_READOUTS = 400
 
 H100_PEAK_TFLOPS_PER_GPU = 989.5
-H100_EFFICIENCY_DOCUMENT = Path("docs/h100_k200_ab_efficiency_status_2026-06-18.md")
+H100_EFFICIENCY_DOCUMENT = Path(
+    "external/research/research-vault/100 Projects/multilingual-megatron-study/"
+    "Thesis Archive/02 Systems Experiments/h100_k200_ab_efficiency_status_2026-06-18.md"
+)
 H100_EFFICIENCY_DOCUMENT_SHA256 = (
     "6717002cdde4c7bb8e9f58efef06d2744d64ae2f5b241a259894f16d5f62546f"
 )

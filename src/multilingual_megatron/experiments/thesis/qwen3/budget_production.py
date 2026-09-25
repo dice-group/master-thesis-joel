@@ -21,18 +21,16 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from multilingual_megatron.repo import find_repo_root
 
-from .qwen3_500h_trajectory import SCHEMA as TRAJECTORY_SCHEMA
-from .qwen3_500h_overhead import load_overhead_receipt
-from .qwen3_calibration_accounting import SCHEMA as CALIBRATION_BUDGET_SCHEMA
-from .qwen3_production import (
-    LR_RECEIPT_SCHEMA,
-    SOURCE_LOCK_SCHEMA as CALIBRATION_SOURCE_LOCK_SCHEMA,
-    TRAINING_HEALTH_SCHEMA,
-    Qwen3ProductionError,
-    load_contract as load_calibration_contract,
-    payload_sha256,
-    sha256_file,
-)
+from .budget_trajectory import SCHEMA as TRAJECTORY_SCHEMA
+from .budget_overhead import load_overhead_receipt
+from .calibration_accounting import SCHEMA as CALIBRATION_BUDGET_SCHEMA
+from .production import LR_RECEIPT_SCHEMA
+from .production import SOURCE_LOCK_SCHEMA as CALIBRATION_SOURCE_LOCK_SCHEMA
+from .production import TRAINING_HEALTH_SCHEMA
+from .production import Qwen3ProductionError
+from .production import load_contract as load_calibration_contract
+from .production import payload_sha256
+from .production import sha256_file
 
 
 CONTRACT_SCHEMA = "stage2_qwen3_l33_500h_production/v1"
@@ -558,10 +556,10 @@ def materialize_contract(
             str(contract_path.relative_to(repo_root)),
             "scripts/slurm/submit_qwen3_merlin_phase2_2node_500h.sh",
             "scripts/slurm/run_qwen3_raw_byte_eval.sh",
-            "src/multilingual_megatron/experiments/thesis/qwen3_500h_production.py",
-            "src/multilingual_megatron/experiments/thesis/qwen3_500h_trajectory.py",
-            "src/multilingual_megatron/experiments/thesis/qwen3_500h_overhead.py",
-            "src/multilingual_megatron/experiments/thesis/qwen3_production.py",
+            "src/multilingual_megatron/experiments/thesis/qwen3/budget_production.py",
+            "src/multilingual_megatron/experiments/thesis/qwen3/budget_trajectory.py",
+            "src/multilingual_megatron/experiments/thesis/qwen3/budget_overhead.py",
+            "src/multilingual_megatron/experiments/thesis/qwen3/production.py",
             "src/multilingual_megatron/pipeline/backends/megatron_bridge/run_megatron_bridge_training.py",
             "src/multilingual_megatron/pipeline/backends/megatron_bridge/run_study_bridge_recipe.py",
             "src/multilingual_megatron/pipeline/backends/megatron_bridge/study_bridge_recipes.py",

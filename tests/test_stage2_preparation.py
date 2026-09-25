@@ -11,10 +11,10 @@ import torch
 from tokenizers import Tokenizer, models
 
 from multilingual_megatron.contracts.hashing import canonical_json_sha256, sha256_file
-from multilingual_megatron.experiments.thesis.stage2_benchmarks import build_spec, prepare
-from multilingual_megatron.experiments.thesis.stage2_native_tokenization import (
-    Stage2NativeTokenizationError, _validated,
-)
+from multilingual_megatron.experiments.thesis.stage2_benchmarking.preparation import build_spec
+from multilingual_megatron.experiments.thesis.stage2_benchmarking.preparation import prepare
+from multilingual_megatron.experiments.thesis.stage2_training.native_tokenization import Stage2NativeTokenizationError
+from multilingual_megatron.experiments.thesis.stage2_training.native_tokenization import _validated
 from multilingual_megatron.pipeline.stages.benchmarking.native_megatron_lm_eval import (
     REQUEST_MANIFEST_SCHEMA, load_native_benchmark_score_spec,
 )
@@ -23,7 +23,7 @@ from multilingual_megatron.pipeline.stages.final_loss.main_head import main_pred
 
 class Stage2PreparationTest(unittest.TestCase):
     def test_budget_checkpoint_requires_matching_step_path_and_completion(self):
-        from multilingual_megatron.experiments.thesis import stage2_extended_benchmarks as api
+        from multilingual_megatron.experiments.thesis.stage2_benchmarking import extended as api
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             checkpoint = root / 'segment/checkpoints/iter_0150560'
@@ -69,7 +69,7 @@ class Stage2PreparationTest(unittest.TestCase):
                 load_cached_sequences(reference, spec, [{"request_id": "r"}])
 
     def test_ntrex_native_windows_preserve_document_bytes_and_all_targets(self):
-        from multilingual_megatron.experiments.thesis.stage2_extended_benchmarks import retokenize
+        from multilingual_megatron.experiments.thesis.stage2_benchmarking.extended import retokenize
         text = "abcdefghijk"
         tokenizer = SimpleNamespace(tokenize=lambda value: list(range(4, 4 + len(value))))
         token = {"files": {"tokenizer.json": "a" * 64}, "context_token_id": 2}
@@ -89,7 +89,7 @@ class Stage2PreparationTest(unittest.TestCase):
         self.assertEqual(payload["tasks"][0]["documents"][0]["token_lengths"], [7])
 
     def test_extended_smoke_keeps_complete_choice_and_pmi_groups(self):
-        from multilingual_megatron.experiments.thesis.stage2_extended_benchmarks import select_smoke
+        from multilingual_megatron.experiments.thesis.stage2_benchmarking.extended import select_smoke
         docs = [{"doc_id": i, "conditional": [f"c{i}"], "unconditional": [f"u{i}"]} for i in range(5)]
         rows = [dict(request_id=f"{prefix}{i}", task="t", doc_id=i + (1_000_000 if prefix == "u" else 0),
                      context="x" * (100 if i == 2 else i), continuation="a")
@@ -99,7 +99,7 @@ class Stage2PreparationTest(unittest.TestCase):
 
     def test_calibration_keeps_pmi_and_windows_with_distinct_request_document_ids(self):
         import numpy as np
-        from multilingual_megatron.experiments.thesis.stage2_benchmark_calibration import select_documents
+        from multilingual_megatron.experiments.thesis.stage2_benchmarking.calibration import select_documents
         tasks = [
             {"task": "pmi", "documents": [{"doc_id": 0, "conditional": ["c"], "unconditional": ["u"]}]},
             {"task": "text", "documents": [{"doc_id": 0, "conditional": ["w0", "w1"]}]},
@@ -124,7 +124,8 @@ class Stage2PreparationTest(unittest.TestCase):
 
     def test_benchmark_partition_preserves_choices_and_rejects_missing_or_split_tasks(self):
         from copy import deepcopy
-        from multilingual_megatron.experiments.thesis.stage2_benchmark_campaign import split_benchmarks, verify_partition
+        from multilingual_megatron.experiments.thesis.stage2_benchmarking.campaign import split_benchmarks
+        from multilingual_megatron.experiments.thesis.stage2_benchmarking.campaign import verify_partition
         rows = [{"request_id": f"{b}-{d}-{c}", "benchmark": b, "task": b,
                  "doc_id": d, "choice_index": c, "context": "question", "continuation": str(c)}
                 for b in ["a", "b"] for d in range(2) for c in range(3)]
@@ -145,7 +146,8 @@ class Stage2PreparationTest(unittest.TestCase):
 
     def test_flores_shards_equal_unsplit_language_weighting(self):
         import math
-        from multilingual_megatron.experiments.thesis.stage2_flores import make_requests, combine_shards
+        from multilingual_megatron.experiments.thesis.stage2_benchmarking.flores import make_requests
+        from multilingual_megatron.experiments.thesis.stage2_benchmarking.flores import combine_shards
         languages = ["a_Latn", "b_Thai", "c_Hebr", "d_Latn", "e_Latn", "f_Latn", "g_Latn", "h_Latn", "i_Latn"]
         data = {l: ["ไทย" if l == "b_Thai" else "words"] * 1012 for l in ["eng_Latn"] + languages}
         names = {l: l for l in data}
@@ -175,7 +177,9 @@ class Stage2PreparationTest(unittest.TestCase):
 
     def test_campaign_rejects_wrong_cohort_model_gates_hashes_and_partial_scores(self):
         from copy import deepcopy
-        from multilingual_megatron.experiments.thesis.stage2_benchmark_campaign import save, validate_scores, job_state
+        from multilingual_megatron.experiments.thesis.stage2_benchmarking.campaign import save
+        from multilingual_megatron.experiments.thesis.stage2_benchmarking.campaign import validate_scores
+        from multilingual_megatron.experiments.thesis.stage2_benchmarking.campaign import job_state
         from multilingual_megatron.pipeline.stages.benchmarking.native_megatron_lm_eval import SCORE_RESULT_SCHEMA
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -230,7 +234,7 @@ class Stage2PreparationTest(unittest.TestCase):
 
     def test_campaign_submission_skips_complete_and_does_not_duplicate_pending(self):
         from unittest.mock import patch
-        from multilingual_megatron.experiments.thesis import stage2_benchmark_campaign as campaign
+        from multilingual_megatron.experiments.thesis.stage2_benchmarking import campaign
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             jobs = [{"id": name, "batch_script": {"path": name + ".sbatch"}} for name in ["complete", "pending", "failed", "new"]]
@@ -252,7 +256,7 @@ class Stage2PreparationTest(unittest.TestCase):
 
     def test_reference_scores_use_utf8_bytes_and_reject_incomplete_evidence(self):
         import math
-        from multilingual_megatron.experiments.thesis.stage2_flores import aggregate
+        from multilingual_megatron.experiments.thesis.stage2_benchmarking.flores import aggregate
         from multilingual_megatron.pipeline.stages.benchmarking.native_megatron_scoring import _distributed_replica_gate
 
         with tempfile.TemporaryDirectory() as tmp:

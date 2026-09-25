@@ -22,7 +22,7 @@ from multilingual_megatron.experiments.thesis.ab_v2_spec import validate_ab_v2_s
 DEFAULT_SPEC = Path("configs/scaling_law/multilingual_moe_ab_v2/study_spec_jointmoe_x1_production_v1.json")
 DEFAULT_RUNTIME = Path("configs/scaling_law/multilingual_moe_ab_v2/workflow_runtime_jointmoe_x1_production_v1.json")
 DEFAULT_OUTPUT = Path("outputs/pipeline_runs/stage1_ab_jointmoe_x1_production_v1")
-WORKFLOW_MODULE = "multilingual_megatron.experiments.thesis.stage1_ab_jointmoe_x1_production_workflow"
+WORKFLOW_MODULE = "multilingual_megatron.experiments.thesis.stage1_training.ab_production"
 
 
 def validate_production_spec(*, repo_root: Path, spec_path: Path, **kwargs: Any) -> dict[str, Any]:

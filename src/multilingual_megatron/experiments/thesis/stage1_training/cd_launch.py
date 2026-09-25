@@ -26,14 +26,10 @@ from multilingual_megatron.experiments.thesis.ab_v2.common import (
     _load_object,
     _payload_sha256,
 )
-from multilingual_megatron.experiments.thesis.stage1_c_jointmoe_x1_production_workflow import (
-    C_JOINTMOE_VARIANT,
-    validate_manifest as validate_c_manifest,
-)
-from multilingual_megatron.experiments.thesis.stage1_d_jointmoe_x1_production_workflow import (
-    D_JOINTMOE_VARIANT,
-    validate_manifest as validate_d_manifest,
-)
+from multilingual_megatron.experiments.thesis.stage1_training.c_production import C_JOINTMOE_VARIANT
+from multilingual_megatron.experiments.thesis.stage1_training.c_production import validate_manifest as validate_c_manifest
+from multilingual_megatron.experiments.thesis.stage1_training.d_production import D_JOINTMOE_VARIANT
+from multilingual_megatron.experiments.thesis.stage1_training.d_production import validate_manifest as validate_d_manifest
 
 
 DEFAULT_C_MANIFEST = Path(

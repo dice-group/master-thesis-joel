@@ -16,15 +16,13 @@ if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
 
-from multilingual_megatron.experiments.thesis.stage1_ad_release_validation_qa import (  # noqa: E402
-    Stage1ReleaseQAError,
-    build_language_dimensions,
-    build_validation_cohorts,
-    reconstruct_and_verify_aggregates,
-    validate_duplicate_candidate_routing,
-    validate_routing_rows,
-    validate_validation_identities,
-)
+from multilingual_megatron.experiments.thesis.stage1_release.validation_qa import Stage1ReleaseQAError
+from multilingual_megatron.experiments.thesis.stage1_release.validation_qa import build_language_dimensions
+from multilingual_megatron.experiments.thesis.stage1_release.validation_qa import build_validation_cohorts
+from multilingual_megatron.experiments.thesis.stage1_release.validation_qa import reconstruct_and_verify_aggregates
+from multilingual_megatron.experiments.thesis.stage1_release.validation_qa import validate_duplicate_candidate_routing
+from multilingual_megatron.experiments.thesis.stage1_release.validation_qa import validate_routing_rows
+from multilingual_megatron.experiments.thesis.stage1_release.validation_qa import validate_validation_identities
 
 
 def _canonical_bytes(payload: Any) -> bytes:

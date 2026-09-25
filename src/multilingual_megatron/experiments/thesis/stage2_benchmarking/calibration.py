@@ -17,7 +17,7 @@ import time
 
 import numpy as np
 
-from . import stage2_extended_benchmarks as api
+from . import extended as api
 from multilingual_megatron.pipeline.stages.benchmarking.native_token_cache import TokenCacheWriter, load_cached_sequences
 from multilingual_megatron.pipeline.stages.benchmarking.native_megatron_scoring import ScoredSequence
 

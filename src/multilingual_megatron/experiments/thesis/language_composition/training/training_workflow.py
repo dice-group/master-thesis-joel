@@ -45,10 +45,8 @@ from multilingual_megatron.experiments.thesis.ab_v2.variant import (
     WorkflowVariant,
     variant_scope,
 )
-from multilingual_megatron.experiments.thesis.stage1_ab_jointmoe_x1_production_workflow import (
-    DEFAULT_SPEC as TEMPLATE_SPEC,
-    VARIANT as TEMPLATE_VARIANT,
-)
+from multilingual_megatron.experiments.thesis.stage1_training.ab_production import DEFAULT_SPEC as TEMPLATE_SPEC
+from multilingual_megatron.experiments.thesis.stage1_training.ab_production import VARIANT as TEMPLATE_VARIANT
 
 from multilingual_megatron.experiments.thesis.language_composition.study_contracts import (
     ARM_GROUPINGS,

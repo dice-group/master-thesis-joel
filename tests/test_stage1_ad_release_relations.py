@@ -11,10 +11,8 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from multilingual_megatron.experiments.thesis.stage1_ad_release_relations import (  # noqa: E402
-    _segment_uses_exact_step_rounding,
-    _training_metric_diagnostics,
-)
+from multilingual_megatron.experiments.thesis.stage1_release.relations import _segment_uses_exact_step_rounding
+from multilingual_megatron.experiments.thesis.stage1_release.relations import _training_metric_diagnostics
 
 
 class Stage1ADReleaseRelationsTest(unittest.TestCase):

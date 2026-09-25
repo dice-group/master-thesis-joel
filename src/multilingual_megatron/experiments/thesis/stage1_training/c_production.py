@@ -25,12 +25,10 @@ from multilingual_megatron.experiments.thesis.c_v1_workflow import (
     C_MBS,
     C_VARIANT,
 )
-from multilingual_megatron.experiments.thesis.stage1_jointmoe_x1_production_common import (
-    adopt_synchronous_preflight,
-    validate_clean_production_manifest,
-    validate_lr_only_runtime,
-    validate_production_spec as _validate_jointmoe_production_spec,
-)
+from multilingual_megatron.experiments.thesis.stage1_training.common import adopt_synchronous_preflight
+from multilingual_megatron.experiments.thesis.stage1_training.common import validate_clean_production_manifest
+from multilingual_megatron.experiments.thesis.stage1_training.common import validate_lr_only_runtime
+from multilingual_megatron.experiments.thesis.stage1_training.common import validate_production_spec as _validate_jointmoe_production_spec
 
 
 DEFAULT_SPEC = Path(
@@ -41,7 +39,7 @@ DEFAULT_RUNTIME = Path(
 )
 DEFAULT_OUTPUT = Path("outputs/pipeline_runs/stage1_c_jointmoe_x1_production_v1")
 WORKFLOW_MODULE = (
-    "multilingual_megatron.experiments.thesis.stage1_c_jointmoe_x1_production_workflow"
+    "multilingual_megatron.experiments.thesis.stage1_training.c_production"
 )
 
 
@@ -92,7 +90,7 @@ C_JOINTMOE_VARIANT = WorkflowVariant(
     authorized_production=True,
     provenance_files=(
         Path(__file__),
-        Path(__file__).with_name("stage1_jointmoe_x1_production_common.py"),
+        Path(__file__).with_name("common.py"),
         *C_VARIANT.provenance_files,
     ),
 )

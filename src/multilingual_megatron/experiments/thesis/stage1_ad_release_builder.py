@@ -21,9 +21,7 @@ from collections.abc import Sequence
 import json
 from pathlib import Path
 
-from multilingual_megatron.experiments.thesis.stage1_ad_execution_specs import (
-    build_execution_spec_rows,
-)
+from multilingual_megatron.experiments.thesis.stage1_release.execution_specs import build_execution_spec_rows
 from multilingual_megatron.experiments.thesis.stage1_ad_release import (
     EXPECTED_COUNTS,
     LADDER_COUNTS,
@@ -45,79 +43,57 @@ from multilingual_megatron.experiments.thesis.stage1_ad_release import (
     historical_release_build_spec,
     load_release_build_spec,
 )
-from multilingual_megatron.experiments.thesis.stage1_ad_release_builder_common import (
-    _assign_qa_issue_ids,
-    _canonical_qa_evidence_cell,
-    _columnar_records,
-    _json_safe,
-    _run_text,
-    _safe_version,
-    _utc_now,
-)
-from multilingual_megatron.experiments.thesis.stage1_ad_release_builder_orchestration import (
-    build_release,
-)
-from multilingual_megatron.experiments.thesis.stage1_ad_release_builder_outputs import (
-    _assert_catalog_contracts,
-    _fallback_catalog,
-    _fallback_checklist,
-    _fallback_readme,
-    _file_inventory,
-    _presentation_helpers,
-    _snapshot_generation_code,
-    _write_fallback_excel,
-    _write_parquet_tables,
-)
-from multilingual_megatron.experiments.thesis.stage1_ad_release_builder_rows import (
-    ANALYSIS_REGISTRY_PATHS,
-    CD_LEDGER,
-    CORPUS_MANIFEST,
-    _analysis_registry,
-    _compute_summary_rows,
-    _dataset_rows,
-    _flatten_slurm_report,
-    _jointmoe_analysis_registry,
-    _jointmoe_learning_rate_qa,
-    _jointmoe_scope_disclosures,
-    _release_summary_rows,
-    _runtime_parameter_rows,
-    _training_configuration_rows,
-    _validation_scope_rows,
-    _validity_and_qa_rows,
-)
-from multilingual_megatron.experiments.thesis.stage1_ad_release_compute import (
-    build_physical_compute_category_summary,
-    classify_compute_records,
-)
-from multilingual_megatron.experiments.thesis.stage1_ad_release_data import (
-    build_data_exposure_rows,
-    build_routing_rows,
-    build_training_tables,
-)
-from multilingual_megatron.experiments.thesis.stage1_ad_release_provenance import (
-    append_analysis_protocol_states,
-    build_launch_provenance,
-)
-from multilingual_megatron.experiments.thesis.stage1_ad_release_relations import (
-    validate_release_relations,
-)
-from multilingual_megatron.experiments.thesis.stage1_ad_release_training_enrichment import (
-    build_readout_compute_attribution,
-    enrich_model_configs,
-    enrich_training_summaries,
-    validate_production_graph,
-)
-from multilingual_megatron.experiments.thesis.stage1_ad_release_validation_qa import (
-    build_language_dimensions,
-    build_validation_cohorts,
-    reconstruct_and_verify_aggregates,
-    validate_duplicate_candidate_routing,
-    validate_routing_rows,
-    validate_validation_identities,
-)
-from multilingual_megatron.experiments.thesis.stage1_ad_slurm import (
-    collect_slurm_accounting,
-)
+from multilingual_megatron.experiments.thesis.stage1_release.builder_common import _assign_qa_issue_ids
+from multilingual_megatron.experiments.thesis.stage1_release.builder_common import _canonical_qa_evidence_cell
+from multilingual_megatron.experiments.thesis.stage1_release.builder_common import _columnar_records
+from multilingual_megatron.experiments.thesis.stage1_release.builder_common import _json_safe
+from multilingual_megatron.experiments.thesis.stage1_release.builder_common import _run_text
+from multilingual_megatron.experiments.thesis.stage1_release.builder_common import _safe_version
+from multilingual_megatron.experiments.thesis.stage1_release.builder_common import _utc_now
+from multilingual_megatron.experiments.thesis.stage1_release.builder_orchestration import build_release
+from multilingual_megatron.experiments.thesis.stage1_release.builder_outputs import _assert_catalog_contracts
+from multilingual_megatron.experiments.thesis.stage1_release.builder_outputs import _fallback_catalog
+from multilingual_megatron.experiments.thesis.stage1_release.builder_outputs import _fallback_checklist
+from multilingual_megatron.experiments.thesis.stage1_release.builder_outputs import _fallback_readme
+from multilingual_megatron.experiments.thesis.stage1_release.builder_outputs import _file_inventory
+from multilingual_megatron.experiments.thesis.stage1_release.builder_outputs import _presentation_helpers
+from multilingual_megatron.experiments.thesis.stage1_release.builder_outputs import _snapshot_generation_code
+from multilingual_megatron.experiments.thesis.stage1_release.builder_outputs import _write_fallback_excel
+from multilingual_megatron.experiments.thesis.stage1_release.builder_outputs import _write_parquet_tables
+from multilingual_megatron.experiments.thesis.stage1_release.builder_rows import ANALYSIS_REGISTRY_PATHS
+from multilingual_megatron.experiments.thesis.stage1_release.builder_rows import CD_LEDGER
+from multilingual_megatron.experiments.thesis.stage1_release.builder_rows import CORPUS_MANIFEST
+from multilingual_megatron.experiments.thesis.stage1_release.builder_rows import _analysis_registry
+from multilingual_megatron.experiments.thesis.stage1_release.builder_rows import _compute_summary_rows
+from multilingual_megatron.experiments.thesis.stage1_release.builder_rows import _dataset_rows
+from multilingual_megatron.experiments.thesis.stage1_release.builder_rows import _flatten_slurm_report
+from multilingual_megatron.experiments.thesis.stage1_release.builder_rows import _jointmoe_analysis_registry
+from multilingual_megatron.experiments.thesis.stage1_release.builder_rows import _jointmoe_learning_rate_qa
+from multilingual_megatron.experiments.thesis.stage1_release.builder_rows import _jointmoe_scope_disclosures
+from multilingual_megatron.experiments.thesis.stage1_release.builder_rows import _release_summary_rows
+from multilingual_megatron.experiments.thesis.stage1_release.builder_rows import _runtime_parameter_rows
+from multilingual_megatron.experiments.thesis.stage1_release.builder_rows import _training_configuration_rows
+from multilingual_megatron.experiments.thesis.stage1_release.builder_rows import _validation_scope_rows
+from multilingual_megatron.experiments.thesis.stage1_release.builder_rows import _validity_and_qa_rows
+from multilingual_megatron.experiments.thesis.stage1_release.compute import build_physical_compute_category_summary
+from multilingual_megatron.experiments.thesis.stage1_release.compute import classify_compute_records
+from multilingual_megatron.experiments.thesis.stage1_release.data import build_data_exposure_rows
+from multilingual_megatron.experiments.thesis.stage1_release.data import build_routing_rows
+from multilingual_megatron.experiments.thesis.stage1_release.data import build_training_tables
+from multilingual_megatron.experiments.thesis.stage1_release.provenance import append_analysis_protocol_states
+from multilingual_megatron.experiments.thesis.stage1_release.provenance import build_launch_provenance
+from multilingual_megatron.experiments.thesis.stage1_release.relations import validate_release_relations
+from multilingual_megatron.experiments.thesis.stage1_release.training_enrichment import build_readout_compute_attribution
+from multilingual_megatron.experiments.thesis.stage1_release.training_enrichment import enrich_model_configs
+from multilingual_megatron.experiments.thesis.stage1_release.training_enrichment import enrich_training_summaries
+from multilingual_megatron.experiments.thesis.stage1_release.training_enrichment import validate_production_graph
+from multilingual_megatron.experiments.thesis.stage1_release.validation_qa import build_language_dimensions
+from multilingual_megatron.experiments.thesis.stage1_release.validation_qa import build_validation_cohorts
+from multilingual_megatron.experiments.thesis.stage1_release.validation_qa import reconstruct_and_verify_aggregates
+from multilingual_megatron.experiments.thesis.stage1_release.validation_qa import validate_duplicate_candidate_routing
+from multilingual_megatron.experiments.thesis.stage1_release.validation_qa import validate_routing_rows
+from multilingual_megatron.experiments.thesis.stage1_release.validation_qa import validate_validation_identities
+from multilingual_megatron.experiments.thesis.stage1_release.slurm import collect_slurm_accounting
 from multilingual_megatron.experiments.thesis.stage1_ad_validation import (
     build_direct_cd_ledger,
     build_stage1_ad_validation,

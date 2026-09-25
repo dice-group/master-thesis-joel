@@ -12,9 +12,7 @@ from multilingual_megatron.experiments.thesis.ab_v2.common import (
     _load_object,
     _payload_sha256,
 )
-from multilingual_megatron.experiments.thesis.stage1_ab_jointmoe_x1_production_workflow import (
-    validate_production_spec,
-)
+from multilingual_megatron.experiments.thesis.stage1_training.ab_production import validate_production_spec
 
 from multilingual_megatron.experiments.thesis.language_composition.study_contracts import (
     ARM_GROUPINGS,

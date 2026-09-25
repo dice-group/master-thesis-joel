@@ -19,14 +19,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from .qwen3_production import (
-    TRAINING_HEALTH_SCHEMA,
-    ProductionContract,
-    Qwen3ProductionError,
-    load_contract,
-    payload_sha256,
-    sha256_file,
-)
+from .production import TRAINING_HEALTH_SCHEMA
+from .production import ProductionContract
+from .production import Qwen3ProductionError
+from .production import load_contract
+from .production import payload_sha256
+from .production import sha256_file
 
 
 SCHEMA = "stage2_qwen3_l33_500h_overhead_receipt/v1"

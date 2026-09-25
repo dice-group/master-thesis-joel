@@ -22,13 +22,13 @@ from multilingual_megatron.contracts.hashing import canonical_json_sha256, sha25
 from multilingual_megatron.experiments.thesis.stage1_benchmarking.contracts import (
     _atomic_json, _verify_payload_hash,
 )
-from multilingual_megatron.experiments.thesis.stage2_benchmarks import build_spec
-from multilingual_megatron.experiments.thesis import stage2_flores as flores
+from multilingual_megatron.experiments.thesis.stage2_benchmarking.preparation import build_spec
+from multilingual_megatron.experiments.thesis.stage2_benchmarking import flores
 from multilingual_megatron.pipeline.stages.benchmarking.native_megatron_lm_eval import (
     SCORE_RESULT_SCHEMA, load_native_benchmark_score_spec,
 )
 
-MODULE = "multilingual_megatron.experiments.thesis.stage2_benchmark_campaign"
+MODULE = "multilingual_megatron.experiments.thesis.stage2_benchmarking.campaign"
 NATIVE = "multilingual_megatron.pipeline.backends.megatron_bridge.run_megatron_bridge_native_benchmark"
 
 

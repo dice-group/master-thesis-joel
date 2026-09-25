@@ -167,7 +167,7 @@ full input, Global MMLU with 2,358,900 requests, passed CPU cache loading in
 40 seconds at 10.7 GiB peak host memory.
 
 Production uses
-`multilingual_megatron.experiments.thesis.stage2_extended_benchmarks` and
+`multilingual_megatron.experiments.thesis.stage2_benchmarking.extended` and
 `configs/benchmarks/stage2_extended_final_h100.json`; baseline uses
 `configs/benchmarks/stage2_baseline_final_h100.json`. Prepared campaign
 specifications and source snapshots remain immutable. The baseline entry in
@@ -177,7 +177,7 @@ FP64 bucket timings, with 50% allowance and 20 minutes for startup, calibration
 and I/O. These limits range from 30 minutes to 9.5 hours. The reference
 validation job also regenerates the detailed runtime report. The calibration
 entrypoint is
-`multilingual_megatron.experiments.thesis.stage2_benchmark_calibration`;
+`multilingual_megatron.experiments.thesis.stage2_benchmarking.calibration`;
 its original profile, `configs/benchmarks/stage2_h100_calibration.json`, records
 historical starting configurations, not final approval. Keep it for reproducing
 the calibration sequence; do not use its `validated_attempts` label as a claim

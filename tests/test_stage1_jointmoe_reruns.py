@@ -9,18 +9,14 @@ from multilingual_megatron.experiments.thesis.ab_v2.common import Paths, _load_o
 from multilingual_megatron.experiments.thesis.ab_v2.gate_production_lr_evidence import (
     _run_production_lr_evidence_gate,
 )
-from multilingual_megatron.experiments.thesis.stage1_ab_jointmoe_x1_production_workflow import (
-    DEFAULT_RUNTIME as PRODUCTION_RUNTIME,
-    DEFAULT_SPEC as PRODUCTION_SPEC,
-    build_manifest as build_production_manifest,
-    validate_manifest as validate_production_manifest,
-)
-from multilingual_megatron.experiments.thesis.stage1_lr_confirmation_a_workflow import (
-    DEFAULT_RUNTIME as CONFIRMATION_RUNTIME,
-    DEFAULT_SPEC as CONFIRMATION_SPEC,
-    build_manifest as build_confirmation_manifest,
-    validate_manifest as validate_confirmation_manifest,
-)
+from multilingual_megatron.experiments.thesis.stage1_training.ab_production import DEFAULT_RUNTIME as PRODUCTION_RUNTIME
+from multilingual_megatron.experiments.thesis.stage1_training.ab_production import DEFAULT_SPEC as PRODUCTION_SPEC
+from multilingual_megatron.experiments.thesis.stage1_training.ab_production import build_manifest as build_production_manifest
+from multilingual_megatron.experiments.thesis.stage1_training.ab_production import validate_manifest as validate_production_manifest
+from multilingual_megatron.experiments.thesis.stage1_training.lr_confirmation_a import DEFAULT_RUNTIME as CONFIRMATION_RUNTIME
+from multilingual_megatron.experiments.thesis.stage1_training.lr_confirmation_a import DEFAULT_SPEC as CONFIRMATION_SPEC
+from multilingual_megatron.experiments.thesis.stage1_training.lr_confirmation_a import build_manifest as build_confirmation_manifest
+from multilingual_megatron.experiments.thesis.stage1_training.lr_confirmation_a import validate_manifest as validate_confirmation_manifest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]

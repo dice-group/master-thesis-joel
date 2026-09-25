@@ -26,7 +26,7 @@ import time
 from multilingual_megatron.contracts.hashing import sha256_file
 from multilingual_megatron.repo import find_repo_root
 
-MODULE = "multilingual_megatron.experiments.thesis.stage2_lr_calibration"
+MODULE = "multilingual_megatron.experiments.thesis.stage2_training.lr_calibration"
 BACKEND = Path("src/multilingual_megatron/pipeline/backends/megatron_bridge")
 
 
@@ -222,7 +222,7 @@ def snapshot_sources(repo, source, profile, output):
     if text.count(needle) != 1:
         raise ValueError("Runner patch point changed")
     # This insertion is confined to the immutable, ignored execution copy.
-    text = text.replace(needle, "    from multilingual_megatron.experiments.thesis.stage2_lr_runtime import install\n"
+    text = text.replace(needle, "    from multilingual_megatron.experiments.thesis.stage2_training.lr_runtime import install\n"
                         "    global pretrain\n    pretrain = install(config, pretrain)\n" + needle)
     runner.write_text(text)
     return snapshot
@@ -440,7 +440,8 @@ def train_phase(bundle, phase, lr, *, reference=False, resume=False):
                           str(cfg["preflight_split_step"] * cfg["global_batch_size"]),
                           "--resume-state-receipt", str(root / phase / "resume.json")])
     output = _execute(bundle, phase, arguments, reference=reference)
-    from multilingual_megatron.experiments.thesis.qwen3_production import _ITERATION_LINE, _DROP_LINE
+    from multilingual_megatron.experiments.thesis.qwen3.production import _ITERATION_LINE
+    from multilingual_megatron.experiments.thesis.qwen3.production import _DROP_LINE
     lines = (output / "training.log").read_text(errors="replace").splitlines()
     iterations = [_ITERATION_LINE.search(line).groupdict() for line in lines if _ITERATION_LINE.search(line)]
     drops = [_DROP_LINE.search(line).groupdict() for line in lines if _DROP_LINE.search(line)]
@@ -529,7 +530,7 @@ def followup_candidates(bundle):
     relative_hashes = lambda b: {str(Path(p).relative_to(b["source"])): h
                                for p, h in b["source_hashes"].items()}
     old, new = relative_hashes(base), relative_hashes(bundle)
-    allowed = "src/multilingual_megatron/experiments/thesis/stage2_lr_calibration.py"
+    allowed = "src/multilingual_megatron/experiments/thesis/stage2_training/lr_calibration.py"
     if any(old.get(p) != new.get(p) for p in old.keys() | new.keys() if p != allowed):
         raise ValueError("Follow-up training or evaluation source differs from the tested runtime")
     previous = selection["candidates"]
@@ -621,7 +622,10 @@ def prepare_parallel(config_path):
         root.mkdir()
         source = root / "source"
         shutil.copytree(base["source"], source, symlinks=True, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-        relative = "src/multilingual_megatron/experiments/thesis/stage2_lr_calibration.py"
+        relative = "src/multilingual_megatron/experiments/thesis/stage2_training/lr_calibration.py"
+        if not (source / relative).is_file():
+            raise ValueError("Historical LR follow-ups must use their recorded source snapshot; "
+                             "prepare a fresh calibration for the current package layout")
         shutil.copyfile(repo / relative, source / relative)
         selection_path = Path(base["root"]) / "lr_selection.json"
         preflight = Path(base["root"]) / "preflight.json"
@@ -905,7 +909,7 @@ def main():
     elif args.command == "run":
         run_campaign(args.bundle, preflight_only=args.preflight_only)
     else:
-        from .stage2_lr_runtime import backend_check
+        from .lr_runtime import backend_check
         backend_check(read(args.bundle))
 
 

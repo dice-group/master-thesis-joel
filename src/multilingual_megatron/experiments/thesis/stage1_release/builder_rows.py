@@ -18,9 +18,7 @@ from multilingual_megatron.experiments.thesis.stage1_ad_release import (
     _load_json,
     _sha256,
 )
-from multilingual_megatron.experiments.thesis.stage1_ad_release_builder_common import (
-    _utc_now,
-)
+from multilingual_megatron.experiments.thesis.stage1_release.builder_common import _utc_now
 
 
 CORPUS_MANIFEST = Path(

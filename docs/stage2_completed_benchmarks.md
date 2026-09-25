@@ -9,7 +9,7 @@ separate experiments; one does not substitute for the other.
 
 The historical configurations `stage2_completed_v1.json` and
 `stage2_completed_parallel_h100.json` remain under `configs/benchmarks/`.
-The final workflow also imports functions from `stage2_benchmark_campaign.py`;
+The final workflow also imports functions from `stage2_benchmarking/campaign.py`;
 that module is a maintained dependency, not disposable historical code.
 
 The complete original protocol, model bindings, validation checks, costs and

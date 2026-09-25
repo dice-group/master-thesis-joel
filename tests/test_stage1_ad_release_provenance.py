@@ -5,9 +5,7 @@ import unittest
 from multilingual_megatron.experiments.thesis.stage1_ad_release import (
     Stage1ReleaseError,
 )
-from multilingual_megatron.experiments.thesis.stage1_ad_release_provenance import (
-    append_analysis_protocol_states,
-)
+from multilingual_megatron.experiments.thesis.stage1_release.provenance import append_analysis_protocol_states
 
 
 class Stage1ADReleaseProvenanceTest(unittest.TestCase):

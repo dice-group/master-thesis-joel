@@ -14,9 +14,7 @@ from multilingual_megatron.experiments.thesis.stage1_ad_release import (
     _require_analysis_stack,
     _sha256,
 )
-from multilingual_megatron.experiments.thesis.stage1_ad_release_builder_common import (
-    _columnar_records,
-)
+from multilingual_megatron.experiments.thesis.stage1_release.builder_common import _columnar_records
 
 
 def _write_parquet_tables(
@@ -131,12 +129,10 @@ def _fallback_catalog(dataframes: Mapping[str, Any]) -> dict[str, Any]:
 
 def _presentation_helpers() -> tuple[Any, Any, Any, Any] | None:
     try:
-        from multilingual_megatron.experiments.thesis.stage1_ad_release_presentation import (
-            build_neurips_checklist,
-            build_table_catalog,
-            render_readme,
-            write_excel_workbook,
-        )
+        from multilingual_megatron.experiments.thesis.stage1_release.presentation import build_neurips_checklist
+        from multilingual_megatron.experiments.thesis.stage1_release.presentation import build_table_catalog
+        from multilingual_megatron.experiments.thesis.stage1_release.presentation import render_readme
+        from multilingual_megatron.experiments.thesis.stage1_release.presentation import write_excel_workbook
     except ImportError:
         return None
     return (

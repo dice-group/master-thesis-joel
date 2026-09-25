@@ -17,14 +17,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Sequence
 
-from .qwen3_production import (
-    THROUGHPUT_GATE_SCHEMA,
-    ProductionContract,
-    Qwen3ProductionError,
-    load_contract,
-    payload_sha256,
-)
-from .qwen3_500h_overhead import load_overhead_receipt
+from .production import THROUGHPUT_GATE_SCHEMA
+from .production import ProductionContract
+from .production import Qwen3ProductionError
+from .production import load_contract
+from .production import payload_sha256
+from .budget_overhead import load_overhead_receipt
 
 
 SCHEMA = "stage2_qwen3_500h_trajectory_plan/v1"
