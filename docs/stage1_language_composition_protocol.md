@@ -291,7 +291,7 @@ Validate the immutable attempt-2 training manifest without submitting work:
 
 ```bash
 PYTHONPATH=src:. python -m \
-  multilingual_megatron.experiments.thesis.language_composition_study.training_workflow \
+  multilingual_megatron.experiments.thesis.language_composition.training.training_workflow \
   validate \
   --manifest outputs/pipeline_runs/stage1_language_composition_v1_attempt2/control/launch_manifest.json
 ```
@@ -324,18 +324,17 @@ Keep one implementation per concern:
 | Concern | Canonical owner | Boundary |
 | --- | --- | --- |
 | K12 selection | `language_composition/` plus the V2 selection spec and sealed receipt | Frozen scientific selection; do not fork or edit for the I/O diagnosis. |
-| Corpus preparation | `language_composition_study/data_*.py` | Experiment-owned planning and arm-manifest construction over the reusable K12 migration engine. |
-| Training and analysis | `language_composition_study/training_*.py` | Experiment-owned DAG, gates, authorization, evaluation, and summary. |
+| Corpus preparation | `language_composition/data/` | Experiment-owned planning and arm-manifest construction over the reusable K12 migration engine. |
+| Training and analysis | `language_composition/training/` and `language_composition/analysis/` | Experiment-owned DAG, gates, authorization, evaluation, and summary. |
 | Shared extensions | A/B-v2 variant hooks, K12 migration parameters, FineWeb release audit, and the training-manifest purpose allowlist | Keep only behavior reusable beyond this experiment; no language-set membership or cluster path belongs here. |
 | Runtime paths | the two `workflow_runtime_language_composition_*.json` overlays | Cluster locations and attempt identity; a retry must use a new overlay/root. |
 
-The selector package remains byte-identical to the seven source hashes in the
-sealed receipt. The completed data release also hash-pins its downstream study
-sources. Its small local hashing/receipt primitives are therefore retained as
-a frozen compatibility boundary rather than refactored after sealing; any
-consolidation belongs in a new version with explicit parity evidence. Generated
-outputs and failed attempts are evidence, not source code, and must not be
-copied into a new workflow package.
+The implementation now lives under `language_composition/{selection,data,training,analysis}`.
+The separate study package has been retired. Historical source hashes,
+receipts and outputs are unchanged; exact source-bound recovery must use the
+revision recorded in each original receipt. Newly prepared runs bind the relocated
+implementation sources and require new receipts and output roots. Existing
+scientific tests and numerical replay validate the refactor. See the package README for current commands.
 
 The next agent's bounded task is to isolate whether the input stalls are
 node/transient or reproducible from the diverse arm's GPFS access pattern. The

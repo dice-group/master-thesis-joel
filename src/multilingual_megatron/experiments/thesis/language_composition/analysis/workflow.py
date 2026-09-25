@@ -17,10 +17,12 @@ import numpy as np
 import pandas as pd
 
 from . import analysis_models as models, analysis_statistics as stats
-from .analysis_data import Reader, extract_exposures, extract_losses, sha256, write_json
-from .contracts import HORIZONS, SEEDS
+from multilingual_megatron.experiments.thesis.language_composition.analysis.analysis_data import Reader, extract_exposures, extract_losses, sha256, write_json
+from multilingual_megatron.experiments.thesis.language_composition.study_contracts import HORIZONS, SEEDS
 
-REPO = Path(__file__).resolve().parents[5]
+from multilingual_megatron.repo import find_repo_root
+
+REPO = find_repo_root(Path(__file__))
 DEFAULT_SPEC = "configs/stage1_fit/language_composition_analysis_v1.json"
 DEFAULT_OUTPUT = "result_analysis/stage1_language_composition_v1"
 
@@ -54,9 +56,9 @@ def prepare(spec_path, output):
     summary = reader.read(root / "control/language_composition_summary.json")
     if summary["status"] != "complete" or len(summary["evaluation_evidence"]) != 162:
         raise ValueError("study summary is not complete")
-    from ..ab_v2.artifacts import _verified_receipt_evidence
-    from ..ab_v2.variant import variant_scope
-    from .training_workflow import VARIANT
+    from multilingual_megatron.experiments.thesis.ab_v2.artifacts import _verified_receipt_evidence
+    from multilingual_megatron.experiments.thesis.ab_v2.variant import variant_scope
+    from multilingual_megatron.experiments.thesis.language_composition.training.training_workflow import VARIANT
     with variant_scope(VARIANT):
         _verified_receipt_evidence(manifest, "language_composition_summary")
     cohort_path = next(p for p in manifest["fixed_input_sha256"] if p.endswith("composition_cohorts.json"))
@@ -198,7 +200,7 @@ def analyze(output):
         else:
             frame.to_csv(derived / f"{name}.csv", index=False, float_format="%.17g")
     write_json(derived / "report.json", report)
-    from .analysis_reporting import export
+    from multilingual_megatron.experiments.thesis.language_composition.analysis.analysis_reporting import export
     export(output, report, frames)
     packages = {p: importlib.metadata.version(p) for p in ("numpy", "pandas", "scipy", "matplotlib", "pyarrow", "PyYAML")}
     # Bind the executed package dependency closure, not unrelated concurrent work.
@@ -250,7 +252,7 @@ def package(output, destination):
         archive.writestr("requirements.txt", "\n".join(f"{k}=={v}" for k, v in completion["packages"].items()) + "\n")
         archive.writestr("REPLAY.md", "# Composition analysis replay\n\n"
             "Install requirements.txt, then from this extracted directory run:\n\n"
-            "    PYTHONPATH=src python -m multilingual_megatron.experiments.thesis.language_composition_study.analysis verify --output .\n\n"
+            "    PYTHONPATH=src python -m multilingual_megatron.experiments.thesis.language_composition.analysis.workflow verify --output .\n\n"
             "This replays frozen predictions and statistics without training, optimizer refits, original corpora or cluster access. "
             "Input source paths record provenance; replay uses the included sufficient statistics.\n")
     print(f"Replay archive: {destination}; sha256={sha256(destination)}", flush=True)

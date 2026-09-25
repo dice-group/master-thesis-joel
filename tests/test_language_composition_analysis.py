@@ -9,19 +9,25 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.language_composition_study import analysis_statistics as s
-from multilingual_megatron.experiments.thesis.language_composition_study.analysis_data import check_prefix
-from multilingual_megatron.experiments.thesis.language_composition_study.analysis_models import predict
-from multilingual_megatron.experiments.thesis.language_composition_study.contracts import EXPERTS, HORIZONS, SEEDS
+from multilingual_megatron.experiments.thesis.language_composition.analysis import analysis_statistics as s
+from multilingual_megatron.experiments.thesis.language_composition.analysis.analysis_data import check_prefix
+from multilingual_megatron.experiments.thesis.language_composition.analysis.analysis_models import predict
+from multilingual_megatron.experiments.thesis.language_composition.study_contracts import EXPERTS, HORIZONS, SEEDS
 
 
 class AnalysisTests(unittest.TestCase):
+    def test_training_provenance_exists(self):
+        from multilingual_megatron.experiments.thesis.language_composition.training import training_workflow as training
+        for path in training.VARIANT.provenance_files:
+            self.assertTrue(path.is_file(), path)
+        self.assertIn(Path(training.__file__), training.VARIANT.provenance_files)
+
     def test_replay_import_without_training_dependencies(self):
         subprocess.run([sys.executable, "-c", "import sys; sys.modules['tokenizers'] = None; "
-            "from multilingual_megatron.experiments.thesis.language_composition_study import analysis"], check=True)
+            "from multilingual_megatron.experiments.thesis.language_composition.analysis import workflow"], check=True)
 
     def test_reader_rejects_changed_binding(self):
-        from multilingual_megatron.experiments.thesis.language_composition_study.analysis_data import Reader
+        from multilingual_megatron.experiments.thesis.language_composition.analysis.analysis_data import Reader
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "input.json"
             path.write_text("{}")

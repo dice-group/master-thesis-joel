@@ -31,7 +31,7 @@ from multilingual_megatron.experiments.thesis.ab_v2.gate_evaluation import (
     _validation_report_from_eval,
 )
 
-from .contracts import (
+from multilingual_megatron.experiments.thesis.language_composition.study_contracts import (
     DESIGN_ID,
     EXPERTS,
     HORIZONS,
@@ -42,8 +42,8 @@ from .contracts import (
     SMOKE_STEADY_STATE_WINDOW_OBSERVATIONS,
     SMOKE_TOKENS,
 )
-from .data_artifacts import ARM_MANIFEST_RELATIVE, COHORTS_RELATIVE
-from .production_smoke_evidence import (
+from multilingual_megatron.experiments.thesis.language_composition.data.data_artifacts import ARM_MANIFEST_RELATIVE, COHORTS_RELATIVE
+from multilingual_megatron.experiments.thesis.language_composition.training.production_smoke_evidence import (
     AUTHORIZATION_SCHEMA as DISCLOSED_BOUNDARY_AUTHORIZATION_SCHEMA,
     DECISION as DISCLOSED_BOUNDARY_DECISION,
     EVIDENCE_GATE_FILENAME,

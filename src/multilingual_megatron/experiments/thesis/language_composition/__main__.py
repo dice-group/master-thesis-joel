@@ -1,6 +1,6 @@
 """Run the language-composition workflow as a module."""
 
-from .cli import main
+from .selection.cli import main
 
 
 if __name__ == "__main__":

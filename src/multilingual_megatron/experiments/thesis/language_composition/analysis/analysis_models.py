@@ -6,10 +6,10 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from ..stage1_fit import fit
-from ..stage1_fit.baseline_refit_workflow.contracts import BaselineRefitError, verify_seal
-from ..stage1_fit.data import canonical_json_sha256
-from ..stage1_fit.m6_size_duration_workflow import model as nd
+from multilingual_megatron.experiments.thesis.stage1_fit import fit
+from multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow.contracts import BaselineRefitError, verify_seal
+from multilingual_megatron.experiments.thesis.stage1_fit.data import canonical_json_sha256
+from multilingual_megatron.experiments.thesis.stage1_fit.m6_size_duration_workflow import model as nd
 
 
 def _sealed_read(read, path, field="sha256", expected=None):

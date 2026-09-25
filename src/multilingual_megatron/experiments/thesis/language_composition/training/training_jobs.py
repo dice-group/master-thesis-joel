@@ -13,7 +13,7 @@ from multilingual_megatron.experiments.thesis.ab_v2.common import (
 )
 from multilingual_megatron.experiments.thesis.ab_v2.estimates import _batch_layout
 
-from .contracts import (
+from multilingual_megatron.experiments.thesis.language_composition.study_contracts import (
     DESIGN_ID,
     EXPERTS,
     HORIZONS,
@@ -24,7 +24,7 @@ from .contracts import (
     SMOKE_STEADY_STATE_WINDOW_OBSERVATIONS,
     SMOKE_TOKENS,
 )
-from .production_smoke_evidence import (
+from multilingual_megatron.experiments.thesis.language_composition.training.production_smoke_evidence import (
     EVIDENCE_GATE_FILENAME,
     EVIDENCE_GATE_JOB_ID,
 )

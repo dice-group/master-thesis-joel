@@ -9,8 +9,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from ..stage1_fit.m6_composition import composition_sets
-from .contracts import EXPERTS, HORIZONS, SEEDS
+from multilingual_megatron.experiments.thesis.stage1_fit.m6_composition import composition_sets
+from multilingual_megatron.experiments.thesis.language_composition.study_contracts import EXPERTS, HORIZONS, SEEDS
 
 
 def sha256(path):
@@ -60,9 +60,9 @@ def reference_jobs(manifest, reader):
 
 
 def extract_losses(manifest, summary, reader, spec):
-    from ..ab_v2.artifacts import _verified_receipt_evidence
-    from ..ab_v2.variant import variant_scope
-    from .training_workflow import VARIANT
+    from multilingual_megatron.experiments.thesis.ab_v2.artifacts import _verified_receipt_evidence
+    from multilingual_megatron.experiments.thesis.ab_v2.variant import variant_scope
+    from multilingual_megatron.experiments.thesis.language_composition.training.training_workflow import VARIANT
 
     rows, parity = [], []
     root = reader.path(manifest["output_root"])
@@ -131,10 +131,10 @@ def check_prefix(reference, candidate, count):
 
 
 def extract_exposures(manifest, reader, metadata):
-    from ..ab_v2.artifacts import _verified_receipt_evidence
-    from ..ab_v2.variant import variant_scope
-    from ..stage1_scaling_fit import _exact_exposures
-    from .training_workflow import VARIANT
+    from multilingual_megatron.experiments.thesis.ab_v2.artifacts import _verified_receipt_evidence
+    from multilingual_megatron.experiments.thesis.ab_v2.variant import variant_scope
+    from multilingual_megatron.experiments.thesis.stage1_scaling_fit import _exact_exposures
+    from multilingual_megatron.experiments.thesis.language_composition.training.training_workflow import VARIANT
 
     root = reader.path(manifest["output_root"])
     output, support, checks = [], [], []

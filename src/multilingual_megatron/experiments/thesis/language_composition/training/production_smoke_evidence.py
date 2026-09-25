@@ -19,7 +19,7 @@ from multilingual_megatron.experiments.thesis.ab_v2.common import (
     _payload_sha256,
 )
 
-from .contracts import (
+from multilingual_megatron.experiments.thesis.language_composition.study_contracts import (
     DESIGN_ID,
     SMOKE_GLOBAL_BATCH_SIZE,
     SMOKE_MAX_STEP_TIME_CV_PCT,

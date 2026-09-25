@@ -210,18 +210,6 @@
       ],
       "verification_suite": null,
       "summary": "Immutable accepted and rejected systems trials retained as evidence ledgers, not runnable current configuration."
-    },
-    {
-      "id": "h100_stage1_optimization_202606",
-      "title": "June 2026 H100 Stage 1 optimization campaign",
-      "stage": "systems",
-      "kind": "campaign",
-      "lifecycle": "archived",
-      "authority_paths": [
-        "docs/archive/operations/h100_moe_optimization_goal_loop_20260621.md"
-      ],
-      "verification_suite": null,
-      "summary": "Historical systems campaign retained for provenance and not included in maintained verification. Retired execution matrix: configs/scaling/h100_stage1_fixed_policy_restoration.yaml, recoverable at Git revision 46775d9a23bc6b6934ebce0cd5180b4de832ef5c."
     }
   ]
 }

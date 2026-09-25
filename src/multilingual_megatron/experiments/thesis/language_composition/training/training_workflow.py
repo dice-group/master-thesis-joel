@@ -50,7 +50,7 @@ from multilingual_megatron.experiments.thesis.stage1_ab_jointmoe_x1_production_w
     VARIANT as TEMPLATE_VARIANT,
 )
 
-from .contracts import (
+from multilingual_megatron.experiments.thesis.language_composition.study_contracts import (
     ARM_GROUPINGS,
     DESIGN_ID,
     EXPERTS,
@@ -58,18 +58,18 @@ from .contracts import (
     SEEDS,
     SELECTION_MANIFEST,
 )
-from .data_artifacts import (
+from multilingual_megatron.experiments.thesis.language_composition.data.data_artifacts import (
     ARM_MANIFEST_RELATIVE,
     AUDIT_RELATIVE,
     COHORTS_RELATIVE,
     K196_VALIDATION_RELATIVE,
 )
-from .training_actions import (
+from multilingual_megatron.experiments.thesis.language_composition.training.training_actions import (
     custom_action_handler,
     storage_estimate,
     verify_authorization,
 )
-from .training_contracts import (
+from multilingual_megatron.experiments.thesis.language_composition.training.training_contracts import (
     DEFAULT_OUTPUT,
     DEFAULT_RUNTIME,
     DEFAULT_SPEC,
@@ -79,8 +79,8 @@ from .training_contracts import (
     validate_runtime,
     validate_study_spec,
 )
-from .training_jobs import build_jobs, validate_topology
-from .production_smoke_evidence import (
+from multilingual_megatron.experiments.thesis.language_composition.training.training_jobs import build_jobs, validate_topology
+from multilingual_megatron.experiments.thesis.language_composition.training.production_smoke_evidence import (
     EVIDENCE_GATE_JOB_ID,
     fixed_input_paths as production_smoke_fixed_input_paths,
 )
@@ -88,7 +88,7 @@ from .production_smoke_evidence import (
 
 WORKFLOW_MODULE = (
     "multilingual_megatron.experiments.thesis."
-    "language_composition_study.training_workflow"
+    "language_composition.training.training_workflow"
 )
 
 
@@ -118,13 +118,7 @@ VARIANT = WorkflowVariant(
     ),
     authorized_production=True,
     provenance_files=(
-        Path(__file__),
-        Path(__file__).with_name("contracts.py"),
-        Path(__file__).with_name("data_artifacts.py"),
-        Path(__file__).with_name("training_actions.py"),
-        Path(__file__).with_name("training_contracts.py"),
-        Path(__file__).with_name("training_jobs.py"),
-        Path(__file__).with_name("production_smoke_evidence.py"),
+        *tuple(sorted(Path(__file__).resolve().parents[1].rglob("*.py"))),
     ),
 )
 
@@ -709,7 +703,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if args.command == "execute-job":
             def validate_execution(payload: dict[str, Any]) -> dict[str, Any]:
-                from .scheduling import apply_scheduling_amendment
+                from multilingual_megatron.experiments.thesis.language_composition.training.scheduling import apply_scheduling_amendment
 
                 result = validate_manifest(payload)
                 apply_scheduling_amendment(payload, _paths_for_manifest(payload).control)

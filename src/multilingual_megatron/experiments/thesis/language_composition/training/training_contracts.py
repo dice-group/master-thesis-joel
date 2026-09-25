@@ -16,7 +16,7 @@ from multilingual_megatron.experiments.thesis.stage1_ab_jointmoe_x1_production_w
     validate_production_spec,
 )
 
-from .contracts import (
+from multilingual_megatron.experiments.thesis.language_composition.study_contracts import (
     ARM_GROUPINGS,
     COMPACT_SET_SHA256,
     DESIGN_ID,
@@ -36,12 +36,12 @@ from .contracts import (
     read_object,
     verify_selection_authority,
 )
-from .data_artifacts import (
+from multilingual_megatron.experiments.thesis.language_composition.data.data_artifacts import (
     ARM_MANIFEST_RELATIVE,
     COHORTS_RELATIVE,
     K196_VALIDATION_RELATIVE,
 )
-from .production_smoke_evidence import validate_evidence_config
+from multilingual_megatron.experiments.thesis.language_composition.training.production_smoke_evidence import validate_evidence_config
 
 
 DEFAULT_SPEC = Path(

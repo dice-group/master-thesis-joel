@@ -27,7 +27,7 @@ from multilingual_megatron.pipeline.stages.sampling.fineweb_v2_policy import (
     sha256_file,
 )
 
-from .contracts import (
+from multilingual_megatron.experiments.thesis.language_composition.study_contracts import (
     ARM_GROUPINGS,
     DESIGN_ID,
     REPO_ROOT,
@@ -35,8 +35,8 @@ from .contracts import (
     CompositionStudyError,
     verify_selection_authority,
 )
-from .data_artifacts import build_composition_manifests
-from .data_plan import EXPECTED_ACQUISITION, prepare_capacity_migration
+from multilingual_megatron.experiments.thesis.language_composition.data.data_artifacts import build_composition_manifests
+from multilingual_megatron.experiments.thesis.language_composition.data.data_plan import EXPECTED_ACQUISITION, prepare_capacity_migration
 
 
 DEFAULT_RUNTIME = Path(
@@ -49,7 +49,7 @@ DATA_AUDIT_SPEC = Path(
 WORKFLOW_ID = "stage1_language_composition_data_v1"
 WORKER_MODULE = (
     "multilingual_megatron.experiments.thesis."
-    "language_composition_study.data_workflow"
+    "language_composition.data.data_workflow"
 )
 EXPECTED_TRANSITION_COUNTS = {
     "changed_physical": 16,
@@ -89,13 +89,7 @@ def _fixed_additions(runtime_path: Path) -> tuple[Path, ...]:
         (REPO_ROOT / DATA_AUDIT_SPEC).resolve(),
         (REPO_ROOT / SELECTION_MANIFEST).resolve(),
         *((REPO_ROOT / path).resolve() for path in ARM_GROUPINGS.values()),
-        *(package / name for name in (
-            "__init__.py",
-            "contracts.py",
-            "data_artifacts.py",
-            "data_plan.py",
-            "data_workflow.py",
-        )),
+        *tuple(sorted(package.parent.rglob("*.py"))),
         *tuple(sorted(migration_package.glob("*.py"))),
         *tuple(sorted(audit_package.glob("*.py"))),
         (REPO_ROOT / "src/multilingual_megatron/pipeline/stages/audit/fineweb_v2_release.py").resolve(),

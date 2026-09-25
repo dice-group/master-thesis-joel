@@ -26,10 +26,10 @@ generalization.
 ## Ownership
 
 Five modules in
-`src/multilingual_megatron/experiments/thesis/language_composition_study/`
+`src/multilingual_megatron/experiments/thesis/language_composition/analysis/`
 have separate responsibilities:
 
-- `analysis.py`: one CLI for preparation, replay, packaging, and paper export.
+- `workflow.py`: one CLI for preparation, replay, packaging, and paper export.
 - `analysis_data.py`: verified evidence and consumed-exposure extraction.
 - `analysis_models.py`: resolve retained fits and reuse existing predictors.
 - `analysis_statistics.py`: paired contrasts and three-seed summaries.
@@ -45,7 +45,7 @@ suite includes both.
 From the repository root, use the `bridge-train` environment:
 
 ```bash
-PYTHONPATH=src:. conda run -n bridge-train python -m multilingual_megatron.experiments.thesis.language_composition_study.analysis verify
+PYTHONPATH=src:. conda run -n bridge-train python -m multilingual_megatron.experiments.thesis.language_composition.analysis.workflow verify
 PYTHONPATH=src:. conda run -n bridge-train python -m unittest tests.test_language_composition_analysis tests.test_language_composition_analysis_bindings
 ```
 

@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from multilingual_megatron.experiments.thesis.language_composition_study import (
+from multilingual_megatron.experiments.thesis.language_composition.data import (
     data_artifacts,
     data_plan,
     data_workflow,

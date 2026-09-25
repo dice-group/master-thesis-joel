@@ -2,7 +2,7 @@
 import copy
 import unittest
 
-from multilingual_megatron.experiments.thesis.language_composition_study.analysis_models import frozen_models
+from multilingual_megatron.experiments.thesis.language_composition.analysis.analysis_models import frozen_models
 from multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow.contracts import seal
 from multilingual_megatron.experiments.thesis.stage1_fit.data import canonical_json_sha256
 

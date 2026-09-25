@@ -6,7 +6,7 @@ import itertools
 import numpy as np
 import pandas as pd
 
-from .contracts import EXPERTS, HORIZONS, SEEDS
+from multilingual_megatron.experiments.thesis.language_composition.study_contracts import EXPERTS, HORIZONS, SEEDS
 
 CELL = ["arm", "seed", "E", "horizon"]
 

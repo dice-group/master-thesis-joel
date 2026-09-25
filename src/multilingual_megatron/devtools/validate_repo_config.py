@@ -97,8 +97,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         _require_path(path, errors)
 
     for tier_file in [
-        repo_root / "configs" / "language_groupings" / "12_languages_grouping.json",
-        repo_root / "configs" / "language_groupings" / "72_languages_grouping.json",
         repo_root / "configs" / "language_groupings" / "200_languages_grouping.json",
     ]:
         if tier_file.exists():

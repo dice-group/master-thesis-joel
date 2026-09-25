@@ -31,7 +31,7 @@ from multilingual_megatron.pipeline.stages.sampling.fineweb_v2_policy import (
     sha256_file,
 )
 
-from .contracts import (
+from multilingual_megatron.experiments.thesis.language_composition.study_contracts import (
     ARM_GROUPINGS,
     REPO_ROOT,
     CompositionStudyError,
@@ -92,7 +92,7 @@ def _arm_tier(
     quotas = largest_remainder_quotas(
         int(predecessor["train_tokens_per_set"]), probabilities
     )
-    from .contracts import language_set_sha256
+    from multilingual_megatron.experiments.thesis.language_composition.study_contracts import language_set_sha256
 
     return {
         "languages": list(languages),

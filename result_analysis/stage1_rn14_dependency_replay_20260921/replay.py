@@ -45,7 +45,7 @@ class Replay:
         self.repo = Path(__file__).resolve().parents[2]
         sys.path[:0] = [str(self.campaign / "source"), str(self.repo / "src"), str(self.repo)]
         from stage1_fit.coverage_laws import replay as frozen
-        from multilingual_megatron.experiments.thesis.language_composition_study import analysis_models, analysis_statistics
+        from multilingual_megatron.experiments.thesis.language_composition.analysis import analysis_models, analysis_statistics
         from result_analysis.learning_curves import LearningCurve
         self.frozen, self.old_predict = frozen, analysis_models.predict
         self.comp_stats, self.LearningCurve = analysis_statistics, LearningCurve

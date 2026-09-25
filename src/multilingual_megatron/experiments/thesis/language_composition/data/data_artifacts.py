@@ -15,7 +15,7 @@ from multilingual_megatron.pipeline.stages.sampling.fineweb_v2_policy import (
     verify_plan_hash,
 )
 
-from .contracts import (
+from multilingual_megatron.experiments.thesis.language_composition.study_contracts import (
     ARM_GROUPINGS,
     EXCLUDED_LANGUAGES,
     K200_GROUPING,
