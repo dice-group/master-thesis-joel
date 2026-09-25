@@ -20,6 +20,7 @@ PREVIOUS = ROOT / "result_analysis/stage1_joint_story_v1"
 ATLAS = ROOT / "result_analysis/stage1_atlas_comparison_v8_parallel"
 OUTPUT = ROOT / "result_analysis/stage1_reviewer_revision_v1"
 KEYS = ["fold", "trajectory_id", "readout_id", "language"]
+LANGUAGE_METADATA = Path(__file__).resolve().parent / "reference_data/language_tier_metadata.csv"
 
 
 def sha(path):
@@ -282,7 +283,7 @@ def main():
     for name, digest in previous["output_sha256"].items():
         if sha(PREVIOUS/name) != digest:
             raise ValueError("historical analysis changed")
-    metadata = pd.read_csv(PAPER/"tables/language_tier_metadata.csv")
+    metadata = pd.read_csv(LANGUAGE_METADATA)
     args.output.mkdir(parents=True)
     for source in PREVIOUS.glob("*.csv"):
         shutil.copyfile(source, args.output/source.name)
@@ -298,7 +299,7 @@ def main():
     export_training_spec(args.output/'training')
     manifest = dict(schema_version="stage1_reviewer_revision/v1", evidence="structured internal prediction; observed-support allocation",
         units=previous["units"], source_files=bindings+[dict(path=str(path), file_sha256=sha(path)) for path in
-            [PREVIOUS/"manifest.json", PAPER/"tables/language_tier_metadata.csv",
+            [PREVIOUS/"manifest.json", LANGUAGE_METADATA,
              ROOT/"configs/scaling_law/multilingual_moe_ab_v2/study_spec.json",
              ROOT/"configs/data_sources/fineweb2_v2_1_1_source_lock.json",
              *sorted((ROOT/"result_analysis/stage1_abcd_jointmoe_x1_v1/tables").glob("*.parquet"))]],

@@ -16,10 +16,7 @@ COVERAGE_CONTRASTS = ((1, 12), (1, 50), (1, 200), (12, 50), (12, 200), (50, 200)
 RELEASE = Path("result_analysis/stage1_abcd_jointmoe_x1_v1")
 RELEASE_MANIFEST_SHA256 = "807b2476ff15c71f1164b92b4c8c12136c7ca9f610ce85acc24ea4a99723e806"
 RELEASE_INTEGRITY_ID = "50a54525dae4f3102d0ff6811c52b38b74a82d9c5d5759c8891f1bf9c63ffc81"
-SEED_SIDECAR = Path(
-    "external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/"
-    "tables/matched_exposure_robustness_v1/seed_attenuation_by_seed.csv"
-)
+SEED_SIDECAR = Path(__file__).resolve().parent / "reference_data/seed_attenuation_by_seed.csv"
 SEED_SIDECAR_SHA256 = "20da102777a37095b572786094f7fa20f9774ee35b631356edd7a2ffe28c1000"
 
 
@@ -315,8 +312,12 @@ def isoflop_coverage_cost(
 
 
 def load_seed_sidecar(root: Path) -> pd.DataFrame:
-    """Load the separate bounded B-ladder seed confirmation."""
-    path = root / SEED_SIDECAR
+    """Load the frozen confirmation shipped with this analysis.
+
+    ``root`` remains accepted for caller compatibility; the fixed-hash sidecar
+    is independent of the separately supplied primary-release location.
+    """
+    path = SEED_SIDECAR
     if sha256_file(path) != SEED_SIDECAR_SHA256:
         raise ValueError(f"unexpected seed sidecar: {path}")
     seed = pd.read_csv(path)
