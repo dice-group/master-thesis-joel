@@ -23,8 +23,11 @@ validity. The benchmark guide links the final accepted validation receipts.
 
 The [compute-budget comparison](stage2_compute_budget_benchmarks.md) has prepared
 inputs but was not submitted in the latest recorded handoff. Its baseline
-checkpoint is uncooled; the proposed baseline cooldown remains a separate
-unconfigured task. Keep that comparison separate from final-token results.
+checkpoint is uncooled. A separate [baseline cooldown branch](stage2_baseline_budget_cooldown.md)
+was submitted as job **3416810** on 25 September; its initial state is pending
+for priority. Training completion and cooled-checkpoint evaluation remain pending.
+It preserves the historical fixed-2e-4 trajectory, distinct from the final
+JointMoE-LR baseline. Keep that comparison separate from final-token results.
 Writing, interpretation and artifact publication remain separate from training
 completion. No additional scheduling is authorized by this status document.
 

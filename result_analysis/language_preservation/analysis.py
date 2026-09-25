@@ -2,6 +2,16 @@
 from . import estimators
 
 
+def from_parquet(data):
+    """Default original-50 preservation, recomputed from checkpoint losses."""
+    import pandas as pd
+    rows = pd.read_parquet(data / "main_grid.parquet").query("metric_role == 'trained'")
+    geometry = rows[["ladder", "E", "N_act", "N_total"]].drop_duplicates()
+    languages = sorted(rows.loc[rows.K.eq(50), "language"].unique())
+    return analyze(rows, geometry, languages=languages, base_k=50, target_k=200,
+                   cap=2.2e9, baseline_f=2., penalty=5.62341325190349e-7)
+
+
 def summarize(losses, *, tolerance=1e-9):
     """Summarize nested language changes, not independent training replicates."""
     return losses.assign(protected=losses.loss_delta.le(tolerance)).groupby("objective").agg(

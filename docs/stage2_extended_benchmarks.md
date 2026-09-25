@@ -46,10 +46,11 @@ Four audited checkpoints have 498.23 (baseline), 496.53 (Nemotron), 460.50
 (Qwen), and 469.18 (DeepSeek) measured H100-hours. All 60 input/spec bindings
 and the submission dry run passed, but the GPU smoke checks and 56 full
 budget-checkpoint evaluations have not run. The prepared baseline selection
-is an uncooled snapshot. A separate baseline cooldown branch from the retained
-34.34B checkpoint has been discussed but has **not** been configured or
-launched. Do not describe the prepared baseline as cooled or automatically
-submit it while that comparison decision is unresolved.
+is an uncooled snapshot. A separate [baseline cooldown branch](stage2_baseline_budget_cooldown.md)
+from the retained 34.34B checkpoint was submitted as training job **3416810**,
+initially pending for priority. At submission, no cooled result was available.
+The existing benchmark package still selects the uncooled baseline; evaluating
+the new cooled checkpoint requires a separate validated binding and submission.
 
 The following sections preserve the scoring contract and historical debugging
 provenance. Statements about queued, rejected, or pending checks below describe

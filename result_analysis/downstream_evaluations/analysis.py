@@ -4,6 +4,19 @@ import numpy as np
 from . import contrasts
 
 
+def from_parquet(data):
+    """Recompute the main benchmark comparisons from language-level scores."""
+    import pandas as pd
+    frame = pd.read_parquet(data / "benchmarks.parquet")
+    metadata = pd.read_parquet(data / "languages.parquet")
+    languages = sorted(metadata.loc[metadata.in_k12, "language"])
+    loss_tasks = {"flores_mono", "ntrex_mono"}
+    directions = {(b, "primary"): -1 if b in loss_tasks else 1 for b in frame.benchmark.unique()}
+    scales = {(b, "primary"): 1 if b in loss_tasks else 100 for b in frame.benchmark.unique()}
+    return analyze(frame, languages=languages, coverages=(12, 200), coverage_pair=(12, 200),
+                   expert_pairs=((1, 32),), metric_directions=directions, metric_scales=scales)
+
+
 def analyze(frame, *, languages, coverages, coverage_pair, expert_pairs,
             metric_directions, metric_scales=None, cohort_name="selected"):
     """Compare a fixed language cohort with explicit metric meaning.

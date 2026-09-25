@@ -7,6 +7,70 @@ import pandas as pd
 from multilingual_megatron.experiments.thesis.stage1_routing_repair import reporting
 
 
+def from_parquet(data):
+    """Recompute routing summaries and comparisons from saved real-token counts."""
+    counts = pd.read_parquet(data / "routing_counts.parquet", columns=[
+        *reporting.ID_FIELDS, "language", "layer_index", "expert_token_counts"])
+    losses = pd.read_parquet(data / "routing_losses.parquet")
+    columns = ["E", "readout_id", "language", "ladder", "K", "model_seed", "D_total",
+               "nll_sum", "token_count", "target_token_ids_sha256"]
+    dense = pd.concat([pd.read_parquet(data / f"{name}.parquet", columns=columns)
+                       for name in ("main_grid", "seed_comparison")], ignore_index=True)
+    metadata = pd.read_parquet(data / "languages.parquet")
+    cohorts = {f"common{k}": sorted(metadata.loc[metadata[f"in_k{k}"], "language"]) for k in (12,50)}
+    checkpoints, languages = summaries_from_counts(counts, losses, dense, cohorts=cohorts)
+    return {"checkpoint_summary": checkpoints, "language_metrics": languages,
+            **analyze(checkpoints, languages, cohorts=tuple(cohorts))}
+
+
+def summaries_from_counts(counts, losses, dense_losses, *, cohorts):
+    """Reconstruct point estimates from portable count and validation parquets.
+
+    cohorts maps names to exact language memberships. Bootstrap blocks are optional and unused here; this function computes
+    the point estimates consumed by analyze().
+    """
+    from multilingual_megatron.experiments.thesis.stage1_routing_repair.analysis import entropy, js_matrix
+    if counts.duplicated(["id", "language", "layer_index"]).any():
+        raise ValueError("duplicate routing count row")
+    dense = dense_losses.loc[dense_losses.E.eq(1)].drop_duplicates(["readout_id", "language"])
+    dense_keys = ["ladder", "K", "model_seed", "D_total", "language"]
+    if dense.duplicated(dense_keys).any():
+        raise ValueError("ambiguous dense control")
+    dense = dense.set_index(dense_keys)
+    sparse = losses.set_index(["id", "language"])
+    checkpoints, language_rows = [], []
+    for model, group in counts.groupby("id", sort=True):
+        meta = {k: group.iloc[0][k] for k in reporting.ID_FIELDS}
+        for cohort, members in cohorts.items():
+            members = sorted(members)
+            if len(set(members)) != len(members) or len(members) < 2:
+                raise ValueError("cohorts require unique language members")
+            if not set(members) <= set(group.language):
+                continue
+            layers, breadth, distance = [], [], []
+            for _, layer in group.groupby("layer_index", sort=True):
+                ordered = layer.set_index("language").loc[members]
+                values = np.stack(ordered.expert_token_counts).astype(float)
+                if not np.isfinite(values).all() or (values < 0).any() or (values.sum(1) <= 0).any():
+                    raise ValueError("invalid routing counts")
+                p = values / values.sum(1, keepdims=True)
+                layers.append(reporting.routing_metrics(p))
+                breadth.append(np.exp(entropy(p)) / meta["experts"])
+                distance.append(js_matrix(p).sum(1) / (len(members)-1))
+            summary, _ = reporting.summarize_layers(layers)
+            checkpoints.append({**meta, "cohort": cohort, "cohort_size": len(members), **summary})
+            for i, language in enumerate(members):
+                s = sparse.loc[(model, language)]
+                d = dense.loc[(meta["ladder"], meta["languages"], meta["seed"], meta["tokens_seen"], language)]
+                if s.token_count != d.token_count or s.target_token_ids_sha256 != d.target_token_ids_sha256:
+                    raise ValueError("dense/sparse validation targets differ")
+                gain = float((d.nll_sum-s.nll_sum)/s.token_count)
+                language_rows.append({**meta, "cohort": cohort, "cohort_size": len(members),
+                    "language": language, "effective_expert_fraction": float(np.median(breadth, axis=0)[i]),
+                    "mean_pair_js_nats": float(np.median(distance, axis=0)[i]), "moe_gain_nats": gain})
+    return pd.DataFrame(checkpoints), pd.DataFrame(language_rows)
+
+
 def from_counts(counts):
     """Summarize [layer, language, expert] real-token counts with equal language weights.
 

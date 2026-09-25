@@ -4,6 +4,16 @@ import numpy as np
 from . import observed
 
 
+def from_parquet(data):
+    """Default observed allocation, recomputed from checkpoint losses."""
+    import pandas as pd
+    rows = pd.read_parquet(data / "main_grid.parquet").query("metric_role == 'trained'")
+    geometry = rows[["ladder", "E", "N_act", "N_total"]].drop_duplicates()
+    languages = sorted(rows.loc[rows.K.eq(12), "language"].unique())
+    return analyze(rows, geometry, languages=languages, coverages=(12, 200), cap=4e8,
+                   penalty=5.62341325190349e-7, methods=("smooth",))
+
+
 def analyze(rows, geometry, *, languages, coverages, cap, penalty,
             methods=("smooth", "linear_log", "pchip_log"), grid_points=181):
     """Return loss curves and bracketed switches within shared observed support.

@@ -1,5 +1,10 @@
 # Result analysis
 
+For a compact numerical handoff, use `result_analysis/stage1_data_v1/` and the
+[parquet package guide](../docs/stage1_data_package.md). All six topic notebooks
+load this directory with ordinary `pandas.read_parquet`. The commands below
+also accept `--data PATH_TO_PARQUETS` to recompute analyses from these numbers.
+
 Six topic-owned modules serve both the paper and thesis. Each has an editable
 `<topic>_results.ipynb`, an in-memory analysis API, and a separate CPU command.
 Each can run independently. `mms-reproduce-paper` provides the optional

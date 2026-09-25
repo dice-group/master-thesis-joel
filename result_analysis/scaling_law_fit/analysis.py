@@ -6,6 +6,14 @@ import pandas as pd
 FOLDS = ("largest_N_act", "E32", "K200_common_languages")
 KEYS = ["trajectory_id", "readout_id", "language"]
 
+
+def from_parquet(data):
+    """Rescore the two saved final-law fits from the numerical package."""
+    predictions = pd.read_parquet(data / "fit_predictions.parquet")
+    selected = predictions[predictions.fit_campaign.eq("final_law") &
+                           predictions.model.isin(["RN13-psi-tied", "RN14-stored-reuse"])]
+    return {"scores": analyze(selected[selected.case.eq("grid")], folds=FOLDS)}
+
 def grid_scores(frame: pd.DataFrame) -> pd.DataFrame:
     """Average squared errors within trajectory, then across trajectories."""
     if frame.duplicated(["model", "fold", *KEYS]).any():

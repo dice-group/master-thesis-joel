@@ -1,7 +1,9 @@
 # Stage 2 compute-budget checkpoint benchmarks
 
 Prepared on 24 September 2026; status preserved 25 September: **not submitted**.
-The baseline cooldown proposal remains unconfigured; the existing package
+The separate [baseline cooldown branch](stage2_baseline_budget_cooldown.md) is
+submitted as training job **3416810** (initially pending for priority);
+the existing benchmark package
 selects the uncooled baseline checkpoint and must not be mistaken for a cooled
 comparison. This campaign evaluates the
 previously selected nominal 500-H100-hour checkpoints on the same fourteen
@@ -140,15 +142,21 @@ allocation. A recorded or interrupted submission must be reconciled before
 retrying; the launcher refuses duplicate attempts. Do not edit the bound
 profile, source snapshot, checkpoint inputs or scripts once jobs are queued.
 
-## Proposed baseline cooldown (not configured or launched)
+## Separate baseline cooldown (training job 3416810 submitted)
+
+See [the prepared launch package and validation](stage2_baseline_budget_cooldown.md).
+It resumes step 138632, starts cooldown at 147650 and ends at 182655. Measured
+parent cost is 376.033333 H100-hours. This preserves the historical fixed-2e-4
+baseline, not the JointMoE-LR baseline used for final-token reporting. The
+existing uncooled benchmark package remains unchanged.
 
 For the existing 45.881754B-token budget endpoint, the final-20% rule starts
 cooldown near 36.705403B tokens. That exact parent is not retained. The
-retained 34.341388B checkpoint at step 138632 can supply a separate branch:
-continue at the original constant LR to the legal update nearest the 80%
-boundary, then apply baseline's linear decay to zero through the selected
-endpoint. Retain the original token stream and full optimizer/scheduler state.
+retained 34.341388B checkpoint at step 138632 supplies the submitted branch:
+continue at the original constant LR to the 80% boundary, then apply baseline's
+linear decay to zero through the selected endpoint. The branch retains the
+original token stream and full optimizer/scheduler state.
 Only shared-prefix cost plus new-branch cost belongs to the new endpoint;
 discarded old continuation and rerun costs belong in the full study ledger.
-Actual new endpoint cost must be measured. No training or benchmark submission
-has been authorized by this repository-preservation task.
+Actual new endpoint cost must be measured. Training job 3416810 was explicitly
+authorized; cooled-checkpoint benchmark submission remains separate.
