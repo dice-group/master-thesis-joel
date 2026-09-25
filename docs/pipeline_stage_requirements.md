@@ -38,9 +38,8 @@ either a local executor or a Slurm executor.
 ## Data-Prep Requirements
 
 - FineWeb-only sampling uses `source_type=fineweb_datatrove`.
-- FineWeb plus HQ planning enables `sample.hq_source_plan_enabled=true`, which
-  writes `hq_source_plan.json` and `hq_source_plan.tsv` next to the sampled
-  release.
+- The completed study uses FineWeb/FineWeb2 without an additional HQ corpus
+  or HQ planning step.
 - Frozen thesis language maps are generated from
   `configs/language_groupings/200_languages_grouping.json` with `eng_Latn`
   as the fixed anchor language.

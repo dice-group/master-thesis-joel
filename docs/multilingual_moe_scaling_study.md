@@ -1,5 +1,10 @@
 # Multilingual MoE Scaling Study
 
+> Historical document. Referenced retired profiles, tools, and files are available
+> at Git revision `cc245086924aa88bc78bb4f8407ef35cc72bd5b1`. Recover an individual file with
+> `git show cc245086924aa88bc78bb4f8407ef35cc72bd5b1:<path>`, or use a separate checkout of that revision
+> to run these historical commands. They are not current launch instructions.
+
 > **Historical v1 handoff.** This file describes the completed first pilot and
 > is not the A/B PoC-v2 source of truth. For new runs, use
 > `configs/scaling_law/multilingual_moe_ab_v2/study_spec.json` together with

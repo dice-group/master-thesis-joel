@@ -17,6 +17,15 @@ if str(SRC_ROOT) not in sys.path:
 
 
 class ThroughputAttemptLogTest(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.pipeline_config = Path(temporary.name) / "pipeline.json"
+        self.pipeline_config.write_text(
+            json.dumps({"defaults": {}, "profiles": {"fixture": {}}}),
+            encoding="utf-8",
+        )
+
     def test_summarizer_reads_attempt_scoped_train_slurm_logs(self) -> None:
         from multilingual_megatron.experiments.throughput.summarize_bridge_throughput import _rows
 
@@ -482,8 +491,8 @@ class ThroughputAttemptLogTest(unittest.TestCase):
                 return_value=0,
             ) as run_pipeline:
                 _promote_selected_rows(
-                    config_path=REPO_ROOT / "configs" / "pipeline",
-                    base_profile_name="bridge_arch_fair_t15_a40_scaling_probe_fixture",
+                    config_path=self.pipeline_config,
+                    base_profile_name="fixture",
                     matrix=matrix,
                     source_rows=source_rows,
                     output_root=output_root,
@@ -664,219 +673,6 @@ class ThroughputAttemptLogTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "expert_data_parallel_size=3"):
             _build_rows(matrix, "distopt_probe", max_gpus=6)
 
-    def test_a40_ep2_dpcomm_stage_drops_ep4_and_deepep(self) -> None:
-        import yaml
-
-        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows
-
-        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_a40.yaml"
-        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
-
-        dp_rows = _build_rows(matrix, "a40_b_ladder_ep2_dpcomm_profile", max_gpus=6)
-
-        self.assertEqual(len(dp_rows), 8)
-        self.assertNotIn("a40_b_ladder_ep2_deepep_profile", matrix.get("stages", {}))
-        self.assertTrue(all(row.expert_parallel == 2 for row in dp_rows))
-        self.assertFalse(any(row.expert_parallel == 4 for row in dp_rows))
-
-    def test_a40_ep1_clean_stage_matches_expert_plan(self) -> None:
-        import yaml
-
-        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows
-
-        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_a40.yaml"
-        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
-        stage = matrix["stages"]["a40_b_ladder_ep1_replicated_mbs_clean"]
-
-        rows = _build_rows(matrix, "a40_b_ladder_ep1_replicated_mbs_clean", max_gpus=2)
-        labels = {row.variant_label for row in rows}
-
-        self.assertEqual(len(rows), 8)
-        self.assertTrue(all(row.expert_parallel == 1 for row in rows))
-        self.assertTrue(all(row.tensor_parallel == 1 for row in rows))
-        self.assertTrue(all(row.pipeline_parallel == 1 for row in rows))
-        self.assertTrue(all(row.context_parallel == 1 for row in rows))
-        self.assertTrue(all(row.global_batch_size == 128 for row in rows))
-        self.assertEqual(stage["env"]["CUDA_DEVICE_MAX_CONNECTIONS"], None)
-        self.assertIn("BRIDGE_MOE_TOKEN_DROP_METRICS", stage["env"])
-        self.assertIn("train.manual_gc=true", stage["overrides"])
-        self.assertIn("profiling.use_pytorch_profiler=false", stage["overrides"])
-        self.assertIn("b_e16_ep1_g2_mbs32_allgather_nodistopt_clean", labels)
-        self.assertIn("b_e32_ep1_g2_mbs16_allgather_distopt_clean", labels)
-        self.assertNotIn("a40_b_ladder_ep2_deepep_profile", matrix.get("stages", {}))
-
-    def test_a40_ep2_cuda_connections_probe_covers_unset_and_gt1(self) -> None:
-        import yaml
-
-        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows
-
-        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_a40.yaml"
-        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
-
-        rows = _build_rows(matrix, "a40_b_ladder_ep2_cuda_connections_probe", max_gpus=2)
-        conn_values = {
-            dict(row.extra_env).get("CUDA_DEVICE_MAX_CONNECTIONS")
-            for row in rows
-        }
-
-        self.assertEqual(len(rows), 5)
-        self.assertEqual(conn_values, {None, "1", "2", "4", "8"})
-        self.assertTrue(all(row.expert_parallel == 2 for row in rows))
-        self.assertTrue(all(row.num_experts == 16 for row in rows))
-        self.assertTrue(all(row.micro_batch_size == 8 for row in rows))
-
-    def test_a40_ep1_mbs_boundary_stage_uses_expert_pairs(self) -> None:
-        import yaml
-
-        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows
-
-        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_a40.yaml"
-        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
-        stage = matrix["stages"]["a40_b_ladder_ep1_mbs_boundary_clean"]
-
-        rows = _build_rows(matrix, "a40_b_ladder_ep1_mbs_boundary_clean", max_gpus=2)
-        batch_pairs = {(row.micro_batch_size, row.global_batch_size) for row in rows}
-
-        self.assertEqual(len(rows), 6)
-        self.assertEqual(batch_pairs, {(16, 128), (18, 144), (20, 160), (22, 176), (24, 192), (26, 208)})
-        self.assertTrue(all(row.num_experts == 16 for row in rows))
-        self.assertTrue(all(row.num_gpus == 2 for row in rows))
-        self.assertTrue(all(row.expert_parallel == 1 for row in rows))
-        self.assertTrue(all(row.tensor_parallel == 1 for row in rows))
-        self.assertTrue(all(row.pipeline_parallel == 1 for row in rows))
-        self.assertTrue(all(row.context_parallel == 1 for row in rows))
-        self.assertTrue(all(row.global_batch_size == row.micro_batch_size * row.data_parallel * 4 for row in rows))
-        self.assertEqual(stage["env"]["CUDA_DEVICE_MAX_CONNECTIONS"], None)
-        self.assertIn("BRIDGE_THROUGHPUT_WINDOW_SIZE", stage["env"])
-        self.assertIn("profiling.use_pytorch_profiler=false", stage["overrides"])
-
-    def test_a40_ab_ladder_autocalibrate_covers_proposal_a_b_experts(self) -> None:
-        import yaml
-
-        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows
-
-        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_a40.yaml"
-        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
-
-        rows = _build_rows(matrix, "a40_ab_ladder_mbs_autocalibrate", max_gpus=2)
-        groups = {row.batch_autotune_group for row in rows}
-        a_pairs = {
-            (row.global_batch_size, row.micro_batch_size)
-            for row in rows
-            if row.scale_label == "thesis_a"
-        }
-        b_pairs = {
-            (row.global_batch_size, row.micro_batch_size)
-            for row in rows
-            if row.scale_label == "thesis_b"
-        }
-
-        self.assertEqual(len(rows), 72)
-        self.assertEqual(
-            groups,
-            {
-                "a_e1_dense_g1_auto",
-                "a_e4_ep1_g1_auto",
-                "a_e16_ep1_g1_auto",
-                "a_e32_ep1_g1_auto",
-                "b_e1_dense_g2_auto",
-                "b_e4_ep1_g2_auto",
-                "b_e16_ep1_g2_auto",
-                "b_e32_ep2_g2_auto",
-            },
-        )
-        self.assertIn((256, 64), a_pairs)
-        self.assertIn((176, 22), b_pairs)
-        self.assertTrue(all(row.global_batch_size % (row.micro_batch_size * row.data_parallel) == 0 for row in rows))
-        self.assertTrue(all(row.batch_autotune_max_reserved_gb == 43.0 for row in rows))
-        dense_rows = [row for row in rows if row.family == "thesis_dense"]
-        self.assertEqual({row.num_experts for row in dense_rows}, {1})
-        self.assertEqual({row.batch_autotune_group for row in dense_rows}, {"a_e1_dense_g1_auto", "b_e1_dense_g2_auto"})
-
-    def test_a40_checkpoint_save_smoke_is_tiny_and_checkpointed(self) -> None:
-        import yaml
-
-        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows
-
-        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_a40.yaml"
-        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
-
-        rows = _build_rows(matrix, "a40_checkpoint_save_smoke", max_gpus=1)
-
-        self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0].train_iters, 4)
-        self.assertEqual(rows[0].save_interval, 2)
-        self.assertEqual(rows[0].num_gpus, 1)
-        self.assertEqual(rows[0].num_experts, 1)
-
-        distopt_rows = _build_rows(matrix, "a40_checkpoint_save_distopt_smoke", max_gpus=2)
-        self.assertEqual(len(distopt_rows), 1)
-        self.assertEqual(distopt_rows[0].train_iters, 4)
-        self.assertEqual(distopt_rows[0].save_interval, 2)
-        self.assertEqual(distopt_rows[0].num_gpus, 2)
-        self.assertEqual(distopt_rows[0].data_parallel, 2)
-        self.assertIn("optimizer.use_distributed_optimizer=true", distopt_rows[0].extra_overrides)
-
-    def test_a40_ab_ladder_profile50_materializes_realdata_nsys_stage(self) -> None:
-        import yaml
-
-        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import (
-            _build_rows,
-            _materialize_config,
-            _projection_token_budget_tokens,
-        )
-
-        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_a40.yaml"
-        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
-        rows = _build_rows(matrix, "a40_ab_ladder_realdata_calibrated_profile_50", max_gpus=2)
-
-        self.assertEqual(len(rows), 8)
-        self.assertTrue(all(row.train_iters == 50 for row in rows))
-        self.assertTrue(all(row.warmup_iters == 15 for row in rows))
-        self.assertTrue(all(row.nsys_profile for row in rows))
-        self.assertEqual(_projection_token_budget_tokens(matrix, rows[0].stage, "thesis_a"), 8000000000)
-        self.assertEqual(_projection_token_budget_tokens(matrix, rows[0].stage, "thesis_b"), 16000000000)
-
-        dense_labels = {row.variant_label for row in rows if row.family == "thesis_dense"}
-        self.assertEqual(dense_labels, {"a_e1_dense_g1_profile50", "b_e1_dense_g2_profile50"})
-        self.assertEqual({row.num_experts for row in rows if row.family == "thesis_dense"}, {1})
-
-        b_e32 = next(row for row in rows if row.variant_label == "b_e32_ep2_g2_profile50")
-        self.assertEqual(b_e32.num_experts, 32)
-        self.assertEqual(b_e32.num_gpus, 2)
-        self.assertEqual(b_e32.expert_parallel, 2)
-        self.assertIn("model.moe_token_dispatcher_type=alltoall", b_e32.extra_overrides)
-
-        with tempfile.TemporaryDirectory() as tmp:
-            dense_row = next(row for row in rows if row.variant_label == "a_e1_dense_g1_profile50")
-            config_path, _profile_name, _row_root = _materialize_config(
-                config_path=REPO_ROOT / "configs" / "pipeline",
-                base_profile_name="thesis_fw2_k001_a40_ladder_train",
-                output_root=Path(tmp),
-                matrix=matrix,
-                row=dense_row,
-            )
-            config = json.loads(config_path.read_text(encoding="utf-8"))
-            profile = next(iter(config["profiles"].values()))
-            training = profile["training"]
-            override_map = {
-                item.split("=", 1)[0]: item.split("=", 1)[1]
-                for item in training["overrides"]
-                if "=" in item
-            }
-
-        self.assertTrue(training["calibration"]["enabled"])
-        self.assertFalse(training["calibration"]["profile_probes"])
-        self.assertTrue(training["launch"]["nsys_profile"])
-        self.assertEqual(training["runs"][0]["recipe"], "thesis_dense_scale_thesis_a_pretrain_config")
-        self.assertEqual(training["runs"][0]["tokenizer_id"], "thesis_fw2_k200_64k")
-        self.assertEqual(training["launch"]["nsys_trace"], ["cuda", "nvtx", "osrt", "cublas", "cudnn"])
-        self.assertEqual(override_map["profiling.use_nsys_profiler"], "true")
-        self.assertEqual(override_map["profiling.profile_step_start"], "35")
-        self.assertEqual(override_map["profiling.profile_step_end"], "45")
-        self.assertEqual(override_map["dataset.split"], "'100,0,0'")
-        self.assertFalse(any(key.startswith("model.moe_") for key in override_map))
-        self.assertNotIn("model.num_moe_experts", override_map)
 
     def test_scaling_matrix_materializes_row_root_env_templates(self) -> None:
         from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import (
@@ -921,8 +717,8 @@ class ThroughputAttemptLogTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             config_path, _profile_name, row_root = _materialize_config(
-                config_path=REPO_ROOT / "configs" / "pipeline",
-                base_profile_name="thesis_fw2_k001_a40_ladder_train",
+                config_path=self.pipeline_config,
+                base_profile_name="fixture",
                 output_root=Path(tmp),
                 matrix=matrix,
                 row=rows[0],
@@ -939,14 +735,19 @@ class ThroughputAttemptLogTest(unittest.TestCase):
         self.assertFalse(any("{row_root}" in str(value) for value in env.values()))
 
     def test_profiled_matrix_row_fails_before_launch_without_nsys(self) -> None:
-        import yaml
-        from dataclasses import replace
-
         from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import _build_rows, _run_pipeline
 
-        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_a40.yaml"
-        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
-        row = replace(_build_rows(matrix, "a40_ab_ladder_realdata_calibrated_profile_50", max_gpus=1)[0], nsys_bin="")
+        matrix = {
+            "defaults": {"launch": {"nsys_profile": True, "nsys_bin": ""}},
+            "stages": {
+                "profile": {
+                    "families": ["thesis_dense"],
+                    "scales": ["thesis_a"],
+                    "gpus": [1],
+                }
+            },
+        }
+        row = _build_rows(matrix, "profile", max_gpus=1)[0]
 
         with tempfile.TemporaryDirectory() as tmp:
             row_root = Path(tmp) / "row"
@@ -969,281 +770,6 @@ class ThroughputAttemptLogTest(unittest.TestCase):
 
         self.assertEqual(exit_code, 2)
         self.assertIn("[NSYS_PREFLIGHT_FAIL]", log_text)
-
-    def test_a40_ab_ladder_promotion_materializes_token_budget_and_training_calibration(self) -> None:
-        import csv
-        import json
-        import yaml
-
-        from multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix import (
-            _build_rows,
-            _promote_selected_rows,
-        )
-
-        matrix_path = REPO_ROOT / "configs" / "scaling" / "thesis_switch_moe_scaling_law_a40.yaml"
-        matrix = yaml.safe_load(matrix_path.read_text(encoding="utf-8"))
-        source_rows = _build_rows(matrix, "a40_ab_ladder_mbs_autocalibrate", max_gpus=2)
-
-        with tempfile.TemporaryDirectory() as tmp:
-            output_root = Path(tmp) / "calibration"
-            analysis = output_root / "analysis"
-            analysis.mkdir(parents=True)
-            rows = [
-                {
-                    "decision": "selected_best_stable_below_target",
-                    "stage": "a40_ab_ladder_mbs_autocalibrate",
-                    "family": "thesis_switch_moe",
-                    "scale_label": "thesis_b",
-                    "batch_autotune_group": "b_e16_ep1_g2_auto",
-                    "batch_autotune_kind": "fixed_pairs",
-                    "num_experts": "16",
-                    "num_gpus": "2",
-                    "selected_variant_label": "b_e16_ep1_g2_auto_gbs176_mbs22_batch",
-                    "selected_global_batch_size": "176",
-                    "selected_micro_batch_size": "22",
-                    "selected_status": "ok",
-                    "selected_memory_risky": "false",
-                    "selected_meets_target": "false",
-                    "selected_meets_promotion": "false",
-                }
-            ]
-            with (analysis / "batch_autotune_selection.csv").open("w", encoding="utf-8", newline="") as handle:
-                writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
-                writer.writeheader()
-                writer.writerows(rows)
-
-            promotion_root = Path(tmp) / "production"
-            exit_code = _promote_selected_rows(
-                config_path=REPO_ROOT / "configs" / "pipeline",
-                base_profile_name="thesis_fw2_k001_a40_ladder_train",
-                matrix=matrix,
-                source_rows=source_rows,
-                output_root=output_root,
-                promotion_output_root=promotion_root,
-                promotion_stage="a40_ab_ladder_locked_production",
-                label_suffix="locked",
-                require_target=False,
-                require_promotion=False,
-                promotion_groups={"b_e16_ep1_g2_auto"},
-                promotion_limit=1,
-                dry_run=True,
-                force=True,
-                submit_only=False,
-                parallelism=1,
-            )
-
-            self.assertEqual(exit_code, 0)
-            manifest = json.loads(
-                (promotion_root / "analysis" / "a40_ab_ladder_locked_production_selected_production_runs.json").read_text(
-                    encoding="utf-8"
-                )
-            )
-            config_path = Path(manifest["runs"][0]["config_path"])
-            config = json.loads(config_path.read_text(encoding="utf-8"))
-            profile = next(iter(config["profiles"].values()))
-            training = profile["training"]
-            overrides = training["overrides"]
-            override_map = {
-                item.split("=", 1)[0]: item.split("=", 1)[1]
-                for item in overrides
-                if "=" in item
-            }
-
-        self.assertEqual(manifest["runs"][0]["token_budget_tokens"], 16000000000)
-        self.assertEqual(manifest["runs"][0]["save_interval"], 1388)
-        self.assertEqual(training["train"]["token_budget_tokens"], 16000000000)
-        self.assertTrue(profile["cooldown_readout"]["enabled"])
-        self.assertEqual(profile["cooldown_readout"]["horizons_tokens_by_scale"]["thesis_b"][-1], 16000000000)
-        self.assertTrue(profile["checkpoint_conversion"]["enabled"])
-        self.assertTrue(profile["final_loss"]["enabled"])
-        self.assertEqual(override_map["checkpoint.async_save"], "true")
-        self.assertEqual(override_map["checkpoint.async_strategy"], "mcore")
-        self.assertTrue(training["calibration"]["enabled"])
-        self.assertIn({"global_batch_size": 176, "micro_batch_size": 22}, training["calibration"]["candidate_batch_pairs"])
-
-    def test_a40_profile50_training_calibration_selection_feeds_promotion(self) -> None:
-        import csv
-        import json
-
-        from multilingual_megatron.experiments.throughput.run_a40_ab_ladder_pipeline import (
-            SOURCE_STAGE,
-            _write_profile_calibration_selection,
-        )
-
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "profile"
-            row_root = root / "a40_ab_ladder_realdata_calibrated_profile_50" / "thesis_dense" / "thesis_b" / "g2" / "b_e1_dense_g2_profile50"
-            run_id = "thesis_dense_scale_thesis_b_g2_b_e1_dense_g2_profile50"
-            (row_root / "runs" / run_id).mkdir(parents=True)
-            (row_root / "probe_result.json").write_text(
-                json.dumps(
-                    {
-                        "row_root": str(row_root),
-                        "run_id": run_id,
-                        "family": "thesis_dense",
-                        "scale_label": "thesis_b",
-                        "variant_label": "b_e1_dense_g2_profile50",
-                        "num_experts": 1,
-                        "num_gpus": 2,
-                        "dp": 2,
-                        "status": "ok",
-                    }
-                ),
-                encoding="utf-8",
-            )
-            (row_root / "runs" / run_id / "training_calibration.json").write_text(
-                json.dumps(
-                    {
-                        "selected_candidate": {
-                            "status": "selectable",
-                            "global_batch_size": 176,
-                            "micro_batch_size": 22,
-                            "mean_mfu_pct_of_peak": 36.0,
-                            "max_reserved_gb": 39.5,
-                            "selection_rationale": "largest_stable",
-                        }
-                    }
-                ),
-                encoding="utf-8",
-            )
-
-            selection_path = _write_profile_calibration_selection(root)
-            with selection_path.open(newline="", encoding="utf-8") as handle:
-                rows = list(csv.DictReader(handle))
-
-        self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["stage"], SOURCE_STAGE)
-        self.assertEqual(rows[0]["batch_autotune_group"], "b_e1_dense_g2_auto")
-        self.assertEqual(rows[0]["selected_variant_label"], "b_e1_dense_g2_auto_gbs176_mbs22_batch")
-        self.assertEqual(rows[0]["selected_status"], "selectable")
-        self.assertEqual(rows[0]["selected_gradient_accumulation"], "4")
-
-    def test_a40_profile50_strict_selection_requires_all_expected_rows(self) -> None:
-        import json
-        from types import SimpleNamespace
-
-        from multilingual_megatron.experiments.throughput.run_a40_ab_ladder_pipeline import (
-            _write_profile_calibration_selection,
-        )
-
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "profile"
-            row_root = root / "a40_ab_ladder_realdata_calibrated_profile_50" / "thesis_dense" / "thesis_a" / "g1" / "a_e1_dense_g1_profile50"
-            run_id = "thesis_dense_scale_thesis_a_g1_a_e1_dense_g1_profile50"
-            (row_root / "runs" / run_id).mkdir(parents=True)
-            (row_root / "probe_result.json").write_text(
-                json.dumps(
-                    {
-                        "row_root": str(row_root),
-                        "run_id": run_id,
-                        "family": "thesis_dense",
-                        "scale_label": "thesis_a",
-                        "variant_label": "a_e1_dense_g1_profile50",
-                        "num_experts": 1,
-                        "num_gpus": 1,
-                        "dp": 1,
-                        "status": "ok",
-                    }
-                ),
-                encoding="utf-8",
-            )
-            (row_root / "runs" / run_id / "training_calibration.json").write_text(
-                json.dumps(
-                    {
-                        "selected_candidate": {
-                            "status": "ok",
-                            "global_batch_size": 128,
-                            "micro_batch_size": 32,
-                            "mean_mfu_pct_of_peak": 32.0,
-                            "max_reserved_gb": 33.0,
-                        }
-                    }
-                ),
-                encoding="utf-8",
-            )
-            expected_rows = [
-                SimpleNamespace(
-                    family="thesis_dense",
-                    scale_label="thesis_a",
-                    variant_label="a_e1_dense_g1_profile50",
-                    data_parallel=1,
-                    nsys_profile=False,
-                ),
-                SimpleNamespace(
-                    family="thesis_switch_moe",
-                    scale_label="thesis_a",
-                    variant_label="a_e4_ep1_g1_profile50",
-                    data_parallel=1,
-                    nsys_profile=False,
-                ),
-            ]
-
-            with self.assertRaisesRegex(SystemExit, "missing profile result rows"):
-                _write_profile_calibration_selection(root, expected_rows=expected_rows, strict=True)
-
-    def test_a40_profile50_strict_selection_requires_valid_nsys_status(self) -> None:
-        import json
-        from types import SimpleNamespace
-
-        from multilingual_megatron.experiments.throughput.run_a40_ab_ladder_pipeline import (
-            _write_profile_calibration_selection,
-        )
-
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "profile"
-            row_root = root / "a40_ab_ladder_realdata_calibrated_profile_50" / "thesis_dense" / "thesis_a" / "g1" / "a_e1_dense_g1_profile50"
-            run_id = "thesis_dense_scale_thesis_a_g1_a_e1_dense_g1_profile50"
-            nsys_dir = row_root / "analysis" / "nsys"
-            (row_root / "runs" / run_id).mkdir(parents=True)
-            nsys_dir.mkdir(parents=True)
-            (row_root / "nsys").mkdir()
-            (row_root / "nsys" / "profile.nsys-rep").write_text("placeholder", encoding="utf-8")
-            (nsys_dir / "phase_summary.json").write_text(json.dumps({"phases": [{"phase": "te_gemm"}]}), encoding="utf-8")
-            (row_root / "probe_result.json").write_text(
-                json.dumps(
-                    {
-                        "row_root": str(row_root),
-                        "run_id": run_id,
-                        "family": "thesis_dense",
-                        "scale_label": "thesis_a",
-                        "variant_label": "a_e1_dense_g1_profile50",
-                        "num_experts": 1,
-                        "num_gpus": 1,
-                        "dp": 1,
-                        "status": "ok",
-                        "nsys_status": "failed",
-                        "nsys_report_path": str(row_root / "nsys" / "profile.nsys-rep"),
-                        "nsys_summary_dir": str(nsys_dir),
-                    }
-                ),
-                encoding="utf-8",
-            )
-            (row_root / "runs" / run_id / "training_calibration.json").write_text(
-                json.dumps(
-                    {
-                        "selected_candidate": {
-                            "status": "ok",
-                            "global_batch_size": 128,
-                            "micro_batch_size": 32,
-                            "mean_mfu_pct_of_peak": 32.0,
-                            "max_reserved_gb": 33.0,
-                        }
-                    }
-                ),
-                encoding="utf-8",
-            )
-            expected_rows = [
-                SimpleNamespace(
-                    family="thesis_dense",
-                    scale_label="thesis_a",
-                    variant_label="a_e1_dense_g1_profile50",
-                    data_parallel=1,
-                    nsys_profile=True,
-                ),
-            ]
-
-            with self.assertRaisesRegex(SystemExit, "missing valid Nsight profiler evidence"):
-                _write_profile_calibration_selection(root, expected_rows=expected_rows, strict=True)
 
 
 if __name__ == "__main__":

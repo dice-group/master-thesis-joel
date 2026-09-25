@@ -1,5 +1,10 @@
 # H100 MoE Goal Loop Phase -1 / Phase 0 Runbook
 
+> Historical document. Referenced retired profiles, tools, and files are available
+> at Git revision `cc245086924aa88bc78bb4f8407ef35cc72bd5b1`. Recover an individual file with
+> `git show cc245086924aa88bc78bb4f8407ef35cc72bd5b1:<path>`, or use a separate checkout of that revision
+> to run these historical commands. They are not current launch instructions.
+
 This runbook prepares the first controlled optimization steps and defines the only H100 jobs Codex may submit automatically for this phase when requested.
 
 Run boundary:

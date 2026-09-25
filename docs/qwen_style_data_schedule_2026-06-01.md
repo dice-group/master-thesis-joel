@@ -1,5 +1,10 @@
 # Qwen-Style L201 Data Schedule
 
+> Historical document. Referenced retired profiles, tools, and files are available
+> at Git revision `cc245086924aa88bc78bb4f8407ef35cc72bd5b1`. Recover an individual file with
+> `git show cc245086924aa88bc78bb4f8407ef35cc72bd5b1:<path>`, or use a separate checkout of that revision
+> to run these historical commands. They are not current launch instructions.
+
 Date: 2026-06-01
 
 ## Reference

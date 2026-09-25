@@ -90,10 +90,7 @@
       "availability_split": "train",
       "auto_adjust_target_to_min_available": false,
       "allow_upsample": false,
-      "fail_on_missing": true,
-      "hq_source_plan_enabled": true,
-      "hq_source_policy": "configs/data_sources/l200_hq_source_policy.json",
-      "hq_source_inventory": "configs/data_sources/source_inventory.json"
+      "fail_on_missing": true
     },
     "tokenizer_training": {
       "enabled": false,
@@ -250,47 +247,6 @@
     "summary": {
       "summary_csv": "outputs/pipeline_runs/thesis_fw2_k001_sample_tokenize/summary.csv",
       "gate_json": "outputs/pipeline_runs/thesis_fw2_k001_sample_tokenize/gate.json"
-    }
-  },
-  "thesis_fw2_k016_sample_tokenize": {
-    "extends": "thesis_fw2_data_prep_base_noctua2",
-    "output_root": "outputs/pipeline_runs/thesis_fw2_k016_sample_tokenize",
-    "logs_dir": "outputs/pipeline_runs/thesis_fw2_k016_sample_tokenize/logs",
-    "language_map_path": "configs/language_groupings/thesis_fw2_k016.json",
-    "run_naming": {
-      "experiment_tag": "thesis-fw2-k016-sample-tokenize",
-      "language_count_hint": 16
-    },
-    "stage_executors": {
-      "tokenize": {
-        "type": "slurm",
-        "partition": "normal",
-        "gres": "none",
-        "cpus_per_task": 16,
-        "mem": "64G",
-        "time": "06:00:00"
-      }
-    },
-    "sample": {
-      "language_set_id": "k016",
-      "output_dir": "outputs/pipeline_runs/thesis_fw2_k016_sample_tokenize/sampled",
-      "datatrove_manifest_enabled": true,
-      "datatrove_global_array_concurrency": 24,
-      "datatrove_slurm_time": "02:00:00",
-      "require_hf_auth": true
-    },
-    "tokenization": {
-      "language_set_id": "k016",
-      "output_dir": "outputs/pipeline_runs/thesis_fw2_k016_sample_tokenize/tokenized_megatron",
-      "model_name": "outputs/pipeline_runs/thesis_fw2_k200_tokenizer_64k_manifest/tokenizers/thesis_fw2_k200_64k/tokenizer.model",
-      "workers": 16,
-      "workers_per_language": 8,
-      "language_jobs": 2,
-      "megatron_slurm_array_ranks": 256
-    },
-    "summary": {
-      "summary_csv": "outputs/pipeline_runs/thesis_fw2_k016_sample_tokenize/summary.csv",
-      "gate_json": "outputs/pipeline_runs/thesis_fw2_k016_sample_tokenize/gate.json"
     }
   },
   "thesis_fw2_k050_sample_tokenize": {

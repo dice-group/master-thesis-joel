@@ -1,5 +1,10 @@
 # H100 MoE Optimization Packet For External Review - 2026-06-08
 
+> Historical document. Referenced retired profiles, tools, and files are available
+> at Git revision `cc245086924aa88bc78bb4f8407ef35cc72bd5b1`. Recover an individual file with
+> `git show cc245086924aa88bc78bb4f8407ef35cc72bd5b1:<path>`, or use a separate checkout of that revision
+> to run these historical commands. They are not current launch instructions.
+
 This packet summarizes the current H100 throughput optimization state for the
 multilingual MoE scaling-law study. It is intended for an external systems or
 training-infrastructure expert who needs enough context to advise on the next
