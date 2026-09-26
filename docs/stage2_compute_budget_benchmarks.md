@@ -1,6 +1,19 @@
 # Stage 2 compute-budget checkpoint benchmarks
 
 Prepared on 24 September 2026; status preserved 25 September: **not submitted**.
+**26 September correction:** this original package's baseline checkpoint is
+from the historical fixed-2e-4 trajectory, despite its JointMoE final-campaign
+reference. It is not the intended Stage 2 baseline. Preserve this package as
+historical; do not submit it as the corrected four-model comparison. The
+[correct JointMoE-LR cooldown](stage2_baseline_budget_cooldown.md) is separately
+prepared with peak LR 0.00010017337354820424 and original
+budget endpoint step 173874 (43.579867B tokens, measured 486.711111 GPU-hours).
+The user subsequently requested a timing-based retarget toward 500 hours:
+the current branch ends at step 176348 (44.228411B tokens), with forecast
+~500 hours. It was submitted as job **3441192** on 26 September; actual cost
+remains to be measured. The old benchmark package remains unsubmitted.
+Job 3416810 continues as an explicitly retained historical-LR control.
+
 The separate [baseline cooldown branch](stage2_baseline_budget_cooldown.md) is
 submitted as training job **3416810** (initially pending for priority);
 the existing benchmark package

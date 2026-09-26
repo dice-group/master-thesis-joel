@@ -41,6 +41,14 @@ short Qwen XCOPA run in the validation allocation. No factor of four applies.
 
 ### Budget-checkpoint work: prepared, not submitted
 
+**26 September correction:** the original prepared budget package selected
+the older fixed-2e-4 baseline, not the JointMoE-LR baseline used by this final
+campaign. Its job 3416810 is retained as a historical-LR control. A separate
+correct JointMoE-LR cooldown was submitted as job **3441192**, targeting
+approximately 500 cumulative H100-hours; see the
+[cooldown runbook](stage2_baseline_budget_cooldown.md). New benchmark bindings
+are required before the intended four-model budget comparison can run.
+
 See [the compute-budget handoff](stage2_compute_budget_benchmarks.md).
 Four audited checkpoints have 498.23 (baseline), 496.53 (Nemotron), 460.50
 (Qwen), and 469.18 (DeepSeek) measured H100-hours. All 60 input/spec bindings

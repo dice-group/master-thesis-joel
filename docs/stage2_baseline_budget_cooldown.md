@@ -1,9 +1,140 @@
 # Baseline cooldown near 500 H100 GPU-hours
 
+## Current proposal: retarget JointMoE LR to 500 measured GPU-hours
+
+On 26 September the user requested aiming closer to 500 total H100-hours,
+rather than retaining the original ~486.7-hour endpoint. The current config is
+`configs/stage2/production/baseline_l26_jointmoe_lr_target500_v2.json`, with package
+`outputs/stage2_preparation_20260926/baseline_l26_jointmoe_lr_target500_v2/`.
+It supersedes the unsubmitted v1 proposal below; both packages are preserved.
+**Submitted as job 3441192 on 26 September at 09:25:53 CEST.** The initial
+scheduler check reports pending for priority, requesting two nodes/eight H100s
+with a 24-hour wall limit; no nodes were allocated at that check. The exact
+bundle passed a fresh 31-test run, parent identity/shard audit, CPU-receipt hash
+match, schedule/accounting checks and duplicate-job check before submission.
+Receipts are in the package. Do not resubmit it. Job 3416810 continues unchanged
+as the historical-LR control.
+
+The new proposal still resumes the correct step-138632 checkpoint at
+387.815556 H100-hours and peak LR 0.00010017337354820424. It continues for
+3972 updates (**1,041,235,968 tokens**) at peak LR, starts cooldown at step
+**142604**, and cools for 33744 updates (**8,845,787,136 tokens**) to step
+**176348**, ending at **44,228,411,392 native tokens**. Cooldown uses the
+nearest full-update final-20% boundary. The original dataset-index horizon,
+batch/parallelism, optimizer state, tokenizer and LR lineage remain fixed.
+
+Planning leaves 112.184444 GPU-hours, or 14:01:23 on eight H100s, after the
+parent checkpoint. The recent 1000 logged timing windows (10000 updates) of
+the current same-shape/topology control average 1.3225647 seconds/update.
+This is a timing proxy, not a measurement of the new JointMoE branch. Reserving
+600 seconds for restart/save/shutdown leaves 37716 updates and predicts
+**499.997445 cumulative H100-hours**. The ten-minute allowance exceeds the
+original startup-plus-save calibration estimate of 394.0457 seconds.
+
+The endpoint is frozen from timing before submission or benchmark scores;
+it is not adjusted based on quality. Using the original JointMoE mean step
+time would yield ~494.66 hours; the control's recent 100-window mean would
+yield ~504.83 hours. These are sensitivity scenarios, not confidence bounds.
+Aim for 500, report actual allocation cost, and do not stop at an arbitrary
+wall-clock boundary before LR reaches zero. The 24-hour Slurm limit remains
+a safety limit, not expected consumption.
+
+The immutable planning receipt, captured timing windows and input hash are in
+`outputs/stage2_preparation_20260926/jointmoe_baseline_budget_audit/target500_plan_v2.json`.
+The live control log is represented by that frozen timing receipt, so later
+control progress cannot invalidate the new package. Parent/reference identity,
+full-state resume and saved-scheduler CPU validation are unchanged requirements.
+
+For this proposal, use the v2 source and bundle in the `plan` command:
+
+```bash
+PYTHONPATH=outputs/stage2_preparation_20260926/baseline_l26_jointmoe_lr_target500_v2/source/src \
+conda run --no-capture-output -p /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train \
+python -m multilingual_megatron.experiments.thesis.stage2_training.baseline_cooldown \
+plan --bundle outputs/stage2_preparation_20260926/baseline_l26_jointmoe_lr_target500_v2/bundle.json
+```
+
+## Intended Stage 2 baseline: JointMoE learning rate
+
+Correction recorded 26 September 2026: the intended baseline is the fresh
+JointMoE-LR trajectory with peak **0.00010017337354820424**, also used for the
+completed 69B benchmark baseline. The original compute-budget package selected
+the older fixed-2e-4 trajectory while referring to the JointMoE final campaign.
+That selection must not be treated as the intended baseline. Job 3416810 uses
+the older trajectory; the user explicitly chose to let it finish as a separate
+historical-LR control. Its immutable execution package remains unchanged.
+
+The first corrected proposal, retained as an unsubmitted alternative, uses
+`configs/stage2/production/baseline_l26_jointmoe_lr_500h_cooled_v1.json`.
+Its separate package is
+`outputs/stage2_preparation_20260926/baseline_l26_jointmoe_lr_500h_cooled_v1/`.
+Preparation is authorized; **submission has not been requested or performed**.
+The newer 500-hour retarget above is now the intended submission candidate.
+
+| Point | Update | Consumed samples | Native token positions |
+|---|---:|---:|---:|
+| JointMoE-LR parent | 138632 | 16768256 | 34341388288 |
+| Start linear cooldown | 140625 | 17023360 | 34863841280 |
+| Cooled budget endpoint | 173874 | 21279232 | 43579867136 |
+
+Continue 1993 updates (522,452,992 tokens) at the original JointMoE LR, then
+cool for 33249 updates (8,716,025,856 tokens) to zero. This is the nearest
+complete-update realization of the final-20% rule, 52,428.8 tokens above exact
+20%. Preserve the previously selected endpoint, batch ramp accounting and
+original `train.train_iters=269634` dataset-index horizon. Scheduler decay
+length is 166244 effective GBS128 iterations, not the absolute update 173874.
+The parent lives under `stage1_l26_e32_k200_jointmoe_lr_production_v1`, never
+under the similarly named historical `stage1_l26_e32_k200_law_production_v1`.
+
+Fresh Slurm accounting for original job 2758779 gives allocation start
+2026-08-31 17:20:48 CEST. The successful parent-save timestamp is September 2
+17:49:25: **387.815556 H100-hours**. The originally selected step-173874 save
+completed September 3 at 06:11:08: **486.711111 H100-hours**. Its ~499.997-hour
+selection receipt was a calibration forecast, not measured allocation cost.
+The original suffix cost 98.895556 GPU-hours (~12.36 hours on eight H100s).
+Use that as a timing anchor; actual new restart overhead and throughput must be
+measured. The new endpoint cost is shared-prefix 387.815556 hours plus the
+entire new branch allocation. Count the discarded suffix and historical-LR
+control separately in the study ledger. No exact 500-hour claim is warranted.
+Evidence and hashes are in
+`outputs/stage2_preparation_20260926/jointmoe_baseline_budget_audit/`.
+
+The v2 preparation checks trajectory membership, the actual final-reference
+checkpoint, saved parent configuration, saved scheduler peak LR, and effective
+last-wins LR in the recorded command. Mismatched historical-LR inputs fail.
+Full-state, source/data hashes, exact resume guards, one-shot submission, and
+fresh output directories remain required. The focused suite passes 31 tests,
+including rejection of mixed trajectories/LRs and legal cooldown rounding.
+`cpu_validation.json` is the authority for the sealed wrapper/scheduler replay;
+it is not GPU execution evidence.
+
+Use the same module with the **new** package path:
+
+```bash
+PYTHONPATH=outputs/stage2_preparation_20260926/baseline_l26_jointmoe_lr_500h_cooled_v1/source/src \
+conda run --no-capture-output -p /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train \
+python -m multilingual_megatron.experiments.thesis.stage2_training.baseline_cooldown \
+plan --bundle outputs/stage2_preparation_20260926/baseline_l26_jointmoe_lr_500h_cooled_v1/bundle.json
+```
+
+`prepare --config configs/stage2/production/baseline_l26_jointmoe_lr_500h_cooled_v1.json`
+creates a fresh package and refuses existing outputs. `validate --bundle ...`
+performs the CPU replay once using the sealed source; `plan` rechecks the seal
+without submission. `submit` remains a separate authorized action. The planned
+request is two nodes/four H100s per node, with a 24-hour wall limit. No new
+allocation, reservation or dependency on the historical control is required
+for preparation. After training, bind the correct cooled checkpoint into a new
+benchmark package and run its checkpoint-specific smoke checks. The old
+compute-budget benchmark package remains historical and must not be launched
+as the corrected four-model comparison.
+
+## Historical-LR control: job 3416810
+
 Prepared and submitted 25 September 2026 as **Slurm job 3416810** at 14:43 CEST.
-The initial scheduler check reports **PENDING (Priority)**, two nodes/eight
-H100s, with a 24-hour limit; no nodes are allocated yet. Training health is not
-established by submission. The first sandboxed attempt was interrupted without
+The submission-time scheduler check reported **PENDING (Priority)**. On September
+26 at 09:02 CEST it was running on gpu1004/gpu1006 with eight H100s; all ranks
+had verified the original parent resume. This is a timestamped snapshot.
+The first sandboxed attempt was interrupted without
 a job receipt; scheduler and process reconciliation confirmed no duplicate job
 before the successful retry. Both attempt records are retained in the package.
 The config is `configs/stage2/production/baseline_l26_500h_cooled_v1.json`.

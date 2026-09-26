@@ -23,11 +23,16 @@ validity. The benchmark guide links the final accepted validation receipts.
 
 The [compute-budget comparison](stage2_compute_budget_benchmarks.md) has prepared
 inputs but was not submitted in the latest recorded handoff. Its baseline
-checkpoint is uncooled. A separate [baseline cooldown branch](stage2_baseline_budget_cooldown.md)
-was submitted as job **3416810** on 25 September; its initial state is pending
-for priority. Training completion and cooled-checkpoint evaluation remain pending.
-It preserves the historical fixed-2e-4 trajectory, distinct from the final
-JointMoE-LR baseline. Keep that comparison separate from final-token results.
+checkpoint is uncooled and belongs to the older fixed-2e-4 trajectory, not the
+intended JointMoE-LR baseline. Its cooldown job **3416810** is being retained as
+a historical-LR control, explicitly authorized on 26 September. A separate
+[JointMoE-LR cooldown package](stage2_baseline_budget_cooldown.md) is prepared
+from the correct trajectory. At the user's request its current v2 proposal
+targets 500 cumulative H100-hours and step 176348, and was submitted as
+**job 3441192** on 26 September (initially pending for priority). The older
+step-173874 proposal remains unsubmitted and superseded. The original budget
+benchmark package must not be launched as the corrected comparison. Training
+completion and new cooled-checkpoint benchmark bindings remain pending.
 Writing, interpretation and artifact publication remain separate from training
 completion. No additional scheduling is authorized by this status document.
 
