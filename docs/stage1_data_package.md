@@ -1,7 +1,7 @@
 # Stage 1 numerical data package
 
-The collaborator package is `result_analysis/stage1_data_v1/` (about 39 MiB).
-The largest parquet is about 11 MiB. It contains ordinary
+The collaborator package is `result_analysis/stage1_data_v1/` (about 46 MiB).
+The largest parquet is about 17 MiB. It contains ordinary
 Parquet files, a short README, and a checksum/schema manifest. Load files with
 `pandas.read_parquet`; the original experiment directories are not required.
 
@@ -19,10 +19,10 @@ against the current paper fitting inputs and retains all 46,200 validation rows.
 | `language_composition` | All 31,752 validation rows for reference/compact/diverse arms, including untrained languages |
 | `composition_normalization` | Old/new unigram normalization constants and identities |
 | `large_model` | L26 validation observations and fitting covariates |
-| `fit_predictions` | Saved predictions for final laws, baselines, coverage and expert ablations; select a campaign explicitly |
-| `fit_parameters` | Saved RN13, RN14 and M6-ND shared/local coefficients; coordinate indices follow the model's equation implementation |
-| `fit_status` | Recorded fit certification, completeness and population counts; unknown status must not be treated as certified |
-| `fit_membership` | Original train/test readout and trajectory membership and scoring languages |
+| `fit_predictions` | Predictions for all 30 adopted laws, optimizer controls and retained historical campaigns; select one revision/campaign/arm |
+| `fit_parameters` | Every refitted shared/native-language coordinate and local coefficient, with bounds and normalization/donor context; historical coefficients retain their original scope |
+| `fit_status` | Certification, completeness, population counts, optimizer/audit identities and numerical protocol; unknown historical status is not certification |
+| `fit_membership` | Exact train/test readout and trajectory membership and scoring languages for all eight refit folds, plus historical primary memberships |
 | `benchmarks` | H100 per-checkpoint, per-task, per-language scores and counts, with evaluation batch, padding, precision and provenance |
 | `routing_counts` | Corrected real-token expert counts by layer/language, padding counts |
 | `routing_losses` | Corresponding corrected validation loss observations |
@@ -39,7 +39,8 @@ outputs, so they can be rescored without rerunning optimizers.
 `benchmarks.parquet` now uses revision `h100_20260926`: 1,148 evaluations,
 82 checkpoints, 14 tasks and 143,828 language/variety rows. All old row identities,
 sample counts, language mappings, training metadata and validation losses are
-preserved. The other 18 Parquets keep their original checksums.
+preserved. That benchmark update left the other 18 Parquets unchanged; the
+subsequent fitting update below changes four of them.
 
 The review verified sealed collection/metric files and all 1,148 scientific input
 bindings, hardware receipts, successful launch receipts and recorded scoring
@@ -74,6 +75,65 @@ The refresh verification matched all 84 primary interactions and 12 external-los
 attenuations to the H100 report, executed the downstream notebook with reads
 restricted to this package, verified all 19 file hashes, and confirmed that the
 other 18 Parquets are unchanged. Eight focused package/downstream tests passed.
+
+## Adopted fitting revision (2026-09-26)
+
+Commit `0b8a50c` adopted the full-paper L-BFGS-B refit. The package now includes
+revision `lbfgsb_20260926`, bound to
+`outputs/paper_refit/full_lbfgsb_20260926/paper_release_seal.json`.
+The final adoption seal and its review gates authorize these values; the
+earlier numerical report alone still says that paper adoption is pending.
+See [the refit review](stage1_full_paper_refit.md) for the method and claim changes.
+
+Only `fit_predictions`, `fit_parameters`, `fit_status` and `fit_membership`
+change. All 15 measured-data Parquets, including the H100 benchmarks, retain
+their previous checksums. The new records contain 656,224 predictions and all
+160 certified law/fold/optimizer cells: 144 adopted `lbfgsb_box` cells across
+30 laws and 16 RN14 controls in `slsqp_box`/`slsqp_positive`. The eight folds
+include the three primary holdouts, all-grid fit and four inner checks.
+
+Previous rows remain exactly preserved with `fit_revision == 'historical'`
+and `arm == 'historical'`. Historical campaigns retain their identities; this
+does not repeat historical law selection or relabel its optimizer. Keeping
+that history and the new coefficients/predictions adds about 6.7 MiB.
+
+The scaling-law API, CLI and notebook default to the adopted revision and
+arm recorded in `manifest.json`. They reproduce the eight main-paper laws
+and expose all 30 models. Explicit selectors allow control and historical
+comparisons without pooling their predictions:
+
+```python
+from result_analysis.scaling_law_fit import analysis
+predictions = analysis.load_predictions(data)
+controls = analysis.load_predictions(data, arm="slsqp_box")
+historical = analysis.load_predictions(data, revision="historical", campaign="final_law")
+parameters = pd.read_parquet(data / "fit_parameters.parquet")
+record = analysis.parameter_record(parameters, "RN14-stored-reuse", "all_grid",
+                                  revision="lbfgsb_20260926")
+grid, endpoint, inventories, metadata = analysis.load_fit_inputs(data)
+```
+
+Coefficients retain full precision. Shared/local and native per-language
+parameters have separate `scope` values. Native records include model specs,
+donor languages, training minima, unigram offsets and Huber thresholds;
+`fit_status` retains fold calibration, regularization and optimizer settings.
+`optimizer` describes coefficient fitting; `audit_optimizer` describes the
+independent check, including recorded recovery. These are sufficient for
+prediction replay with the repository's equation implementations. New
+optimizer experiments still require the fitting code and an explicit protocol.
+`load_fit_inputs` uses the exact fitting family/script taxonomy in `large_model`,
+normalizing missing families to `None`; the general corpus catalogue in
+`languages` has older, incomplete family labels and must not replace it.
+
+Verification is recorded under `outputs/stage1_data_validation/refit_20260926/`.
+All 656,224 predictions and 160 coefficient sets match their sealed sources;
+all historical rows remain exact. All 256 scoring cases reproduce from the
+Parquets, including native laws, with zero coefficient-replay prediction error
+and maximum rescoring error below `3e-16`. All six package APIs and all three
+scaling-law notebook code cells ran with Parquet reads restricted to the
+package. Sixteen focused tests passed; repeating the update left every package
+file byte-identical. No derived RMSE tables, allocation decisions or plots are
+added to the numerical package.
 
 ## Load and analyse
 
@@ -118,15 +178,15 @@ Benchmark granularity is per-language scores/counts, as requested. This supports
 the main benchmark comparisons; new per-example answer-transition or bootstrap
 analyses require item scores outside this compact package. Routing totals support point estimates; sequence-block counts for conditional
 evaluation-bootstrap intervals remain in the full local package.
-Training-step and physical-cost exports cover the main grid. Coefficients for
-RN13/RN14/M6-ND and saved comparator predictions are included; new optimizer
-runs still use the fitting implementation and protocol settings in the repo.
+Training-step and physical-cost exports cover the main grid. Coefficients and
+saved predictions cover all 30 adopted laws and their optimizer controls;
+historical fit coverage is preserved as recorded.
 
 ## Rebuild and validation
 
 The original full local export and ZIP in `outputs/stage1_data_v1*` are historical
-archives with the earlier benchmarks. To compact that archive and then apply the
-reviewed H100 replacement (use a fresh output directory):
+archives with the earlier benchmarks and fits. To compact that archive and
+apply both reviewed updates (use a fresh output directory):
 
 ```bash
 conda run -n bridge-train env PYTHONPATH=src:. \
@@ -136,6 +196,10 @@ conda run -n bridge-train env PYTHONPATH=src:. \
   python -m result_analysis.study_setup.data_package \
   --config configs/result_analysis/stage1_data_package.json \
   --update-benchmarks NEW_COMPACT_DIRECTORY
+conda run -n bridge-train env PYTHONPATH=src:. \
+  python -m result_analysis.study_setup.data_package \
+  --config configs/result_analysis/stage1_data_package.json \
+  --update-fits NEW_COMPACT_DIRECTORY
 ```
 
 This drops routing sequence-block counts and detailed step telemetry, retaining
@@ -158,6 +222,10 @@ exact loss/exposure parity, routing count conservation, Parquet round trips,
 and upstream seals. It never overwrites an existing output directory.
 The explicit `--update-benchmarks` command checks the reviewed baseline and all
 package hashes before replacing the benchmark table, manifest and README.
+`--update-fits` likewise verifies the pinned adoption seal, source hashes,
+certification, scoring populations and measured grid/endpoint parity before
+replacing the four fitting tables, manifest and README. Both commands can
+be repeated safely. Full exports use both pinned updates automatically.
 
 The local check receipts are in `outputs/stage1_data_validation/`: executed
 notebooks and numerical parity, including coefficient replay, routing point

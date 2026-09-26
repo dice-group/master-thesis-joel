@@ -39,6 +39,7 @@ class Export:
         self.output.mkdir(parents=True, exist_ok=False)
         self.sources, self.tables = {}, {}
         self.benchmark_revision = None
+        self.fit_revision = None
 
     def source(self, path, expected=None):
         path = Path(path).resolve()
@@ -280,6 +281,71 @@ def fitting(export):
             if isinstance(values, list):
                 memberships.extend(dict(fold=fold, membership_kind=key, member=str(v)) for v in values)
     export.write("fit_membership", pd.DataFrame(memberships), "one recorded fit-fold membership item")
+    if export.config.get("fit_update"):
+        from .refit_package import export_refit
+        export_refit(export, export.output)
+
+
+def fit_readme(revision):
+    if not revision:
+        return ""
+    return (f"Fitting revision: {revision['revision']}. The {revision['certified_cells']} certified cells "
+        f"cover {revision['models']} models. Select fit_revision == '{revision['revision']}', "
+        f"fit_campaign == '{revision['fit_campaign']}' and "
+        f"arm == '{revision['default_arm']}' for the adopted fits. SLSQP arms are explicit controls; "
+        "fit_revision == 'historical' retains previous results. RN13's historical selection is unchanged. "
+        "Filter one revision/arm before scoring or using coefficients.\n\n"
+        "fit_parameters now includes every refitted shared/native-language coordinate and local amplitude, "
+        "with bounds, donor identities and native normalization metadata. fit_status carries the numerical "
+        "protocol and certification; fit_membership includes all eight folds and exact readout membership.\n\n")
+
+
+def apply_fit_metadata(manifest, readme, export):
+    manifest["tables"].update(export.tables)
+    manifest["bytes"] = sum(t["bytes"] for t in manifest["tables"].values())
+    manifest["fit_revision"] = export.fit_revision
+    limitation = "Saved coefficients cover all 30 refitted laws and optimizer controls; historical coefficients keep their original scope."
+    manifest["limitations"] = [limitation if s.startswith("Saved fit parameters cover") else s for s in manifest["limitations"]]
+    readme = readme.replace("Saved fit parameters cover RN13, RN14 and M6-ND; other comparator predictions are retained for rescoring.", limitation)
+    readme = readme.replace("Choose fit_campaign explicitly before scoring.",
+        "Choose one fit_revision, fit_campaign and arm before scoring.")
+    readme = readme.replace("M6-ND supplies the historical allocation predictor.",
+        "M6-ND is the separate allocation predictor.")
+    for name, record in export.tables.items():
+        readme = "\n".join(f"| {name}.parquet | {record['rows']:,} | {record['grain']} |" if line.startswith(f"| {name}.parquet |")
+                           else line for line in readme.splitlines()) + "\n"
+    readme = readme.split("Total parquet bytes:")[0].split("Fitting revision:")[0]
+    return readme + fit_readme(export.fit_revision) + f"Total parquet bytes: {manifest['bytes']:,}.\n"
+
+
+def refresh_fits(config, output):
+    """Refresh the four fit tables from an explicitly reviewed release seal."""
+    from . import refit_package
+    if not config.get("fit_update"):
+        raise ValueError("A pinned fit_update release seal is required")
+    output = Path(output)
+    manifest_path = output / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    for name, record in manifest["tables"].items():
+        if digest(output / f"{name}.parquet") != record["sha256"]:
+            raise ValueError(f"Package checksum mismatch: {name}")
+    previous = manifest.get("fit_revision", {})
+    if previous.get("revision") == config["fit_update"]["revision"] and previous.get("release_seal") != config["fit_update"]:
+        raise ValueError("Use a new fit revision for a different release seal")
+    if (previous.get("release_seal") == config["fit_update"]
+            and previous.get("exporter_sha256") == digest(refit_package.__file__)):
+        print("Fitting revision is already current", flush=True)
+        return
+    with TemporaryDirectory(prefix=".fit-update-", dir=output.parent) as tmp:
+        export = Export({**config, "output": str(Path(tmp) / "tables")})
+        refit_package.export_refit(export, output)
+        manifest["previous_fit_manifest_sha256"] = digest(manifest_path)
+        readme = apply_fit_metadata(manifest, (output / "README.md").read_text(), export)
+        (export.output / "manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False)+"\n")
+        (export.output / "README.md").write_text(readme)
+        for name in (*[f"{n}.parquet" for n in export.tables], "README.md", "manifest.json"):
+            (export.output / name).replace(output / name)
+    print(f"Updated {output}: {export.fit_revision['revision']}", flush=True)
 
 
 def benchmark(export):
@@ -357,8 +423,9 @@ def refresh_benchmarks(config, output):
         manifest["benchmark_revision"] = revision
         manifest["previous_manifest_sha256"] = previous_manifest
         readme = (output / "README.md").read_text().split("Total parquet bytes:")[0]
-        readme = readme.split("Benchmark revision:")[0]
-        readme += benchmark_readme(revision) + f"Total parquet bytes: {manifest['bytes']:,}.\n"
+        fit_notes = "Fitting revision:" + readme.split("Fitting revision:", 1)[1] if "Fitting revision:" in readme else ""
+        readme = readme.split("Benchmark revision:")[0].split("Fitting revision:")[0]
+        readme += benchmark_readme(revision) + fit_notes + f"Total parquet bytes: {manifest['bytes']:,}.\n"
         # Prepare every file before replacing the reviewed observation table.
         (export.output / "manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False)+"\n")
         (export.output / "README.md").write_text(readme)
@@ -446,7 +513,11 @@ def finish(export):
         "", "Scope limits:", *[f"- {s}" for s in manifest["limitations"]], "",
         "manifest.json records table schemas and SHA-256 checksums for the exported tables and source files. Source locations are provenance only; loading the package never accesses them.",
         "", benchmark_readme(export.benchmark_revision), f"Total parquet bytes: {total:,}.", ""]
-    (export.output/"README.md").write_text("\n".join(lines))
+    readme = "\n".join(lines)
+    if export.fit_revision:
+        readme = apply_fit_metadata(manifest, readme, export)
+        (export.output/"manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False)+"\n")
+    (export.output/"README.md").write_text(readme)
     print(f"Complete: {export.output.resolve()} ({total/2**20:.2f} MiB)", flush=True)
 
 
@@ -499,13 +570,17 @@ def main():
     mode.add_argument("--config", type=Path)
     mode.add_argument("--compact-from", type=Path)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--update-benchmarks", type=Path,
+    updates = parser.add_mutually_exclusive_group()
+    updates.add_argument("--update-benchmarks", type=Path,
                         help="refresh benchmark observations in this existing package using --config")
+    updates.add_argument("--update-fits", type=Path,
+                        help="refresh fitted observations in this existing package using --config")
     args = parser.parse_args()
-    if args.update_benchmarks:
+    if args.update_benchmarks or args.update_fits:
         if not args.config or args.output:
-            parser.error("--update-benchmarks requires --config and cannot be combined with --output")
-        refresh_benchmarks(json.loads(args.config.read_text()), args.update_benchmarks)
+            parser.error("updates require --config and cannot be combined with --output")
+        refresh = refresh_fits if args.update_fits else refresh_benchmarks
+        refresh(json.loads(args.config.read_text()), args.update_fits or args.update_benchmarks)
         return
     if args.compact_from:
         if not args.output:

@@ -23,25 +23,25 @@ trained = grid.query("metric_role == 'trained'")
 | language_composition.parquet | 31,752 | one composition arm x seed x checkpoint x evaluated language |
 | composition_normalization.parquet | 7 | recorded old/new unigram reference per common language |
 | large_model.parquet | 200 | one L26 endpoint x language |
-| fit_predictions.parquet | 1,561,556 | one fitted model x fold x evaluated observation; campaigns retain separate identities |
-| fit_parameters.parquet | 6,982 | one saved RN13/RN14/M6-ND parameter |
-| fit_membership.parquet | 642 | one recorded fit-fold membership item |
+| fit_predictions.parquet | 2,217,780 | one revision x optimizer arm x fitted model x fold x scored observation |
+| fit_parameters.parquet | 112,260 | one revision x optimizer arm x model x fold x shared or language parameter |
+| fit_membership.parquet | 3,336 | exact training/test readout, trajectory and scoring-language membership by revision and fold |
 | benchmarks.parquet | 143,828 | one checkpoint x benchmark x evaluation language |
 | routing_counts.parquet | 54,408 | one checkpoint x language x layer; real-token and padding expert counts |
 | routing_losses.parquet | 4,008 | one corrected routing checkpoint x language loss |
 | learning_rate.parquet | 108 | one cluster x seed x configuration x learning-rate candidate |
-| fit_status.parquet | 1,552 | recorded fitting completeness/certification and population counts; no error summaries |
+| fit_status.parquet | 1,808 | fit/scoring certification and numerical protocol by revision, model, fold, arm and case |
 
 Losses are nats/token. adjusted_loss = raw_nll - unigram_nll. D_total and D_t are realized tokens; N_act and N_total are parameter counts.
 MFU is a percentage of the recorded configured hardware peak. In main_grid, MFU/throughput describe the checkpoint's physical branch job. Logical readout GPU-hours include an attributed shared trunk prefix and MUST NOT be added across readouts. Sum training_runs physical job costs instead.
 Main-grid K1 includes untrained validation languages; their training D_t is missing. Filter metric_role == 'trained' for the original 26,300 fitting rows.
 Seed 1234 in seed_comparison reuses main_grid and is marked reused_main_grid. Do not count it twice. Composition uses its own arm, corpus/normalization and evaluation identity. Checkpoints and languages within a trajectory are repeated measurements.
 routing_counts excludes synthetic padding from expert_token_counts and keeps padding separately; sequence-block bootstrap counts are omitted in this compact package.
-fit_predictions contains overlapping campaigns. Choose fit_campaign explicitly before scoring. RN14-stored-reuse is the paper law; RN13-psi-tied is the historical inner selection; M6-ND supplies the historical allocation predictor.
+fit_predictions contains overlapping campaigns. Choose one fit_revision, fit_campaign and arm before scoring. RN14-stored-reuse is the paper law; RN13-psi-tied is the historical inner selection; M6-ND is the separate allocation predictor.
 
 Scope limits:
 - Benchmark rows retain language-level scores and counts; paired-example/bootstrap analyses require original item scores.
-- Saved fit parameters cover RN13, RN14 and M6-ND; other comparator predictions are retained for rescoring.
+- Saved coefficients cover all 30 refitted laws and optimizer controls; historical coefficients keep their original scope.
 - Training steps and physical cost summaries cover the main A-D grid.
 
 manifest.json records table schemas and SHA-256 checksums for the exported tables; the full source manifest is identified by its hash. Source locations are provenance only; loading the package never accesses them.
@@ -59,4 +59,8 @@ Benchmark revision: h100_20260926. Evaluation hardware, precision, batch, paddin
 - Paper bootstrap intervals and example transition figures must be recomputed from H100 item scores; they are outside the language-level package.
 - Fresh inspection checked all job specs, hardware, launch success and recorded diagnostics; it relies on the sealed collector for complete item reduction, without rescoring or rereading all 131 GiB of item scores.
 
-Total parquet bytes: 41,461,171.
+Fitting revision: lbfgsb_20260926. The 160 certified cells cover 30 models. Select fit_revision == 'lbfgsb_20260926', fit_campaign == 'paper_refit' and arm == 'lbfgsb_box' for the adopted fits. SLSQP arms are explicit controls; fit_revision == 'historical' retains previous results. RN13's historical selection is unchanged. Filter one revision/arm before scoring or using coefficients.
+
+fit_parameters now includes every refitted shared/native-language coordinate and local amplitude, with bounds, donor identities and native normalization metadata. fit_status carries the numerical protocol and certification; fit_membership includes all eight folds and exact readout membership.
+
+Total parquet bytes: 48,518,533.
