@@ -177,7 +177,8 @@ def calibrate_native_batches(
     def score(chunk: Sequence[Any]) -> tuple[list[float], float]:
         check_budget()
         batch = build_score_batch(chunk, pad_token_id=spec.pad_token_id,
-                                  minimum_sequence_width=spec.minimum_sequence_width)
+                                  minimum_sequence_width=spec.minimum_sequence_width,
+                                  sequence_width_multiple=getattr(spec, "sequence_width_multiple", 1))
         torch.cuda.synchronize()
         tick = time.perf_counter()
         losses = _score_cuda_batch(model, batch)

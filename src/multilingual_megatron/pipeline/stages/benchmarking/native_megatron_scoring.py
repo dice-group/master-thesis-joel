@@ -276,14 +276,18 @@ def build_score_batch(
     *,
     pad_token_id: int,
     minimum_sequence_width: int = 1,
+    sequence_width_multiple: int = 1,
 ) -> dict[str, torch.Tensor]:
     if not sequences:
         raise ValueError("cannot build an empty score batch")
     batch_size = len(sequences)
     if not isinstance(minimum_sequence_width, int) or isinstance(minimum_sequence_width, bool) or minimum_sequence_width < 1:
         raise ValueError("minimum scoring width must be a positive integer")
+    if not isinstance(sequence_width_multiple, int) or isinstance(sequence_width_multiple, bool) or sequence_width_multiple < 1:
+        raise ValueError("scoring width multiple must be a positive integer")
     # Keep short inputs on the validated kernel path without adding targets.
     width = max(minimum_sequence_width, max(len(item.input_ids) for item in sequences))
+    width = ((width + sequence_width_multiple - 1) // sequence_width_multiple) * sequence_width_multiple
     tokens = torch.full((batch_size, width), int(pad_token_id), dtype=torch.int64)
     labels = torch.zeros((batch_size, width), dtype=torch.int64)
     loss_mask = torch.zeros((batch_size, width), dtype=torch.float32)

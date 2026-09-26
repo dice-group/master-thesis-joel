@@ -38,6 +38,26 @@ class NativeBatchingTest(unittest.TestCase):
         self.assertFalse(padded["loss_mask"][:, width:].any())
         self.assertTrue((padded["tokens"][:, width:] == 9).all())
 
+    def test_width_alignment_preserves_targets_and_masks(self):
+        import torch
+        from multilingual_megatron.pipeline.stages.benchmarking.native_megatron_scoring import (
+            build_score_batch, prepare_scored_sequence,
+        )
+        for length in (1, 7, 8, 9, 127, 2047, 2048):
+            sequence = prepare_scored_sequence(request_index=0, request_id="aligned",
+                context_ids=[2] * length, continuation_ids=[4], max_length=2048)
+            plain = build_score_batch([sequence], pad_token_id=9)
+            padded = build_score_batch([sequence], pad_token_id=9, sequence_width_multiple=8)
+            width = plain["tokens"].shape[1]
+            self.assertEqual(padded["tokens"].shape[1], ((width + 7) // 8) * 8)
+            for name in ("tokens", "labels", "loss_mask", "position_ids", "input_valid_mask"):
+                self.assertTrue(torch.equal(plain[name], padded[name][:, :width]))
+            self.assertFalse(padded["loss_mask"][:, width:].any())
+            self.assertFalse(padded["input_valid_mask"][:, width:].any())
+        for value in (0, -1, True, 1.5):
+            with self.assertRaises(ValueError):
+                build_score_batch([sequence], pad_token_id=9, sequence_width_multiple=value)
+
     def test_auto_is_opt_in_and_policy_rejects_unsafe_or_misspelled_values(self):
         self.assertIsNone(AutoBatchPolicy.from_mapping(None))
         self.assertEqual(AutoBatchPolicy.from_mapping({"mode": "auto"}).max_batch_size, 512)

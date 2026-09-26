@@ -195,7 +195,8 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
         for batch_index, (start, stop) in enumerate(batch_ranges, start=1):
             chunk = sequences[start:stop]
             cpu_batch = build_score_batch(chunk, pad_token_id=spec.pad_token_id,
-                                          minimum_sequence_width=spec.minimum_sequence_width)
+                                          minimum_sequence_width=spec.minimum_sequence_width,
+                                          sequence_width_multiple=getattr(spec, "sequence_width_multiple", 1))
             if torch.cuda.is_available():
                 torch.cuda.synchronize()
             forward_started = time.perf_counter()
@@ -218,6 +219,7 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
                 parity_batch = build_score_batch(
                     chunk[:parity_count], pad_token_id=spec.pad_token_id,
                     minimum_sequence_width=spec.minimum_sequence_width,
+                    sequence_width_multiple=spec.sequence_width_multiple,
                 )
                 parity_direct = _score_cuda_batch(model, parity_batch)
                 parity = _parity_gate(

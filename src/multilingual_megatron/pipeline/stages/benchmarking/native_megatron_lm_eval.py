@@ -108,6 +108,7 @@ class NativeBenchmarkScoreSpec:
     moe_reduction_dtype: str = "model"
     batching: AutoBatchPolicy | None = None
     minimum_sequence_width: int = 1
+    sequence_width_multiple: int = 1
     moe_compute_dtype: str = "model"
 
 
@@ -358,6 +359,7 @@ def load_native_benchmark_score_spec(
         raise ValueError("evaluation must be an object")
     sequence_length = evaluation.get("sequence_length")
     minimum_sequence_width = evaluation.get("minimum_sequence_width", 1)
+    sequence_width_multiple = evaluation.get("sequence_width_multiple", 1)
     micro_batch_size = evaluation.get("micro_batch_size")
     expected_world_size = evaluation.get("expected_world_size")
     parity_requests = evaluation.get("parity_requests")
@@ -378,6 +380,7 @@ def load_native_benchmark_score_spec(
     for field, value in (
         ("evaluation.sequence_length", sequence_length),
         ("evaluation.minimum_sequence_width", minimum_sequence_width),
+        ("evaluation.sequence_width_multiple", sequence_width_multiple),
         ("evaluation.micro_batch_size", micro_batch_size),
         ("evaluation.expected_world_size", expected_world_size),
         ("evaluation.parity_requests", parity_requests),
@@ -399,6 +402,8 @@ def load_native_benchmark_score_spec(
         raise ValueError("evaluation.expected_moe_layers must be a positive integer or null")
     if expected_model.get("seq_length") != sequence_length:
         raise ValueError("evaluation sequence length does not match expected model contract")
+    if sequence_length % sequence_width_multiple:
+        raise ValueError("evaluation.sequence_width_multiple must divide sequence_length")
     if minimum_sequence_width > sequence_length:
         raise ValueError("minimum scoring width exceeds the model sequence length")
     # Native tokenizers can have fewer IDs than the padded embedding/output
@@ -447,6 +452,7 @@ def load_native_benchmark_score_spec(
         moe_reduction_dtype=moe_reduction_dtype,
         batching=batching,
         minimum_sequence_width=minimum_sequence_width,
+        sequence_width_multiple=sequence_width_multiple,
         moe_compute_dtype=moe_compute_dtype,
     )
 
