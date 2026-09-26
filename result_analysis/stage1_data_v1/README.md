@@ -51,4 +51,12 @@ Compact scope:
 - Training iterations retain LM loss, learning rate and tokens; detailed step telemetry is omitted.
 - Detailed source-file provenance is in the full package manifest, identified by parent_manifest_sha256.
 
-Total parquet bytes: 41,253,349.
+Benchmark revision: h100_20260926. Evaluation hardware, precision, batch, padding, recovery status and receipt hashes are retained in the evaluation_* columns. evaluation_launcher_gpu_hours describes one successful evaluation job; deduplicate evaluation_job_id before summing and account for failed attempts separately.
+
+- Batch size is fixed per architecture; 56 failed jobs use aligned padding (multiple 8), others use multiple 1.
+- Native parity checks scoring correctness within the selected shape; a single-rank replica check is not evidence of independent run reproducibility.
+- No cross-batch or cross-padding numerical invariance claim; small classification rankings and one Taxi1500 sign change.
+- Paper bootstrap intervals and example transition figures must be recomputed from H100 item scores; they are outside the language-level package.
+- Fresh inspection checked all job specs, hardware, launch success and recorded diagnostics; it relies on the sealed collector for complete item reduction, without rescoring or rereading all 131 GiB of item scores.
+
+Total parquet bytes: 41,461,171.

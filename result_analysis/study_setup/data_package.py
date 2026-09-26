@@ -9,12 +9,14 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from multilingual_megatron.contracts.hashing import canonical_json_sha256
 from multilingual_megatron.experiments.thesis.stage1_release.exposure import (
     _exact_exposures, _resolve_training_inputs,
 )
@@ -36,6 +38,7 @@ class Export:
         self.output = Path(config["output"])
         self.output.mkdir(parents=True, exist_ok=False)
         self.sources, self.tables = {}, {}
+        self.benchmark_revision = None
 
     def source(self, path, expected=None):
         path = Path(path).resolve()
@@ -280,10 +283,88 @@ def fitting(export):
 
 
 def benchmark(export):
-    root = Path(export.config["evidence"])
-    frame = export.read(root/"benchmark/language_metrics_with_validation.csv")
+    update = export.config.get("benchmark_update")
+    if update:
+        receipt = export.json(update["path"], update["sha256"])
+        payload = {k: v for k, v in receipt.items() if k != "manifest_sha256"}
+        if receipt["manifest_sha256"] != canonical_json_sha256(payload) or receipt["status"] != "passed":
+            raise ValueError("Benchmark update requires a verified passing receipt")
+        source = receipt["table"]
+        frame = export.read(export.source(source["path"], source["sha256"]))
+        observed = receipt["observed"]
+        if (len(frame) != observed["language_rows"] or frame.model_id.nunique() != observed["models"]
+                or frame.benchmark.nunique() != observed["tasks"]
+                or not frame.benchmark_revision.eq(receipt["revision"]).all()
+                or not np.isfinite(frame.primary).all() or not frame.samples.gt(0).all()):
+            raise ValueError("Benchmark update population or metrics differ from the audit")
+        export.benchmark_revision = {k: receipt[k] for k in
+            ("revision", "observed", "limitations", "campaign", "collection", "metric_sources", "comparison_audit")}
+        export.benchmark_revision.update(receipt=update, table_source=source,
+            previous_benchmarks_sha256=receipt["previous_benchmarks"]["sha256"],
+            exporter_sha256=digest(Path(__file__)))
+    else:
+        root = Path(export.config["evidence"])
+        frame = export.read(root/"benchmark/language_metrics_with_validation.csv")
     export.write("benchmarks", portable(frame), "one checkpoint x benchmark x evaluation language",
                  ["model_id", "benchmark", "language"])
+
+
+def benchmark_readme(revision):
+    if not revision:
+        return ""
+    return (f"Benchmark revision: {revision['revision']}. Evaluation hardware, precision, batch, padding, "
+            "recovery status and receipt hashes are retained in the evaluation_* columns. "
+            "evaluation_launcher_gpu_hours describes one successful evaluation job; deduplicate "
+            "evaluation_job_id before summing and account for failed attempts separately.\n\n"
+            + "\n".join(f"- {s}" for s in revision["limitations"]) + "\n\n")
+
+
+def refresh_benchmarks(config, output):
+    """Apply a reviewed benchmark replacement to an existing portable package."""
+    if not config.get("benchmark_update"):
+        raise ValueError("A pinned benchmark_update receipt is required")
+    output = Path(output)
+    manifest_path = output / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    for name, record in manifest["tables"].items():
+        if digest(output / f"{name}.parquet") != record["sha256"]:
+            raise ValueError(f"Package checksum mismatch: {name}")
+    with TemporaryDirectory(prefix=".benchmark-update-", dir=output.parent) as tmp:
+        export = Export({**config, "output": str(Path(tmp) / "tables")})
+        benchmark(export)
+        revision = export.benchmark_revision
+        current = manifest["tables"]["benchmarks"]["sha256"]
+        if current == export.tables["benchmarks"]["sha256"]:
+            print("Benchmark revision is already current", flush=True)
+            return
+        if current != revision["previous_benchmarks_sha256"]:
+            raise ValueError("Audit baseline differs from the package being updated")
+        # Observational values may change; scientific identities and denominators may not.
+        keys = ["model_id", "benchmark", "language"]
+        before = pd.read_parquet(output / "benchmarks.parquet").set_index(keys).sort_index()
+        after = pd.read_parquet(export.output / "benchmarks.parquet").set_index(keys).sort_index()
+        pd.testing.assert_index_equal(before.index, after.index)
+        if not set(before.columns) <= set(after.columns):
+            raise ValueError("Benchmark replacement drops existing columns")
+        identity = ["E", "K", "ladder", "seed", "samples", "corpus_language", "panel",
+                    "D_total", "D_t", "N_act", "N_total", "readout_id", "trained",
+                    "in_common12", "is_english", "in_common12_non_english",
+                    "validation_nll", "validation_adjusted_loss"]
+        pd.testing.assert_frame_equal(before[identity], after[identity], check_exact=True)
+        previous_manifest = digest(manifest_path)
+        manifest["tables"]["benchmarks"] = export.tables["benchmarks"]
+        manifest["bytes"] = sum(t["bytes"] for t in manifest["tables"].values())
+        manifest["benchmark_revision"] = revision
+        manifest["previous_manifest_sha256"] = previous_manifest
+        readme = (output / "README.md").read_text().split("Total parquet bytes:")[0]
+        readme = readme.split("Benchmark revision:")[0]
+        readme += benchmark_readme(revision) + f"Total parquet bytes: {manifest['bytes']:,}.\n"
+        # Prepare every file before replacing the reviewed observation table.
+        (export.output / "manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False)+"\n")
+        (export.output / "README.md").write_text(readme)
+        for name in ("benchmarks.parquet", "README.md", "manifest.json"):
+            (export.output / name).replace(output / name)
+    print(f"Updated {output}: {revision['revision']}", flush=True)
 
 
 def routing(export):
@@ -348,6 +429,8 @@ def finish(export):
         "limitations": ["Benchmark rows retain language-level scores and counts; paired-example/bootstrap analyses require original item scores.",
             "Saved fit parameters cover RN13, RN14 and M6-ND; other comparator predictions are retained for rescoring.",
             "Training steps and physical cost summaries cover the main A-D grid."]}
+    if export.benchmark_revision:
+        manifest["benchmark_revision"] = export.benchmark_revision
     (export.output/"manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False)+"\n")
     lines = ["# Stage 1 numerical data", "", "Read any table directly with pandas.read_parquet. No logs, checkpoints or corpus text are needed.", "",
         "```python", 'from pathlib import Path', 'import pandas as pd', 'data = Path("PATH_TO_THIS_DIRECTORY")',
@@ -362,7 +445,7 @@ def finish(export):
         "fit_predictions contains overlapping campaigns. Choose fit_campaign explicitly before scoring. RN14-stored-reuse is the paper law; RN13-psi-tied is the historical inner selection; M6-ND supplies the historical allocation predictor.",
         "", "Scope limits:", *[f"- {s}" for s in manifest["limitations"]], "",
         "manifest.json records table schemas and SHA-256 checksums for the exported tables and source files. Source locations are provenance only; loading the package never accesses them.",
-        f"", f"Total parquet bytes: {total:,}.", ""]
+        "", benchmark_readme(export.benchmark_revision), f"Total parquet bytes: {total:,}.", ""]
     (export.output/"README.md").write_text("\n".join(lines))
     print(f"Complete: {export.output.resolve()} ({total/2**20:.2f} MiB)", flush=True)
 
@@ -416,7 +499,14 @@ def main():
     mode.add_argument("--config", type=Path)
     mode.add_argument("--compact-from", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--update-benchmarks", type=Path,
+                        help="refresh benchmark observations in this existing package using --config")
     args = parser.parse_args()
+    if args.update_benchmarks:
+        if not args.config or args.output:
+            parser.error("--update-benchmarks requires --config and cannot be combined with --output")
+        refresh_benchmarks(json.loads(args.config.read_text()), args.update_benchmarks)
+        return
     if args.compact_from:
         if not args.output:
             parser.error("--compact-from requires --output")

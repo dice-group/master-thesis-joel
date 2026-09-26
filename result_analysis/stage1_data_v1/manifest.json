@@ -514,8 +514,8 @@
     },
     "benchmarks": {
       "rows": 143828,
-      "bytes": 7646714,
-      "sha256": "d8d242bf1e75a3ea80927fb6e0c4f2e11f79707e545f6d098a836cd72fce2fa8",
+      "bytes": 7854536,
+      "sha256": "2676c966f9076b0dd4464a628e0e5ec4efaf95b8f5059a393da7dc519dbc7b87",
       "grain": "one checkpoint x benchmark x evaluation language",
       "keys": [
         "model_id",
@@ -523,15 +523,15 @@
         "language"
       ],
       "columns": {
+        "model_id": "str",
+        "benchmark": "str",
+        "language": "str",
         "E": "int64",
         "K": "int64",
         "acc": "float64",
         "acc_norm": "float64",
-        "benchmark": "str",
         "job_id": "str",
         "ladder": "str",
-        "language": "str",
-        "model_id": "str",
         "samples": "int64",
         "seed": "int64",
         "task": "str",
@@ -579,7 +579,18 @@
         "majority_baseline": "float64",
         "weighted_f1": "float64",
         "validation_nll": "float64",
-        "validation_adjusted_loss": "float64"
+        "validation_adjusted_loss": "float64",
+        "evaluation_job_id": "str",
+        "evaluation_gpu": "str",
+        "evaluation_precision": "str",
+        "evaluation_micro_batch_size": "int64",
+        "evaluation_sequence_width_multiple": "int64",
+        "evaluation_recovered": "bool",
+        "evaluation_spec_sha256": "str",
+        "evaluation_diagnostics_sha256": "str",
+        "evaluation_hardware_sha256": "str",
+        "evaluation_launcher_gpu_hours": "float64",
+        "benchmark_revision": "str"
       }
     },
     "routing_counts": {
@@ -697,8 +708,69 @@
       }
     }
   },
-  "bytes": 41253349,
+  "bytes": 41461171,
   "variant": "compact",
   "parent_manifest_sha256": "d942708745bc43bdc34a47c9ec554f46d586a62c35259a7d2213083da0103290",
-  "exporter_sha256": "768556f453ebb0eda7c1d886facded20a2d7a3d9689315dfe24c3fdb269efa3f"
+  "exporter_sha256": "768556f453ebb0eda7c1d886facded20a2d7a3d9689315dfe24c3fdb269efa3f",
+  "benchmark_revision": {
+    "revision": "h100_20260926",
+    "observed": {
+      "bf16_jobs": 1148,
+      "canonical_metrics_match": true,
+      "evaluations": 1148,
+      "fixed_batch_jobs": 1148,
+      "h100_jobs": 1148,
+      "language_rows": 143828,
+      "models": 82,
+      "parity_passes": 1148,
+      "previous_samples_and_identity_match": true,
+      "recovered_jobs": 56,
+      "tasks": 14,
+      "zero_drop_moe_jobs": 840
+    },
+    "limitations": [
+      "Batch size is fixed per architecture; 56 failed jobs use aligned padding (multiple 8), others use multiple 1.",
+      "Native parity checks scoring correctness within the selected shape; a single-rank replica check is not evidence of independent run reproducibility.",
+      "No cross-batch or cross-padding numerical invariance claim; small classification rankings and one Taxi1500 sign change.",
+      "Paper bootstrap intervals and example transition figures must be recomputed from H100 item scores; they are outside the language-level package.",
+      "Fresh inspection checked all job specs, hardware, launch success and recorded diagnostics; it relies on the sealed collector for complete item reduction, without rescoring or rereading all 131 GiB of item scores."
+    ],
+    "campaign": {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/stage1_benchmark_jointmoe/stage1_paper_h100_recovery_20260926/campaign.json",
+      "sha256": "1bf492cbe63d26a3ca6f467763bca90ab8c8555f5b6444844fd00270b9c12e7c"
+    },
+    "collection": {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/stage1_benchmark_jointmoe/stage1_paper_h100_recovery_20260926/collection_receipt.json",
+      "sha256": "6ef1f476730ff32a7d6693eaf22af53024297775146cdb17553c405c3983eeab"
+    },
+    "metric_sources": {
+      "candidate": {
+        "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/stage1_benchmark_jointmoe/stage1_paper_h100_recovery_20260926/candidate/metrics.json",
+        "sha256": "f21782c6d56f74e338c10726ac4d0892d646bd9837aa059edf28ff973e601531"
+      },
+      "extension": {
+        "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/stage1_benchmark_jointmoe/stage1_paper_h100_recovery_20260926/extension/metrics.json",
+        "sha256": "8ee377c3cc8da0286306414de0a4dfc7956df66e297a281188de5cad63249283"
+      },
+      "main": {
+        "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/stage1_benchmark_jointmoe/stage1_paper_h100_recovery_20260926/main/metrics.json",
+        "sha256": "1cd1377c0271cf5bff9bd292800c2d90e82d1f75356732d734264c9551d129a5"
+      }
+    },
+    "comparison_audit": {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/benchmark_review/stage1_h100_paper_comparison_20260926/audit_receipt.json",
+      "sha256": "2462bcf5aabdd1f486d17c771cc445d1086bfa890703c1ba854b3e9691322ea3"
+    },
+    "receipt": {
+      "path": "outputs/stage1_data_validation/h100_benchmark_refresh_20260926/receipt.json",
+      "sha256": "e5fbd1b46d8c0af0f208bc7e910c9a717edbd6151fc969e596b3083970b88899"
+    },
+    "table_source": {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/stage1_data_validation/h100_benchmark_refresh_20260926/benchmarks.parquet",
+      "sha256": "2676c966f9076b0dd4464a628e0e5ec4efaf95b8f5059a393da7dc519dbc7b87"
+    },
+    "previous_benchmarks_sha256": "d8d242bf1e75a3ea80927fb6e0c4f2e11f79707e545f6d098a836cd72fce2fa8",
+    "exporter_sha256": "b326bce663e4b97db1fdd0deaf38245cf8f81dff0ef3defaf6b12f7def1e2ead"
+  },
+  "previous_manifest_sha256": "a4084b0de98927b0fd66b28270b7752690cb3898b1547884f58a3a6737b3d587"
 }

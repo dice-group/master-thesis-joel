@@ -23,7 +23,7 @@ against the current paper fitting inputs and retains all 46,200 validation rows.
 | `fit_parameters` | Saved RN13, RN14 and M6-ND shared/local coefficients; coordinate indices follow the model's equation implementation |
 | `fit_status` | Recorded fit certification, completeness and population counts; unknown status must not be treated as certified |
 | `fit_membership` | Original train/test readout and trajectory membership and scoring languages |
-| `benchmarks` | Per-checkpoint, per-task, per-language measured scores and sample/token counts |
+| `benchmarks` | H100 per-checkpoint, per-task, per-language scores and counts, with evaluation batch, padding, precision and provenance |
 | `routing_counts` | Corrected real-token expert counts by layer/language, padding counts |
 | `routing_losses` | Corresponding corrected validation loss observations |
 | `learning_rate` | Measured B-size LR-candidate results on H100 and Noctua2 |
@@ -33,6 +33,47 @@ There are no saved coverage contrasts, RMSE tables, allocation decisions,
 figures, training logs, model checkpoints, or corpus text in the package.
 Saved fitted coefficients and predictions are retained as fitting experiment
 outputs, so they can be rescored without rerunning optimizers.
+
+## H100 benchmark revision (2026-09-26)
+
+`benchmarks.parquet` now uses revision `h100_20260926`: 1,148 evaluations,
+82 checkpoints, 14 tasks and 143,828 language/variety rows. All old row identities,
+sample counts, language mappings, training metadata and validation losses are
+preserved. The other 18 Parquets keep their original checksums.
+
+The review verified sealed collection/metric files and all 1,148 scientific input
+bindings, hardware receipts, successful launch receipts and recorded scoring
+diagnostics. All jobs used H100, BF16 and the fixed batch assigned to their
+architecture; all 840 MoE jobs recorded zero dropped assignments. The complete
+item reductions are supported by the sealed collector. The refresh did not
+rescore models or reread all 131 GiB of individual scores.
+
+These are suitable replacement observations for the paper's descriptive
+comparisons. Batches vary by architecture, and 56 OOM recoveries use sequence
+widths padded to a multiple of eight; the other 1,092 jobs use a multiple of one.
+Native parity validates scoring within those execution settings. It does not
+establish invariance across batches/padding, and a single-rank replica check is
+not an independent repetition. The `evaluation_*` columns preserve this scope.
+Deduplicate `evaluation_job_id` before adding `evaluation_launcher_gpu_hours`;
+those hours cover successful jobs and exclude failed attempts.
+
+The [comparison report](../outputs/benchmark_review/stage1_h100_paper_comparison_20260926/report.md)
+finds 83/84 unique primary interaction signs retained. Taxi1500 B/seed-1234 changes
+from +0.375375 to -0.525526 pp; its B-seed interactions are no longer uniformly
+positive. FLORES attenuation rounds to 22–57%, and some close expert rankings
+change. The paper's old conditional bootstrap intervals, answer-transition
+figures and quoted values need their own H100 refresh before publication.
+They are not outputs stored in this numerical package.
+
+The pinned audit receipt and extraction script live in
+`outputs/stage1_data_validation/h100_benchmark_refresh_20260926/`.
+`manifest.json` records the revision, source hashes, prior benchmark hash,
+observed audit counts and limitations. The configured source is an audited
+observation Parquet; future full exports also use it.
+The refresh verification matched all 84 primary interactions and 12 external-loss
+attenuations to the H100 report, executed the downstream notebook with reads
+restricted to this package, verified all 19 file hashes, and confirmed that the
+other 18 Parquets are unchanged. Eight focused package/downstream tests passed.
 
 ## Load and analyse
 
@@ -83,13 +124,18 @@ runs still use the fitting implementation and protocol settings in the repo.
 
 ## Rebuild and validation
 
-The full local export remains in `outputs/stage1_data_v1/`. To create the compact
-version (use a fresh output directory):
+The original full local export and ZIP in `outputs/stage1_data_v1*` are historical
+archives with the earlier benchmarks. To compact that archive and then apply the
+reviewed H100 replacement (use a fresh output directory):
 
 ```bash
 conda run -n bridge-train env PYTHONPATH=src:. \
   python -m result_analysis.study_setup.data_package \
   --compact-from outputs/stage1_data_v1 --output NEW_COMPACT_DIRECTORY
+conda run -n bridge-train env PYTHONPATH=src:. \
+  python -m result_analysis.study_setup.data_package \
+  --config configs/result_analysis/stage1_data_package.json \
+  --update-benchmarks NEW_COMPACT_DIRECTORY
 ```
 
 This drops routing sequence-block counts and detailed step telemetry, retaining
@@ -110,6 +156,8 @@ Source locations live in that profile. Exporting needs the original sources;
 loading and analysing the completed package does not. The exporter checks keys,
 exact loss/exposure parity, routing count conservation, Parquet round trips,
 and upstream seals. It never overwrites an existing output directory.
+The explicit `--update-benchmarks` command checks the reviewed baseline and all
+package hashes before replacing the benchmark table, manifest and README.
 
 The local check receipts are in `outputs/stage1_data_validation/`: executed
 notebooks and numerical parity, including coefficient replay, routing point

@@ -5,5 +5,9 @@
   "composition": "result_analysis/stage1_language_composition_v1/inputs",
   "routing": "outputs/pipeline_runs/stage1_routing_repair_final_v3/analysis/routing_languages.parquet",
   "lr_study": "result_analysis/stage1_lr_confirmation_h100_v1",
-  "output": "outputs/stage1_data_v1"
+  "output": "outputs/stage1_data_v1",
+  "benchmark_update": {
+    "path": "outputs/stage1_data_validation/h100_benchmark_refresh_20260926/receipt.json",
+    "sha256": "e5fbd1b46d8c0af0f208bc7e910c9a717edbd6151fc969e596b3083970b88899"
+  }
 }
