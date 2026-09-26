@@ -15,6 +15,7 @@ import pandas as pd
 
 from .. import execution as io
 from .. import fit
+from . import protocol
 from ..law_search import data
 from ..atlas_comparison_workflow.model import panel
 from ..data import canonical_json_sha256, sha256_file
@@ -77,11 +78,13 @@ def validate_split(rows, grid, endpoint, membership, fold):
         raise ValueError("larger-model evaluation entered training")
     if rows.D_total.max() > 33e9:
         raise ValueError("training exposure exceeds the original grid")
-    if set(membership["train_trajectory_ids"]) & set(membership["test_trajectory_ids"]):
+    if fold != "inner_terminal" and set(membership["train_trajectory_ids"]) & set(membership["test_trajectory_ids"]):
         raise ValueError("primary folds must hold out whole configurations")
     expected = data.subset(grid, membership, "train")
     pd.testing.assert_frame_equal(rows, expected, check_exact=True)
     test = data.subset(grid, membership, "test")
+    if set(map(tuple, rows[data.KEYS].to_numpy())) & set(map(tuple, test[data.KEYS].to_numpy())):
+        raise ValueError("training and scoring rows overlap")
     if not set(membership["score_languages"]) <= set(rows.language):
         raise ValueError("scoring includes a language without fitted coefficients")
     if fold == "all_grid":
@@ -135,11 +138,13 @@ def native_groups(rows, packets):
 def load(path):
     """Read metadata only; fitting must not open evaluation response files."""
     manifest = read_sealed(path)
-    if manifest["schema"] != SCHEMA or manifest["cells"] != cells():
+    full = manifest.get("scope") == protocol.VERSION
+    if manifest["schema"] != SCHEMA or manifest["cells"] != (protocol.cells() if full else cells()):
         raise ValueError("fixed main-paper refit inventory changed")
-    if manifest["native_specs"] != {s.name: s.payload() for s in panel() if s.name in NATIVE}:
+    if manifest["native_specs"] != {s.name: s.payload() for s in panel() if s.name in (protocol.NATIVE if full else NATIVE)}:
         raise ValueError("published-law definitions changed")
-    if set(manifest["training"]) != set(FOLDS) or set(manifest["memberships"]) != set(FOLDS):
+    expected_folds = protocol.FOLDS if full else FOLDS
+    if set(manifest["training"]) != set(expected_folds) or set(manifest["memberships"]) != set(expected_folds):
         raise ValueError("missing or additional fit folds")
     return manifest
 
@@ -165,7 +170,7 @@ def verify_bundle(path):
     scoring = {name: local_path(root, e) for name, e in manifest["scoring"].items()}
     grid, endpoint = (pd.read_parquet(scoring[n]) for n in ("grid.parquet", "endpoint.parquet"))
     local_path(root, manifest["provenance"])
-    for fold in FOLDS:
+    for fold in manifest["training"]:
         rows, _, native, calibration = read_training(path, fold)
         inventory = validate_split(rows, grid, endpoint, manifest["memberships"][fold], fold)
         if inventory != manifest["training"][fold]["inventory"]:
@@ -174,14 +179,17 @@ def verify_bundle(path):
         if not 0 < calibration["delta"] < float("inf") or len(calibration["anchor"]) != 15:
             raise ValueError("invalid shared-law training calibration")
         fit.M5M6Regularization.from_mapping(calibration["regularization"])
-    return dict(models=len(MODELS), fits=len(manifest["cells"]),
-                inventory={f: manifest["training"][f]["inventory"] for f in FOLDS},
+    return dict(models=len(set(c["model"] for c in manifest["cells"])), fits=len(manifest["cells"]),
+                inventory={f: manifest["training"][f]["inventory"] for f in manifest["training"]},
                 scope="input preparation only; no coefficients refitted or jobs submitted")
 
 
 def prepare(profile_path, *, output=None):
     profile_path = Path(profile_path).resolve()
     profile = json.loads(profile_path.read_text())
+    full = profile.get("scope") == protocol.VERSION
+    folds = protocol.FOLDS if full else FOLDS
+    native_names = protocol.NATIVE if full else NATIVE
     root = Path(output).resolve() if output is not None else (profile_path.parent / profile["output_root"]).resolve()
     source_paths = [(profile_path.parent / profile[key]).resolve() for key in ("search_plan", "coverage_plan")]
     if root.exists():
@@ -191,10 +199,10 @@ def prepare(profile_path, *, output=None):
     search, coverage = [read_sealed(p) for p in source_paths]
     if coverage["parent_sha256"] != search["sha256"]:
         raise ValueError("coverage laws and baseline inputs belong to different grids")
-    if any(coverage[key][fold] != search[key][fold] for key in ("training", "memberships") for fold in FOLDS):
+    if any(coverage[key][fold] != search[key][fold] for key in ("training", "memberships") for fold in folds):
         raise ValueError("coverage laws and baseline split contracts differ")
-    specs = {s["name"]: s for s in search["native_specs"] if s["name"] in NATIVE}
-    if specs != {s.name: s.payload() for s in panel() if s.name in NATIVE}:
+    specs = {s["name"]: s for s in search["native_specs"] if s["name"] in native_names}
+    if specs != {s.name: s.payload() for s in panel() if s.name in native_names}:
         raise ValueError("published-law definitions changed")
     scoring = {Path(e["path"]).name: e for e in search["scoring"]}
     names = ("grid.parquet", "endpoint.parquet", "exposure_contract.json")
@@ -203,22 +211,26 @@ def prepare(profile_path, *, output=None):
     original_native = source_input(search, "packets.json.gz")
     packets = json.loads(gzip.decompress(Path(original_native["path"]).read_bytes()))
     prepared, source_bindings = {}, [binding(profile_path), *(binding(p) for p in source_paths), original_native]
-    for fold in FOLDS:
+    for fold in folds:
         entry = search["training"][fold]
         rows, _, generated = data.read_training(entry)
         inventory = validate_split(rows, grid, endpoint, search["memberships"][fold], fold)
-        if inventory != profile["expected_inventory"][fold]:
+        if fold in profile["expected_inventory"] and inventory != profile["expected_inventory"][fold]:
             raise ValueError(f"unexpected paper inventory: {fold}: {inventory}")
         calibration = {k: coverage["calibrations"][fold][k] for k in ("delta", "regularization", "anchor")}
         if fold == "all_grid":
             native = [p | {"train": p["train"] | {"delta": calibration["delta"]},
                            "support": {k: v for k, v in p["train"].items() if k not in {"y", "weights"}}}
                       for p in generated]
-        else:
+        elif fold in PRIMARY:
             native = [p for p in packets if p["fold"] == fold]
             for key in ("delta", "regularization", "anchor"):
                 if calibration[key] != search["calibration"][fold][key]:
                     raise ValueError("shared-law training calibration changed")
+        else:
+            native = [p | {"train": p["train"] | {"delta": calibration["delta"]},
+                           "support": {k: v for k, v in p["train"].items() if k not in {"y", "weights"}}}
+                      for p in generated]
         native = native_groups(rows, native)
         packet_path = verify(entry)
         packet = read_sealed(packet_path)
@@ -250,8 +262,8 @@ def prepare(profile_path, *, output=None):
                       protocols=dict(shared=search["protocol"], repetition=coverage["rules"]),
                       source_environments=dict(shared=search["environment"], repetition=coverage["environment"]))
     io.write_json_once(root / "provenance.json", provenance)
-    manifest = dict(schema=SCHEMA, cells=cells(), native_specs=specs, training=training,
-                    memberships={f: search["memberships"][f] for f in FOLDS}, scoring=copied_scoring,
+    manifest = dict(schema=SCHEMA, scope=protocol.VERSION if full else "main_table", cells=protocol.cells() if full else cells(), native_specs=specs, training=training,
+                    memberships={f: search["memberships"][f] for f in folds}, scoring=copied_scoring,
                     provenance=local_binding(root / "provenance.json", root),
                     calibration="reuse fold-specific training-only calibration; do not recalibrate",
                     native_support="primary: original loss-blind domain; all_grid: training covariates only",

@@ -46,7 +46,8 @@ class Model(legacy.Model):
             self.equalities = (*self.equalities, (6, 7), (8, 9))
 
     def terms(self, x):
-        cap, data, cj, dj = repetition_model.terms(np.asarray(x)[:17], self.problem, self.inventory)
+        cap, data, cj, dj = repetition_model.terms(np.asarray(x)[:17], self.problem, self.inventory,
+            require_positive_exponents=getattr(self, "require_positive_exponents", True))
         return cap, data, np.column_stack((cj, np.zeros(len(cap)))), np.column_stack((dj, np.zeros(len(cap))))
 
     def penalty(self, x):

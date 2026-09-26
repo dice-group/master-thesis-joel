@@ -12,7 +12,7 @@ import time
 import traceback
 
 from .. import execution as io
-from . import inputs, backend
+from . import inputs, backend, protocol
 from ..artifacts import environment
 from ..artifacts import copy_dependency_snapshot
 
@@ -22,6 +22,8 @@ THREADS = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXP
 
 
 def validate_profile(profile):
+    if "full_paper_policy" in profile:
+        protocol.contract(profile["full_paper_policy"])
     for key in ("account", "partition"):
         if not re.fullmatch(r"[A-Za-z0-9_.-]+", profile[key]):
             raise ValueError(f"invalid Slurm {key}")
@@ -40,6 +42,8 @@ def validate_profile(profile):
 
 
 def tasks_for(models, cohorts, contracts, profile):
+    if "full_paper_policy" in profile:
+        return full_tasks(models, cohorts, profile)
     tasks, cell_tasks = [], {}
 
     def add(pool, model, fold, **kw):
@@ -70,6 +74,32 @@ def tasks_for(models, cohorts, contracts, profile):
                               cell=cell, dependencies=cell_tasks[cell], minutes=profile["minutes"]["certify"]))
     return tasks
 
+
+
+def full_tasks(models, cohorts, profile):
+    tasks, groups = [], []
+    for model in models:
+        arms = [profile["full_paper_policy"]]
+        if model == "RN14-stored-reuse" and profile.get("paired_controls", True):
+            arms += [a for a in protocol.POLICIES if a not in arms]
+        for fold in protocol.folds(model):
+            for arm in arms:
+                cell = f"{fold}--{model}--{arm}"
+                dependencies = []
+                native = model in protocol.NATIVE
+                units = [dict(language=l) for l in cohorts[fold]] if native else [
+                    dict(start_indices=list(range(i, min(i+profile["starts_per_shard"], protocol.STARTS))))
+                    for i in range(0, protocol.STARTS, profile["starts_per_shard"])]
+                pool = "native" if native else "repetition"
+                for unit in units:
+                    dependencies.append(len(tasks))
+                    tasks.append(dict(id=len(tasks), stage="fit", pool=pool, model=model, fold=fold,
+                                      cell=cell, arm=arm, minutes=profile["minutes"][pool], **unit))
+                groups.append(dict(stage="certify", pool="certify", model=model, fold=fold,
+                                   cell=cell, arm=arm, dependencies=dependencies, minutes=profile["minutes"]["certify"]))
+    for group in groups:
+        tasks.append(dict(id=len(tasks), **group))
+    return tasks
 
 def arrays_for(tasks, profile):
     arrays = []
@@ -115,16 +145,20 @@ def prepare(profile_path, *, models=None, output=None):
     root = Path(output).resolve() if output else resolve("output_root")
     if root.exists() or root.is_relative_to(source_input.parent) or source_input.is_relative_to(root):
         raise ValueError("execution requires a new directory separate from input evidence")
-    models = list(inputs.MODELS) if models is None else list(models)
-    if not models or len(set(models)) != len(models) or set(models)-set(inputs.MODELS):
+    allowed_models = protocol.MODELS if "full_paper_policy" in profile else inputs.MODELS
+    models = list(allowed_models) if models is None else list(models)
+    if not models or len(set(models)) != len(models) or set(models)-set(allowed_models):
         raise ValueError("choose unique models from the fixed main-paper panel")
-    models = [n for n in inputs.MODELS if n in models]
+    models = [n for n in allowed_models if n in models]
     inputs.verify_bundle(source_input)
+    manifest = inputs.load(source_input)
+    if "full_paper_policy" in profile and manifest.get("scope") != protocol.VERSION:
+        raise ValueError("full paper requires the full input bundle")
     contracts, provenance = {}, [inputs.binding(profile_path), inputs.binding(source_input)]
-    if set(models) & {"J0", "M2", "M5-ND"}:
+    if "full_paper_policy" not in profile and set(models) & {"J0", "M2", "M5-ND"}:
         contracts, sources = backend.import_contracts(resolve("primary_baseline_comparison"), resolve("primary_ablation_plan"), source_input)
         provenance.extend(sources)
-    cohorts = {f: inputs.read_training(source_input, f)[0].language.drop_duplicates().sort_values().tolist() for f in inputs.FOLDS}
+    cohorts = {f: inputs.read_training(source_input, f)[0].language.drop_duplicates().sort_values().tolist() for f in manifest["training"]}
     tasks = tasks_for(models, cohorts, contracts, profile)
     arrays = arrays_for(tasks, profile)
     hours = (sum(t["minutes"] for t in tasks)+profile["minutes"]["report"])/60
@@ -139,11 +173,24 @@ def prepare(profile_path, *, models=None, output=None):
     if profile.get("reference_metrics"):
         shutil.copyfile(resolve("reference_metrics"), root / "reference_metrics.csv")
         reference = inputs.local_binding(root / "reference_metrics.csv", root)
+    reference_predictions = None
+    if profile.get("reference_predictions"):
+        shutil.copyfile(resolve("reference_predictions"), root / "reference_predictions.parquet")
+        reference_predictions = inputs.local_binding(root / "reference_predictions.parquet", root)
+    reference_documents = []
+    for name, source in profile.get("reference_documents", {}).items():
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", name):
+            raise ValueError("invalid reference document name")
+        destination = root / "reference_documents" / name
+        destination.parent.mkdir(exist_ok=True)
+        shutil.copyfile((profile_path.parent / source).resolve(), destination)
+        reference_documents.append(inputs.local_binding(destination, root))
     plan = inputs.sealed(dict(schema=SCHEMA, profile=profile, models=models, cohorts=cohorts,
-        contracts=contracts, tasks=tasks, arrays=arrays, reserved_core_hours=hours, environment=environment(),
+        contracts=contracts, numerical_contract=protocol.contract(profile["full_paper_policy"]) if "full_paper_policy" in profile else None, tasks=tasks, arrays=arrays, reserved_core_hours=hours, environment=environment(),
         input=inputs.local_binding(root / "inputs/manifest.json", root),
         source=[inputs.local_binding(p, root) for p in sorted(snapshot.rglob("*.py"))],
         provenance=inputs.local_binding(root / "provenance.json", root), reference=reference,
+        reference_predictions=reference_predictions, reference_documents=reference_documents,
         report_scope="three configuration-balanced holdouts and separate equal-language L26; fixed laws, no reselection"))
     path = root / "plan.json"
     io.write_json_once(path, plan)
@@ -152,7 +199,7 @@ def prepare(profile_path, *, models=None, output=None):
         target = root / f"{name}.sbatch"
         io.write_text_once(target, script(path, plan, name))
         subprocess.run(["bash", "-n", str(target)], check=True, timeout=10)
-    return dict(plan=str(path), models=models, tasks=len(tasks), fits=4*len(models),
+    return dict(plan=str(path), models=models, tasks=len(tasks), fits=sum(t["stage"] == "certify" for t in tasks),
                 arrays={a["name"]: len(a["tasks"]) for a in arrays}, reserved_core_hours=hours,
                 max_concurrent_cores=sum(a["concurrency"] for a in arrays if a["name"] != "certify"), submitted=False)
 
@@ -163,6 +210,8 @@ def load(path):
     if plan["schema"] != SCHEMA:
         raise ValueError("wrong execution plan schema")
     validate_profile(plan["profile"])
+    if "full_paper_policy" in plan["profile"] and plan.get("numerical_contract") != protocol.contract(plan["profile"]["full_paper_policy"]):
+        raise ValueError("numerical policy changed")
     if plan["tasks"] != tasks_for(plan["models"], plan["cohorts"], plan["contracts"], plan["profile"]):
         raise ValueError("fit task inventory changed")
     if plan["arrays"] != arrays_for(plan["tasks"], plan["profile"]):
@@ -170,7 +219,7 @@ def load(path):
     hours = (sum(t["minutes"] for t in plan["tasks"])+plan["profile"]["minutes"]["report"])/60
     if hours != plan["reserved_core_hours"] or hours > plan["profile"]["max_reserved_core_hours"]:
         raise ValueError("CPU reservation changed")
-    for entry in [plan["input"], *plan["source"]]:
+    for entry in [plan["input"], *plan["source"], *plan.get("reference_documents", [])]:
         inputs.local_path(path.parent, entry)
     return plan
 
@@ -295,7 +344,7 @@ def status(path, *, scheduler=False):
             raise ValueError("submission receipt belongs to another plan")
         if "job_id" in value:
             jobs[item.stem] = value["job_id"]
-    result = dict(tasks=len(plan["tasks"]), fits=4*len(plan["models"]), counts=counts, jobs=jobs,
+    result = dict(tasks=len(plan["tasks"]), fits=sum(t["stage"] == "certify" for t in plan["tasks"]), counts=counts, jobs=jobs,
                   scope="artifact state, not scheduler liveness", report_exists=(path.parent / "report/report.json").exists())
     if scheduler and jobs:
         query = subprocess.run(["sacct", "-n", "-P", "-j", ",".join(jobs.values()),

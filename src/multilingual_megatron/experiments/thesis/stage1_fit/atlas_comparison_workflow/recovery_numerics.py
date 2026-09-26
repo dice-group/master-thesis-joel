@@ -46,7 +46,7 @@ def pair(spec, attempts, packet, minimum):
     return best,None
 
 
-def recover(spec, packet, support, previous, neighbors=()):
+def recover(spec, packet, support, previous, neighbors=(), *, joint_method="SLSQP"):
     began=time.monotonic()
     lo,hi=m.bounds(spec)
     attempts=[]; frontier=[]; seen=set(); minimum=float("inf")
@@ -91,7 +91,7 @@ def recover(spec, packet, support, previous, neighbors=()):
             polished=n.safe(polish,**options,initial=anchor["coordinates"],index=len(attempts))
             add(polished,trust_status=True)
             candidate=polished if "coordinates" in polished and polished.get("objective",float("inf"))<=anchor["objective"]+1e-14 else anchor
-            audited=n.safe(joint_sqp,**options,initial=candidate["coordinates"],index=len(attempts))
+            audited=n.safe(joint_sqp,**options,initial=candidate["coordinates"],index=len(attempts), method=joint_method)
             add(audited,trust_status=True)
             best,audit=pair(spec,attempts,packet,minimum)
             if audit is not None: break
@@ -251,9 +251,11 @@ def polish(spec, initial, packet, support, index=0, maxiter=80, exact_hessian=Fa
         message=f"original-coordinate KKT polish; {iteration+1} iterations",runtime=time.monotonic()-began)
 
 
-def joint_sqp(spec, initial, packet, support, index=0):
+def joint_sqp(spec, initial, packet, support, index=0, *, method="SLSQP"):
     """Independent full-coordinate SQP with a fixed Jacobian-based scale."""
     began = time.monotonic()
+    if method not in ("SLSQP", "L-BFGS-B") or (spec.signed and method != "SLSQP"):
+        raise ValueError("unsupported optimizer for native constraint domain")
     lo, hi = m.bounds(spec)
     x0 = np.clip(np.asarray(initial, float), lo, hi)
     _, _, _, jac = n.objective(spec, x0, packet)
@@ -279,7 +281,9 @@ def joint_sqp(spec, initial, packet, support, index=0):
     if spec.signed:
         constraints = ({"type": "ineq", "fun": lambda z: m.domain(spec, unpack(z), reduced)[0],
                         "jac": lambda z: m.domain(spec, unpack(z), reduced)[1]*scales},)
-    result = minimize(objective, np.zeros(len(x0)), method="SLSQP", jac=True,
-        bounds=list(zip(zlo, zhi)), constraints=constraints, options={"maxiter": 4000, "ftol": 1e-14})
-    return n.record(spec, unpack(result.x), packet, support, kind="joint_scaled_sqp", index=index,
+    options = ({"maxiter": 4000, "ftol": 1e-14} if method == "SLSQP" else
+               {"maxiter": 20000, "ftol": 1e-15, "gtol": 1e-5, "maxls": 50, "maxcor": 20})
+    result = minimize(objective, np.zeros(len(x0)), method=method, jac=True,
+        bounds=list(zip(zlo, zhi)), constraints=constraints, options=options)
+    return n.record(spec, unpack(result.x), packet, support, kind="joint_scaled_sqp" if method == "SLSQP" else "joint_scaled_lbfgsb", index=index,
         flag=result.success, message=result.message, runtime=time.monotonic()-began)

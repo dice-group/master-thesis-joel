@@ -64,16 +64,16 @@ class Sources:
         return effective, family, script, *derivatives
 
 
-def candidate_terms(name, x, problem, inventory, sources=None):
+def candidate_terms(name, x, problem, inventory, sources=None, *, require_positive_exponents=True):
     if name not in CANDIDATES:
         raise ValueError("unregistered candidate")
     if not name.startswith("SOURCE"):
-        return repetition.terms(x, problem, inventory)
+        return repetition.terms(x, problem, inventory, require_positive_exponents=require_positive_exponents)
     if sources is None:
         raise ValueError("source-wise exposures and inventories required")
     base = np.asarray(x[:15]).copy()
     base[11:13] = 0.
-    cap, data, cj, dj = duration.terms(base, problem)
+    cap, data, cj, dj = duration.terms(base, problem, require_positive_exponents=require_positive_exponents)
     dj[:, 11:13] = 0.
     effective, family, script, dlambda, drho = sources.effective(x, name == "SOURCE-RP")
     if not np.isfinite(effective).all() or np.any(effective <= 0):
@@ -140,7 +140,8 @@ class Model:
     def terms(self, x):
         p = self.problem
         if self.name in CANDIDATES:
-            return candidate_terms(self.name, x, p, self.inventory, self.sources)
+            return candidate_terms(self.name, x, p, self.inventory, self.sources,
+                require_positive_exponents=getattr(self, "require_positive_exponents", True))
         if self.spec:
             cap, data = np.empty_like(p.y), np.empty_like(p.y)
             cj, dj = np.zeros((len(p.y), len(x))), np.zeros((len(p.y), len(x)))
@@ -153,7 +154,7 @@ class Model:
                 dj[indices] = jac[:, 3:]
             return cap, data, cj, dj
         if self.name in ("M6-ND", "M5-ND", "J0-ND", "M6"):
-            return duration.terms(x, p)
+            return duration.terms(x, p, require_positive_exponents=getattr(self, "require_positive_exponents", True))
         return fit.predictor_terms_and_jacobian(self.name, x, p.N, p.D, p.E, p.K)
 
     def penalty(self, x):
@@ -166,6 +167,8 @@ class Model:
         return 0., np.zeros(len(x))
 
     def constraint_matrix(self, size):
+        if not getattr(self, "coupled_exponent_constraints", getattr(self, "require_positive_exponents", True)):
+            return None
         labels = [b.name for b in self.bounds]
         if "gamma_n" not in labels:
             return None
@@ -211,6 +214,9 @@ class Profile(duration.Profile):
 
 
 def optimize(objective, initial, bounds, model, *, ftol=1e-12):
+    if hasattr(model, "solver_policy"):
+        from ..paper_refit_workflow.numerics import optimize as controlled_optimize
+        return controlled_optimize(objective, initial, bounds, model)
     matrix = model.constraint_matrix(len(initial))
     constraints = [] if matrix is None else [LinearConstraint(matrix, 1e-6, np.inf)]
     for first,second in model.equalities:

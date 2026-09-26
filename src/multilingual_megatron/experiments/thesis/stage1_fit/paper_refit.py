@@ -1,5 +1,6 @@
 """Public fixed-law refit CLI; preparation never submits jobs."""
 import argparse
+from .paper_refit_workflow import protocol
 import json
 from pathlib import Path
 from .paper_refit_workflow.inputs import (
@@ -35,7 +36,11 @@ def main():
     plan = commands.add_parser("plan", help="prepare numerical contracts, source snapshot, and CPU arrays")
     plan.add_argument("--profile", type=Path, required=True)
     plan.add_argument("--output", type=Path)
-    plan.add_argument("--models", nargs="+", choices=MODELS)
+    plan.add_argument("--models", nargs="+", choices=tuple(dict.fromkeys((*MODELS, *protocol.MODELS))))
+    seal = commands.add_parser("seal", help="seal a complete full-paper refit after bound downstream review")
+    seal.add_argument("--plan", type=Path, required=True)
+    seal.add_argument("--review", type=Path, required=True)
+    seal.add_argument("--report", type=Path, help="create-only amended report inside the run directory")
     for name in ("submit", "status", "worker", "report"):
         sub = commands.add_parser(name)
         sub.add_argument("--plan", type=Path, required=True)
@@ -56,6 +61,9 @@ def main():
     elif args.command == "report":
         from .paper_refit_workflow.report import report
         result = report(args.plan)
+    elif args.command == "seal":
+        from .paper_refit_workflow.seal import seal
+        result = seal(args.plan, args.review, report_path=args.report)
     else:
         from .paper_refit_workflow import runner
         if args.command == "plan":

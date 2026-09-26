@@ -10,7 +10,7 @@ from .. import fit
 from ..law_search import data
 from ..law_search import model as shared
 from .. import duration_ablation as ablation
-from . import inputs
+from . import inputs, protocol
 from ..atlas_comparison_workflow import model as native, numerics, recovery_numerics
 from ..baseline_refit_workflow import recovery_numerics as conditioned
 from ..coverage_laws import model as repetition, numerics as repetition_numerics, replay
@@ -237,6 +237,9 @@ def certify_grid(name, rows, cal, contract, shards):
 def execute(task, input_path, contract, deadline, sink, shards=()):
     rows, sources, packets, cal = inputs.read_training(input_path, task["fold"])
     name, stage = task["model"], task["stage"]
+    if "arm" in task and name not in protocol.NATIVE:
+        from . import numerics as controlled
+        return controlled.execute(task, rows, sources, packets, cal, task["arm"], deadline, sink, shards)
     if name == "RN14-stored-reuse":
         cal = cal | dict(calibration_regularization=cal["regularization"], regularization=cal["regularization"] | {"lambda": 0.})
         model = repetition.Model(name, problem(rows, cal["regularization"]), rows.U_t, stored_parameters=rows.N_total)
@@ -244,14 +247,15 @@ def execute(task, input_path, contract, deadline, sink, shards=()):
             return repetition_numerics.start_shard(model, rows, cal, task["start_indices"], deadline, sink)
         attempts = repetition_numerics.collect_attempts(shards)
         return repetition_numerics.certify(model, rows, cal, attempts, deadline, sink)
-    if name in inputs.NATIVE:
+    if name in (protocol.NATIVE if "arm" in task else inputs.NATIVE):
         if stage == "fit":
             item, = [p for p in packets if p["language"] == task["language"]]
             spec = native.Spec(**inputs.load(input_path)["native_specs"][name])
             result = numerics.fit_group(spec, item["train"], item["support"])
             if not result["certified"]:
                 initial = result
-                result = recovery_numerics.recover(spec, item["train"], item["support"], initial) | {"initial_fit": initial}
+                options = {"joint_method": "L-BFGS-B"} if "arm" in task else {}
+                result = recovery_numerics.recover(spec, item["train"], item["support"], initial, **options) | {"initial_fit": initial}
             if result["certified"]:
                 prediction = native.predict(spec, result["selected"]["coordinates"], item["train"])[0]
                 np.testing.assert_allclose(prediction, native_replay(spec.payload(), result["selected"]["coordinates"], item["train"]), atol=1e-10, rtol=0)

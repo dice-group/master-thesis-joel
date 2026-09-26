@@ -92,6 +92,42 @@ class Replay:
                 self.checks[f"saved_prediction_parity/{model}/{fold}"] = delta
         self.bind(self.campaign / "diagnostics/contrast_summary.csv")
         self.bind(self.campaign / "diagnostics/size_duration_summary.csv")
+        self.refit = getattr(args, "refit_plan", None) is not None
+        if self.refit:
+            self.apply_refit(args.refit_plan, args.refit_report)
+
+    def apply_refit(self, plan_path, report_path):
+        """Use certified replacement coefficients with the SAME estimators."""
+        from dataclasses import asdict
+        from multilingual_megatron.experiments.thesis.stage1_fit import fit
+        from multilingual_megatron.experiments.thesis.stage1_fit.paper_refit_workflow import inputs, runner, recovery
+        if report_path is None:
+            raise ValueError("refit replay requires an explicit report")
+        plan_path, report_path = self.bind(plan_path), self.bind(report_path)
+        plan, report = runner.load(plan_path), inputs.read_sealed(report_path)
+        assert report["plan_sha256"] == plan["sha256"]
+        for entry in report["outputs"]:
+            self.bind(inputs.local_path(plan_path.parent, entry))
+        recovery_path = inputs.local_path(plan_path.parent, report["recovery"]) if report.get("recovery") else None
+        overrides = recovery.verified_overrides(plan_path, recovery_path)
+        if recovery_path:
+            self.bind(recovery_path)
+        for key in self.records:
+            model, fold = key
+            task, = [t for t in plan["tasks"] if t["stage"] == "certify" and
+                     (t["model"], t["fold"], t["arm"]) == (model, fold, "lbfgsb_box")]
+            index = task["id"]
+            receipt_path, record = overrides.get(index, (plan_path.parent / "results" / f"{index:05d}.json",
+                                                          runner.receipt(plan_path, plan, index)))
+            self.bind(receipt_path)
+            assert record["certified"] and record["complete"]
+            selected = dict(record["selected"])
+            if model in OLD:
+                selected["shared_parameters"] = asdict(fit.shared_from_outer("M6", selected["coordinates"][:14]))
+                selected["zeta"] = selected["coordinates"][14] if model.endswith("-ND") else 0.
+            self.records[key] = selected
+        self.checks["refit_plan_sha256"] = plan["sha256"]
+        self.checks["refit_report_sha256"] = report["sha256"]
 
     def bind(self, path):
         path = Path(path).resolve()
@@ -125,7 +161,7 @@ class Replay:
         assert all(sha(self.paper / p) == v for p, v in before.items())
         write_json(self.out / f"receipt_{stage}.json", dict(
             inputs=self.inputs, checks=self.checks, manuscript_unchanged=True,
-            exploratory_lead="RN14-stored-reuse", inner_selected=self.selection["chosen"]["form"],
+            main_law="RN14-stored-reuse", historical_inner_selected=self.selection["chosen"]["form"],
             refits=0, neural_evaluations=0, training_runs=0,
             evidence="Developmental fixed-coefficient replay; budgets/languages/folds are not independent training runs."))
 
@@ -186,8 +222,10 @@ class Replay:
         checks = metrics[metrics.model.isin(OLD)].merge(old, on=["model", "fold", "seed", "horizon"], suffixes=("", "_old"), validate="one_to_one")
         assert len(checks) == 162
         delta = max(float(abs(checks[k] - checks[k + "_old"]).max()) for k in ["contrast_rmse", "absolute_rmse", "interaction_rmse"])
-        assert delta < 1e-10, delta
-        self.checks["composition_historical_metric_parity"] = delta
+        if not self.refit:
+            assert delta < 1e-10, delta
+        self.checks["composition_metric_change" if self.refit else "composition_historical_metric_parity"] = delta
+        self.save("composition_historical_comparison.csv", checks)
         self.save("composition_predictions.parquet", predicted)
         self.save("composition_contrasts.parquet", contrasts)
         self.save("composition_fit_metrics.csv", metrics)
@@ -253,8 +291,10 @@ class Replay:
         checks = metrics[metrics.model.isin(["M6-ND", "M5-ND"])].merge(old, on=["model", "cohort", "reference", "cap"], suffixes=("", "_old"), validate="one_to_one")
         assert len(checks) == 36
         delta = max(float(abs(checks[k] - checks[k+"_old"]).max()) for k in ["mean_regret", "max_regret", "winner_accuracy"])
-        assert delta < 1e-9, delta
-        self.checks["policy_historical_metric_parity"] = delta
+        if not self.refit:
+            assert delta < 1e-9, delta
+        self.checks["policy_metric_change" if self.refit else "policy_historical_metric_parity"] = delta
+        self.save("policy_historical_comparison.csv", checks)
         self.save("policy_decisions.csv", decisions)
         self.save("policy_metrics.csv", metrics)
         print("Policy maximum regret across all caps/cohorts/interpolators:\n" + metrics.groupby("model").max_regret.max().to_string(), flush=True)
@@ -290,7 +330,10 @@ class Replay:
         comp = candidates[candidates.model.eq("M6-ND") & candidates.estimator.eq("saved_endpoint_interpolation")].set_index(["config", "K", "FLOPs"])
         assert float(abs(comp.observed-old_truth).max()) < 1e-10
         oldpred = old[old.model.eq("M6-ND")].set_index(["config", "K", "FLOPs"]).predicted
-        np.testing.assert_allclose(comp.prediction.loc[oldpred.index], oldpred, atol=1e-10, rtol=0)
+        prediction_change = float(abs(comp.prediction.loc[oldpred.index]-oldpred).max())
+        if not self.refit:
+            assert prediction_change < 1e-10
+        self.checks["knots_prediction_change"] = prediction_change
         decisions = []
         for (model, estimator, k, f), g in candidates.groupby(["model", "estimator", "K", "FLOPs"]):
             chosen, best = g.loc[g.prediction.idxmin()], g.loc[g.observed.idxmin()]
@@ -303,7 +346,7 @@ class Replay:
         self.save("knots_candidates.csv", candidates)
         self.save("knots_decisions.csv", decisions)
         self.save("knots_metrics.csv", metrics)
-        self.checks["knots_historical_parity"] = True
+        self.checks["knots_observation_parity"] = True
         print("Eight-knot K200 decisions:\n" + metrics[metrics.K.eq(200)].to_string(index=False), flush=True)
 
     def continuous(self):
@@ -330,6 +373,12 @@ class Replay:
                     gn, gm = geom.N_act.to_numpy(), geom.N_total.to_numpy()
                     if model == "M6-ND":
                         p = reduced.loc[k, e]
+                        if self.refit:
+                            from types import SimpleNamespace
+                            from result_analysis.compute_allocation.law_allocation import coefficients
+                            c = coefficients(self.records[model, fold], shares.set_index(["K", "language"]), k, e, s.language)
+                            p = SimpleNamespace(base=float(np.mean(c[0]+s.unigram_nll.to_numpy())),
+                                C=float(c[1].mean()), B=float(c[2].mean()), alpha=c[3], beta=c[4], zeta=c[5])
                         def loss(n, f, p=p):
                             n = np.atleast_1d(n)
                             d = f/(6*n*1e8)/1e9
@@ -449,6 +498,8 @@ def main():
     for name in ["campaign","scoring","evidence","composition-original","fitted-source","paper","output"]:
         p.add_argument("--"+name,type=Path,required=True)
     p.add_argument("--stage",choices=["core","continuous","all"],default="all")
+    p.add_argument("--refit-plan", type=Path)
+    p.add_argument("--refit-report", type=Path)
     args=p.parse_args()
     work=Replay(args)
     if args.stage in ["core","all"]:

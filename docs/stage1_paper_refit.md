@@ -1,5 +1,9 @@
 # Main-paper law refitting
 
+For the authorized full main-paper **and appendix** L-BFGS-B/domain experiment,
+use [Full-paper refit](stage1_full_paper_refit.md). The workflow below preserves
+the historical eight-law numerical procedures and remains available unchanged.
+
 First reproduce the current protocol. Do not change equations, split membership,
 configuration weighting, Huber calibration, bounds, starts, or numerical
 certification as part of code cleanup. Existing results stay unchanged until

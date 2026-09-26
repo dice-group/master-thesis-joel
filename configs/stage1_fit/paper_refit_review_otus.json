@@ -1,0 +1,23 @@
+{
+  "replay": {
+    "campaign": "/scratch/hpc-prf-merlin/joel/megatron_bridge/simpler_law/master-thesis-joel/outputs/law_search/law_improvement_round3_v1",
+    "scoring": "/scratch/hpc-prf-merlin/joel/megatron_bridge/simpler_law/master-thesis-joel/outputs/law_search/law_search_v1/scoring",
+    "evidence": "/scratch/hpc-prf-merlin/joel/megatron_bridge/result_analysis/master-thesis-joel/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/conference_revision_20260920/evidence_package/evidence",
+    "composition_original": "result_analysis/stage1_language_composition_v1",
+    "fitted_source": "/scratch/hpc-prf-merlin/joel/megatron_bridge/result_analysis/master-thesis-joel/outputs/result1_fitted_weights_10b_1e23_20260915",
+    "paper": "outputs/paper_refit/full_lbfgsb_20260926/review/manuscript_before",
+    "output": "outputs/paper_refit/full_lbfgsb_20260926/review/fresh_prediction_checks_v2",
+    "refit_plan": "outputs/paper_refit/full_lbfgsb_20260926/plan.json",
+    "refit_report": "outputs/paper_refit/full_lbfgsb_20260926/recovery/v2/report/report.json"
+  },
+  "doubling_config": "configs/result_analysis/allocation_doubling_v1.json",
+  "coverage_plan": "/scratch/hpc-prf-merlin/joel/megatron_bridge/simpler_law/master-thesis-joel/outputs/law_search/coverage_exponents_v1/plan.json",
+  "runtime": {
+    "account": "hpc-prf-merlin",
+    "partition": "normal",
+    "cores": 1,
+    "minutes": 60,
+    "memory": "8G",
+    "python_executable": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python"
+  }
+}

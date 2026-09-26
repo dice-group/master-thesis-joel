@@ -13,6 +13,9 @@ from ..scoring import checked_score, predict_result
 def report(path):
     path = Path(path).resolve()
     plan = runner.load(path)
+    if "full_paper_policy" in plan["profile"]:
+        from .full_report import report as full_report
+        return full_report(path)
     root = path.parent
     output = root / "report"
     if output.exists():

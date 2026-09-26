@@ -360,7 +360,7 @@ def multilingual_k_coordinate(language_counts: Any) -> np.ndarray:
     coordinate = np.where(k <= 12.0, 0.0, np.log(k / 12.0) / math.log(200.0 / 12.0))
     return np.asarray(coordinate, dtype=np.float64)
 
-def effective_exponents(parameters: SharedParameters, experts: Any, language_counts: Any | None=None, *, model: str='M2') -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+def effective_exponents(parameters: SharedParameters, experts: Any, language_counts: Any | None=None, *, model: str='M2', require_positive_exponents: bool=True) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Return ``alpha(E,K), beta(E,K), phi(E), psi(E)`` as float64 arrays."""
     log_e = expert_log_coordinate(model, experts)
     alpha = np.asarray(parameters.alpha_0 + parameters.alpha_1 * log_e, dtype=np.float64)
@@ -371,7 +371,7 @@ def effective_exponents(parameters: SharedParameters, experts: Any, language_cou
         coordinate = multilingual_k_coordinate(language_counts)
         alpha = np.asarray(alpha + parameters.gamma_n * coordinate, dtype=np.float64)
         beta = np.asarray(beta + parameters.gamma_d * coordinate, dtype=np.float64)
-        if np.any(alpha <= 0.0) or np.any(beta <= 0.0):
+        if require_positive_exponents and (np.any(alpha <= 0.0) or np.any(beta <= 0.0)):
             raise FloatingPointError('exploratory effective decay exponent is non-positive')
     return (alpha, beta, np.asarray(parameters.phi_0 + parameters.phi_1 * log_e, dtype=np.float64), np.asarray(parameters.psi_0 + parameters.psi_1 * log_e, dtype=np.float64))
 
@@ -392,7 +392,7 @@ def _predictor_arrays(N: Any, D: Any, E: Any, K: Any) -> tuple[np.ndarray, np.nd
 def predictor_terms(model: str, parameters: SharedParameters, N: Any, D: Any, E: Any, K: Any,
     *, n_scale: float=N_SCALE, d_scale: float=D_SCALE,
     D_family: Any | None=None, D_script: Any | None=None,
-    D_other: Any | None=None) -> tuple[np.ndarray, np.ndarray]:
+    D_other: Any | None=None, require_positive_exponents: bool=True) -> tuple[np.ndarray, np.ndarray]:
     """Return one registered law's unit-coefficient capacity and data terms."""
     checked_model = _validate_model(model)
     if not (math.isfinite(n_scale) and n_scale > 0.0):
@@ -414,7 +414,7 @@ def predictor_terms(model: str, parameters: SharedParameters, N: Any, D: Any, E:
     log_d = np.log(d / np.float64(d_scale))
     log_e = expert_log_coordinate(checked_model, e)
     log_k = np.log(k)
-    alpha, beta, phi, psi = effective_exponents(parameters, e, k, model=checked_model)
+    alpha, beta, phi, psi = effective_exponents(parameters, e, k, model=checked_model, require_positive_exponents=require_positive_exponents)
     log_capacity = parameters.delta * log_e + phi * log_k - alpha * log_n
     if composition_log_other is not None:
         log_capacity = np.asarray(log_capacity + np.float64(parameters.gamma_other)
@@ -426,7 +426,7 @@ def predictor_terms(model: str, parameters: SharedParameters, N: Any, D: Any, E:
         raise FloatingPointError('model predictor terms overflowed')
     return (capacity, data)
 
-def predictor_terms_and_jacobian(model: str, values: Mapping[str, float] | Sequence[float] | np.ndarray, N: Any, D: Any, E: Any, K: Any, *, n_scale: float=N_SCALE, d_scale: float=D_SCALE, D_transfer: Any | None=None, D_other: Any | None=None, D_family: Any | None=None, D_script: Any | None=None) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+def predictor_terms_and_jacobian(model: str, values: Mapping[str, float] | Sequence[float] | np.ndarray, N: Any, D: Any, E: Any, K: Any, *, n_scale: float=N_SCALE, d_scale: float=D_SCALE, D_transfer: Any | None=None, D_other: Any | None=None, D_family: Any | None=None, D_script: Any | None=None, require_positive_exponents: bool=True) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Return terms and analytic derivatives with respect to outer endpoints."""
     checked_model = _validate_model(model)
     coordinates = _coordinates(checked_model, values)
@@ -440,7 +440,7 @@ def predictor_terms_and_jacobian(model: str, values: Mapping[str, float] | Seque
         n, d, e, k = _predictor_arrays(N, effective_d, E, K)
         capacity, data = predictor_terms(checked_model, parameters, N, D, E, K,
             n_scale=n_scale, d_scale=d_scale, D_family=D_family,
-            D_script=D_script, D_other=D_other)
+            D_script=D_script, D_other=D_other, require_positive_exponents=require_positive_exponents)
         composition_coordinates = tuple(np.broadcast_to(item, capacity.shape)
             for item in (log_family, log_script, log_other))
     else:
@@ -448,7 +448,7 @@ def predictor_terms_and_jacobian(model: str, values: Mapping[str, float] | Seque
             raise ValueError(f'{checked_model} does not accept M6 composition exposure')
         effective_d = effective_exposure_data(checked_model, parameters, D, D_transfer, D_other)
         n, d, e, k = _predictor_arrays(N, effective_d, E, K)
-        capacity, data = predictor_terms(checked_model, parameters, n, d, e, k, n_scale=n_scale, d_scale=d_scale)
+        capacity, data = predictor_terms(checked_model, parameters, n, d, e, k, n_scale=n_scale, d_scale=d_scale, require_positive_exponents=require_positive_exponents)
     shape = capacity.shape
     flat_n = np.log(n / np.float64(n_scale)).reshape(-1)
     flat_d = np.log(d / np.float64(d_scale)).reshape(-1)
@@ -486,11 +486,11 @@ def predictor_terms_and_jacobian(model: str, values: Mapping[str, float] | Seque
             data_log_jac[:, column] = -multilingual_k_coordinate(k).reshape(-1) * flat_d
         elif name == 'eta_family':
             assert composition_coordinates is not None
-            beta = effective_exponents(parameters, e, k, model=checked_model)[1].reshape(-1)
+            beta = effective_exponents(parameters, e, k, model=checked_model, require_positive_exponents=require_positive_exponents)[1].reshape(-1)
             data_log_jac[:, column] = -beta * composition_coordinates[0].reshape(-1)
         elif name == 'eta_script':
             assert composition_coordinates is not None
-            beta = effective_exponents(parameters, e, k, model=checked_model)[1].reshape(-1)
+            beta = effective_exponents(parameters, e, k, model=checked_model, require_positive_exponents=require_positive_exponents)[1].reshape(-1)
             data_log_jac[:, column] = -beta * composition_coordinates[1].reshape(-1)
         elif name == 'gamma_other':
             assert composition_coordinates is not None
@@ -500,7 +500,7 @@ def predictor_terms_and_jacobian(model: str, values: Mapping[str, float] | Seque
             other = np.asarray(D_other, dtype=np.float64)
             transfer, other, effective = tuple(np.asarray(item, dtype=np.float64).reshape(-1)
                 for item in np.broadcast_arrays(transfer, other, d))
-            beta = effective_exponents(parameters, e, k, model=checked_model)[1].reshape(-1)
+            beta = effective_exponents(parameters, e, k, model=checked_model, require_positive_exponents=require_positive_exponents)[1].reshape(-1)
             component = transfer if name == 'tau_transfer_u' else (
                 transfer + other if checked_model == 'M3' else other)
             data_log_jac[:, column] = -beta * np.float64(ATLAS_TRANSFER_TAU_SCALE) * component / effective

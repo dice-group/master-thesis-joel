@@ -419,6 +419,20 @@ class AtlasComparisonTests(unittest.TestCase):
         self.assertLess(max(abs(gradient[:3])), 1e-8)
         np.testing.assert_array_equal(after[3:], x[3:])
 
+    def test_conditioned_inner_active_bound_is_physically_feasible(self):
+        # The optimum has a negative unconstrained intercept, so the physical
+        # floor must stay exactly inside its box after undoing conditioning.
+        p = fixture(80); spec = m.Spec("total", "full", parameter_count="total")
+        x = n.starts(spec)[0]; x[:3] = [1e-10, 1.2, 5.6]
+        p["y"] = m.predict(spec, x, p)[0]-.01
+        x[:3] = n.inner(spec, x, p)
+        lo, hi = m.bounds(spec)
+        self.assertTrue(np.all(x >= lo) and np.all(x <= hi))
+        value, gradient, _, _ = n.objective(spec, x, p)
+        self.assertTrue(np.isfinite(value))
+        projected = x[:3]-np.clip(x[:3]-gradient[:3], lo[:3], hi[:3])
+        self.assertLessEqual(np.max(abs(projected)), 1e-8)
+
     def test_signed_independent_audit_on_feasible_negative_transfer(self):
         p = fixture(60); spec = m.Spec("signed", "full", signed=True)
         p["D"][:, 1:] = p["D"][:, :1]*np.array([.5, 1., 2., 3.])[None, :]
