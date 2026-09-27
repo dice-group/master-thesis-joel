@@ -58,7 +58,7 @@ done
   exit 3
 }
 
-"${runtime_env}/bin/python" -m multilingual_megatron.experiments.thesis.qwen3_500h_production \
+"${runtime_env}/bin/python" -m multilingual_megatron.experiments.thesis.qwen3.budget_production \
   validate --contract "${contract}"
 
 mapfile -t contract_fields < <("${runtime_env}/bin/python" -c '
@@ -114,7 +114,7 @@ fi
   exit 4
 }
 [[ -f "${source_lock}" ]] || { echo "missing 500-hour source lock: ${source_lock}" >&2; exit 4; }
-"${runtime_env}/bin/python" -m multilingual_megatron.experiments.thesis.qwen3_500h_production \
+"${runtime_env}/bin/python" -m multilingual_megatron.experiments.thesis.qwen3.budget_production \
   verify-source-lock --path "${source_lock}"
 
 "${slurm_bin}/scontrol" show reservation "${reservation}" -o | grep -q 'Nodes=gpu\[1001,1004,1006,1202\]' || {
@@ -136,7 +136,7 @@ else
 fi
 [[ "${segment_start}" =~ ^[0-9]+$ ]] || { echo "invalid checkpoint pointer" >&2; exit 6; }
 spec="${output_root}/pending_segment_specs/from_${segment_start}.json"
-"${runtime_env}/bin/python" -m multilingual_megatron.experiments.thesis.qwen3_500h_production \
+"${runtime_env}/bin/python" -m multilingual_megatron.experiments.thesis.qwen3.budget_production \
   write-next-segment-spec --contract "${contract}" --output "${spec}"
 
 mapfile -t segment_fields < <("${runtime_env}/bin/python" -c '
@@ -249,13 +249,13 @@ wrapped="$(printf '%s\n' \
   'srun --nodes=2 --ntasks=2 --ntasks-per-node=1 --gpus-per-task=1 mkdir -p "${EP_JIT_CACHE_DIR}"' \
   "srun --nodes=2 --ntasks=2 --ntasks-per-node=1 --gpus-per-task=4 bash -lc 'hostname -s; nvidia-smi --query-gpu=name,memory.total,power.limit --format=csv,noheader' > ${output_dir_shell}/hardware_inventory.txt" \
   "test \"\$(grep -c H100 ${output_dir_shell}/hardware_inventory.txt)\" -eq 8" \
-  "${runtime_python_shell} -m multilingual_megatron.experiments.thesis.qwen3_500h_production validate --contract ${contract_shell}" \
-  "${runtime_python_shell} -m multilingual_megatron.experiments.thesis.qwen3_500h_production verify-source-lock --path ${source_lock_shell}" \
+  "${runtime_python_shell} -m multilingual_megatron.experiments.thesis.qwen3.budget_production validate --contract ${contract_shell}" \
+  "${runtime_python_shell} -m multilingual_megatron.experiments.thesis.qwen3.budget_production verify-source-lock --path ${source_lock_shell}" \
   "cd ${repo_root_shell}" \
   "${runner_shell}" \
-  "${runtime_python_shell} -m multilingual_megatron.experiments.thesis.qwen3_production --contract ${source_contract_shell} verify-training-log --log ${output_dir_shell}/slurm-\${SLURM_JOB_ID}.out --phase ${phase_shell} --expected-start-step ${start_step} --expected-end-step ${end_step} --warmup-excluded-steps 0 --output ${health_shell}" \
-  "${runtime_python_shell} -m multilingual_megatron.experiments.thesis.qwen3_500h_production assemble-segment-receipt --contract ${contract_shell} --spec ${spec_shell} --training-health ${health_shell} --checkpoint-audit ${audit_shell} --output ${receipt_shell}" \
-  "${runtime_python_shell} -m multilingual_megatron.experiments.thesis.qwen3_500h_production prune-rolling --contract ${contract_shell} --segment-receipt ${receipt_shell} --output ${retention_shell} --apply")"
+  "${runtime_python_shell} -m multilingual_megatron.experiments.thesis.qwen3.production --contract ${source_contract_shell} verify-training-log --log ${output_dir_shell}/slurm-\${SLURM_JOB_ID}.out --phase ${phase_shell} --expected-start-step ${start_step} --expected-end-step ${end_step} --warmup-excluded-steps 0 --output ${health_shell}" \
+  "${runtime_python_shell} -m multilingual_megatron.experiments.thesis.qwen3.budget_production assemble-segment-receipt --contract ${contract_shell} --spec ${spec_shell} --training-health ${health_shell} --checkpoint-audit ${audit_shell} --output ${receipt_shell}" \
+  "${runtime_python_shell} -m multilingual_megatron.experiments.thesis.qwen3.budget_production prune-rolling --contract ${contract_shell} --segment-receipt ${receipt_shell} --output ${retention_shell} --apply")"
 
 sbatch_cmd=(
   "${slurm_bin}/sbatch" --parsable

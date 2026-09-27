@@ -82,7 +82,7 @@ esac
 [[ -f "${contract}" && -f "${native_manifest}" ]] || { echo "missing Qwen production authority or native manifest" >&2; exit 3; }
 [[ "${nodelist}" != *"1004"* && "${nodelist}" != *"1006"* ]] || { echo "protected Nemotron nodes entered Qwen nodelist" >&2; exit 3; }
 
-"${runtime_env}/bin/python" -m multilingual_megatron.experiments.thesis.qwen3_production \
+"${runtime_env}/bin/python" -m multilingual_megatron.experiments.thesis.qwen3.production \
   --contract "${contract}" validate
 
 if [[ "${action}" == "plan" ]]; then
@@ -109,7 +109,7 @@ fi
   exit 4
 }
 [[ -f "${source_lock}" ]] || { echo "missing source lock; create it before GPU work: ${source_lock}" >&2; exit 4; }
-"${runtime_env}/bin/python" -m multilingual_megatron.experiments.thesis.qwen3_production \
+"${runtime_env}/bin/python" -m multilingual_megatron.experiments.thesis.qwen3.production \
   --contract "${contract}" verify-source-lock --path "${source_lock}"
 
 "${slurm_bin}/scontrol" show reservation "${reservation}" -o | grep -q 'Nodes=gpu\[1001,1004,1006,1202\]' || {
@@ -319,7 +319,7 @@ printf -v slurm_scontrol_shell '%q' "${slurm_bin}/scontrol"
 if [[ "${action}" == "byte-eval" ]]; then
   execution_line="export QWEN_RUNTIME_PYTHON=${runtime_python_shell} QWEN_SLURM_SCONTROL=${slurm_scontrol_shell}; srun --nodes=2 --ntasks=2 --ntasks-per-node=1 --gpus-per-task=4 ${raw_byte_helper_shell} --spec ${byte_spec_shell}"
 else
-  execution_line="${runner_shell}"$'\n'"${runtime_python_shell} -m multilingual_megatron.experiments.thesis.qwen3_production --contract ${contract_shell} verify-training-log --log ${output_dir_shell}/slurm-\${SLURM_JOB_ID}.out --phase ${phase} --expected-start-step ${start_step} --expected-end-step ${train_iters} --warmup-excluded-steps ${warmup_excluded} --output ${output_dir_shell}/training_health.json"
+  execution_line="${runner_shell}"$'\n'"${runtime_python_shell} -m multilingual_megatron.experiments.thesis.qwen3.production --contract ${contract_shell} verify-training-log --log ${output_dir_shell}/slurm-\${SLURM_JOB_ID}.out --phase ${phase} --expected-start-step ${start_step} --expected-end-step ${train_iters} --warmup-excluded-steps ${warmup_excluded} --output ${output_dir_shell}/training_health.json"
 fi
 
 wrapped="$(printf '%s\n' \
@@ -342,8 +342,8 @@ wrapped="$(printf '%s\n' \
   'srun --nodes=2 --ntasks=2 --ntasks-per-node=1 --gpus-per-task=1 mkdir -p "${EP_JIT_CACHE_DIR}"' \
   "srun --nodes=2 --ntasks=2 --ntasks-per-node=1 --gpus-per-task=4 bash -lc 'hostname -s; nvidia-smi --query-gpu=name,memory.total,power.limit --format=csv,noheader' > ${output_dir_shell}/hardware_inventory.txt" \
   "test \"\$(grep -c H100 ${output_dir_shell}/hardware_inventory.txt)\" -eq 8" \
-  "${runtime_python_shell} -m multilingual_megatron.experiments.thesis.qwen3_production --contract ${contract_shell} validate" \
-  "${runtime_python_shell} -m multilingual_megatron.experiments.thesis.qwen3_production --contract ${contract_shell} verify-source-lock --path ${source_lock_shell}" \
+  "${runtime_python_shell} -m multilingual_megatron.experiments.thesis.qwen3.production --contract ${contract_shell} validate" \
+  "${runtime_python_shell} -m multilingual_megatron.experiments.thesis.qwen3.production --contract ${contract_shell} verify-source-lock --path ${source_lock_shell}" \
   "cd ${repo_root_shell}" \
   "${execution_line}")"
 

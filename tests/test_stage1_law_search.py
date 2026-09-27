@@ -8,17 +8,27 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_fit import (
-    fit, law_search_data as data, law_search_model as m, law_search_replay as replay)
-from multilingual_megatron.experiments.thesis.stage1_fit.law_search import registered_tasks, render_array, accounted_reservations
-from multilingual_megatron.experiments.thesis.stage1_fit.law_search_protocol import INNER, PROTOCOL, check_budget, choose_procedure
-from multilingual_megatron.experiments.thesis.stage1_fit.law_search_reporting import checked_score, coefficients_predict
-from multilingual_megatron.experiments.thesis.stage1_fit.law_search_worker import best_attempt, geometry
-from multilingual_megatron.experiments.thesis.stage1_fit.law_search_reproduction import shared_equation
-from multilingual_megatron.experiments.thesis.stage1_fit.law_search_driver import stage_state, final_accounting
-from multilingual_megatron.experiments.thesis.stage1_fit import law_search as campaign
+from multilingual_megatron.experiments.thesis.stage1_fit import fit
+from multilingual_megatron.experiments.thesis.stage1_fit.law_search import data
+from multilingual_megatron.experiments.thesis.stage1_fit.law_search import model as m
+from multilingual_megatron.experiments.thesis.stage1_fit.law_search import replay
+from multilingual_megatron.experiments.thesis.stage1_fit.law_search.campaign import registered_tasks
+from multilingual_megatron.experiments.thesis.stage1_fit.law_search.campaign import render_array
+from multilingual_megatron.experiments.thesis.stage1_fit.law_search.campaign import accounted_reservations
+from multilingual_megatron.experiments.thesis.stage1_fit.law_search.protocol import INNER
+from multilingual_megatron.experiments.thesis.stage1_fit.law_search.protocol import PROTOCOL
+from multilingual_megatron.experiments.thesis.stage1_fit.law_search.protocol import check_budget
+from multilingual_megatron.experiments.thesis.stage1_fit.law_search.protocol import choose_procedure
+from multilingual_megatron.experiments.thesis.stage1_fit.law_search.reporting import checked_score
+from multilingual_megatron.experiments.thesis.stage1_fit.law_search.reporting import coefficients_predict
+from multilingual_megatron.experiments.thesis.stage1_fit.law_search.worker import best_attempt
+from multilingual_megatron.experiments.thesis.stage1_fit.law_search.worker import geometry
+from multilingual_megatron.experiments.thesis.stage1_fit.law_search.reproduction import shared_equation
+from multilingual_megatron.experiments.thesis.stage1_fit.law_search.driver import stage_state
+from multilingual_megatron.experiments.thesis.stage1_fit.law_search.driver import final_accounting
+from multilingual_megatron.experiments.thesis.stage1_fit.law_search import campaign
 from multilingual_megatron.experiments.thesis.stage1_fit import execution as io
-from multilingual_megatron.experiments.thesis.stage1_fit import law_search_recovery as recovery
+from multilingual_megatron.experiments.thesis.stage1_fit.law_search import recovery
 from tests.test_stage1_repetition import fixture
 
 
@@ -190,7 +200,7 @@ class LawSearchTest(unittest.TestCase):
 
     def test_independent_shared_baseline_equations(self):
         from dataclasses import asdict
-        from multilingual_megatron.experiments.thesis.stage1_fit.law_search_protocol import SHARED
+        from multilingual_megatron.experiments.thesis.stage1_fit.law_search.protocol import SHARED
         p,u,x,sources=source_fixture()
         rows=pd.DataFrame(dict(N_act=p.N,E=p.E,K=p.K,D_t=p.D,D_family=p.D_family,
                                D_script=p.D_script,D_other=p.D_other,language=p.language_ids))
@@ -216,7 +226,7 @@ class LawSearchTest(unittest.TestCase):
             with self.assertRaises(ValueError):stage_state(plan|{"sha256":"foreign"},root,"inner")
 
     def test_new_shared_and_pooled_fits_require_independent_equation_replay(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit.law_search_protocol import SHARED
+        from multilingual_megatron.experiments.thesis.stage1_fit.law_search.protocol import SHARED
         p,u,x,sources=source_fixture()
         rows=pd.DataFrame(dict(N_act=p.N,E=p.E,K=p.K,D_t=p.D,D_family=p.D_family,
             D_script=p.D_script,D_other=p.D_other,language=p.language_ids,U_t=u,

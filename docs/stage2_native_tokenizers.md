@@ -74,7 +74,7 @@ After both definitive tokenizers pass, review without writing outputs:
 
 ```bash
 conda run -n bridge-train env PYTHONPATH=src:. python -m \
-  multilingual_megatron.experiments.thesis.stage2_native_tokenization check \
+  multilingual_megatron.experiments.thesis.stage2_training.native_tokenization check \
   --config configs/stage2/tokenization/native_k200_v1.json
 ```
 
@@ -83,7 +83,7 @@ limited to 32 concurrent ranks per tokenizer (64 total), then one sealing job:
 
 ```bash
 conda run -n bridge-train env PYTHONPATH=src:. python -m \
-  multilingual_megatron.experiments.thesis.stage2_native_tokenization submit \
+  multilingual_megatron.experiments.thesis.stage2_training.native_tokenization submit \
   --config configs/stage2/tokenization/native_k200_v1.json
 ```
 
@@ -155,10 +155,10 @@ Once its tokenizer manifest exists, prepare the corpus jobs:
 
 ```bash
 conda run -n bridge-train env PYTHONPATH=src:. python -m \
-  multilingual_megatron.experiments.thesis.stage2_native_tokenization check \
+  multilingual_megatron.experiments.thesis.stage2_training.native_tokenization check \
   --config configs/stage2/tokenization/deepseek_k200_v1.json
 conda run -n bridge-train env PYTHONPATH=src:. python -m \
-  multilingual_megatron.experiments.thesis.stage2_native_tokenization prepare \
+  multilingual_megatron.experiments.thesis.stage2_training.native_tokenization prepare \
   --config configs/stage2/tokenization/deepseek_k200_v1.json
 ```
 

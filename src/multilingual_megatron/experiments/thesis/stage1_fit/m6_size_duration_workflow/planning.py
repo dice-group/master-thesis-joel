@@ -255,6 +255,8 @@ def prepare(profile_path):
     source_paths = sorted(Path(__file__).parents[1].rglob("*.py"))
     source_paths += [root/"result_analysis/capacity_response"/name
                      for name in ("__init__.py", "matched_exposure.py", "tables.py")]
+    source_paths += [root/"result_analysis/scaling_law_fit"/name
+                     for name in ("__init__.py", "residuals.py")]
     source_paths += [root/"tests/test_stage1_m6_size_duration.py"]
     # Include package initializers outside stage1_fit as well.
     source_paths += [p/"__init__.py" for p in Path(__file__).parents[2:7] if (p/"__init__.py").is_file()]

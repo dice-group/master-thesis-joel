@@ -824,7 +824,7 @@ def run_per_language_checkpoint_evaluation(config: Any, forward_step_func: Any, 
     from megatron.bridge.data.samplers import build_pretraining_data_loader
     from megatron.bridge.training.config import runtime_config_update
     from megatron.bridge.training.eval import evaluate
-    from megatron.bridge.training.setup import setup
+    from multilingual_megatron.pipeline.backends.megatron_bridge.checkpoint_inference import setup_bridge_inference_only
     from megatron.bridge.training.state import GlobalState
     from megatron.bridge.training.train import _finish_train
     from megatron.bridge.training.pretrain import _maybe_destroy_process_group
@@ -841,7 +841,10 @@ def run_per_language_checkpoint_evaluation(config: Any, forward_step_func: Any, 
         return None, None, None
 
     should_destroy_process_group = not dist.is_initialized()
-    setup_output = setup(state, _empty_dataset_provider)
+    # No backward pass: fused accumulation otherwise expects absent main-grad buffers.
+    config.model.gradient_accumulation_fusion = False
+    setup_output = setup_bridge_inference_only(state, _empty_dataset_provider)
+    print("[EVAL_INFERENCE_ONLY] optimizer=None scheduler=None wrap_with_ddp=False gradient_accumulation_fusion=False", flush=True)
     state = setup_output.state
     model = setup_output.model
     checkpoint_manager = setup_output.checkpoint_manager

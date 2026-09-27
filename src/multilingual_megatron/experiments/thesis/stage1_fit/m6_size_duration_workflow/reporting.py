@@ -6,7 +6,8 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 
-from .. import extrapolation_analysis as analysis, extrapolation_diagnostics as diagnosis
+from result_analysis.scaling_law_fit import residuals as analysis
+from .. import extrapolation_diagnostics as diagnosis
 from .. import execution as core_execution
 from . import model, planning as p
 from .execution import artifact, read_artifact

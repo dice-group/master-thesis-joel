@@ -51,8 +51,7 @@ def _workflow_source_files() -> tuple[Path, ...]:
     """Return every module whose code can affect an A/B-v2 worker."""
 
     implementation_root = Path(__file__).resolve().parent
-    facade = implementation_root.parent / "ab_v2_workflow.py"
-    return (facade, *sorted(implementation_root.rglob("*.py")))
+    return tuple(sorted(implementation_root.rglob("*.py")))
 
 
 def _fineweb_bootstrap_source_files() -> tuple[Path, ...]:
@@ -76,7 +75,6 @@ def _contract_files(spec_path: Path, runtime_path: Path) -> tuple[Path, ...]:
         *_config_inheritance_chain(runtime_path),
         *_workflow_source_files(),
         *(path.resolve() for path in variant_input_files()),
-        _abs("src/multilingual_megatron/experiments/thesis/ab_v2_spec.py"),
         _abs("configs/data_sources/fineweb2_v2_1_1_source_lock.json"),
         *(_abs(_language_map(k)) for k in LANGUAGE_COUNTS),
         *_fineweb_bootstrap_source_files(),
@@ -112,15 +110,7 @@ def _contract_files(spec_path: Path, runtime_path: Path) -> tuple[Path, ...]:
         _abs(
             "src/multilingual_megatron/pipeline/stages/tokenization/tools/run_megatron_preprocess.py"
         ),
-        _abs(
-            "src/multilingual_megatron/experiments/thesis/migrate_ab_v2_k12_corpus.py"
-        ),
-        _abs(
-            "src/multilingual_megatron/experiments/thesis/k12_migration_workflow.py"
-        ),
-        _abs(
-            "src/multilingual_megatron/experiments/thesis/smoke_ab_v2_megatron_data.py"
-        ),
+        *sorted(_abs("src/multilingual_megatron/experiments/thesis/k12_migration").glob("*.py")),
         _abs(
             "src/multilingual_megatron/pipeline/backends/megatron_bridge/scaling_registry.py"
         ),

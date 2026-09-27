@@ -1,5 +1,15 @@
 # Multilingual MoE Scaling Study
 
+> Historical configuration reference: the retired scaling matrices in this document
+> are preserved at Git revision `46775d9a23bc6b6934ebce0cd5180b4de832ef5c`.
+> Recover them with `git show 46775d9a23bc6b6934ebce0cd5180b4de832ef5c:configs/scaling/<filename>`.
+> Commands using those matrices require a separate checkout of that revision.
+
+> Historical document. Referenced retired profiles, tools, and files are available
+> at Git revision `cc245086924aa88bc78bb4f8407ef35cc72bd5b1`. Recover an individual file with
+> `git show cc245086924aa88bc78bb4f8407ef35cc72bd5b1:<path>`, or use a separate checkout of that revision
+> to run these historical commands. They are not current launch instructions.
+
 > **Historical v1 handoff.** This file describes the completed first pilot and
 > is not the A/B PoC-v2 source of truth. For new runs, use
 > `configs/scaling_law/multilingual_moe_ab_v2/study_spec.json` together with
@@ -197,13 +207,13 @@ Staged rollout:
 | `h100_pilot_a_all_k` | Smallest-scale study pilot | ladder A, all `E` and `K`, first checkpoint | per-language loss and router diagnostics written |
 | `h100_pilot_d_endpoints` | Largest-scale endpoint check | ladder D MoE, `K={1,200}`, first checkpoint | largest active scale is launchable |
 
-Once shape probes finish, select the locked production candidates with:
-
-```bash
-PYTHONPATH=src:. python -m multilingual_megatron.experiments.thesis.select_thesis_h100_local_configs \
-  --output-root outputs/pipeline_runs/thesis_switch_moe_scaling_law_h100 \
-  --output-dir reports/thesis_scaling_h100_local
-```
+The early H100 candidate-selection sweep is complete; its standalone selector
+has been retired. This section records the original planning process. Current
+Stage 1 production uses the reviewed configurations under
+`configs/scaling_law/multilingual_moe_{ab_v2,c_v1,d_v1}/` and the launchers in
+`multilingual_megatron.experiments.thesis.stage1_training`.
+See `src/multilingual_megatron/experiments/thesis/README.md` for current owners
+and historical reproduction instructions.
 
 ## Evaluation Outputs
 

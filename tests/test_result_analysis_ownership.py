@@ -11,14 +11,28 @@ import unittest
 class AnalysisOwnership(unittest.TestCase):
     def test_removed_packages_contain_no_source(self):
         root = Path(__file__).resolve().parents[1] / "result_analysis"
+        thesis = root.parent / "src/multilingual_megatron/experiments/thesis"
+        self.assertFalse((thesis / "stage1_analysis").exists())
+        self.assertFalse((thesis / "stage1_deep_analysis.py").exists())
+        for name in ("analysis", "analysis_artifacts", "analysis_scores",
+                     "analysis_replication", "analysis_reporting", "analysis_plots",
+                     "visualization_data", "visualization_plots", "paper_plots"):
+            self.assertFalse((thesis / "stage1_benchmarking" / (name + ".py")).exists())
         for name in ("stage1_multilingual_pressure", "result1_capacity_response",
                      "result2_scaling_law", "result3_capacity_allocation",
                      "result3_allocation_preservation", "result4_language_preservation",
-                     "result5_external_evaluation", "study_setup"):
+                     "result5_external_evaluation"):
             self.assertFalse(list((root / name).glob("*.py")), name)
+        self.assertFalse((root / "study_setup/reviewer_export.py").exists())
 
     def test_split_functions_have_their_scientific_owner(self):
         owners = {
+            "downstream_evaluations.campaign.analysis": ("write_scientific_analysis_bundle",),
+            "downstream_evaluations.campaign.analysis_plots": ("write_benchmark_scaling_visualizations",),
+            "capacity_response.release_contrasts": ("_dense_equivalent_capacity",),
+            "scaling_law_fit.release_repetition": ("_repetition_tables",),
+            "routing_analysis.release_diagnostics": ("_routing_temporal_stability",),
+            "study_setup.deep_analysis": ("run_deep_analysis",),
             "capacity_response.matched_exposure": ("coverage_gap", "summarize"),
             "capacity_response.sensitivity": ("coverage_gap_sensitivity",),
             "compute_allocation.diagnostics": ("allocation_margins",),

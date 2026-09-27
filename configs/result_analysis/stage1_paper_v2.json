@@ -1,6 +1,6 @@
 {
   "schema": "stage1-paper-inputs/v1",
-  "paper_commit": "6e0f3eca04909274ac48eb2b35312ca0117522ee",
+  "paper_commit": "aa9de18bdfe25354a34d1390a1645fa590af8522",
   "analysis": {
     "version": "stage1-paper-v2",
     "main_law": "RN14-stored-reuse",
@@ -36,7 +36,7 @@
   },
   "roots": {
     "legacy": "/scratch/hpc-prf-merlin/joel/megatron_bridge/simpler_law/master-thesis-joel/outputs/paper_results/stage1_v1/evidence",
-    "paper": "/scratch/hpc-prf-merlin/joel/megatron_bridge/simpler_law/master-thesis-joel/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws",
+    "paper": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws",
     "allocation": "/scratch/hpc-prf-merlin/joel/megatron_bridge/result_analysis/master-thesis-joel/outputs/result1_fitted_weights_10b_1e23_20260915",
     "benchmark": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/benchmark_review/stage1_complete_diagnostics_20260921_v2",
     "transfer": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/benchmark_review/stage1_transfer_accounting_20260922_v3",
@@ -380,12 +380,12 @@
     "paper/acl_latex.tex": {
       "root": "paper",
       "path": "acl_latex.tex",
-      "sha256": "d67ce92a8fb8b2683e1e77706bc659a8fe02d19dac5fc7488e2b9a3d41a62760"
+      "sha256": "eb038cf943a86139f08925f3a779bf5cc77af8acbd379b1b46f16df6abe7cc70"
     },
     "paper/my_appendix.tex": {
       "root": "paper",
       "path": "my_appendix.tex",
-      "sha256": "9267162ddc24571a412448c677bdf6f9360b3c82c0bd96d1704427be6d519942"
+      "sha256": "1949714adc9c0fb2ec54a21d17748ab064bb3c8c476fbacc66822ca494f78be4"
     },
     "paper/my_author.tex": {
       "root": "paper",
@@ -410,7 +410,7 @@
     "paper/README.md": {
       "root": "paper",
       "path": "README.md",
-      "sha256": "02fad617567cbb6b360b3fb28dc6ad886042d310614562b8369b7af269700c1a"
+      "sha256": "741b996a13ec9d475983bde325c86812033f2994198e3d1be5ba9c8e2068692b"
     },
     "paper/tables/appendix/table_benchmark_coverage.tex": {
       "root": "paper",

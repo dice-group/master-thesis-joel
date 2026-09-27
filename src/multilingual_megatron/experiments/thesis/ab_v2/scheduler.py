@@ -79,7 +79,7 @@ def _resource_executor(
 def _runner_command(
     manifest_path: Path, job_id: str, python_executable: str = "python"
 ) -> list[str]:
-    workflow_module = "multilingual_megatron.experiments.thesis.ab_v2_workflow"
+    workflow_module = "multilingual_megatron.experiments.thesis.ab_v2.workflow"
     if manifest_path.is_file():
         payload = _load_object(manifest_path)
         requested = payload.get("workflow_module")

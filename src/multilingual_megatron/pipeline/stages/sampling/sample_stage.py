@@ -45,48 +45,6 @@ def _missing_fineweb_outputs(plan_csv, shard_dir) -> list[str]:
     return missing
 
 
-def _maybe_run_hq_source_plan(ctx: PipelineContext) -> dict[str, str]:
-    if not bool(ctx.sample_cfg.get("hq_source_plan_enabled", False)):
-        return {}
-    source_inventory = _abs(
-        ctx.repo_root,
-        str(ctx.sample_cfg.get("hq_source_inventory", ctx.sample_cfg.get("source_inventory", "configs/data_sources/source_inventory.json"))),
-    )
-    source_policy = _abs(
-        ctx.repo_root,
-        str(ctx.sample_cfg.get("hq_source_policy", "configs/data_sources/l200_hq_source_policy.json")),
-    )
-    output_json = _abs(ctx.repo_root, str(ctx.sample_cfg.get("hq_source_plan_json", ctx.sampled_dir / "hq_source_plan.json")))
-    output_tsv = _abs(ctx.repo_root, str(ctx.sample_cfg.get("hq_source_plan_tsv", ctx.sampled_dir / "hq_source_plan.tsv")))
-    cmd = [
-        *_module_cmd("multilingual_megatron.pipeline.stages.sampling.hq_source_plan"),
-        "--source-inventory",
-        str(source_inventory),
-        "--source-policy",
-        str(source_policy),
-        "--output-json",
-        str(output_json),
-        "--output-tsv",
-        str(output_tsv),
-        "--repo-root",
-        str(ctx.repo_root),
-    ]
-    _run_stage_cmd(
-        cmd=cmd,
-        env=ctx.env,
-        dry_run=ctx.args.dry_run,
-        logs_root=ctx.logs_root,
-        stage="sample",
-        suffix="hq_source_plan",
-        executor=ctx.executor,
-    )
-    return {
-        "hq_source_plan_json": str(output_json.resolve()),
-        "hq_source_plan_tsv": str(output_tsv.resolve()),
-        "hq_source_policy": str(source_policy.resolve()),
-    }
-
-
 def stage_sample(ctx: PipelineContext) -> None:
     if "sample" in ctx.active_stages and bool(ctx.sample_cfg.get("enabled", True)):
         missing = _missing_modules(["datasets"])
@@ -105,7 +63,6 @@ def stage_sample(ctx: PipelineContext) -> None:
             ctx.logger.info("[SKIP] sample stage (cache hit)")
         else:
             source_type = str(ctx.sample_cfg.get("source_type", "hf"))
-            hq_source_plan = _maybe_run_hq_source_plan(ctx)
             if source_type == "corpus_blend":
                 source_inventory = _abs(
                     ctx.repo_root,
@@ -358,7 +315,6 @@ def stage_sample(ctx: PipelineContext) -> None:
                         "availability_tsv": str(availability_tsv.resolve()),
                         "upsample_report_json": str(upsample_report_json.resolve()) if upsample_report_json.exists() else "",
                         "upsample_report_tsv": str(upsample_report_tsv.resolve()) if upsample_report_tsv.exists() else "",
-                        **hq_source_plan,
                         "data_files": data_files,
                     }
                     _dump_json(ctx.sampled_manifest, manifest_payload)
@@ -418,4 +374,4 @@ def stage_sample(ctx: PipelineContext) -> None:
 
 stage = FunctionStage("sample", stage_sample, enabled_key="sample_cfg")
 
-__all__ = ["_maybe_run_hq_source_plan", "stage", "stage_sample"]
+__all__ = ["stage", "stage_sample"]

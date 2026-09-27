@@ -131,29 +131,75 @@ def observed_pairs(panel, geometry, groups, fits, predict):
     return pd.DataFrame(records)
 
 
+def refit_predictions(result, name, rows):
+    from multilingual_megatron.experiments.thesis.stage1_fit import fit
+    from multilingual_megatron.experiments.thesis.stage1_fit.coverage_laws import model, replay
+    from multilingual_megatron.experiments.thesis.stage1_fit.law_search import model as shared
+    from multilingual_megatron.experiments.thesis.stage1_fit.problems import problem
+    regularization = result["regularization"]
+    if "strength" in regularization:
+        regularization = fit.M5M6Regularization(**regularization).as_dict()
+    current = model.Model(name, problem(rows, regularization), rows.U_t.to_numpy(),
+                          stored_parameters=rows.N_total.to_numpy())
+    current.require_positive_exponents = False
+    first = shared.predict(current, result["selected"])
+    np.testing.assert_allclose(first, replay.predict(name, result["selected"], rows), atol=1e-10, rtol=0)
+    return rows.assign(prediction=first)
+
+
 def run(config_path):
+    from types import SimpleNamespace
+    from multilingual_megatron.experiments.thesis.stage1_fit.artifacts import binding
     config_path = Path(config_path).resolve()
     cfg = json.loads(config_path.read_text())
-    path = Path(cfg["campaign_plan"]).resolve()
-    plan = json.loads(path.read_text())
-    # Reuse the exact frozen equation implementation and independent replay.
-    sys.path.insert(0,str(path.parent/"source"))
-    campaign = importlib.import_module("stage1_fit.coverage_laws.campaign")
-    reporting = importlib.import_module("stage1_fit.coverage_laws.reporting")
-    binding = importlib.import_module("stage1_fit.repetition_campaign").binding
-    plan = campaign.load(path,all_inputs=True)
-    fits, inputs = {}, [binding(path),binding(config_path),plan["scoring"]["grid.parquet"]]
-    for form in cfg["forms"]:
-        task, fit = reporting.fitted_result(path.parent,plan,form,"all_grid")
-        if not fit.get("certified"):
-            raise ValueError(f"uncertified all-grid fit: {form}")
-        fits[form] = fit
-        inputs.append(binding(campaign.result_path(path.parent,task)))
-    grid = pd.read_parquet(plan["scoring"]["grid.parquet"]["path"])
+    fits, inputs = {}, [binding(config_path)]
+    if cfg.get("refit_plan"):
+        from multilingual_megatron.experiments.thesis.stage1_fit.paper_refit_workflow import inputs as refit_io, runner, recovery
+        refit_path = Path(cfg["refit_plan"]).resolve()
+        refit = runner.load(refit_path)
+        report_path = Path(cfg["refit_report"]).resolve()
+        report = refit_io.read_sealed(report_path)
+        if report["plan_sha256"] != refit["sha256"]:
+            raise ValueError("foreign refit report")
+        overrides = recovery.verified_overrides(refit_path,
+            refit_io.local_path(refit_path.parent, report["recovery"]) if report.get("recovery") else None)
+        inputs.extend([binding(refit_path), binding(report_path)])
+        input_path = refit_io.local_path(refit_path.parent, refit["input"])
+        grid = refit_io.read_training(input_path, "all_grid")[0]
+        manifest = refit_io.load(input_path)
+        inputs.extend([binding(input_path), binding(refit_io.local_path(input_path.parent, manifest["scoring"]["grid.parquet"]))])
+        numerical_sources = [binding(refit_io.local_path(refit_path.parent, p)) for p in refit["source"]]
+        reporting = SimpleNamespace(predictions=refit_predictions)
+        for form in cfg["forms"]:
+            task, = [t for t in refit["tasks"] if t["stage"] == "certify" and
+                     (t["model"], t["fold"], t["arm"]) == (form, "all_grid", "lbfgsb_box")]
+            index = task["id"]
+            result_path, result = overrides.get(index, (refit_path.parent / "results" / f"{index:05d}.json",
+                                                         runner.receipt(refit_path, refit, index)))
+            if not result.get("certified"):
+                raise ValueError(f"uncertified replacement fit: {form}")
+            fits[form] = result
+            inputs.append(binding(result_path))
+    else:
+        path = Path(cfg["campaign_plan"]).resolve()
+        # Historical mode retains its original immutable campaign contract.
+        sys.path.insert(0,str(path.parent/"source"))
+        campaign = importlib.import_module("stage1_fit.coverage_laws.campaign")
+        reporting = importlib.import_module("stage1_fit.coverage_laws.reporting")
+        plan = campaign.load(path,all_inputs=True)
+        inputs.extend([binding(path),plan["scoring"]["grid.parquet"]])
+        numerical_sources = plan["source"]
+        for form in cfg["forms"]:
+            task, fit = reporting.fitted_result(path.parent,plan,form,"all_grid")
+            if not fit.get("certified"):
+                raise ValueError(f"uncertified all-grid fit: {form}")
+            fits[form] = fit
+            inputs.append(binding(campaign.result_path(path.parent,task)))
+        grid = pd.read_parquet(plan["scoring"]["grid.parquet"]["path"])
     panel, geometry, languages, groups = build_panel(grid,cfg["coverages"])
     output = Path(cfg["output_root"]).resolve()
     output.mkdir(parents=True,exist_ok=False)
-    source = [binding(Path(__file__).resolve()),binding(Path(io.__file__).resolve()),*plan["source"]]
+    source = [binding(Path(__file__).resolve()),binding(Path(io.__file__).resolve()),*numerical_sources]
     io.write_json(output/"plan.json",dict(config=cfg,inputs=inputs,source=source,languages=languages,
         rows=len(panel),no_fitting=True,coefficients_frozen=True,
         sampling_fraction_tolerance=3e-4,

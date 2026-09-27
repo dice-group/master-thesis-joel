@@ -107,7 +107,7 @@ existing calibration artifacts.
 
 ## Maintained launcher and validation
 
-The entry point is `multilingual_megatron.experiments.thesis.stage2_final_training`.
+The entry point is `multilingual_megatron.experiments.thesis.stage2_training.production`.
 For a future campaign, use a new run ID and output directory, then execute
 `prepare --config <config>`, followed by the generated wrapper's `finalize`
 and `submit` commands. Preparation requires completed calibration evidence;

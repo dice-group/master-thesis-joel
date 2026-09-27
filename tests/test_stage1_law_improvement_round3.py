@@ -8,7 +8,8 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_fit import execution as io, law_search_model as legacy
+from multilingual_megatron.experiments.thesis.stage1_fit import execution as io
+from multilingual_megatron.experiments.thesis.stage1_fit.law_search import model as legacy
 from multilingual_megatron.experiments.thesis.stage1_fit.coverage_laws import campaign, contracts as c, diagnostics, replay, reporting
 from multilingual_megatron.experiments.thesis.stage1_fit.coverage_laws.model import Model, Reduction, starts, validate
 from tests.test_stage1_coverage_laws import profile as base_profile

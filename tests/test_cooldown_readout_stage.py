@@ -362,7 +362,7 @@ class CooldownReadoutStageTest(unittest.TestCase):
                 ],
             }
             profile = {
-                "language_map_path": "configs/language_groupings/thesis_fw2_k016.json",
+                "language_map_path": "configs/language_groupings/thesis_fw2_v2_k012.json",
                 "output_root": str(root),
                 "cooldown_readout": {
                     "enabled": True,

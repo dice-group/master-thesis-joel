@@ -1,8 +1,14 @@
 # Result analysis
 
+For a compact numerical handoff, use `result_analysis/stage1_data_v1/` and the
+[parquet package guide](../docs/stage1_data_package.md). All six topic notebooks
+load this directory with ordinary `pandas.read_parquet`. The commands below
+also accept `--data PATH_TO_PARQUETS` to recompute analyses from these numbers.
+
 Six topic-owned modules serve both the paper and thesis. Each has an editable
 `<topic>_results.ipynb`, an in-memory analysis API, and a separate CPU command.
-No combined runner or study-setup step is required.
+Each can run independently. `mms-reproduce-paper` provides the optional
+reviewer smoke/full workflow by calling these same owners.
 
 | Module | Analysis |
 |---|---|
@@ -13,15 +19,19 @@ No combined runner or study-setup step is required.
 | [downstream_evaluations](downstream_evaluations/) | Language-balanced benchmark contrasts and answer transitions |
 | [routing_analysis](routing_analysis/) | Fixed-cohort routing contrasts and within-checkpoint associations |
 
+See [paper reproduction](../docs/paper_reproduction.md) for input restoration,
+current model identities and the distinction between analysis replay and training.
+
 ## Run an analysis
 
-Use `bridge-train` from the repository root. Substitute any module above and
+Use the pinned CPU environment in `envs/paper-cpu.txt` (or `bridge-train`)
+from the source-checkout root. Substitute any module above and
 choose a fresh output directory; existing results are not overwritten.
 
 ```bash
 conda run -n bridge-train env PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
   python -m result_analysis.compute_allocation \
-  --inputs outputs/paper_results/stage1_v2/evidence \
+  --inputs PATH_TO_VERIFIED_EVIDENCE \
   --output outputs/paper_results/allocation_review
 ```
 
@@ -33,7 +43,7 @@ or verify the existing bundle:
 
 ```bash
 conda run -n bridge-train env PYTHONPATH=src:. python -m result_analysis.evidence prepare --profile configs/result_analysis/stage1_paper_v2.json --output NEW_EVIDENCE_DIR
-conda run -n bridge-train env PYTHONPATH=src:. python -m result_analysis.evidence verify --inputs outputs/paper_results/stage1_v2/evidence
+conda run -n bridge-train env PYTHONPATH=src:. python -m result_analysis.evidence verify --inputs PATH_TO_VERIFIED_EVIDENCE
 ```
 
 Preparation needs the profile's source artifacts; an existing bundle is portable.
@@ -71,6 +81,7 @@ package. They are optional and are not prerequisites of the six primary commands
 | `smoothing.py` | `learning_curves.py` |
 | `joint_story.py` | `compute_allocation/policy_validation.py` |
 | `review_breadth_cost.py` | `language_preservation/coverage_cost.py` |
+| `stage1_fit/extrapolation_analysis.py` | `scaling_law_fit/residuals.py` |
 
 The supplementary cross-topic reports call those estimators explicitly.
 Their saved source-artifact paths remain unchanged; an old directory name in
@@ -80,7 +91,7 @@ checked separately before rerunning a supplementary report.
 Two optional CPU analyses also belong to `compute_allocation`:
 
 ```bash
-conda run -n bridge-train env PYTHONPATH=src:. python -m result_analysis.compute_allocation.inventory --inputs outputs/paper_results/stage1_v2/evidence --output NEW_INVENTORY_DIR
+conda run -n bridge-train env PYTHONPATH=src:. python -m result_analysis.compute_allocation.inventory --inputs PATH_TO_VERIFIED_EVIDENCE --output NEW_INVENTORY_DIR
 conda run -n bridge-train env PYTHONPATH=src:. python -m result_analysis.compute_allocation.doubling --config configs/result_analysis/allocation_doubling_v1.json
 ```
 
@@ -93,3 +104,78 @@ Scientific reports live in `docs/`. Other `stage1_*` directories here contain
 experiment inputs or evidence; their paths remain stable for consumers and
 manifest checks. The ATLAS-v8 reviewer exporter is retired; its saved export
 manifest is unchanged. Recovery details are in the cleanup record above.
+
+
+## Additional release diagnostics
+
+The former `src/.../thesis/stage1_analysis/` implementation and
+`stage1_deep_analysis.py` launcher now live entirely in this directory.
+Their supplementary diagnostics have these owners:
+
+| Owner | Preserved analyses |
+|---|---|
+| `capacity_response/release_contrasts.py` | Fixed-budget/exposure contrasts, dense-equivalent capacity, conditional stability, language effects and K1 zero-shot comparisons |
+| `scaling_law_fit/release_repetition.py` | Token-repetition diagnostics |
+| `routing_analysis/release_diagnostics.py` | Release-table routing distributions, temporal stability and loss associations |
+| `study_setup/release_*.py` | Release loading, constants, source inventory, physical accounting and cross-topic reporting |
+| `study_setup/deep_analysis.py` | Optional combined release report using those topic-owned implementations |
+
+Run the combined report with:
+
+```bash
+PYTHONPATH=src:. conda run -n bridge-train python -m result_analysis.study_setup.deep_analysis --release RELEASE_DIR --output NEW_OUTPUT_DIR
+```
+
+This is a measured-observation report for the older release schema; it does
+not refit scaling laws and is not required by the six primary paper commands. Its matching rules and output
+schema differ from the current topic APIs, so those estimators have not been
+silently substituted. Routing diagnostics require validated routing inputs;
+moving this code does not certify historical routing data.
+
+The move preserves scientific calculations and existing artifacts. New source
+inventories use repository-relative paths and invalidate caches from the old
+layout. Recover exact historical source-bound runs at their recorded Git
+revision; do not rewrite their hashes to match the new paths.
+
+
+## Benchmark campaign analysis
+
+`downstream_evaluations/campaign/` owns the completed 508-readout benchmark
+campaign's analysis, seed comparisons, reporting, plot data and renderers.
+It complements the topic's primary portable replay, which consumes released
+observations. The `stage1_benchmarking.jointmoe analyze` and `visualize`
+commands delegate to this owner; their CLI arguments remain unchanged.
+See [the campaign protocol](../docs/stage1_jointmoe_benchmark.md).
+
+Benchmark execution and score collection remain in the experiment package.
+No analysis copies remain there. Existing observations, manifests and figures
+are unchanged; new receipts record the relocated implementation paths/hashes.
+
+
+## Supplementary generators and historical evidence
+
+The primary replay uses saved observations, predictions and summaries.
+The generators below rebuild additional upstream summaries and manuscript
+exports; they remain necessary even when the primary replay does not import them.
+
+| Owner | Purpose |
+|---|---|
+| `capacity_response/grid/` | Capacity/coverage contrasts, interaction audits and native learning-curve exports |
+| `capacity_response/composition_coverage.py` | Matched-exposure sensitivity across K12 compositions |
+| `compute_allocation/review/` | IsoFLOP, matched-parameter, compute-savings and fixed-law frontier diagnostics |
+| `downstream_evaluations/endpoints/` | Complete benchmark endpoint, example, score and transfer diagnostics |
+| `downstream_evaluations/exposure/` | Benchmark exposure and cohort checks |
+| `scaling_law_fit/dependency_replay.py` | Fixed-RN14 comparison using historical estimators |
+| `scaling_law_fit/prediction_parity.py` | Held-out loss parity plots |
+| `stage1_lr_confirmation_analysis.py`, `stage1_lr_confirmation_panel_statistics.py` | Hash-bound learning-rate evidence; retained at original paths |
+| `stage1_l26_e32/` | Independent larger-model prediction checks |
+
+Run these using `PYTHONPATH=src:. python -m result_analysis.<owner>.<module>`.
+For example, `python -m result_analysis.downstream_evaluations.endpoints.endpoint_diagnostics --help`.
+Always choose a fresh output directory when reproducing historical analyses.
+
+Dated directories now retain reports, protocols, manifests and source snapshots.
+Those are evidence, not alternative maintained implementations. Their recorded
+input/output paths and hashes are preserved. Historical source-bound replay
+requires the recorded revision; current commands produce new source receipts.
+See [the relocation and retirement record](cleanup.md) for the full path map.

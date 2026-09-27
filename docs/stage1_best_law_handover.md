@@ -76,7 +76,7 @@ free parameters. `selected.language_coefficients` supplies L_inf/A/B.
 [Main-table refitting](stage1_paper_refit.md) reproduces the fixed eight-law
 panel; [analysis commands](../result_analysis/README.md) regenerate results
 from saved observations/predictions. The v2 evidence profile pins paper
-`6e0f3eca`. Main allocation remains attributed to M6-ND; RN13 and RN14
+`aa9de18b`. Main allocation remains attributed to M6-ND; RN13 and RN14
 sensitivities must keep their own labels. See [claim coverage](../result_analysis/coverage.md).
 
 Saved fits, source snapshots and outputs are separate from Git; preserve their

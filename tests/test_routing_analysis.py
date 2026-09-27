@@ -4,10 +4,30 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from result_analysis.routing_analysis.analysis import analyze, from_counts
+from result_analysis.routing_analysis.analysis import analyze, from_counts, summaries_from_counts
 
 
 class RoutingAnalysisTest(unittest.TestCase):
+    def test_parquet_count_summary_recomputes_metrics_and_matches_loss_targets(self):
+        counts, losses, dense = [], [], []
+        for language, values in (("x", [10, 0]), ("y", [0, 10])):
+            counts.append(dict(id="moe", ladder="A", experts=2, languages=2, seed=1,
+                tokens_seen=100, language=language, layer_index=0, expert_token_counts=values))
+            losses.append(dict(id="moe", language=language, token_count=10, nll_sum=20.,
+                               target_token_ids_sha256=language))
+            dense.append(dict(E=1, readout_id="dense", ladder="A", K=2, model_seed=1,
+                D_total=100, language=language, token_count=10, nll_sum=30.,
+                target_token_ids_sha256=language))
+        frames = [pd.DataFrame(v) for v in (counts, losses, dense)]
+        checkpoint, languages = summaries_from_counts(*frames, cohorts={"pair": ["x", "y"]})
+        self.assertAlmostEqual(checkpoint.mi_nats.item(), np.log(2))
+        self.assertAlmostEqual(checkpoint.effective_expert_fraction.item(), .5)
+        np.testing.assert_allclose(languages.mean_pair_js_nats, np.log(2))
+        np.testing.assert_array_equal(languages.moe_gain_nats, [1., 1.])
+        frames[2].loc[0, "target_token_ids_sha256"] = "different"
+        with self.assertRaisesRegex(ValueError, "targets differ"):
+            summaries_from_counts(*frames, cohorts={"pair": ["x", "y"]})
+
     def test_uniform_and_language_specific_routing(self):
         uniform = from_counts(np.ones((2, 3, 4)))["summary"]
         self.assertAlmostEqual(uniform["mi_nats"], 0.)

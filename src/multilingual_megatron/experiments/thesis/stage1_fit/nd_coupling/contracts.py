@@ -1,7 +1,8 @@
 """Frozen equations, task graph and selection decisions, independent of data."""
 import math
 
-from ..law_search_protocol import INNER, PRIMARY
+from ..law_search.protocol import INNER
+from ..law_search.protocol import PRIMARY
 
 OUTER = (*PRIMARY, "all_grid")
 FORMS = {

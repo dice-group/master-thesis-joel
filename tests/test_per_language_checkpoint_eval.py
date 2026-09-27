@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import torch
 
@@ -29,6 +29,44 @@ from multilingual_megatron.pipeline.stages.final_loss.per_language_checkpoint_ev
 from multilingual_megatron.pipeline.backends.megatron_bridge.run_megatron_bridge_per_language_validation import (  # noqa: E402,E501
     build_validation_command,
 )
+
+
+class InferenceSetupTest(unittest.TestCase):
+    def test_shared_setup_skips_training_allocations_and_restores_hooks(self):
+        from multilingual_megatron.pipeline.backends.megatron_bridge.checkpoint_inference import setup_bridge_inference_only
+        from multilingual_megatron.pipeline.stages.benchmarking.native_megatron_scoring import _setup_bridge_inference_only
+        self.assertIs(_setup_bridge_inference_only, setup_bridge_inference_only)
+        for fail in (False, True):
+            provider = Mock()
+            cfg = SimpleNamespace(peft=None, dist=SimpleNamespace(use_megatron_fsdp=False, use_torch_fsdp2=False),
+                validation=SimpleNamespace(skip_train=True), checkpoint=SimpleNamespace(load_optim=False, load_rng=False, save=None),
+                rng=SimpleNamespace(data_parallel_random_init=False), model=SimpleNamespace(provide_distributed_model=Mock(return_value=['model'])))
+            original = [Mock(side_effect=AssertionError('training allocation called')) for _ in range(3)]
+            bridge = SimpleNamespace(ModelConfig=type('ModelConfig', (), {}), _build_distributed_model=original[0],
+                setup_optimizer=original[1], _update_model_config_funcs=original[2])
+            state = SimpleNamespace(cfg=cfg)
+            def setup(given, datasets):
+                self.assertIs(given, state)
+                self.assertIs(datasets, provider)
+                self.assertEqual(bridge._build_distributed_model(cfg, 'groups'), ['model'])
+                self.assertEqual(bridge.setup_optimizer(), (None, None))
+                bridge._update_model_config_funcs()
+                if fail:
+                    raise RuntimeError('checkpoint load failed')
+                return SimpleNamespace(optimizer=None, scheduler=None)
+            bridge.setup = setup
+            with patch('importlib.import_module', return_value=bridge):
+                if fail:
+                    with self.assertRaisesRegex(RuntimeError, 'checkpoint load failed'):
+                        setup_bridge_inference_only(state, provider)
+                else:
+                    setup_bridge_inference_only(state, provider)
+            self.assertFalse(cfg.model.provide_distributed_model.call_args.kwargs['wrap_with_ddp'])
+            self.assertIsNone(cfg.model.provide_distributed_model.call_args.kwargs['ddp_config'])
+            self.assertEqual([bridge._build_distributed_model, bridge.setup_optimizer, bridge._update_model_config_funcs], original)
+            cfg.validation.skip_train = False
+            with patch('importlib.import_module', return_value=bridge), self.assertRaisesRegex(RuntimeError, 'skip_train'):
+                setup_bridge_inference_only(state, provider)
 
 
 def _sha(path: Path) -> str:

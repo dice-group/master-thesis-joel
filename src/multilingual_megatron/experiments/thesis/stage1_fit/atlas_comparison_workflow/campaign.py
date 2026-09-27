@@ -19,6 +19,7 @@ import scipy
 
 from .. import atlas_full_pilot as io, extrapolation_diagnostics as diagnostic
 from ..atlas_exposure import exposure_components
+from ..problems import counts
 from ..execution import trajectory_weights, write_text_once
 from ..m6_composition import load_language_metadata
 from ..m6_size_duration_workflow.reporting import candidate_rows, metrics_and_bootstrap
@@ -73,25 +74,6 @@ def select(frame, membership, split):
     if membership[f"{split}_readout_ids"]:
         rows = rows[rows.readout_id.isin(membership[f"{split}_readout_ids"])]
     return rows
-
-
-def counts(configs):
-    result, evidence = {}, []
-    for row in configs.itertuples():
-        h, v, layers, e = int(row.hidden_size), int(row.vocab_size), int(row.num_layers), int(row.experts)
-        total = 2*h*v+(4+9*e)*layers*h*h
-        active = 2*h*v+13*layers*h*h
-        if total != row.configured_design_total_parameters or active != row.declared_active_parameters:
-            raise ValueError("configured parameter-count formula does not reproduce release")
-        if e > 1 and (row.moe_router_topk != 1 or row.ffn_hidden_size != 3*h):
-            raise ValueError("parameter sensitivity only covers fixed top-1, FFN=3H design")
-        key = (str(row.ladder), e)
-        if key in result:
-            raise ValueError("duplicate architecture count key")
-        result[key] = total
-        evidence.append(dict(ladder=key[0], E=e, active=active, total=total,
-                             scope="configured design; not runtime-exact norm/router-inclusive count"))
-    return result, evidence
 
 
 def covariates(rows, pivot, language, donors, inventories, metadata):

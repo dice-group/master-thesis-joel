@@ -1,7 +1,8 @@
 """Independent NumPy equation oracle; never imports the fitting model."""
 import numpy as np
 
-from ..law_search_replay import candidate, saturate
+from ..law_search.replay import candidate
+from ..law_search.replay import saturate
 
 
 def components(name, record, rows):

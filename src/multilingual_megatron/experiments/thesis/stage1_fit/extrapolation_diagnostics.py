@@ -309,7 +309,7 @@ def training_evidence(manifest_path: Path) -> tuple[pd.DataFrame, dict]:
 
 
 def run(profile_path: Path, *, dry_run: bool = False) -> dict:
-    from . import extrapolation_analysis as analysis
+    from result_analysis.scaling_law_fit import residuals as analysis
     profile, paths = load_profile(profile_path)
     output = Path(profile["output_root"])
     if output.exists() and not dry_run:

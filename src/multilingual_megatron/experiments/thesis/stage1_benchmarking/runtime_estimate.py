@@ -7,7 +7,7 @@ from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
-from multilingual_megatron.experiments.thesis.stage1_benchmark import (
+from multilingual_megatron.experiments.thesis.stage1_benchmarking.api import (
     _atomic_json,
     _load_json,
     _payload_sha256,

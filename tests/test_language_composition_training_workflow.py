@@ -16,14 +16,14 @@ from multilingual_megatron.experiments.thesis.ab_v2.common import (
 from multilingual_megatron.experiments.thesis.ab_v2.training import (
     _resolved_profile_data_manifest,
 )
-from multilingual_megatron.experiments.thesis.language_composition_study import (
-    contracts,
+from multilingual_megatron.experiments.thesis.language_composition import study_contracts as contracts
+from multilingual_megatron.experiments.thesis.language_composition.training import (
     production_smoke_evidence,
     training_actions,
     training_contracts,
     training_jobs,
 )
-from multilingual_megatron.experiments.thesis.language_composition_study.contracts import (
+from multilingual_megatron.experiments.thesis.language_composition.study_contracts import (
     EXPERTS,
     HORIZONS,
     REPO_ROOT,
@@ -36,7 +36,7 @@ from multilingual_megatron.experiments.thesis.language_composition_study.contrac
 from multilingual_megatron.pipeline.stages.final_loss.validation_metrics import (
     validate_fixed_cohorts,
 )
-from multilingual_megatron.experiments.thesis.language_composition_study.training_actions import (
+from multilingual_megatron.experiments.thesis.language_composition.training.training_actions import (
     AUTHORIZATION_SCHEMA,
     _cohort_means,
     _run_smoke_gate,

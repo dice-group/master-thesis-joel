@@ -494,7 +494,7 @@ def report(campaign, output, *, verify_only=False, replay=False):
     if output.is_relative_to(Path(campaign["root"]).resolve()):
         raise ValueError("report output must be separate from the sealed campaign")
     from ..stage1_benchmarking import campaign_models
-    from .. import stage1_benchmark
+    from ..stage1_benchmarking import api as stage1_benchmark
     code_paths = [Path(__file__), Path(__file__).with_name("report_figures.py"), Path(__file__).with_name("__main__.py"),
                   Path(__file__).with_name("analysis.py"), Path(__file__).with_name("campaign.py"),
                   Path(campaign_models.__file__), Path(stage1_benchmark.__file__)]

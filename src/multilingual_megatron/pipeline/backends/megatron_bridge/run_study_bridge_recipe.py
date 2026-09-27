@@ -60,8 +60,14 @@ if _MCORE_OVERRIDE_PATH:
     _PATH_BOOTSTRAP.append(Path(_MCORE_OVERRIDE_PATH).expanduser().resolve())
 _PATH_BOOTSTRAP.append(_REPO_ROOT / "external" / "Megatron-Bridge" / "3rdparty" / "Megatron-LM")
 for _path in reversed(_PATH_BOOTSTRAP):
-    if _path.exists() and str(_path) not in sys.path:
-        sys.path.insert(0, str(_path))
+    if _path.exists():
+        # Snapshot symlinks and launcher PYTHONPATH entries can name the same
+        # engine differently. Reapply priority even for an existing entry so
+        # the selected MCore override always precedes the bundled version.
+        _entry = str(_path.resolve())
+        while _entry in sys.path:
+            sys.path.remove(_entry)
+        sys.path.insert(0, _entry)
 
 from .cpu_affinity import maybe_bind_local_rank_cpus
 from .continuation_stream import attach_continuation_stream, load_continuation_stream_spec

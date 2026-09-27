@@ -45,12 +45,12 @@ LM_EVAL_PYTHON="$(jq -r '.lm_eval_python' "$PROFILE")"
 
 PYTHONPATH=src:external/lm-evaluation-harness:. \
   "$LM_EVAL_PYTHON" \
-  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  -m multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe \
   --profile "$PROFILE" validate
 
 PYTHONPATH=src:external/lm-evaluation-harness:. \
   "$LM_EVAL_PYTHON" \
-  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  -m multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe \
   --profile "$PROFILE" prepare
 ```
 
@@ -83,7 +83,7 @@ metric aggregation. After all eight finish, derive the campaign estimate:
 ```bash
 PYTHONPATH=src:external/lm-evaluation-harness:. \
   "$LM_EVAL_PYTHON" \
-  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  -m multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe \
   --profile "$PROFILE" estimate-runtime
 ```
 
@@ -116,7 +116,7 @@ After all 82 jobs complete:
 ```bash
 PYTHONPATH=src:external/lm-evaluation-harness:. \
   "$LM_EVAL_PYTHON" \
-  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  -m multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe \
   --profile "$PROFILE" report
 ```
 
@@ -149,12 +149,12 @@ LM_EVAL_PYTHON="$(jq -r '.lm_eval_python' configs/benchmarks/stage1_abcd_jointmo
 
 PYTHONPATH=src:external/lm-evaluation-harness:. \
   "$LM_EVAL_PYTHON" \
-  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  -m multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe \
   --profile "$PROFILE" validate
 
 PYTHONPATH=src:external/lm-evaluation-harness:. \
   "$LM_EVAL_PYTHON" \
-  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  -m multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe \
   --profile "$PROFILE" prepare
 
 scripts/slurm/submit_stage1_jointmoe_benchmark.sh \
@@ -178,7 +178,7 @@ receipt also writes an analysis-ready model inventory under
 ```bash
 PYTHONPATH=src:external/lm-evaluation-harness:. \
   "$LM_EVAL_PYTHON" \
-  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  -m multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe \
   --profile "$PROFILE" status
 ```
 
@@ -202,7 +202,7 @@ result bundle:
 ```bash
 PYTHONPATH=src:external/lm-evaluation-harness:. \
   "$LM_EVAL_PYTHON" \
-  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  -m multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe \
   --profile "$PROFILE" analyze
 ```
 
@@ -237,7 +237,7 @@ scientific bundle with the Bridge environment, which provides Matplotlib:
 ```bash
 PYTHONPATH=src:external/lm-evaluation-harness:. \
   conda run -n bridge-train python \
-  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  -m multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe \
   --profile "$PROFILE" visualize
 ```
 
@@ -255,8 +255,10 @@ ranges over the three independent B seeds only for
 `E={1,16,32}, K={1,12,200}`. Every other curve is explicitly single-seed and
 descriptive; readout checkpoints are not treated as replications.
 
-The benchmark analysis has one experiment-owned command and focused modules
-under `stage1_benchmarking/`. `analysis.py` is the stable orchestration facade;
+Benchmark analysis and plotting live exclusively under
+`result_analysis/downstream_evaluations/campaign/`.
+The existing campaign `analyze` and `visualize` commands delegate there;
+`analysis.py` owns analysis orchestration;
 `analysis_artifacts.py`, `analysis_scores.py`, `analysis_replication.py`, and
 `analysis_reporting.py` respectively own artifact contracts, score
 derivations, bounded seed comparisons, and reports. For visualization,
@@ -264,3 +266,10 @@ derivations, bounded seed comparisons, and reports. For visualization,
 plot-table derivations, and `visualization_plots.py` plus `paper_plots.py` own
 the audit and compact renderers. There is no duplicate paper-only analysis
 command.
+
+
+Execution, task definitions, request construction, scoring specifications and
+score collection remain in `src/.../stage1_benchmarking/`, shared with Stage 2.
+Moving the analysis preserves numerical definitions and existing result
+artifacts. New analysis receipts hash the relocated source files. Exact replay
+of source-bound historical bundles requires their recorded Git revision.

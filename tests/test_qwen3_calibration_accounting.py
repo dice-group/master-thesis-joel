@@ -13,11 +13,9 @@ if str(SRC) not in sys.path:
 
 class Qwen3CalibrationAccountingTest(unittest.TestCase):
     def test_completed_eight_gpu_rows_are_metered_and_capped(self) -> None:
-        from multilingual_megatron.experiments.thesis.qwen3_calibration_accounting import (
-            build_budget_receipt,
-            parse_sacct_rows,
-        )
-        from multilingual_megatron.experiments.thesis.qwen3_production import load_contract
+        from multilingual_megatron.experiments.thesis.qwen3.calibration_accounting import build_budget_receipt
+        from multilingual_megatron.experiments.thesis.qwen3.calibration_accounting import parse_sacct_rows
+        from multilingual_megatron.experiments.thesis.qwen3.production import load_contract
 
         contract = load_contract(
             ROOT / "configs/stage2/qwen3_l33/production_merlin_phase2_2node_69b_v1.json"
@@ -34,10 +32,8 @@ class Qwen3CalibrationAccountingTest(unittest.TestCase):
         self.assertGreater(receipt["remaining_h100_gpu_hours"], 44.0)
 
     def test_noncompleted_or_wrong_gpu_rows_fail_closed(self) -> None:
-        from multilingual_megatron.experiments.thesis.qwen3_calibration_accounting import (
-            Qwen3CalibrationAccountingError,
-            parse_sacct_rows,
-        )
+        from multilingual_megatron.experiments.thesis.qwen3.calibration_accounting import Qwen3CalibrationAccountingError
+        from multilingual_megatron.experiments.thesis.qwen3.calibration_accounting import parse_sacct_rows
 
         with self.assertRaises(Qwen3CalibrationAccountingError):
             parse_sacct_rows(
@@ -53,9 +49,7 @@ class Qwen3CalibrationAccountingTest(unittest.TestCase):
             )
 
     def test_terminal_failed_attempt_can_be_explicitly_charged(self) -> None:
-        from multilingual_megatron.experiments.thesis.qwen3_calibration_accounting import (
-            parse_sacct_rows,
-        )
+        from multilingual_megatron.experiments.thesis.qwen3.calibration_accounting import parse_sacct_rows
 
         rows = parse_sacct_rows(
             "2444005|qwen3-prod-checkpoint-resume|FAILED|1:0|180|cpu=256,gres/gpu=8,mem=1T\n",

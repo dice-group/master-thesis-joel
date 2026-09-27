@@ -404,7 +404,7 @@ def _run_megatron_data_smoke(
         [
             str(runtime["bridge_python_executable"]),
             "-m",
-            "multilingual_megatron.experiments.thesis.smoke_ab_v2_megatron_data",
+            "multilingual_megatron.experiments.thesis.k12_migration.data_smoke",
             "--tokenized-root",
             str(paths.tokenized),
             "--output",
@@ -433,7 +433,7 @@ def _verify_k12_migration_completion(
 ) -> dict[str, Any]:
     """Require the complete, receipt-backed CPU migration before A/B-v2 starts."""
 
-    from multilingual_megatron.experiments.thesis import k12_migration_workflow
+    from multilingual_megatron.experiments.thesis.k12_migration import workflow as k12_migration_workflow
 
     control = paths.root / "control" / "k12_migration"
     launch_path = control / k12_migration_workflow.MANIFEST_NAME

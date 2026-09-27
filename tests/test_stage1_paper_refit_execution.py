@@ -1,6 +1,7 @@
 """Numerical delegation, snapshot isolation, Slurm safety, and scoring fixtures."""
 from copy import deepcopy
 import os
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -11,9 +12,9 @@ from unittest.mock import Mock, patch
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_fit import (
-    execution as io, fit, paper_refit as inputs, paper_refit_backend as backend,
-    paper_refit_runner as runner, paper_refit_report as reporting)
+from multilingual_megatron.experiments.thesis.stage1_fit import execution as io, fit
+from multilingual_megatron.experiments.thesis.stage1_fit.paper_refit_workflow import (
+    inputs, backend, runner, report as reporting)
 from tests.test_stage1_paper_refit import fixture
 
 
@@ -59,6 +60,11 @@ class PaperRefitExecutionTest(unittest.TestCase):
 
     def test_snapshot_scripts_dry_run_and_source_tampering(self):
         plan = self.prepare()
+        source_names = {Path(entry["path"]).name for entry in plan["source"]}
+        self.assertIn("inputs.py", source_names)
+        self.assertIn("paper_refit_workflow/runner.py", {entry["path"].split("source/paper_fit_snapshot/")[-1] for entry in plan["source"]})
+        self.assertIn("shared_numerics.py", source_names)
+        self.assertFalse({"repetition_campaign.py", "law_search.py", "m6_nested.py"} & source_names)
         for name in ("repetition", "certify", "report"):
             script = runner.script(self.plan_path, plan, name)
             self.assertIn("--cpus-per-task=1", script)
@@ -73,6 +79,39 @@ class PaperRefitExecutionTest(unittest.TestCase):
         bound.write_bytes(bound.read_bytes()+b"\n# changed\n")
         with self.assertRaisesRegex(ValueError, "changed bound input"):
             runner.load(self.plan_path)
+
+    def test_snapshot_imports_and_prediction_replay_without_live_package(self):
+        self.prepare()
+        # Exercise the copied backend rather than merely inspecting import strings.
+        code = '''
+import importlib.abc
+import json
+from pathlib import Path
+import sys
+import numpy as np
+class BlockLivePackage(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "multilingual_megatron" or fullname.startswith("multilingual_megatron."):
+            raise ImportError("snapshot attempted to import live repository: " + fullname)
+sys.meta_path.insert(0, BlockLivePackage())
+from paper_fit_snapshot.paper_refit_workflow import runner, backend, inputs
+plan_path = Path(sys.argv[1])
+plan = runner.load(plan_path)
+rows, _, _, cal = inputs.read_training(plan_path.parent / "inputs/manifest.json", "all_grid")
+for name in inputs.SHARED:
+    model = (backend.repetition.Model(name, backend.problem(rows, cal["regularization"]), rows.U_t, stored_parameters=rows.N_total)
+             if name == "RN14-stored-reuse" else backend.shared.Model(name, backend.problem(rows, cal["regularization"]), rows.U_t))
+    x = (backend.repetition.starts(model, cal["anchor"])[0]
+         if name == "RN14-stored-reuse" else backend.shared.starts(model)[0])
+    selected = dict(coordinates=x.tolist(), language_coefficients=[dict(language=l, L_inf=-5., A=.3, B=.4) for l in sorted(rows.language.unique())])
+    prediction, gap = backend.predict_shared(name, selected, rows, cal["regularization"])
+    assert np.isfinite(prediction).all() and gap <= 1e-10
+print(json.dumps({"models": list(inputs.SHARED), "pending": runner.status(plan_path)["counts"]["pending"]}))
+'''
+        env = os.environ | {"PYTHONPATH": str(self.root / "run/source"), "PYTHONDONTWRITEBYTECODE": "1"}
+        completed = subprocess.run([sys.executable, "-B", "-c", code, str(self.plan_path)],
+            cwd=self.root, env=env, text=True, capture_output=True, check=True)
+        self.assertEqual(json.loads(completed.stdout)["models"], list(inputs.SHARED))
 
     def test_submission_dependencies_and_no_duplicate_or_ambiguous_retries(self):
         self.prepare((inputs.NATIVE[0], "RN14-stored-reuse"))

@@ -7,25 +7,11 @@ from types import ModuleType
 
 from multilingual_megatron.experiments.thesis.stage1_fit import (
     m5_m6,
-    m6_nested,
-    m6_nested_amended,
-    m6_nested_amendment,
 )
 from multilingual_megatron.experiments.thesis.stage1_fit.m5_m6_workflow import (
     analysis as m5_m6_analysis,
     campaign as m5_m6_campaign,
     contracts as m5_m6_contracts,
-)
-from multilingual_megatron.experiments.thesis.stage1_fit.m6_nested_workflow import (
-    amended_planning,
-    amended_reporting,
-    amendment_contracts,
-    amendment_execution,
-    audit as nested_audit,
-    contracts as nested_contracts,
-    planning as nested_planning,
-    reporting as nested_reporting,
-    state as nested_state,
 )
 from multilingual_megatron.experiments.thesis.stage1_fit.workflow_source import (
     bind_source_bundle,
@@ -34,31 +20,16 @@ from multilingual_megatron.experiments.thesis.stage1_fit.workflow_source import 
 
 FACADES = (
     (m5_m6, {"parser", "main"}),
-    (m6_nested, {"parser", "main"}),
-    (m6_nested_amendment, {"_parser", "main"}),
-    (m6_nested_amended, {"_parser", "main"}),
 )
 
 IMPLEMENTATION_MODULES = (
     m5_m6_analysis,
     m5_m6_campaign,
     m5_m6_contracts,
-    amended_planning,
-    amended_reporting,
-    amendment_contracts,
-    amendment_execution,
-    nested_audit,
-    nested_contracts,
-    nested_planning,
-    nested_reporting,
-    nested_state,
 )
 
 PUBLIC_FACADE_IMPORTS = {
     "m5_m6",
-    "m6_nested",
-    "m6_nested_amendment",
-    "m6_nested_amended",
 }
 
 
@@ -94,23 +65,10 @@ class Stage1M6ModularityTest(unittest.TestCase):
         self.assertIs(m5_m6.plan_screen, m5_m6_campaign.plan_screen)
         self.assertIs(m5_m6.build_report, m5_m6_analysis.build_report)
         self.assertIs(m5_m6.prepare, m5_m6_contracts.prepare)
-        self.assertIs(m6_nested.plan_outer, nested_planning.plan_outer)
-        self.assertIs(m6_nested.audit, nested_audit.audit)
-        self.assertIs(m6_nested.build_final_report, nested_reporting.build_final_report)
-        self.assertIs(m6_nested_amendment.plan, amendment_contracts.plan)
-        self.assertIs(m6_nested_amendment.run_task, amendment_execution.run_task)
-        self.assertIs(m6_nested_amended.plan_outer, amended_planning.plan_outer)
-        self.assertIs(
-            m6_nested_amended.build_final_disclosure,
-            amended_reporting.build_final_disclosure,
-        )
 
     def test_every_source_bundle_is_verified_by_its_public_entrypoint(self) -> None:
         cases = (
             (m5_m6, m5_m6._runner_source_binding),
-            (m6_nested, m6_nested._runner_source_binding),
-            (m6_nested_amendment, m6_nested_amendment._source_binding),
-            (m6_nested_amended, m6_nested_amended._source_binding),
         )
         for module, binder in cases:
             with self.subTest(module=module.__name__):

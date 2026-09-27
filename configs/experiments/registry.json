@@ -1,6 +1,6 @@
 {
   "schema": "multilingual_megatron_experiment_registry/v1",
-  "updated_at": "2026-08-31",
+  "updated_at": "2026-09-25",
   "experiments": [
     {
       "id": "pipeline_smoke",
@@ -30,17 +30,17 @@
     },
     {
       "id": "stage1_jointmoe_x1_analysis",
-      "title": "Stage 1 JointMoE-x1 analysis",
+      "title": "Stage 1 current paper analysis",
       "stage": "stage1",
       "kind": "experiment",
       "lifecycle": "active",
       "authority_paths": [
-        "configs/scaling_law/stage1_jointmoe_analysis_v1/release_spec.json",
-        "configs/scaling_law/stage1_jointmoe_analysis_v1/README.md",
-        "docs/stage1_dataset_validation_card.md"
+        "configs/result_analysis/stage1_paper_v2.json",
+        "configs/result_analysis/paper_reproduction.json",
+        "docs/paper_reproduction.md"
       ],
       "verification_suite": "stage1_science",
-      "summary": "Current analysis chain for the clean JointMoE-x1 A-D rerun and registered model selection."
+      "summary": "Maintained CPU replay: RN14 prediction, M6-ND fitted allocation, measured response and preservation, downstream evaluation and routing summaries. Original releases and receipts remain unchanged."
     },
     {
       "id": "stage1_jointmoe_native_benchmark",
@@ -49,11 +49,13 @@
       "kind": "experiment",
       "lifecycle": "active",
       "authority_paths": [
-        "configs/benchmarks/stage1_abcd_jointmoe_final_a40.json",
-        "docs/stage1_jointmoe_benchmark.md"
+        "configs/benchmarks/stage1_full_final_h100.json",
+        "configs/benchmarks/stage1_candidate_full_a40.json",
+        "configs/benchmarks/stage1_extension_full_a40.json",
+        "configs/benchmarks/README.md"
       ],
       "verification_suite": "stage1_science",
-      "summary": "Source-derived final-checkpoint benchmarking for 64 canonical A-D trajectories and 18 B-seed replications, with frozen requests, native Megatron scoring, runtime calibration, and bounded claim contracts."
+      "summary": "Completed fourteen-family evaluation assembled from the original, candidate and extension campaigns. Native scoring and request provenance remain maintained; current summaries are replayed by downstream_evaluations."
     },
     {
       "id": "stage1_abcd_v1_release",
@@ -114,15 +116,16 @@
       "title": "Stage 1 K12 language-composition sensitivity study",
       "stage": "stage1",
       "kind": "experiment",
-      "lifecycle": "active",
+      "lifecycle": "sealed",
       "authority_paths": [
         "configs/scaling_law/multilingual_moe_ab_v2/study_spec_language_composition_v1.json",
         "configs/scaling_law/multilingual_moe_ab_v2/workflow_runtime_language_composition_data_v1.json",
         "configs/scaling_law/multilingual_moe_ab_v2/workflow_runtime_language_composition_v1.json",
-        "docs/stage1_language_composition_protocol.md"
+        "docs/stage1_language_composition_protocol.md",
+        "result_analysis/stage1_composition_coverage_20260920/README.md"
       ],
       "verification_suite": "stage1_science",
-      "summary": "Predeclared three-seed B-ladder composition sensitivity study with common data, K196 evaluation, bounded smokes, and fail-closed production authorization."
+      "summary": "Completed composition evidence is retained for matched-exposure and held-out prediction checks. Earlier failed-smoke records remain historical; they are not the final result authority."
     },
     {
       "id": "stage2_l26_e32",
@@ -131,12 +134,13 @@
       "kind": "experiment",
       "lifecycle": "active",
       "authority_paths": [
-        "configs/stage2/architectures/stage1_l26_e32_v1.json",
-        "configs/stage2/l26_e32/architecture_stage1_l26_e32_v1.json",
-        "docs/stage2_l26_e32_optimization_handoff.md"
+        "configs/stage2/production/stage1_l26_e32_k200_jointmoe_lr_production_v1.json",
+        "configs/stage2/production/stage1_l26_e32_k200_jointmoe_lr_cooldown_launch_v1.json",
+        "docs/stage2_status.md",
+        "docs/stage2_extended_benchmarks.md"
       ],
       "verification_suite": "stage2_active",
-      "summary": "Training-complete baseline; the first JSON is the scientific source authority and the second is its production-preservation projection. Validation, export, benchmarking, and archival remain active."
+      "summary": "Final-token training and fourteen-family evaluation complete; accepted baseline scoring uses the documented numerical correction. Compute-budget endpoint is a separate comparison with an unresolved cooldown."
     },
     {
       "id": "stage2_qwen3_l33",
@@ -145,12 +149,12 @@
       "kind": "experiment",
       "lifecycle": "active",
       "authority_paths": [
-        "configs/stage2/README.md",
-        "configs/stage2/qwen3_l33/production_merlin_phase2_2node_500h_v1.json",
-        "docs/stage2_qwen3_optimization_handoff.md"
+        "configs/stage2/qwen3_l33/final_training_20260911.json",
+        "docs/stage2_status.md",
+        "docs/stage2_extended_benchmarks.md"
       ],
       "verification_suite": "stage2_active",
-      "summary": "Paused production trajectory whose sealed continuation and accounting contracts remain maintained."
+      "summary": "Final approximately 69B-token training and fourteen-family evaluation complete. Earlier two-node production is historical. Budget-endpoint benchmark preparation is separate."
     },
     {
       "id": "stage2_nemotron3_l35",
@@ -160,23 +164,25 @@
       "lifecycle": "active",
       "authority_paths": [
         "configs/stage2/nemotron3_super_l35/production_69b_wsd_rebranch_v1.json",
-        "docs/stage2_nemotron3_optimization_handoff.md"
+        "docs/stage2_nemotron3_optimization_handoff.md",
+        "docs/stage2_extended_benchmarks.md"
       ],
       "verification_suite": "stage2_active",
-      "summary": "Training-complete trajectory with evaluation, export, benchmarking, and archival still active."
+      "summary": "Final-token training and fourteen-family evaluation complete; accepted checkpoint and runtime receipts are recorded in the benchmark guide."
     },
     {
       "id": "stage2_deepseek_v3_recipe",
-      "title": "Stage 2 DeepSeek-V3 recipe",
+      "title": "Stage 2 DeepSeek-V3 MLA/MoE",
       "stage": "stage2",
-      "kind": "recipe",
-      "lifecycle": "archived",
+      "kind": "experiment",
+      "lifecycle": "active",
       "authority_paths": [
-        "configs/stage2/architectures/deepseek_v3_mla_moe_13p95b_a1p149b_v1.json",
-        "src/multilingual_megatron/pipeline/backends/megatron_bridge/study_bridge_recipes.py"
+        "configs/stage2/deepseek_v3_mla_moe/final_training_20260911.json",
+        "docs/stage2_status.md",
+        "docs/stage2_extended_benchmarks.md"
       ],
-      "verification_suite": null,
-      "summary": "Future architecture-comparison recipe retained outside the three currently maintained Stage 2 tracks; it is not production evidence."
+      "verification_suite": "stage2_active",
+      "summary": "Final approximately 69B-token training and fourteen-family evaluation complete. Native tokenizer, LR calibration and production configurations are preserved."
     },
     {
       "id": "stage2_qwen3_69b_endpoint",
@@ -189,7 +195,7 @@
         "docs/stage2_qwen3_500h_endpoint_reconciliation_2026-08-16.md"
       ],
       "verification_suite": null,
-      "summary": "Superseded planning endpoint retained for provenance; the current runnable Qwen authority is the registered 500-H100-hour contract."
+      "summary": "Superseded two-node planning endpoint retained for provenance. The current final-token authority is final_training_20260911.json, distinct from both this plan and compute-budget comparison."
     },
     {
       "id": "stage2_optimization_ledgers",
@@ -204,19 +210,6 @@
       ],
       "verification_suite": null,
       "summary": "Immutable accepted and rejected systems trials retained as evidence ledgers, not runnable current configuration."
-    },
-    {
-      "id": "h100_stage1_optimization_202606",
-      "title": "June 2026 H100 Stage 1 optimization campaign",
-      "stage": "systems",
-      "kind": "campaign",
-      "lifecycle": "archived",
-      "authority_paths": [
-        "docs/archive/operations/h100_moe_optimization_goal_loop_20260621.md",
-        "configs/scaling/h100_stage1_fixed_policy_restoration.yaml"
-      ],
-      "verification_suite": null,
-      "summary": "Historical systems campaign retained for provenance and not included in maintained verification."
     }
   ]
 }

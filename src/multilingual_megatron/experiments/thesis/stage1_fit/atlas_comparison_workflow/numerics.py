@@ -114,8 +114,8 @@ def inner(spec, x, packet, *, physical_kkt=None):
     if np.any(scales <= 0) or not np.isfinite(scales).all():
         raise ValueError("degenerate convex design")
     design = design/scales
-    lo, hi = m.bounds(spec)
-    lo, hi = lo[:3]*scales, hi[:3]*scales
+    physical_lo, physical_hi = m.bounds(spec)
+    lo, hi = physical_lo[:3]*scales, physical_hi[:3]*scales
     robust = np.ones(len(weights))
     for _ in range(500):
         root = np.sqrt(weights*robust)
@@ -126,8 +126,12 @@ def inner(spec, x, packet, *, physical_kkt=None):
         residual = design @ result.x-np.asarray(packet["y"])
         gradient = design.T @ (weights*np.clip(residual, -packet["delta"], packet["delta"]))
         conditioned_ok = np.max(abs(result.x-np.clip(result.x-gradient, lo, hi))) <= SETTINGS["inner_kkt"]
-        physical = result.x/scales
-        physical_error = np.max(abs(physical-np.clip(physical-gradient*scales, lo/scales, hi/scales)))
+        # Undoing conditioning can round an active bound one ULP outside the
+        # physical box. Project back to the ORIGINAL box before its unchanged
+        # physical KKT and strict feasibility checks.
+        physical = np.clip(result.x/scales, physical_lo[:3], physical_hi[:3])
+        physical_error = np.max(abs(physical-np.clip(
+            physical-gradient*scales, physical_lo[:3], physical_hi[:3])))
         if conditioned_ok and (physical_kkt is None or physical_error <= physical_kkt):
             return physical
         robust = np.minimum(1., packet["delta"]/np.maximum(abs(residual), 1e-300))

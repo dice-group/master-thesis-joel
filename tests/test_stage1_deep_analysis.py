@@ -18,9 +18,9 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from multilingual_megatron.experiments.thesis import stage1_deep_analysis as analysis  # noqa: E402
-from multilingual_megatron.experiments.thesis.stage1_analysis import (  # noqa: E402
-    common as analysis_common,
+from result_analysis.study_setup import deep_analysis as analysis  # noqa: E402
+from result_analysis.study_setup import (  # noqa: E402
+    release_common as analysis_common,
 )
 
 
@@ -335,130 +335,6 @@ class Stage1DeepAnalysisTest(unittest.TestCase):
         self.assertEqual(censored["support_status"], "better_than_observed_dense_support")
         self.assertTrue(math.isnan(censored["dense_equivalent_active_over_configured_total"]))
 
-    def test_parameter_basis_and_nested_tables_have_explicit_caveats(self) -> None:
-        holdout_names = (
-            "terminal_D",
-            "E4",
-            "E16",
-            "E32",
-            "K200_common_K50_languages",
-        )
-
-        def fake_fit(basis: str) -> dict[str, object]:
-            candidates: dict[str, object] = {}
-            for index, model in enumerate(analysis.SCALING_MODEL_ORDER):
-                value = 0.1 + 0.01 * index
-                candidates[model] = {
-                    "full_fit": {
-                        "weighted_rmse": value,
-                        "rows": 100,
-                        "trajectories": 8,
-                        "languages": 12,
-                        "parameters": {"alpha": value},
-                        "boundary_parameters": [],
-                        "jacobian_condition": 10.0,
-                        "optimizer_success": True,
-                    },
-                    "holdouts": {
-                        name: {
-                            "fit_diagnostics": {
-                                "optimizer_success": True,
-                                "jacobian_condition": 12.0,
-                                "boundary_parameters": [],
-                            },
-                            "test": {
-                                "weighted_rmse": value + 0.001,
-                                "mean_error": 0.0,
-                                "rows": 20,
-                                "trajectories": 2,
-                                "languages": 12,
-                            }
-                        }
-                        for name in holdout_names
-                    },
-                    "mean_holdout_rmse": value + 0.001,
-                }
-            return {
-                "fit_settings": {
-                    "seed": 17,
-                    "starts": 2,
-                    "max_nfev": 50,
-                    "parameter_basis": basis,
-                },
-                "selected_preliminary_model": "moe_language_count",
-                "best_mean_holdout_rmse": 0.101,
-                "candidates": candidates,
-            }
-
-        fits = {basis: fake_fit(basis) for basis in ("full", "nonembed")}
-        models = pd.DataFrame(
-            [
-                {
-                    "ladder": ladder,
-                    "experts": experts,
-                    "declared_active_parameters": 100.0,
-                    "declared_active_nonembedding_parameters": 80.0,
-                    "configured_design_total_parameters": 100.0 * experts,
-                    "runtime_total_parameters": None,
-                }
-                for ladder in ("A", "B", "C", "D")
-                for experts in (1, 4, 16, 32)
-            ]
-        )
-        table = analysis._parameter_basis_table(
-            fits,
-            models,
-            seed=17,
-            starts=2,
-            max_nfev=50,
-        )
-        metrics = table.loc[table["record_type"].eq("candidate_metric")]
-        accounting = table.loc[
-            table["record_type"].eq("model_parameter_accounting")
-        ]
-        self.assertEqual(len(table), 58)
-        self.assertEqual(len(metrics), 42)
-        self.assertEqual(len(accounting), 16)
-        self.assertEqual(set(metrics["parameter_basis"]), {"full", "nonembed"})
-        self.assertEqual(
-            set(metrics["evaluation"].loc[metrics["evaluation"].str.startswith("holdout:")]),
-            {f"holdout:{name}" for name in holdout_names},
-        )
-        self.assertTrue(table["runtime_total_parameter_status"].eq("0/16_model_configs_nonnull").all())
-        self.assertFalse(table["exact_runtime_total_exponent_claim_supported"].any())
-        full_rows = metrics.loc[metrics["evaluation"].eq("full_A_D_fit")]
-        self.assertTrue(full_rows["parameters_json"].notna().all())
-        self.assertTrue(
-            full_rows["fitter_family"].eq("stage1_scaling_fit").all()
-        )
-        self.assertEqual(
-            json.loads(full_rows.iloc[0]["parameters_json"]),
-            {"alpha": 0.1},
-        )
-        self.assertTrue(
-            accounting["claim_boundary"].str.contains("no_exact_runtime_total_exponent_claim").all()
-        )
-        self.assertAlmostEqual(
-            accounting.loc[accounting["experts"].eq(32), "configured_total_to_active_ratio"].iloc[0],
-            32.0,
-        )
-
-        nested = analysis._nested_model_comparison(fits["full"])
-        self.assertEqual(len(nested), 4)
-        self.assertEqual(
-            list(nested["candidate_model"]),
-            [
-                "nd_baseline",
-                "moe_only",
-                "moe_language_count",
-                "expert_language_interaction",
-            ],
-        )
-        moe_only = nested.loc[nested["candidate_model"].eq("moe_only")].iloc[0]
-        self.assertEqual(moe_only["implementation_status"], "unsupported_not_fitted")
-        self.assertIn("not_fitted_without_changing_frozen_fitter", moe_only["unsupported_reason"])
-        self.assertEqual(moe_only["fitter_family"], "stage1_scaling_fit")
-        self.assertEqual(moe_only["equation_family"], "preliminary_per_language_nested_law")
 
     def test_support_table_reports_censored_match_denominator(self) -> None:
         rows = pd.DataFrame(
@@ -691,23 +567,16 @@ class Stage1DeepAnalysisTest(unittest.TestCase):
     def test_composite_implementation_digest_changes_with_helper_module(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            analysis_dir = root / "stage1_analysis"
-            analysis_dir.mkdir()
-            (root / "stage1_deep_analysis.py").write_text(
-                "from .stage1_analysis import helper\n", encoding="utf-8"
-            )
-            (root / "stage1_scaling_fit.py").write_text(
-                "FIT = 1\n", encoding="utf-8"
-            )
-            (root / "stage1_thesis_fit.py").write_text(
-                "THESIS = 1\n", encoding="utf-8"
-            )
-            helper = analysis_dir / "helper.py"
+            for relative in analysis_common.IMPLEMENTATION_SOURCE_PATHS:
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("VALUE = 1\n", encoding="utf-8")
+            helper = root / "result_analysis/capacity_response/release_contrasts.py"
             helper.write_text("VALUE = 1\n", encoding="utf-8")
 
             before = analysis._implementation_sha256(root)
             inventory = analysis._implementation_file_sha256(root)
-            self.assertIn("stage1_analysis/helper.py", inventory)
+            self.assertIn("result_analysis/capacity_response/release_contrasts.py", inventory)
 
             helper.write_text("VALUE = 2\n", encoding="utf-8")
             after = analysis._implementation_sha256(root)
@@ -717,22 +586,15 @@ class Stage1DeepAnalysisTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             implementation = root / "implementation"
-            analysis_dir = implementation / "stage1_analysis"
             release = root / "release"
             output = root / "output"
-            analysis_dir.mkdir(parents=True)
             release.mkdir()
             output.mkdir()
-            (implementation / "stage1_deep_analysis.py").write_text(
-                "ENTRYPOINT = True\n", encoding="utf-8"
-            )
-            (implementation / "stage1_scaling_fit.py").write_text(
-                "FIT = 1\n", encoding="utf-8"
-            )
-            (implementation / "stage1_thesis_fit.py").write_text(
-                "THESIS = 1\n", encoding="utf-8"
-            )
-            helper = analysis_dir / "helper.py"
+            for relative in analysis_common.IMPLEMENTATION_SOURCE_PATHS:
+                path = implementation / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("VALUE = 1\n", encoding="utf-8")
+            helper = implementation / "result_analysis/capacity_response/release_contrasts.py"
             helper.write_text("VALUE = 1\n", encoding="utf-8")
             manifest = {
                 "schema_version": analysis.SCHEMA_VERSION,

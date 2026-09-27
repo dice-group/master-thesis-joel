@@ -1,6 +1,8 @@
 """Full-coverage primary and L26 scorecard; never selects a law using outcomes."""
 from __future__ import annotations
 
+from .scoring import score
+
 from pathlib import Path
 
 import numpy as np
@@ -9,23 +11,6 @@ import pandas as pd
 from . import execution as core, fit, repetition_campaign as campaign, repetition_model as model
 
 KEYS = ["trajectory_id", "readout_id", "language"]
-
-
-def score(predictions, reference, *, endpoint=False):
-    if predictions.duplicated(KEYS).any() or reference.duplicated(KEYS).any():
-        raise ValueError("duplicate score identity")
-    left = predictions.set_index(KEYS)
-    right = reference.set_index(KEYS)
-    complete = set(left.index) == set(right.index) and np.isfinite(left.prediction).all()
-    result = {"complete": bool(complete), "rows": len(left), "expected_rows": len(right)}
-    if not complete:
-        return result
-    left = left.loc[right.index]
-    np.testing.assert_allclose(left.adjusted_loss, right.adjusted_loss, atol=1e-10, rtol=0)
-    error = left.prediction.to_numpy()-right.adjusted_loss.to_numpy()
-    weights = np.full(len(error), 1/len(error)) if endpoint else fit.trajectory_weights(reference.trajectory_id.tolist())
-    return result | {"rmse": float(np.sqrt(weights @ error**2)), "mae": float(weights @ abs(error)),
-                     "bias": float(weights @ error), "max_abs_error": float(max(abs(error)))}
 
 
 def report(plan_path):

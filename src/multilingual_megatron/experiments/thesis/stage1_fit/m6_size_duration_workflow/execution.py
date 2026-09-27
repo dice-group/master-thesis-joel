@@ -1,6 +1,8 @@
 """Create-only workers and training-only pilot/reduction gates. No submission API."""
 from __future__ import annotations
 
+from .model import run_attempt
+
 import os
 from pathlib import Path
 import socket
@@ -38,16 +40,6 @@ def read_artifact(plan, name):
 def gate_required(plan):
     if read_artifact(plan, "pilot_gate.json")["status"] != "passed":
         raise ValueError("pilot gate has not passed")
-
-
-def run_attempt(profile, start, bounds):
-    began = time.monotonic()
-    try:
-        record = profile.run(start["coordinates"], bounds)
-    except (ValueError, RuntimeError, FloatingPointError, np.linalg.LinAlgError) as error:
-        record = {"success": False, "message": f"{type(error).__name__}: {error}",
-            "runtime_seconds": time.monotonic()-began}
-    return record | {"start_id": start["start_id"], "fold": start["fold"], "initial_coordinates": start["coordinates"]}
 
 
 def validate_chunk(plan, task_id, chunk):

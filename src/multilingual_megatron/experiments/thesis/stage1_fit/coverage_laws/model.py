@@ -4,7 +4,8 @@ from dataclasses import replace
 import numpy as np
 from scipy.stats import qmc
 
-from .. import law_search_model as legacy, repetition_model
+from ..law_search import model as legacy
+from .. import repetition_model
 from ..nd_coupling.model import Reduction
 from .contracts import ALL_FORMS, DATA_EXPONENT_FORMS, EXPERT_FORMS, EXPERT_RULES, ROUND2_FORMS, ROUND3_FORMS, RULES
 
@@ -75,6 +76,8 @@ class Model(legacy.Model):
 
     def constraint_matrix(self, size):
         matrix = super().constraint_matrix(size)
+        if not getattr(self, "coupled_exponent_constraints", getattr(self, "require_positive_exponents", True)):
+            return None
         if not self.data_coverage:
             return matrix
         extra = np.zeros((2, size))
@@ -92,7 +95,8 @@ class Model(legacy.Model):
             # Start with unsaturated target exposure; apply the stored-size
             # kernel below, including its own lambda/rho derivatives.
             base[15:17] = 0.
-        cap, term, cj, dj = repetition_model.terms(base, self.problem, self.inventory)
+        cap, term, cj, dj = repetition_model.terms(base, self.problem, self.inventory,
+            require_positive_exponents=getattr(self, "require_positive_exponents", True))
         cj, dj = (np.column_stack((j, np.zeros((len(cap), 2)))) for j in (cj, dj))
         if self.stored_form:
             term, dj = self.stored_terms(x, term, dj)

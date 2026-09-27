@@ -171,8 +171,8 @@ sha256sum \
   "${profile}" "${slurm_config}" "${preparation_receipt}" "${spec}" \
   "${request_manifest}" "${training_manifest}" \
   "${repo_root}/scripts/slurm/run_stage1_jointmoe_benchmark_job.sh" \
-  "${repo_root}/src/multilingual_megatron/experiments/thesis/stage1_jointmoe_benchmark.py" \
-  "${repo_root}/src/multilingual_megatron/experiments/thesis/stage1_benchmark.py" \
+  "${repo_root}/src/multilingual_megatron/experiments/thesis/stage1_benchmarking/jointmoe.py" \
+  "${repo_root}/src/multilingual_megatron/experiments/thesis/stage1_benchmarking/api.py" \
   "${repo_root}/src/multilingual_megatron/experiments/thesis/stage1_benchmarking/campaign_profile.py" \
   "${repo_root}/src/multilingual_megatron/experiments/thesis/stage1_benchmarking/campaign_models.py" \
   "${repo_root}/src/multilingual_megatron/experiments/thesis/stage1_benchmarking/contracts.py" \
@@ -280,7 +280,7 @@ printf 'ok\n' > "${record_dir}/.score_complete"
 
 export PYTHONPATH="${repo_root}/src:${harness_root}:${repo_root}"
 "${lm_eval_python}" \
-  -m multilingual_megatron.experiments.thesis.stage1_jointmoe_benchmark \
+  -m multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe \
   --profile "${profile}" aggregate --model-id "${model_id}"
 "${jq_bin}" -e \
   '.schema == "stage1_lm_eval_benchmark_metrics/v1" and .status == "complete"' \

@@ -1,0 +1,104 @@
+{
+  "inputs": [
+    {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/evaluation/retry1/release.json",
+      "sha256": "3c787b2a06f7368f3202a6d1d0baab8dd55eec5aa62f4aade5b9633885c6f923"
+    },
+    {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/evaluation/retry1/observations.parquet",
+      "sha256": "62b0839499996fbac24464438af8eaa77c345955d1e471f2b43328d04dcf2cf7"
+    },
+    {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/configs/stage2/l26_e32/architecture_stage1_l26_e32_v1.json",
+      "sha256": "43eabd40796ceb12f7d0ba08b3c7a5bde9948c209958bd58c409459496bd5c21"
+    },
+    {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/joint_story_supplement_final/manifest.json",
+      "sha256": "cc339afd4d05e3e8bb2efaa1b0cb767468f1e56397b7cac650ddd1e621fbf637"
+    },
+    {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/joint_story_supplement_final/evidence/fits/selected.json",
+      "sha256": "481810dac7adc41fc9f64d958b02877e504a8706d2c9e8224e28f186e339d2e7"
+    },
+    {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/joint_story_supplement_final/evidence/fits/predictions.parquet",
+      "sha256": "f33d132ecedce314bea7f46a9fa21229e9dff0397fe293b0b88bfbfd4015392b"
+    },
+    {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/joint_story_supplement_final/evidence/fits/fit_rows.parquet",
+      "sha256": "409a583cec7d60fd8b12c767be0c28be353ec100c69d3cf6dcbab735ee87a9b5"
+    },
+    {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/evidence/literature_v10/manifest.json",
+      "sha256": "808c0b306aa2a9e9654900c3061d5a7d12cf044b63ba3c423cc54410753a95be"
+    },
+    {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/evidence/literature_v10/packets.json.gz",
+      "sha256": "841eb3d38d9b7ead610d0ab35e8e0e0dcae4d4040eb706e6642c0fd062fe7ad6"
+    },
+    {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/evidence/literature_v10/selected.json.gz",
+      "sha256": "a95aa2600c219a44d48b2779489d5970fdcb2ae15cf92b6312b064f9f64cb398"
+    },
+    {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/evidence/literature_v10/model_status.csv",
+      "sha256": "0083c19db42a90634e947435fd397aa5c678c27a0b6ac7f0fee3a641b50fdf37"
+    },
+    {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/evidence/literature_v10/predictions.parquet",
+      "sha256": "b24f0eb74af42ee157799d65dc405330b3a97ffcd8afe1bf38336e00c782e800"
+    },
+    {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/result_analysis/stage1_scaling_fit_jointmoe_x1_v1/reports/l26_e32_m2_prediction.json",
+      "sha256": "0f400a008c5d0037686657a92154d8f982e03e2dac29a7c9c7e11ef50c531e68"
+    },
+    {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/result_analysis/stage1_scaling_fit_jointmoe_x1_v1/results/98852d58eb4fbc8700eb.json",
+      "sha256": "8e38ac784c1d59778b9308766ec537570fdc846d58219699cab3018b004f78c3"
+    },
+    {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/result_analysis/stage1_scaling_fit_jointmoe_x1_v1/audits/98852d58eb4fbc8700eb.json",
+      "sha256": "14bbbd58134d1232c61873ba8e130369420d3997bc83bb8187c35b5b86339cb0"
+    }
+  ],
+  "implementation": {
+    "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/src/multilingual_megatron/experiments/thesis/stage1_l26_e32_prediction_comparison.py",
+    "sha256": "7f6b675d4af2b911fe8e42a011dd3eef5f3b4a5f02f8b918325c9c16ad76aea1"
+  },
+  "outputs": [
+    {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/result_analysis/stage1_l26_e32_prediction_comparison_v2/predictions.csv",
+      "sha256": "6ee90650fb420f2d4d1cbcb0ca1cdea55f131e5e538c8f1f730e23a29f3979db"
+    },
+    {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/result_analysis/stage1_l26_e32_prediction_comparison_v2/metrics.csv",
+      "sha256": "e460c4e3787425591ea9d5a8eb2f0edbc0df7f41642b09f9589d5afba9901e51"
+    },
+    {
+      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/result_analysis/stage1_l26_e32_prediction_comparison_v2/endpoint_inputs.parquet",
+      "sha256": "4d99b6620e254d1bdde92fe6976d6d9af67d46d69ce2b3e9a8122e2c97b834fe"
+    }
+  ],
+  "maximum_historical_replay_error": 8.881784197001252e-16,
+  "refits": 0,
+  "all_data_forecast_replay": {
+    "original_macro_prediction": -4.445860866541395,
+    "exact_exposure_macro_prediction": -4.445860464047038
+  },
+  "independent_training_runs": 1,
+  "loss": "unigram_adjusted_nats; equal language weighting",
+  "scope": "frozen fold fits and separately labelled existing all-data M2; no pooling across folds or winner selection for deployment",
+  "excluded_uncertified_models": [
+    "ATLAS-full-active-signed-T100-L10",
+    "ATLAS-full-active-signed-T100-L100",
+    "ATLAS-full-active-signed-T1000-L10",
+    "ATLAS-full-active-signed-T1000-L100",
+    "ATLAS-full-active-signed-T10000-L10",
+    "ATLAS-full-total-signed-T100-L10",
+    "ATLAS-full-total-signed-T100-L100",
+    "ATLAS-full-total-signed-T1000-L10",
+    "ATLAS-full-total-signed-T1000-L100",
+    "ATLAS-full-total-signed-T10000-L10",
+    "ATLAS-full-total-signed-T10000-L100"
+  ]
+}

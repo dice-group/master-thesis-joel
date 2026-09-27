@@ -1,6 +1,7 @@
 """Distributed native Megatron benchmark scoring runner."""
 
 import math
+import sys
 import time
 from contextlib import ExitStack
 from pathlib import Path
@@ -9,6 +10,7 @@ from typing import Any, Sequence
 import torch
 
 from ..final_loss.main_head import main_prediction_only
+from .native_megatron_batching import calibrate_native_batches, score_batch_ranges
 
 from .native_megatron_lm_eval import (
     EARLY_REPLICA_REQUESTS,
@@ -30,6 +32,8 @@ from .native_megatron_scoring import (
     build_score_batch,
     configure_native_benchmark_scoring,
     encode_lm_eval_pair,
+    expert_reduction_precision,
+    expert_compute_precision,
     prepare_scored_sequence,
 )
 
@@ -82,16 +86,33 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
         model = models[0]
         model.eval()
         evaluation_scope.enter_context(main_prediction_only(models))
+        evaluation_scope.enter_context(expert_reduction_precision(
+            spec.moe_reduction_dtype
+        ))
+        evaluation_scope.enter_context(expert_compute_precision(model, spec.moe_compute_dtype))
 
         if int(state.train_state.step) != spec.checkpoint_step:
             raise RuntimeError(
                 f"loaded checkpoint step {state.train_state.step}, expected {spec.checkpoint_step}"
             )
+        # Return unused checkpoint-loading buffers to CUDA before libraries
+        # allocate their inference workspaces. Live model tensors are preserved.
+        torch.cuda.empty_cache()
+        free_bytes, total_bytes = torch.cuda.mem_get_info()
+        print(
+            f"[native-benchmark] rank={rank}; checkpoint loaded; "
+            f"allocated_bytes={torch.cuda.memory_allocated()}; "
+            f"reserved_bytes={torch.cuda.memory_reserved()}; "
+            f"free_bytes={free_bytes}; total_bytes={total_bytes}",
+            flush=True,
+        )
         setup_seconds = time.perf_counter() - setup_started
         request_manifest = _load_json(
             spec.request_manifest_path, label="frozen request manifest"
         )
         request_rows = request_manifest["requests"]
+        reference_tasks = {item["task"] for item in request_manifest["tasks"]
+                           if item["output_type"] in {"loglikelihood", "frozen_document_loglikelihood"}}
         tokenizer = state.tokenizer
         actual_vocab = int(getattr(tokenizer, "vocab_size", 0))
         if actual_vocab != spec.tokenizer_vocab_size:
@@ -111,7 +132,11 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
             )
 
         sequences: list[ScoredSequence] = []
-        for index, request in enumerate(request_rows):
+        cache_reference = _load_json(spec.source_path, label="score spec").get("token_cache")
+        if cache_reference is not None:
+            from .native_token_cache import load_cached_sequences
+            sequences = load_cached_sequences(cache_reference, spec, request_rows)
+        for index, request in enumerate(request_rows if cache_reference is None else []):
             context_ids, continuation_ids = encode_lm_eval_pair(
                 tokenizer,
                 request["context"],
@@ -128,6 +153,18 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
                 )
             )
         sequences.sort(key=lambda item: (len(item.input_ids), item.request_index))
+        if any(item.truncated_tokens for item in sequences
+               if request_rows[item.request_index]["task"] in reference_tasks):
+            raise RuntimeError("reference likelihood requires untruncated source/target text")
+
+        batching = {"mode": "fixed", "micro_batch_size": spec.micro_batch_size}
+        if spec.batching is not None:
+            batching = calibrate_native_batches(
+                model, sequences, spec, total_started=total_started
+            )
+        batch_ranges = score_batch_ranges(
+            len(sequences), spec.micro_batch_size, batching.get("buckets")
+        )
 
         num_moe_experts = int(getattr(config.model, "num_moe_experts", 0) or 0)
         is_moe = num_moe_experts > 1
@@ -149,14 +186,20 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
         early_replica_spread_max = 0.0
         early_replica_spread_sum = 0.0
         early_replica_gate: dict[str, Any] | None = None
-        batch_count = math.ceil(len(sequences) / spec.micro_batch_size)
-        for batch_index, start in enumerate(
-            range(0, len(sequences), spec.micro_batch_size), start=1
-        ):
-            chunk = sequences[start : start + spec.micro_batch_size]
-            cpu_batch = build_score_batch(chunk, pad_token_id=spec.pad_token_id)
+        batch_count = (
+            sum(math.ceil((bucket["stop"] - bucket["start"]) / bucket["batch_size"])
+                for bucket in batching["buckets"])
+            if "buckets" in batching else math.ceil(len(sequences) / spec.micro_batch_size)
+        )
+        batch_timings = []
+        for batch_index, (start, stop) in enumerate(batch_ranges, start=1):
+            chunk = sequences[start:stop]
+            cpu_batch = build_score_batch(chunk, pad_token_id=spec.pad_token_id,
+                                          minimum_sequence_width=spec.minimum_sequence_width,
+                                          sequence_width_multiple=getattr(spec, "sequence_width_multiple", 1))
             if torch.cuda.is_available():
                 torch.cuda.synchronize()
+            forward_started = time.perf_counter()
             if router_layers is not None:
                 context_token = CURRENT_BATCH.set(RoutingBatch(
                     cpu_batch["input_valid_mask"], tuple(int(x) for x in cpu_batch["sample_id"].tolist())
@@ -167,10 +210,16 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
                     CURRENT_BATCH.reset(context_token)
             else:
                 losses = _score_cuda_batch(model, cpu_batch)
+            if torch.cuda.is_available():
+                torch.cuda.synchronize()
+            batch_timings.append({"requests": len(chunk), "width": cpu_batch["tokens"].shape[1],
+                                  "seconds": time.perf_counter() - forward_started})
             if parity is None:
                 parity_count = min(spec.parity_requests, len(chunk))
                 parity_batch = build_score_batch(
-                    chunk[:parity_count], pad_token_id=spec.pad_token_id
+                    chunk[:parity_count], pad_token_id=spec.pad_token_id,
+                    minimum_sequence_width=spec.minimum_sequence_width,
+                    sequence_width_multiple=spec.sequence_width_multiple,
                 )
                 parity_direct = _score_cuda_batch(model, parity_batch)
                 parity = _parity_gate(
@@ -180,6 +229,7 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
                     direct_losses=parity_direct,
                 )
                 parity["request_ids"] = [item.request_id for item in chunk[:parity_count]]
+                del parity_direct, parity_batch
             if torch.cuda.is_available():
                 torch.cuda.synchronize()
             mask = cpu_batch["loss_mask"].to(device=losses.device, dtype=torch.float64)
@@ -249,7 +299,7 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
             request_manifest_sha256=spec.request_manifest_sha256,
             score_rows=concrete_scores,
         )
-        replica_gate = _distributed_replica_gate(concrete_scores, request_rows)
+        replica_gate = _distributed_replica_gate(concrete_scores, request_rows, reference_tasks=reference_tasks)
 
         if router_layers is not None:
             from multilingual_megatron.pipeline.stages.final_loss.moe_validation_diagnostics import (
@@ -351,17 +401,22 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
                         "optimizer_created": False,
                         "prediction_head": "main_next_token",
                         "cuda_graph_impl": config.model.cuda_graph_impl,
+                        "moe_reduction_dtype": spec.moe_reduction_dtype,
+                        "moe_compute_dtype": spec.moe_compute_dtype,
                     },
                     "greedy_flag_policy": (
                         "false placeholder; frozen tasks exclude exact_match and selected "
-                        "multiple-choice accuracy metrics consume loglikelihoods only"
+                        "multiple-choice accuracy and reference bits-per-byte metrics consume loglikelihoods only"
                     ),
                 },
                 "parity_gate": parity,
                 "early_replica_gate": early_replica_gate,
                 "replica_gate": replica_gate,
                 "moe_routing": routing,
+                "batching": batching,
                 "timing": {
+                    "forward_batches": batch_timings,
+                    "calibration_seconds": batching.get("calibration_seconds", 0.0),
                     "setup_seconds": setup_seconds,
                     "scoring_seconds": scoring_seconds,
                     "total_seconds": total_seconds,
@@ -370,7 +425,7 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
                     "max_gpu_hours": spec.max_gpu_hours,
                     "requests_per_second": len(concrete_scores) / scoring_seconds,
                     "scored_tokens_per_second": total_scored_tokens / scoring_seconds,
-                    "peak_vram_bytes": peak_vram,
+                    "peak_vram_bytes": max(peak_vram, batching.get("peak_allocated_bytes", 0)),
                 },
                 "counts": {
                     "requests": len(concrete_scores),
@@ -389,10 +444,13 @@ def run_native_benchmark_scoring(config: Any, spec_path: Path) -> None:
             dist.barrier()
     finally:
         evaluation_scope.close()
-        try:
-            _finish_train(state, checkpoint_manager)
-        finally:
-            _maybe_destroy_process_group(should_destroy_process_group)
+        # A rank-local scoring error must reach torchrun immediately. Collective
+        # shutdown here would wait forever for peers still inside the forward pass.
+        if sys.exc_info()[0] is None:
+            try:
+                _finish_train(state, checkpoint_manager)
+            finally:
+                _maybe_destroy_process_group(should_destroy_process_group)
 
 
 __all__ = ["run_native_benchmark_scoring"]

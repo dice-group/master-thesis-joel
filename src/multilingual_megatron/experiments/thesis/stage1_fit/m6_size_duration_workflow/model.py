@@ -28,14 +28,14 @@ ZETA_STARTS = (0., .01, .03, .1, .3, .5)
 NULL_CONTACTS = {"zeta", "eta_family", "eta_script", "gamma_other"}
 
 
-def terms(coordinates, problem):
+def terms(coordinates, problem, *, require_positive_exponents=True):
     x = np.asarray(coordinates, dtype=float)
     if x.shape != (15,) or not np.isfinite(x).all():
         raise ValueError("M6-ND needs 15 finite shared coordinates")
     p = problem
     cap, data, cj, dj = fit.predictor_terms_and_jacobian(
         "M6", x[:14], p.N, p.D, p.E, p.K,
-        D_family=p.D_family, D_script=p.D_script, D_other=p.D_other)
+        D_family=p.D_family, D_script=p.D_script, D_other=p.D_other, require_positive_exponents=require_positive_exponents)
     log_n = np.log(p.N / fit.N_SCALE)
     factor = np.exp(x[14] * log_n)
     modified = data * factor
@@ -196,3 +196,13 @@ def numerical_health(profile, selected, bounds):
         "rank_scope": "bound-scaled shared prediction Jacobian, nuisance held fixed; not global identifiability",
         "rejected_boundary_contacts": rejected, "boundary_contacts": contacts,
         "minimum_alpha": float(min(alpha)), "minimum_beta": float(min(beta)), "projected_gradient_inf": kkt}
+
+
+def run_attempt(profile, start, bounds):
+    began = time.monotonic()
+    try:
+        record = profile.run(start["coordinates"], bounds)
+    except (ValueError, RuntimeError, FloatingPointError, np.linalg.LinAlgError) as error:
+        record = {"success": False, "message": f"{type(error).__name__}: {error}",
+            "runtime_seconds": time.monotonic()-began}
+    return record | {"start_id": start["start_id"], "fold": start["fold"], "initial_coordinates": start["coordinates"]}

@@ -174,6 +174,7 @@ def prepare(profile_path):
              root/"result_analysis/compute_allocation/policy_validation.py"]
     extra += [root/"result_analysis"/name for name in (
         "learning_curves.py", "evidence.py",
+        "scaling_law_fit/__init__.py", "scaling_law_fit/residuals.py",
         "capacity_response/__init__.py", "capacity_response/matched_exposure.py", "capacity_response/tables.py",
         "language_preservation/__init__.py", "language_preservation/diagnostics.py",
         "compute_allocation/__init__.py")]

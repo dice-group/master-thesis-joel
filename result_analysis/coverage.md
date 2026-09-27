@@ -1,6 +1,6 @@
 # Current paper → analysis coverage
 
-Authority: paper commit `6e0f3eca04909274ac48eb2b35312ca0117522ee`, input profile
+Authority: paper commit `aa9de18bdfe25354a34d1390a1645fa590af8522`, input profile
 `configs/result_analysis/stage1_paper_v2.json`. File names below are relative
 to each module's output directory. A numerical replay is not a new experiment.
 All input/output hashes and actual runtime checks are in `receipt.json` and
@@ -62,3 +62,33 @@ Reader figures are deliberately separate review renders. The commands do not
 overwrite manuscript PDFs/TeX or imply pixel-identical paper reproduction.
 Current results must not inherit another law's attribution or treat languages,
 checkpoints, or conditional bootstrap draws as independent trained replicates.
+
+## Submitted assets and inline results
+
+`configs/result_analysis/paper_reproduction.json` pins all **11 figure PDFs**
+and **three input tables** from this paper revision. Full replay generates
+fresh numerical tables and review figures, then verifies and copies the
+retained manuscript assets to a separate output directory. It does not claim
+to recreate their original layout or rerun a historical bootstrap.
+
+| Inline appendix table labels | Required evidence / current owner |
+|---|---|
+| `architecture`, `stored-parameters` | `compute_allocation.inventory`: 16 architecture cells and exact active/stored counts |
+| `fit-settings` | Bound split, calibration and fitting manifests; protocol specification, not a new fit |
+| `validation-ablations`, `expert-coverage-ablation`, `appendix-baselines` | `scaling_law_fit`: certified predictions, shared/local pooling distinctions and missing-fit status |
+| `expert-transform`, `coverage-exponent-ablation` | `scaling_law_fit`: retained ablation predictions and their original memberships |
+| `contrast-prediction` | Saved contrast/choice diagnostics; retained historical search, not a new optimization |
+| `large-model-stress-test` | `scaling_law_fit`: all-grid coefficients and separate 200-language L26 endpoint |
+| `nested-matched-exposure`, `resource-expansion`, `composition-coverage` | `capacity_response`: supported matched exposures and the original language/resource groupings |
+| `composition-prediction` | `scaling_law_fit`: seven shared languages, paired mixture contrasts |
+| `joint-story-policy` | `compute_allocation`: identical feasible recipe sets, prediction-selected choices scored on observations |
+| `preservation-languages` | `language_preservation`: original 50 incumbents and paired observed losses |
+
+Labels in this table have the prefix `tab:`. Remaining prose claims (LR,
+seed, routing, systems, benchmark uncertainty and interpolation sensitivity)
+are covered above, with recalculated versus retained status stated explicitly.
+Default numerical comparisons use absolute tolerance `1e-10` and zero relative
+tolerance; individual checks declare any larger tolerance for rounded paper
+values or independently optimized quantities in `checks.csv`. No cleanup may
+loosen those tolerances. Comparisons balance configurations/languages as stated
+by each estimator, rather than treating endpoint rows as independent runs.

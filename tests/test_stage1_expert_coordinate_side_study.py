@@ -12,7 +12,7 @@ import pandas as pd
 from multilingual_megatron.experiments.thesis.stage1_fit import expert_coordinate_side_study as s
 from multilingual_megatron.experiments.thesis.stage1_fit import fit
 from multilingual_megatron.experiments.thesis.stage1_fit.m6_size_duration_workflow import model as m
-from test_stage1_m6_size_duration import fixture
+from tests.test_stage1_m6_size_duration import fixture
 
 
 class ExpertCoordinateTest(unittest.TestCase):

@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from multilingual_megatron.experiments.thesis import k12_migration_workflow as workflow
+from multilingual_megatron.experiments.thesis.k12_migration import workflow as workflow
 
 
 def _write(path: Path, payload: object) -> None:

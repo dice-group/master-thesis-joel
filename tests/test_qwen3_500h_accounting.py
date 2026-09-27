@@ -13,7 +13,7 @@ if str(SRC) not in sys.path:
 
 class Qwen3500hAccountingTest(unittest.TestCase):
     def test_completed_and_charged_failed_rows_are_accounted_separately(self) -> None:
-        from multilingual_megatron.experiments.thesis.qwen3_500h_accounting import parse_sacct_rows
+        from multilingual_megatron.experiments.thesis.qwen3.budget_accounting import parse_sacct_rows
 
         rows = parse_sacct_rows(
             "2454715|qwen3-500h-segment_0000000_0007000|COMPLETED|0:0|1800|cpu=256,gres/gpu=8,mem=1T\n"
@@ -28,10 +28,8 @@ class Qwen3500hAccountingTest(unittest.TestCase):
         self.assertEqual(rows[1]["allocated_h100_gpu_seconds"], 248.0)
 
     def test_running_and_wrong_shape_rows_fail_closed(self) -> None:
-        from multilingual_megatron.experiments.thesis.qwen3_500h_accounting import (
-            Qwen3500hAccountingError,
-            parse_sacct_rows,
-        )
+        from multilingual_megatron.experiments.thesis.qwen3.budget_accounting import Qwen3500hAccountingError
+        from multilingual_megatron.experiments.thesis.qwen3.budget_accounting import parse_sacct_rows
 
         with self.assertRaises(Qwen3500hAccountingError):
             parse_sacct_rows(

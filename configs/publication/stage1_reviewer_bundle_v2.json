@@ -1,0 +1,104 @@
+{
+  "schema": "stage1_reviewer_bundle/v2",
+  "omit_tex_comments": [
+    "paper/acl_latex.tex",
+    "paper/my_commands.tex",
+    "paper/my_content.tex"
+  ],
+  "include": [
+    "configs/result_analysis/paper_reproduction.json",
+    "envs/paper-cpu.txt",
+    "result_analysis/capacity_response/__init__.py",
+    "result_analysis/capacity_response/matched_exposure.py",
+    "result_analysis/capacity_response/plots.py",
+    "result_analysis/capacity_response/reproduce.py",
+    "result_analysis/capacity_response/response.py",
+    "result_analysis/capacity_response/supporting.py",
+    "result_analysis/capacity_response/tables.py",
+    "result_analysis/checks.py",
+    "result_analysis/compute_allocation/__init__.py",
+    "result_analysis/compute_allocation/fitted.py",
+    "result_analysis/compute_allocation/inventory.py",
+    "result_analysis/compute_allocation/observed.py",
+    "result_analysis/compute_allocation/plots.py",
+    "result_analysis/compute_allocation/reproduce.py",
+    "result_analysis/coverage.md",
+    "result_analysis/downstream_evaluations/__init__.py",
+    "result_analysis/downstream_evaluations/accounting.py",
+    "result_analysis/downstream_evaluations/contrasts.py",
+    "result_analysis/downstream_evaluations/plots.py",
+    "result_analysis/downstream_evaluations/reproduce.py",
+    "result_analysis/evidence.py",
+    "result_analysis/language_preservation/__init__.py",
+    "result_analysis/language_preservation/analysis.py",
+    "result_analysis/language_preservation/estimators.py",
+    "result_analysis/language_preservation/plots.py",
+    "result_analysis/language_preservation/reproduce.py",
+    "result_analysis/learning_curves.py",
+    "result_analysis/reproduce.py",
+    "result_analysis/routing_analysis/__init__.py",
+    "result_analysis/routing_analysis/analysis.py",
+    "result_analysis/routing_analysis/reproduce.py",
+    "result_analysis/scaling_law_fit/__init__.py",
+    "result_analysis/scaling_law_fit/ablations.py",
+    "result_analysis/scaling_law_fit/analysis.py",
+    "result_analysis/scaling_law_fit/composition.py",
+    "result_analysis/scaling_law_fit/plots.py",
+    "result_analysis/scaling_law_fit/reproduce.py",
+    "src/multilingual_megatron/__init__.py",
+    "src/multilingual_megatron/devtools/__init__.py",
+    "src/multilingual_megatron/devtools/reproduce_paper.py",
+    "src/multilingual_megatron/experiments/__init__.py",
+    "src/multilingual_megatron/experiments/thesis/__init__.py",
+    "src/multilingual_megatron/experiments/thesis/language_composition/__init__.py",
+    "src/multilingual_megatron/experiments/thesis/language_composition/study_contracts.py",
+    "src/multilingual_megatron/experiments/thesis/stage1_fit/__init__.py",
+    "src/multilingual_megatron/experiments/thesis/stage1_fit/baseline_refit_workflow/__init__.py",
+    "src/multilingual_megatron/experiments/thesis/stage1_fit/baseline_refit_workflow/recovery_numerics.py",
+    "src/multilingual_megatron/experiments/thesis/stage1_fit/coverage_laws/__init__.py",
+    "src/multilingual_megatron/experiments/thesis/stage1_fit/coverage_laws/replay.py",
+    "src/multilingual_megatron/experiments/thesis/stage1_fit/fit.py",
+    "src/multilingual_megatron/experiments/thesis/stage1_fit/law_search/__init__.py",
+    "src/multilingual_megatron/experiments/thesis/stage1_fit/law_search/replay.py",
+    "src/multilingual_megatron/experiments/thesis/stage1_fit/m6_size_duration_workflow/__init__.py",
+    "src/multilingual_megatron/experiments/thesis/stage1_fit/m6_size_duration_workflow/model.py",
+    "src/multilingual_megatron/experiments/thesis/stage1_fit/m6_size_duration_workflow/numerics.py",
+    "src/multilingual_megatron/experiments/thesis/stage1_routing_repair/__init__.py",
+    "src/multilingual_megatron/experiments/thesis/stage1_routing_repair/analysis.py",
+    "src/multilingual_megatron/experiments/thesis/stage1_routing_repair/campaign.py",
+    "src/multilingual_megatron/experiments/thesis/stage1_routing_repair/report_figures.py",
+    "src/multilingual_megatron/experiments/thesis/stage1_routing_repair/reporting.py",
+    "src/multilingual_megatron/repo.py",
+    "tests/test_paper_reproduction.py",
+    "tests/test_stage1_paper_evidence.py"
+  ],
+  "provenance_columns": {
+    "benchmark/language_metrics_with_validation.csv": [
+      "checkpoint_path"
+    ],
+    "benchmark/model_bindings.csv": [
+      "checkpoint_path"
+    ],
+    "release/tables/readouts.parquet": [
+      "checkpoint_root",
+      "checkpoint_iteration_path",
+      "training_manifest_path",
+      "evaluation_manifest_path",
+      "validation_report_path",
+      "source_path"
+    ],
+    "release/tables/training_summary.parquet": [
+      "lineage_records_json"
+    ],
+    "replay/composition_inputs.parquet": [
+      "inventory_source"
+    ],
+    "replay/composition_inventories.csv": [
+      "inventory_source"
+    ],
+    "replay/composition_predictions.parquet": [
+      "inventory_source"
+    ]
+  },
+  "scope": "Current Stage 1 CPU replay plus manuscript assets. L26 is included as a Stage 1 prediction stress test; unrelated Stage 2 experiments are excluded."
+}

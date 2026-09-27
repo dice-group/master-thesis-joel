@@ -10,13 +10,11 @@ from multilingual_megatron.experiments.thesis.ab_v2.gate_lr_diagnostics import (
     _analyze_lr_confirmation_rows,
     _segment_plan_matches_nominal_endpoint,
 )
-from multilingual_megatron.experiments.thesis.stage1_lr_confirmation_workflow import (
-    DEFAULT_RUNTIME,
-    DEFAULT_SPEC,
-    LR_CONFIRMATION_VARIANT,
-    build_manifest,
-    validate_manifest,
-)
+from multilingual_megatron.experiments.thesis.stage1_training.lr_confirmation import DEFAULT_RUNTIME
+from multilingual_megatron.experiments.thesis.stage1_training.lr_confirmation import DEFAULT_SPEC
+from multilingual_megatron.experiments.thesis.stage1_training.lr_confirmation import LR_CONFIRMATION_VARIANT
+from multilingual_megatron.experiments.thesis.stage1_training.lr_confirmation import build_manifest
+from multilingual_megatron.experiments.thesis.stage1_training.lr_confirmation import validate_manifest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]

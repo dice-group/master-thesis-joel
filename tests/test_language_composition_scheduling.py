@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from multilingual_megatron.experiments.thesis.ab_v2.common import WorkflowError
-from multilingual_megatron.experiments.thesis.language_composition_study.scheduling import (
+from multilingual_megatron.experiments.thesis.language_composition.training.scheduling import (
     apply_scheduling_amendment,
 )
 

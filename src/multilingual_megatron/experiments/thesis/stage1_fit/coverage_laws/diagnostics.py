@@ -4,10 +4,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .. import execution as io, law_search_data as data
-from ..repetition_campaign import binding, verify
+from .. import execution as io
+from ..law_search import data
+from ..artifacts import binding, verify
 from . import replay
-from .campaign import cpu_guard, load
+from .state import cpu_guard, load
 from .contracts import forms_for
 from .reporting import fitted_result, selection_receipt
 
@@ -101,7 +102,7 @@ def diagnose(path):
             if not result.get("certified"):
                 failures.append(dict(form=name, fold=fold, error=result.get("error")))
                 continue
-            from .campaign import result_path
+            from .state import result_path
             inputs.append(binding(result_path(root, task)))
             rows = contributions(name, result["selected"], grid)
             if fold == "largest_N_act":

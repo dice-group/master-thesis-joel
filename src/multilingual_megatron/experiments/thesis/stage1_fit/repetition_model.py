@@ -53,14 +53,14 @@ class Bound:
     expansions: int = 0
 
 
-def terms(x, problem, inventory):
+def terms(x, problem, inventory, *, require_positive_exponents=True):
     x = np.asarray(x, dtype=float)
     inventory = np.asarray(inventory, dtype=float)
     if x.shape not in ((16,), (17,)) or not np.isfinite(x).all():
         raise ValueError("repetition model requires 16 or 17 finite coordinates")
     if inventory.shape != problem.D.shape or np.any(inventory <= 0):
         raise ValueError("aligned positive target inventories required")
-    cap, data, cj, dj = parent.terms(x[:15], problem)
+    cap, data, cj, dj = parent.terms(x[:15], problem, require_positive_exponents=require_positive_exponents)
     logn = np.log(problem.N/fit.N_SCALE)
     size_factor = np.exp(x[16]*logn) if len(x) == 17 else np.ones_like(logn)
     rate = x[15]*size_factor

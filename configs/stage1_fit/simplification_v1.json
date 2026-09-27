@@ -1,0 +1,10 @@
+{
+  "output_root": "result_analysis/stage1_simplification_v1",
+  "prior_plan": "result_analysis/stage1_repetition_round_v2/plan.json",
+  "ablations_report": "result_analysis/stage1_size_duration_ablations_v1/report.json",
+  "test_file": "tests/test_stage1_simplification.py",
+  "python_executable": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",
+  "account": "hpc-prf-merlin",
+  "partition": "normal",
+  "memory": "4G"
+}

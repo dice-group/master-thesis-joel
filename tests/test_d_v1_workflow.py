@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from multilingual_megatron.experiments.thesis import d_v1_workflow as workflow
+from multilingual_megatron.experiments.thesis.stage1_training.d_v1 import workflow
 from multilingual_megatron.experiments.thesis.ab_v2.common import (
     _file_sha256,
     _load_object,
@@ -20,14 +20,12 @@ from multilingual_megatron.experiments.thesis.ab_v2.training import (
     _training_overrides,
 )
 from multilingual_megatron.experiments.thesis.ab_v2.variant import variant_scope
-from multilingual_megatron.experiments.thesis.d_v1_readiness import (
-    DReadinessError,
-    _cost_only_spec_amendment,
-    _long_probe_errors,
-    _spec_plan,
-    promote_runtime,
-    validate_runtime_promotion,
-)
+from multilingual_megatron.experiments.thesis.stage1_training.d_v1.readiness import DReadinessError
+from multilingual_megatron.experiments.thesis.stage1_training.d_v1.readiness import _cost_only_spec_amendment
+from multilingual_megatron.experiments.thesis.stage1_training.d_v1.readiness import _long_probe_errors
+from multilingual_megatron.experiments.thesis.stage1_training.d_v1.readiness import _spec_plan
+from multilingual_megatron.experiments.thesis.stage1_training.d_v1.readiness import promote_runtime
+from multilingual_megatron.experiments.thesis.stage1_training.d_v1.readiness import validate_runtime_promotion
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]

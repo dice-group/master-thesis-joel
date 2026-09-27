@@ -1,5 +1,9 @@
 # Main-paper law refitting
 
+For the authorized full main-paper **and appendix** L-BFGS-B/domain experiment,
+use [Full-paper refit](stage1_full_paper_refit.md). The workflow below preserves
+the historical eight-law numerical procedures and remains available unchanged.
+
 First reproduce the current protocol. Do not change equations, split membership,
 configuration weighting, Huber calibration, bounds, starts, or numerical
 certification as part of code cleanup. Existing results stay unchanged until
@@ -110,19 +114,30 @@ the scheduled report owns that output directory.
 
 ## Code ownership and checks
 
-- `paper_refit.py`: input preparation and the single CLI.
-- `paper_refit_backend.py`: exact primary contracts and numerical adapters.
-- `paper_refit_runner.py`: source snapshots, CPU task lifecycle, submission/status.
-- `paper_refit_report.py`: certified scoring and reference comparisons.
+- `paper_refit.py`: the single CLI and existing public preparation interface.
+- `paper_refit_workflow/inputs.py`: standalone inputs, split validation and input bindings.
+- `paper_refit_workflow/backend.py`: exact primary contracts and numerical adapters.
+- `paper_refit_workflow/runner.py`: source snapshots, CPU task lifecycle, submission/status.
+- `paper_refit_workflow/report.py`: certified scoring and reference comparisons.
 
-The older campaign entrypoints remain available for their existing evidence;
-this fixed-panel workflow does not repeat model search or change the paper.
+The numerical adapters call `shared_numerics`, `duration_ablation`, and the
+native/repetition kernels directly. New plans copy the required local Python
+dependencies rather than the entire fitting package; every copied file is
+still hash-bound and checked by workers. The main fitting snapshot imports no
+historical campaign launcher. See the
+[preservation and appendix inventory](stage1_fit_cleanup.md) for ownership,
+retired workflows and historical-source recovery.
+
+This fixed-panel workflow does not repeat model search or change the paper.
 Full numerical reproduction remains unverified until fresh cluster fits finish.
 
 Checked on 2026-09-23: 157 focused tests passed; the full plan was prepared at
 `outputs/paper_refit/cpu_v1/plan.json`; all six scripts passed Slurm
 `--test-only`. Source-snapshot loading and input-contract parity also passed.
 No refit jobs were submitted and no saved paper results were replaced.
+
+That prepared plan remains an immutable pre-cleanup artifact. After reviewing
+the cleanup, prepare a new plan in a new directory for the next fitting run.
 
 ```bash
 conda run -n bridge-train env PYTHONPATH=src:.:tests python -m unittest tests.test_stage1_paper_refit tests.test_stage1_paper_refit_execution

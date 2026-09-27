@@ -2,7 +2,8 @@
 from copy import deepcopy
 import math
 
-from ..law_search_protocol import INNER, PRIMARY
+from ..law_search.protocol import INNER
+from ..law_search.protocol import PRIMARY
 
 CANDIDATES = {"RN12-common-K": 12, "RN13-capacity-tied": 13, "Shared-load-13": 13}
 CONTROLS = {"RN14-matched": 14, "RN14-no-ridge": 14, "Shared-load-chi0": 12}

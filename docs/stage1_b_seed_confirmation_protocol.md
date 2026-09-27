@@ -58,16 +58,16 @@ From the repository root:
 
 ```bash
 PYTHONPATH=src:. conda run -n bridge-train python -m \
-  multilingual_megatron.experiments.thesis.stage1_b_seed_confirmation_workflow \
+  multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation \
   plan
 
 PYTHONPATH=src:. conda run -n bridge-train python -m \
-  multilingual_megatron.experiments.thesis.stage1_b_seed_confirmation_workflow \
+  multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation \
   validate \
   --manifest outputs/pipeline_runs/stage1_b_seed_confirmation_v1/control/launch_manifest.json
 
 PYTHONPATH=src:. conda run -n bridge-train python -m \
-  multilingual_megatron.experiments.thesis.stage1_b_seed_confirmation_workflow \
+  multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation \
   submit \
   --manifest outputs/pipeline_runs/stage1_b_seed_confirmation_v1/control/launch_manifest.json \
   --through-stage production
