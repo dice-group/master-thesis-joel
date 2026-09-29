@@ -39,26 +39,26 @@ Full benchmark jobs used one H100 each. Their measured allocated runtime
 sums to about 31.4 H100 GPU-hours, excluding diagnostic/smoke work and the
 short Qwen XCOPA run in the validation allocation. No factor of four applies.
 
-### Budget-checkpoint work: prepared, not submitted
+### Cooled budget-checkpoint work: complete 27 September
 
-**26 September correction:** the original prepared budget package selected
-the older fixed-2e-4 baseline, not the JointMoE-LR baseline used by this final
-campaign. Its job 3416810 is retained as a historical-LR control. A separate
-correct JointMoE-LR cooldown was submitted as job **3441192**, targeting
-approximately 500 cumulative H100-hours; see the
-[cooldown runbook](stage2_baseline_budget_cooldown.md). New benchmark bindings
-are required before the intended four-model budget comparison can run.
+Updated 27 September 2026: the corrected JointMoE-LR baseline cooldown
+completed successfully as job **3441192**, yielding step **176348** at
+**504.72 H100-hours**. The new four-model package is
+`outputs/stage2_benchmarks_20260927/compute_budget_cooled_h100_v1/`, using
+`configs/benchmarks/stage2_compute_budget_cooled_h100.json`. It prepares all
+fourteen families for baseline, Nemotron, Qwen and DeepSeek, with fresh
+checkpoint smoke checks before the 56 full tasks. **All 64 jobs completed
+successfully**, including all four collectors; the final collector finished
+at 21:46:58 CEST on 27 September. Summaries are under the new package's
+`summary/` directory. See the [compute-budget report](stage2_compute_budget_benchmarks.md)
+for both fourteen-family tables, measured costs, completion evidence and the
+canonical reproduction command.
 
-See [the compute-budget handoff](stage2_compute_budget_benchmarks.md).
-Four audited checkpoints have 498.23 (baseline), 496.53 (Nemotron), 460.50
-(Qwen), and 469.18 (DeepSeek) measured H100-hours. All 60 input/spec bindings
-and the submission dry run passed, but the GPU smoke checks and 56 full
-budget-checkpoint evaluations have not run. The prepared baseline selection
-is an uncooled snapshot. A separate [baseline cooldown branch](stage2_baseline_budget_cooldown.md)
-from the retained 34.34B checkpoint was submitted as training job **3416810**,
-initially pending for priority. At submission, no cooled result was available.
-The existing benchmark package still selects the uncooled baseline; evaluating
-the new cooled checkpoint requires a separate validated binding and submission.
+The original September 24 budget package remains historical and unsubmitted:
+it selected the uncooled fixed-2e-4 baseline rather than the intended JointMoE
+baseline. The completed fixed-LR cooldown (job 3416810) is a separate control
+and is excluded from the new four-model package. Final-token results above
+remain unchanged; both endpoint collections are now complete.
 
 The following sections preserve the scoring contract and historical debugging
 provenance. Statements about queued, rejected, or pending checks below describe

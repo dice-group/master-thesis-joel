@@ -1,0 +1,92 @@
+{
+  "benchmarks": [
+    "belebele_cloze",
+    "global_mmlu_full",
+    "okapi_hellaswag",
+    "uhura_arc_easy",
+    "xcopa",
+    "xstorycloze",
+    "multiblimp",
+    "xcomps",
+    "x_csqa",
+    "flores_mono",
+    "ntrex_mono",
+    "arc_easy_eu20",
+    "sib200",
+    "taxi1500"
+  ],
+  "bridge_root": "external/Megatron-Bridge",
+  "context_limit": 2048,
+  "controller_python": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",
+  "data_manifests": {
+    "candidate": "outputs/stage1_benchmark_jointmoe/stage1_candidate_a40_20260921/data/full/data_manifest.json",
+    "core": "outputs/stage1_benchmark_jointmoe/stage1_full_final_h100_20260920/data/data_manifest.json",
+    "extension": "outputs/stage1_benchmark_jointmoe/stage1_extension_full_a40_20260921/data/full/data_manifest.json"
+  },
+  "environment_overrides": {},
+  "evaluation": {
+    "batching": {
+      "max_batch_size": 64,
+      "max_calibration_seconds": 300,
+      "memory_fraction": 0.8,
+      "minimum_speedup": 1.02,
+      "mode": "auto",
+      "score_abs_tolerance": 0.01,
+      "timed_batches": 3,
+      "warmup_batches": 1
+    },
+    "expected_world_size": 1,
+    "max_gpu_hours": 24,
+    "micro_batch_size": 2,
+    "minimum_sequence_width": 64,
+    "parity_requests": 8,
+    "require_moe_routing_diagnostics": false,
+    "required_gpu_name_substring": "H100"
+  },
+  "harness_root": "external/lm-evaluation-harness",
+  "models": {
+    "baseline_l26_500h": {
+      "checkpoint": "outputs/stage2_preparation_20260926/baseline_l26_jointmoe_lr_target500_v2/train/checkpoints/iter_0176348",
+      "checkpoint_audit": "outputs/stage2_benchmarks_20260927/compute_budget_audit/baseline_l26_500h.json",
+      "checkpoint_step": 176348,
+      "extended_campaign": "outputs/stage2_benchmarks_20260924/baseline_final_h100_v3/campaign.json",
+      "source_model": "baseline_l26_jointmoe_lr_69b"
+    },
+    "deepseek_l27_500h": {
+      "checkpoint": "outputs/stage2_preparation_20260911/deepseek_final_training_v2/compute_0142800/checkpoints/iter_0142800",
+      "checkpoint_audit": "outputs/stage2_benchmarks_20260927/compute_budget_audit/deepseek_l27_500h.json",
+      "checkpoint_step": 142800,
+      "extended_campaign": "outputs/stage2_benchmarks_20260924/final_parallel_h100_v2/campaign.json",
+      "source_model": "deepseek_l27_69b"
+    },
+    "nemotron_l35_500h": {
+      "checkpoint": "outputs/pipeline_runs/otus_nemotron3_super_l35_merlin_phase2_2node_production_v1/train/checkpoints/iter_0124832",
+      "checkpoint_audit": "outputs/stage2_benchmarks_20260927/compute_budget_audit/nemotron_l35_500h.json",
+      "checkpoint_step": 124832,
+      "extended_campaign": "outputs/stage2_benchmarks_20260924/final_parallel_h100_v2/campaign.json",
+      "source_model": "nemotron_l35_69b"
+    },
+    "qwen_l33_500h": {
+      "checkpoint": "outputs/stage2_preparation_20260911/qwen_final_training_v3/compute_0150560/checkpoints/iter_0150560",
+      "checkpoint_audit": "outputs/stage2_benchmarks_20260927/compute_budget_audit/qwen_l33_500h.json",
+      "checkpoint_step": 150560,
+      "extended_campaign": "outputs/stage2_benchmarks_20260924/final_parallel_h100_v2/campaign.json",
+      "source_model": "qwen_l33_69b"
+    }
+  },
+  "module_init": "/etc/profile.d/z00_lmod.sh",
+  "protocol": "docs/stage2_compute_budget_benchmarks.md",
+  "repo_root": "../..",
+  "schema": "stage2_extended_final_profile/v1",
+  "slurm": {
+    "account": "hpc-prf-merlin",
+    "bin": "/opt/software/slurm/25.11.5-1/bin",
+    "cpus_per_task": 16,
+    "full_minutes": 1440,
+    "gpu_type": "h100",
+    "memory": "128G",
+    "partition": "gpu_h100",
+    "smoke_minutes": 60,
+    "time_limit_status": "Per-task submission limits are selected from the accepted calibration report; full_minutes remains a 24-hour fallback cap."
+  }
+}

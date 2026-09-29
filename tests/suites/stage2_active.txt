@@ -10,5 +10,6 @@ tests.test_qwen3_500h_production
 tests.test_qwen3_500h_trajectory
 tests.test_otus_stage2_mfu
 tests.test_stage2_preparation
+tests.test_stage2_endpoint_comparison
 tests.test_stage2_lr_calibration
 tests.test_stage2_final_training

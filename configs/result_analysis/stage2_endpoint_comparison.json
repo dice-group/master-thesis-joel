@@ -1,0 +1,87 @@
+{
+  "schema": "stage2_endpoint_comparison/v1",
+  "models": [
+    "Baseline",
+    "Nemotron",
+    "Qwen",
+    "DeepSeek"
+  ],
+  "metrics": {
+    "belebele_cloze": "acc_norm",
+    "global_mmlu_full": "acc_norm",
+    "okapi_hellaswag": "acc_norm",
+    "uhura_arc_easy": "acc_norm",
+    "xcopa": "acc_norm",
+    "xstorycloze": "acc_norm",
+    "multiblimp": "acc",
+    "xcomps": "acc",
+    "x_csqa": "acc_pmi",
+    "arc_easy_eu20": "acc_char",
+    "sib200": "acc",
+    "taxi1500": "acc",
+    "flores_mono": "bits_per_byte",
+    "ntrex_mono": "bits_per_byte"
+  },
+  "composite_families": [
+    "belebele_cloze",
+    "global_mmlu_full",
+    "okapi_hellaswag",
+    "uhura_arc_easy",
+    "xcopa",
+    "xstorycloze"
+  ],
+  "summaries": {
+    "cooled_budget": {
+      "Baseline": {
+        "path": "outputs/stage2_benchmarks_20260927/compute_budget_cooled_h100_v1/summary/baseline_l26_500h.json",
+        "sha256": "61ecf5a28b9153d23e5a2d3a06dbb25d4105aa4129a3a7cf48b8ec394d288a26",
+        "campaign_sha256": "55725292546f8bfe20699da165f97a3028932ccfe2a84312e83c1e5c1064327d",
+        "model_id": "baseline_l26_500h"
+      },
+      "Nemotron": {
+        "path": "outputs/stage2_benchmarks_20260927/compute_budget_cooled_h100_v1/summary/nemotron_l35_500h.json",
+        "sha256": "9afbdfeda4bca0471d1de6ce5154f4aa881315309cb65d4266114ce4406eace4",
+        "campaign_sha256": "55725292546f8bfe20699da165f97a3028932ccfe2a84312e83c1e5c1064327d",
+        "model_id": "nemotron_l35_500h"
+      },
+      "Qwen": {
+        "path": "outputs/stage2_benchmarks_20260927/compute_budget_cooled_h100_v1/summary/qwen_l33_500h.json",
+        "sha256": "2d590e7db227fedc85cd6babb9213eadebccb9e450b9a6287119ee7e7535d93f",
+        "campaign_sha256": "55725292546f8bfe20699da165f97a3028932ccfe2a84312e83c1e5c1064327d",
+        "model_id": "qwen_l33_500h"
+      },
+      "DeepSeek": {
+        "path": "outputs/stage2_benchmarks_20260927/compute_budget_cooled_h100_v1/summary/deepseek_l27_500h.json",
+        "sha256": "7e226c8d842bc91409ee1ada225e74ca34d596fa1d47e4579799d975df7c1d34",
+        "campaign_sha256": "55725292546f8bfe20699da165f97a3028932ccfe2a84312e83c1e5c1064327d",
+        "model_id": "deepseek_l27_500h"
+      }
+    },
+    "final_tokens": {
+      "Baseline": {
+        "path": "outputs/stage2_benchmarks_20260924/baseline_final_h100_v3/summary/baseline_l26_jointmoe_lr_69b.json",
+        "sha256": "d944c7f9e3bece7c8d39dbfe27b8a172e8547cea49c32963673182023d30ff09",
+        "campaign_sha256": "a5f3823d4133f17ab64d4e50024ebd85152f723af5d28701cf62c125bfc8a233",
+        "model_id": "baseline_l26_jointmoe_lr_69b"
+      },
+      "Nemotron": {
+        "path": "outputs/stage2_benchmarks_20260924/final_parallel_h100_v2/summary/nemotron_l35_69b.json",
+        "sha256": "61ebaabc3e63ad2e6a5be39826c6de038d439d2ccbf2dc01e32472e67b9a25ea",
+        "campaign_sha256": "feb433875c17cb05ccced9f177f2c257dd9c1e243a740a62700b9a9fc288bf79",
+        "model_id": "nemotron_l35_69b"
+      },
+      "Qwen": {
+        "path": "outputs/stage2_benchmarks_20260924/final_parallel_h100_v2/summary/qwen_l33_69b.json",
+        "sha256": "04acbd93fc8cd3539ab6c283ad7d9a2d840f348bdc83b9fc9c30c86cd3289320",
+        "campaign_sha256": "feb433875c17cb05ccced9f177f2c257dd9c1e243a740a62700b9a9fc288bf79",
+        "model_id": "qwen_l33_69b"
+      },
+      "DeepSeek": {
+        "path": "outputs/stage2_benchmarks_20260924/final_parallel_h100_v2/summary/deepseek_l27_69b.json",
+        "sha256": "d7f01c86d97e05384cfb5f85b970be1daf69017696f77c6ab2d0d74cd7dc567e",
+        "campaign_sha256": "feb433875c17cb05ccced9f177f2c257dd9c1e243a740a62700b9a9fc288bf79",
+        "model_id": "deepseek_l27_69b"
+      }
+    }
+  }
+}

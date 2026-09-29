@@ -21,20 +21,25 @@ validity. The benchmark guide links the final accepted validation receipts.
 
 ## Remaining study work
 
-The [compute-budget comparison](stage2_compute_budget_benchmarks.md) has prepared
-inputs but was not submitted in the latest recorded handoff. Its baseline
-checkpoint is uncooled and belongs to the older fixed-2e-4 trajectory, not the
-intended JointMoE-LR baseline. Its cooldown job **3416810** is being retained as
-a historical-LR control, explicitly authorized on 26 September. A separate
-[JointMoE-LR cooldown package](stage2_baseline_budget_cooldown.md) is prepared
-from the correct trajectory. At the user's request its current v2 proposal
-targets 500 cumulative H100-hours and step 176348, and was submitted as
-**job 3441192** on 26 September (initially pending for priority). The older
-step-173874 proposal remains unsubmitted and superseded. The original budget
-benchmark package must not be launched as the corrected comparison. Training
-completion and new cooled-checkpoint benchmark bindings remain pending.
-Writing, interpretation and artifact publication remain separate from training
-completion. No additional scheduling is authorized by this status document.
+The [cooled compute-budget comparison](stage2_compute_budget_benchmarks.md)
+completed on 27 September at **21:46:58 CEST**: all 56 full evaluations,
+four smoke checks and four collectors exited successfully. Each of the four
+models has all fourteen benchmark families. Summaries are in
+`outputs/stage2_benchmarks_20260927/compute_budget_cooled_h100_v1/summary/`;
+the linked report contains both endpoint tables and the canonical CPU replay
+command. Evaluation consumed 32.425833 H100-hours including smoke checks.
+The corrected JointMoE-LR baseline completed as job **3441192** on 27 September
+at 02:49 CEST: step **176348**, 44.228411B tokens, LR zero and **504.72 measured
+H100-hours**. Its full-state audit passed. Nemotron, Qwen and DeepSeek retain
+their audited cooled endpoints at 496.53, 460.50 and 469.18 hours, respectively.
+
+The original budget benchmark package selected an uncooled historical fixed-LR
+baseline and must not be launched for this comparison. Its separate cooldown
+job **3416810** also completed, at 503.08 hours, and remains a historical-LR
+control. The older JointMoE step-173874 proposal remains unsubmitted.
+Both budget and final-token benchmark collections are complete. Further
+interpretation and manuscript integration remain separate work; no additional
+scheduling is authorized by this status document.
 
 ## Learning-rate selection and preparation
 

@@ -1,6 +1,26 @@
 # Baseline cooldown near 500 H100 GPU-hours
 
-## Current proposal: retarget JointMoE LR to 500 measured GPU-hours
+## Completed: 27 September 2026
+
+JointMoE-LR job **3441192** completed successfully at **02:49:13 CEST**, exit
+code 0. Its final checkpoint is `train/checkpoints/iter_0176348` under
+`outputs/stage2_preparation_20260926/baseline_l26_jointmoe_lr_target500_v2/`.
+The full-state audit passed, all eight checkpoint shards are present, LR
+reached zero and 21,595,904 samples correspond to **44,228,411,392 tokens**.
+No skipped or NaN iterations were logged. The branch allocation lasted
+52,607 seconds on eight H100s (**116.904444 GPU-hours**); together with the
+387.815556-hour parent prefix the measured endpoint cost is **504.72 hours**.
+
+Historical fixed-LR control job **3416810** also completed successfully,
+on 26 September at 12:12:26 CEST, with step 182655 and total cost **503.084444
+H100-hours**. It is not the intended JointMoE baseline. Benchmark preparation
+for the corrected endpoint is documented in the
+[cooled compute-budget handoff](stage2_compute_budget_benchmarks.md).
+
+The sections below preserve the planning and submission record; their initial
+pending/running states are superseded by this completion evidence.
+
+## Submitted plan: retarget JointMoE LR to 500 measured GPU-hours
 
 On 26 September the user requested aiming closer to 500 total H100-hours,
 rather than retaining the original ~486.7-hour endpoint. The current config is
