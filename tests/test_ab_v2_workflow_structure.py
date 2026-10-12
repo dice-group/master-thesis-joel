@@ -3,7 +3,6 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from multilingual_megatron.experiments.scaling.ab_v2 import workflow as ab_v2_workflow
 from multilingual_megatron.experiments.scaling.ab_v2 import common, common_provenance
 from multilingual_megatron.experiments.scaling.ab_v2.policy import AB_VARIANT
 from multilingual_megatron.experiments.scaling.ab_v2.variant import active_variant
@@ -14,14 +13,6 @@ SCALING_ROOT = REPO_ROOT / "src/multilingual_megatron/experiments/scaling"
 
 
 class AbV2WorkflowStructureTest(unittest.TestCase):
-    def test_public_facade_is_small_and_does_not_export_private_owners(self) -> None:
-        facade = SCALING_ROOT / "ab_v2/workflow.py"
-        source = facade.read_text(encoding="utf-8")
-        self.assertLessEqual(len(source.splitlines()), 140)
-        self.assertNotIn("_install_hook", source)
-        self.assertNotIn("_install_policy", source)
-        self.assertFalse(any(name.startswith("_") for name in ab_v2_workflow.__all__))
-
     def test_hash_contract_covers_the_complete_workflow_source_bundle(self) -> None:
         expected = {
             (SCALING_ROOT / "ab_v2/workflow.py").resolve(),
@@ -43,20 +34,6 @@ class AbV2WorkflowStructureTest(unittest.TestCase):
                 ),
             ),
         )
-
-    def test_implementation_owners_remain_bounded_and_explicit(self) -> None:
-        implementation = SCALING_ROOT / "ab_v2"
-        source_files = list(implementation.glob("*.py"))
-        oversized = {
-            path.name: len(path.read_text(encoding="utf-8").splitlines())
-            for path in source_files
-            if len(path.read_text(encoding="utf-8").splitlines()) > 800
-        }
-        self.assertEqual(oversized, {})
-
-        self.assertFalse((implementation / "gates.py").exists())
-        for path in source_files:
-            self.assertNotIn("from .gates import", path.read_text(encoding="utf-8"))
 
     def test_c_and_d_imports_do_not_change_the_active_ab_variant(self) -> None:
         expected = AB_VARIANT

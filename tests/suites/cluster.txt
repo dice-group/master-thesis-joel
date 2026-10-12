@@ -1,2 +1,0 @@
-# No unittest module belongs here. Follow docs/pipeline_smoke_runbook.md inside
-# an explicitly authorized existing allocation; never submit a job from CI.
