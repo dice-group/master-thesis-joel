@@ -117,3 +117,26 @@ Preserve realized training tokens per language, split assignments, tokenizer
 identity, seed and shared-prefix/cooldown lineage. Language/checkpoint rows
 are not independent training replicates. Historical sealed manifests require
 their original source snapshots; new runs use new output directories.
+
+## Submission source scope
+
+The source distribution retains the reported Stage 1 experiment and analysis
+paths, including their shared dependencies and scientific checks.
+
+| Area | Decision and reason |
+|---|---|
+| Selected RN12 law, JointMoE comparison and delivered evidence | Keep coefficients, predictions, manifests and independent replay checks. |
+| Baselines, coverage/expert ablations, ATLAS and M6-ND | Keep equations, numerical routines and tests used by refitting or supplementary comparisons. Older package names do not imply unused code. |
+| Corpus, tokenizer, training, release, benchmarks and routing | Keep the implementations and contract tests needed to regenerate observations. |
+| K12 migration and A–D workflow packages | Keep shared engines: composition preparation imports migration helpers, and production builds on the earlier training contracts. |
+| Six analysis topics and their generators | Keep measured-response, allocation, preservation, benchmark and routing analyses and their upstream estimators. RN14 evidence retains its distinct identity. |
+| Environment setup and smoke validation | Keep dependency installation, training preflight and one fixture smoke path. |
+| Hardware throughput/topology sweeps | Omit the tuning package, dedicated tests and CLI entries; these do not generate the paper's scientific observations. |
+| Incident-specific receipt/queue repairs and loss backfill | Omit the scripts targeting completed historical runs. Retain ordinary execution and validation. |
+| Old reviewer-bundle packaging | Omit the RN14 bundle builder, packaging config and templates. Historical numerical replay remains available as documented above. |
+| Numerical recovery lab and CPU pilot timing report | Omit the standalone diagnostic launcher and timing report; retain numerical recovery routines used by fitting and certification checks. |
+
+Tests follow the retained implementation: checks for omitted tools are removed,
+while provenance redaction, configuration validation and scientific checks remain.
+The CPU reviewer gate checks delivered evidence; broader tests additionally cover
+the retained experiment code and may require the external inputs listed above.

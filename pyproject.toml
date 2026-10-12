@@ -26,11 +26,8 @@ analysis = [
 [project.scripts]
 mms-pipeline = "multilingual_megatron.pipeline.cli:main"
 mms-config-validator = "multilingual_megatron.pipeline.config_validator:main"
-mms-bridge-scaling-matrix = "multilingual_megatron.experiments.throughput.run_bridge_scaling_matrix:main"
-mms-check-h100-runtime = "multilingual_megatron.experiments.throughput.check_h100_runtime:main"
 mms-validate-repo = "multilingual_megatron.devtools.validate_repo_config:main"
 mms-test-suite = "multilingual_megatron.devtools.run_test_suite:main"
-mms-build-stage1-reviewer-bundle = "multilingual_megatron.devtools.build_stage1_reviewer_bundle:main"
 mms-reproduce-paper = "multilingual_megatron.devtools.reproduce_paper:main"
 
 [tool.setuptools.packages.find]
