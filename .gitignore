@@ -165,3 +165,6 @@ build/lib.linux-x86_64-cpython-312
 /result_analysis/stage1_lr_confirmation_h100_v1/cross_cluster_comparison.csv
 /result_analysis/stage1_lr_confirmation_h100_v1/h100_results.csv
 /result_analysis/stage1_lr_confirmation_h100_v1/noctua2_reference.csv
+
+# Private research checkouts are preserved locally, outside the submission package.
+/external/research/*
