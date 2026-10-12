@@ -23,19 +23,18 @@ CPU analysis requires neither training submodules nor raw corpus data.
 ## Training and evaluation
 
 Place the matching Bridge and harness sources at `external/Megatron-Bridge/`
-and `external/lm-evaluation-harness/`. Include Bridge's pinned Megatron-LM
-dependency. In a Git checkout with authorized remote access, initialize the
-commits pinned by the superproject:
+and `external/lm-evaluation-harness/`. Include Bridge's pinned public Megatron-LM
+dependency. Use the anonymous links in the README; this submission branch does
+not distribute author-owned Git remotes or their submodule commit pointers.
+The thesis manuscript repository and research vault are not submission dependencies.
 
-```bash
-git submodule update --init --recursive
-git submodule status --recursive
-```
-
-Do not use `submodule update --remote` to reproduce a pinned experiment.
-Anonymous source downloads should use the linked snapshots rather than private
-Git remotes. The thesis manuscript repository and research vault are not required
-submission dependencies.
+`snapshot-*` values in historical provenance fields are anonymous identifiers,
+not executable Git revisions. They preserve the distinction between source
+versions without exposing their original commit IDs. Historical GPU launch
+profiles also use placeholder runtime paths and accounts. For a new run, copy
+the relevant profile, supply local paths and source bindings, and generate a
+fresh execution manifest. Do not bypass source checks or reuse historical
+authorization records to launch a new experiment.
 
 Follow [environment setup](../envs/README.md). The training helper is
 `scripts/env/create_bridge_train.sh`; on a different cluster, configure

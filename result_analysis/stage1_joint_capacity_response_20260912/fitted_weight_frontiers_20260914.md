@@ -18,7 +18,7 @@ Reproduce in bridge-train:
 
 ```bash
 python result_analysis/stage1_joint_capacity_response_20260912/plot_fitted_weight_frontiers.py \
-  --root /scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study \
+  --root /workspace/multi-moe-scaling-laws \
   --output outputs/result1_fitted_weights_NEW
 ```
 

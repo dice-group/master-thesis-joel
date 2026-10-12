@@ -12,7 +12,7 @@ scratch at inventory time; checkpoint payloads have not yet been backed up.
 The authoritative current A/B-v2 root is:
 
 ```text
-/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_optimized_v3
+/workspace/multi-moe-scaling-laws/outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_optimized_v3
 ```
 
 | Ladder | Surviving checkpoints | Retained horizon | Apparent bytes |

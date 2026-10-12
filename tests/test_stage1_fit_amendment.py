@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import hashlib
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from multilingual_megatron.experiments.thesis.stage1_fit.amendment import (
@@ -20,6 +22,8 @@ from multilingual_megatron.experiments.thesis.stage1_fit.amendment import (
     validate_accepted_amendment,
 )
 from multilingual_megatron.experiments.thesis.stage1_fit.execution import (
+    OPTIONAL_HISTORICAL_SOURCE_FILES,
+    SOURCE_FILES,
     read_json,
     source_sha256_at_commit,
     write_json_once,
@@ -28,11 +32,26 @@ from multilingual_megatron.experiments.thesis.stage1_fit.fit import SharedParame
 
 
 class Stage1FitAmendmentTest(unittest.TestCase):
-    def test_historical_source_hash_recovers_original_candidate_commit(self) -> None:
-        self.assertEqual(
-            source_sha256_at_commit("028b585d686a782380afd9162d7f0048f7f86e4b"),
-            "93c913372b7b165dd94ae76deb63763edea5d62c8e8d33f7650b79d30ba95f97",
-        )
+    def test_historical_source_hash_recovers_versioned_files(self) -> None:
+        contents = {name: f"# historical {name}\n".encode() for name in SOURCE_FILES
+                    if name not in OPTIONAL_HISTORICAL_SOURCE_FILES}
+        expected = hashlib.sha256()
+        for name, content in contents.items():
+            expected.update(name.encode())
+            expected.update(len(content).to_bytes(8, "big"))
+            expected.update(content)
+
+        def git_show(command, **kwargs):
+            self.assertEqual(command[:2], ["git", "show"])
+            self.assertTrue(command[2].startswith("fixture-revision:"))
+            name = command[2].rsplit("/", 1)[1]
+            if name not in contents:
+                raise subprocess.CalledProcessError(128, command)
+            return SimpleNamespace(stdout=contents[name])
+
+        with patch("multilingual_megatron.experiments.thesis.stage1_fit.execution.subprocess.run",
+                   side_effect=git_show):
+            self.assertEqual(source_sha256_at_commit("fixture-revision"), expected.hexdigest())
 
     def _chain(self, root: Path, *, resolved: bool) -> tuple[dict[str, object], dict[str, object]]:
         manifest = _seal({"kind": "grid"}, "manifest_sha256")
@@ -144,7 +163,7 @@ class Stage1FitAmendmentTest(unittest.TestCase):
             "time_limit": "00:10:00", "partition": None, "account": None, "reservation": None,
             "python_executable": "/opt/bridge train/bin/python"}})
         self.assertIn("'/opt/bridge train/bin/python'", script)
-        self.assertNotIn("/scratch/hpc-prf-merlin/joel/conda", script)
+        self.assertNotIn("/opt/conda", script)
         with self.assertRaisesRegex(AmendmentError, "profile-owned"):
             _render_slurm(Path("plan.json"), {"execution": {"memory": "2G", "time_limit": "00:10:00"}})
         with tempfile.TemporaryDirectory() as temporary:

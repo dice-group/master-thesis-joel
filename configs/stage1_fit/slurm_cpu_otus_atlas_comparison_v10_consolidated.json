@@ -7,6 +7,6 @@
     "result_analysis/stage1_atlas_recovery_lab_v5/slurm_accounting.json"
   ],
   "authorization": "Consolidate the authorized numerical recovery, retaining every required comparator and all stricter training-only acceptance checks. No new fits, no GPU training, no conference submission. One-CPU final audit capped at two hours within the existing 250-core-hour total.",
-  "python_executable": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",
-  "partition": "normal", "account": "hpc-prf-merlin", "memory": "8G"
+  "python_executable": "/opt/conda/envs/bridge-train/bin/python",
+  "partition": "normal", "account": "research-project", "memory": "8G"
 }

@@ -20,14 +20,14 @@
         "system/CUDA/12.6.0",
         "lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0"
       ],
-      "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
-      "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train",
+      "conda_base": "/opt/software/cluster/EB-SW/software/Miniforge3/25.3.0-3",
+      "conda_env": "/opt/conda/envs/bridge-train",
       "poll_interval_seconds": 60,
       "extra_sbatch_flags": [
         "--export=NIL",
         "--nodes=2-2",
         "--ntasks-per-node=1",
-        "--account=hpc-prf-merlin",
+        "--account=research-project",
         "--signal=TERM@1800"
       ]
     },
@@ -87,7 +87,7 @@
       "dataset": "llm-pretrain",
       "recipe": "thesis_switch_moe_scale_thesis_l26_pretrain_config",
       "launcher": "python",
-      "python_executable": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",
+      "python_executable": "/opt/conda/envs/bridge-train/bin/python",
       "nproc_per_node": 4,
       "nnodes": 2,
       "seq_length": 2048,
@@ -301,7 +301,7 @@
         "--nodes=2-2",
         "--nodelist=gpu1001,gpu1202",
         "--ntasks-per-node=1",
-        "--account=hpc-prf-merlin",
+        "--account=research-project",
         "--reservation=merlin_phase2"
       ]
     }
@@ -314,7 +314,7 @@
         "--nodes=2-2",
         "--nodelist=gpu1001,gpu1202",
         "--ntasks-per-node=1",
-        "--account=hpc-prf-merlin",
+        "--account=research-project",
         "--signal=TERM@1800",
         "--reservation=merlin_phase2"
       ]
@@ -329,7 +329,7 @@
         "--nodes=2-2",
         "--nodelist=gpu1001,gpu1202",
         "--ntasks-per-node=1",
-        "--account=hpc-prf-merlin",
+        "--account=research-project",
         "--signal=TERM@1800",
         "--reservation=merlin_phase2"
       ]
@@ -350,7 +350,7 @@
         "--nodes=2-2",
         "--nodelist=gpu1001,gpu1202",
         "--ntasks-per-node=1",
-        "--account=hpc-prf-merlin",
+        "--account=research-project",
         "--reservation=merlin_phase2"
       ]
     },

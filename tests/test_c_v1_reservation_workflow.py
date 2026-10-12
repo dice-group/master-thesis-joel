@@ -34,7 +34,7 @@ class CV1ReservationWorkflowTest(unittest.TestCase):
         runtime = _load_object(REPO_ROOT / workflow.DEFAULT_RUNTIME)
         for resource_name in ("h100", "h100_2"):
             flags = runtime["resources"][resource_name]["extra_sbatch_flags"]
-            self.assertIn("--account=hpc-prf-merlin", flags)
+            self.assertIn("--account=research-project", flags)
             self.assertIn("--reservation=merlin_phase1", flags)
         self.assertEqual(
             manifest["walltime_contract"]["desired_walltime_safety_margin_hours"],

@@ -1,6 +1,6 @@
 {
   "schema_version": "stage1_m6_nested_profile/v1",
-  "output_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/result_analysis/stage1_m6_nested_v1",
+  "output_root": "/workspace/multi-moe-scaling-laws/result_analysis/stage1_m6_nested_v1",
   "mode": "slurm_array",
   "chunk_size": 2,
   "m1_chunk_size": 12,
@@ -9,7 +9,7 @@
   "array_concurrency": 20000,
   "blas_threads": 1,
   "partition": "normal",
-  "account": "hpc-prf-merlin",
+  "account": "research-project",
   "reservation": null,
   "anchor_count": 8,
   "fixed_model": "M6",

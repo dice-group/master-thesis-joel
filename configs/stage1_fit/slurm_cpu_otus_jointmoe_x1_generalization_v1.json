@@ -1,11 +1,11 @@
 {
-  "account": "hpc-prf-merlin",
+  "account": "research-project",
   "array_concurrency": 20000,
   "blas_threads": 1,
   "chunk_size": 33,
   "memory": "2G",
   "mode": "slurm_array",
-  "output_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/result_analysis/stage1_scaling_fit_jointmoe_x1_v1",
+  "output_root": "/workspace/multi-moe-scaling-laws/result_analysis/stage1_scaling_fit_jointmoe_x1_v1",
   "partition": "normal",
   "reservation": null,
   "time_limit": "01:00:00"

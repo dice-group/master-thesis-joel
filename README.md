@@ -14,6 +14,14 @@ Coverage Changes Capacity and Compute Allocation*.
 The training and evaluation repositories are needed for rerunning experiments;
 CPU analysis of saved observations and predictions does not require them.
 
+Author-side source revisions are represented by anonymous `snapshot-*` labels;
+these are provenance identifiers, not Git references. Public dependency revisions
+and data checksums are retained. Cluster paths are templates requiring local
+configuration. The reviewer distribution excludes private Git history and retired
+source archives; see [setup](docs/onboarding.md) for the anonymous dependency snapshots.
+File bindings are refreshed for the anonymized copies; measured values and public
+dataset pins are unchanged.
+
 ## Start here
 
 - [Setup](docs/onboarding.md) and [environment dependencies](envs/README.md).

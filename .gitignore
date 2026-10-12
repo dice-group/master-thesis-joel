@@ -168,3 +168,11 @@ build/lib.linux-x86_64-cpython-312
 
 # Private research checkouts are preserved locally, outside the submission package.
 /external/research/*
+
+# Reviewer dependencies are distributed as anonymous source snapshots.
+/external/Megatron-Bridge/
+/external/lm-evaluation-harness/
+
+# Author-only anonymization rules contain identifying strings.
+/anonymize_artifact.py
+/result_analysis/stage1_atlas_history_v1/

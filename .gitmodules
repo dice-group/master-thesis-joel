@@ -1,7 +1,0 @@
-[submodule "external/Megatron-Bridge"]
-	path = external/Megatron-Bridge
-	url = git@github.com:JoelDag/Merlin-Megatron-Bridge.git
-[submodule "external/lm-evaluation-harness"]
-	path = external/lm-evaluation-harness
-	url = git@github.com:dice-group/lm-evaluation-harness.git
-	branch = main

@@ -11,7 +11,7 @@
     },
     "systems": {
       "path": "configs/stage1/l26_e32/winner_pp4_ep2_mbs8_v1.json",
-      "sha256": "4eb9d8c2cdb5c6090fd0c10c4849dc8c6bab90108487cdfe30b8b9194ab1e1ab",
+      "sha256": "f54160c500dab98252487d09ee3ca4fc04bacf791117be8500956d548fb40dd8",
       "historical_sha256": "e4a10ea2202d7be7e4c6236f366232295c46a18509b366ac3cf3a8e278f895ea"
     },
     "historical_production_contract": "configs/stage1/production/stage1_l26_e32_k200_law_production_v1.json",
@@ -22,7 +22,7 @@
     },
     "learning_rate_confirmation": {
       "path": "result_analysis/stage1_lr_confirmation_h100_v1/comparison_summary.json",
-      "sha256": "1888da0e2b0176b7e0293611485a31b9a1eb5ac0b2da51b4b20f1ee63199f154"
+      "sha256": "865902ac3a4fe7f05a2b856dfaa76983af571d006ee1b195b10b7374036214c9"
     },
     "learning_rate_protocol": {
       "path": "docs/stage1_cd_jointmoe_x1_production_protocol.md",
@@ -187,7 +187,7 @@
       "calibration_receipt_sha256": "59d54547b8d855cfac7866c367952e29f4e908df50310233dfd1ca7b4f676ac2",
       "selection_receipt": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/preflight/physical_500h_checkpoint_selection.json",
       "selection_receipt_sha256": "c164dc07371d08c57086a3dd7614c34669e90bc22024409d349dcb21670ca9d6",
-      "calibration_source_commit": "08612fe02e65a3a3d2ebda395eb00676dc65e353"
+      "calibration_source_commit": "snapshot-dc55f1000153b85a"
     },
     "format": "synchronous full optimizer, scheduler, RNG, dataloader, and model state; every continuation endpoint must pass checkpoint_state_audit"
   },
@@ -196,7 +196,7 @@
       "order": 1,
       "gate": "materialized_profile_dry_runs",
       "status": "accepted",
-      "evidence": "All eight profiles dry-ran from committed source 08612fe02e65a3a3d2ebda395eb00676dc65e353 before calibration; amended trunk and cooldown must be dry-run again before launch.",
+      "evidence": "All eight profiles dry-ran from committed source snapshot-dc55f1000153b85a before calibration; amended trunk and cooldown must be dry-run again before launch.",
       "acceptance": "All eight profiles resolve and dry-run; effective commands preserve the historical contract and end with optimizer.lr=0.00010017337354820424."
     },
     {

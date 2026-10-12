@@ -191,7 +191,7 @@ conda run -n bridge-train python result_analysis/capacity_response/grid/analyze.
 conda run -n bridge-train python result_analysis/capacity_response/grid/plot.py --directory outputs/result1_review
 ```
 
-In this session the conda wrapper returned `NoWritableEnvsDirError`; both scripts were run with the same environment's interpreter at `/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python`.
+In this session the conda wrapper returned `NoWritableEnvsDirError`; both scripts were run with the same environment's interpreter at `/opt/conda/envs/bridge-train/bin/python`.
 
 Primary outputs: `main_response_matrix.csv`, `response_summary.csv`, `expert_contrast_summary.csv`, `active_contrast_summary.csv`, `three_way_summary.csv`, `support_windows.csv`. Language-level versions retain all contrasts and support. `observed_target_anchor_sensitivity.csv`, `interpolation_sensitivity.csv`, `exposure_audit.json` and `verification.json` record the checks. The source release and analysis script hashes are recorded in `verification.json`.
 

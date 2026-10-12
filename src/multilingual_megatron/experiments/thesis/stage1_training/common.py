@@ -52,13 +52,13 @@ LR_ANALYSIS_EVIDENCE = {
     "analysis_script_path": "result_analysis/stage1_lr_confirmation_analysis.py",
     "analysis_script_sha256": "de675827e7abf281cbbb2c2749406e8e4cf3b5856867e5b9c2bab4739cb820b3",
     "analysis_manifest_path": "result_analysis/stage1_lr_confirmation_h100_v1/analysis_manifest.json",
-    "analysis_manifest_sha256": "8e80d2e6c15478bac98b01f5e0c5262d5400e5f358947d7a1b7edeb120895e14",
+    "analysis_manifest_sha256": "67db102da8d316bb1b73f497ea46edc1d8e70b23e13cca347373de31835de53a",
     "statistical_script_path": "result_analysis/stage1_lr_confirmation_panel_statistics.py",
     "statistical_script_sha256": "fe2b5edc8936fb029c013cbdf6513a236d089d96dcc86ec356264e4af9807243",
     "statistical_report_path": "result_analysis/stage1_lr_confirmation_h100_v1/STATISTICAL_ANALYSIS.md",
     "statistical_report_sha256": "82d68b97aefd8d5bdf0c92545d002ac4d8c2e8e0998e587ccd4ff3bca4b5b732",
     "comparison_summary_path": "result_analysis/stage1_lr_confirmation_h100_v1/comparison_summary.json",
-    "comparison_summary_sha256": "1888da0e2b0176b7e0293611485a31b9a1eb5ac0b2da51b4b20f1ee63199f154",
+    "comparison_summary_sha256": "865902ac3a4fe7f05a2b856dfaa76983af571d006ee1b195b10b7374036214c9",
 }
 
 

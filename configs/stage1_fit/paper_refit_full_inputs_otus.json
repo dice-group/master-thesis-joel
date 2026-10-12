@@ -1,6 +1,6 @@
 {
-  "search_plan": "/scratch/hpc-prf-merlin/joel/megatron_bridge/simpler_law/master-thesis-joel/outputs/law_search/law_search_v1/plan.json",
-  "coverage_plan": "/scratch/hpc-prf-merlin/joel/megatron_bridge/simpler_law/master-thesis-joel/outputs/law_search/law_improvement_round3_v1/plan.json",
+  "search_plan": "/workspace/simpler_law/multi-moe-scaling-laws/outputs/law_search/law_search_v1/plan.json",
+  "coverage_plan": "/workspace/simpler_law/multi-moe-scaling-laws/outputs/law_search/law_improvement_round3_v1/plan.json",
   "output_root": "../../outputs/paper_refit/full_20260926_inputs",
   "expected_inventory": {
     "largest_N_act": {

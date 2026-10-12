@@ -1,7 +1,7 @@
 {
   "schema_version": "stage1_extrapolation_diagnostics_profile/v1",
   "output_root": "result_analysis/stage1_extrapolation_diagnostics_v1",
-  "preserved_m6_source_commit": "eed285937c21949b79e7e03e7e893d238f581374",
+  "preserved_m6_source_commit": "snapshot-d1deec69c23b00b9",
   "bootstrap_replicates": 10000,
   "bootstrap_seed": 20260905,
   "inputs": {

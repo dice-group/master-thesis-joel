@@ -3,7 +3,7 @@
 This map describes the RN14 replay revision; see [paper reproduction](../docs/paper_reproduction.md)
 for the later selected RN12 workflow.
 
-Authority: paper commit `aa9de18bdfe25354a34d1390a1645fa590af8522`, input profile
+Authority: paper commit `snapshot-685d01a8deb12f3f`, input profile
 `configs/result_analysis/stage1_paper_v2.json`. File names below are relative
 to each module's output directory. A numerical replay is not a new experiment.
 All input/output hashes and actual runtime checks are in `receipt.json` and

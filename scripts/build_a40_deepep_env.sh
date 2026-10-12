@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ENV_PREFIX="${1:-/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-a40-deepep-cu126}"
-BUILD_ROOT="${A40_DEEPEP_BUILD_ROOT:-/scratch/hpc-prf-merlin/shared_cache/tmp/a40_deepep_nvshmem_build}"
+ENV_PREFIX="${1:-/opt/conda/envs/bridge-train-a40-deepep-cu126}"
+BUILD_ROOT="${A40_DEEPEP_BUILD_ROOT:-/scratch/shared_cache/tmp/a40_deepep_nvshmem_build}"
 NVSHMEM_VERSION="${NVSHMEM_VERSION:-v3.5.19-1}"
 DEEPEP_BRANCH="${DEEPEP_BRANCH:-nvshmem_deepep_gcp}"
 DEEPEP_INSTALL_MODE="${A40_DEEPEP_INSTALL_MODE:-sm80_intranode}"
@@ -13,10 +13,10 @@ module load system/CUDA/12.6.0
 module load mpi/OpenMPI/5.0.3-GCC-13.3.0
 module load lib/GDRCopy/2.4.1-GCCcore-13.3.0
 
-source /pc2/users/j/joeldag/miniconda3/etc/profile.d/conda.sh
+source /home/user/miniconda3/etc/profile.d/conda.sh
 conda activate "${ENV_PREFIX}"
 
-export CUDA_HOME="${CUDA_HOME:-/opt/software/pc2/EB-SW/software/CUDA/12.6.0}"
+export CUDA_HOME="${CUDA_HOME:-/opt/software/cluster/EB-SW/software/CUDA/12.6.0}"
 export MPI_HOME="$(dirname "$(dirname "$(which mpicc)")")"
 export GDRCOPY_HOME="${EBROOTGDRCOPY:?GDRCopy module did not set EBROOTGDRCOPY}"
 export NVSHMEM_SRC="${BUILD_ROOT}/nvshmem"

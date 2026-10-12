@@ -11,12 +11,12 @@
       "env": {
         "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
         "BRIDGE_SKIP_JIT_WARMUP": "1",
-        "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
-        "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
-        "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
-        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface",
-        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/datasets",
-        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/hub"
+        "TMPDIR": "/scratch/shared_cache/tmp",
+        "TMP": "/scratch/shared_cache/tmp",
+        "TEMP": "/scratch/shared_cache/tmp",
+        "HF_HOME": "/scratch/shared_cache/tmp/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/shared_cache/tmp/huggingface/datasets",
+        "TRANSFORMERS_CACHE": "/scratch/shared_cache/tmp/huggingface/hub"
       }
     },
     "sample": {
@@ -168,12 +168,12 @@
       "env": {
         "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
         "BRIDGE_SKIP_JIT_WARMUP": "1",
-        "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
-        "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
-        "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
-        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface",
-        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/datasets",
-        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/hub"
+        "TMPDIR": "/scratch/shared_cache/tmp",
+        "TMP": "/scratch/shared_cache/tmp",
+        "TEMP": "/scratch/shared_cache/tmp",
+        "HF_HOME": "/scratch/shared_cache/tmp/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/shared_cache/tmp/huggingface/datasets",
+        "TRANSFORMERS_CACHE": "/scratch/shared_cache/tmp/huggingface/hub"
       }
     },
     "sample": {
@@ -566,8 +566,8 @@
   },
   "bridge_h100_2step_checkpoint_eval_smoke": {
     "extends": "bridge_smoke_local",
-    "output_root": "/scratch/hpc-prf-merlin/shared_cache/tmp/mms_h100_2step_checkpoint_eval_smoke",
-    "logs_dir": "/scratch/hpc-prf-merlin/shared_cache/tmp/mms_h100_2step_checkpoint_eval_smoke/logs",
+    "output_root": "/scratch/shared_cache/tmp/mms_h100_2step_checkpoint_eval_smoke",
+    "logs_dir": "/scratch/shared_cache/tmp/mms_h100_2step_checkpoint_eval_smoke/logs",
     "executor": {
       "type": "slurm",
       "partition": "gpu",
@@ -587,22 +587,22 @@
       "env": {
         "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
         "BRIDGE_SKIP_JIT_WARMUP": "1",
-        "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
-        "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
-        "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
-        "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface",
-        "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/datasets",
-        "TRANSFORMERS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/tmp/huggingface/hub"
+        "TMPDIR": "/scratch/shared_cache/tmp",
+        "TMP": "/scratch/shared_cache/tmp",
+        "TEMP": "/scratch/shared_cache/tmp",
+        "HF_HOME": "/scratch/shared_cache/tmp/huggingface",
+        "HF_DATASETS_CACHE": "/scratch/shared_cache/tmp/huggingface/datasets",
+        "TRANSFORMERS_CACHE": "/scratch/shared_cache/tmp/huggingface/hub"
       }
     },
     "sample": {
-      "output_dir": "/scratch/hpc-prf-merlin/shared_cache/tmp/mms_h100_2step_checkpoint_eval_smoke/sampled"
+      "output_dir": "/scratch/shared_cache/tmp/mms_h100_2step_checkpoint_eval_smoke/sampled"
     },
     "tokenization": {
-      "output_dir": "/scratch/hpc-prf-merlin/shared_cache/tmp/mms_h100_2step_checkpoint_eval_smoke/tokenized_megatron"
+      "output_dir": "/scratch/shared_cache/tmp/mms_h100_2step_checkpoint_eval_smoke/tokenized_megatron"
     },
     "training": {
-      "output_dir": "/scratch/hpc-prf-merlin/shared_cache/tmp/mms_h100_2step_checkpoint_eval_smoke/runs",
+      "output_dir": "/scratch/shared_cache/tmp/mms_h100_2step_checkpoint_eval_smoke/runs",
       "data_manifest_max_prefixes": 1,
       "eval": {
         "eval_interval": 1000000,
@@ -663,19 +663,19 @@
     "checkpoint_conversion": {
       "enabled": true,
       "mode": "bridge_hf_export",
-      "output_dir": "/scratch/hpc-prf-merlin/shared_cache/tmp/mms_h100_2step_checkpoint_eval_smoke/checkpoint_exports",
+      "output_dir": "/scratch/shared_cache/tmp/mms_h100_2step_checkpoint_eval_smoke/checkpoint_exports",
       "hf_reference_model": "hf-internal-testing/tiny-random-LlamaForCausalLM",
       "strict": false,
       "require_training_complete": true
     },
     "final_loss": {
       "enabled": true,
-      "output_dir": "/scratch/hpc-prf-merlin/shared_cache/tmp/mms_h100_2step_checkpoint_eval_smoke/final_loss"
+      "output_dir": "/scratch/shared_cache/tmp/mms_h100_2step_checkpoint_eval_smoke/final_loss"
     },
     "benchmark": {
       "enabled": true,
       "backend": "bridge_hf_lm_eval",
-      "output_dir": "/scratch/hpc-prf-merlin/shared_cache/tmp/mms_h100_2step_checkpoint_eval_smoke/benchmarks",
+      "output_dir": "/scratch/shared_cache/tmp/mms_h100_2step_checkpoint_eval_smoke/benchmarks",
       "tasks_file": "configs/lm_eval/lm_eval_tasks_10_langs_smoke.txt",
       "tasks": [
         "belebele_arb_Arab"
@@ -691,8 +691,8 @@
     "summary": {
       "baseline_id": "dense_gpt_tiny_ckpt_eval_2step",
       "primary_metric": "final_loss",
-      "summary_csv": "/scratch/hpc-prf-merlin/shared_cache/tmp/mms_h100_2step_checkpoint_eval_smoke/summary.csv",
-      "gate_json": "/scratch/hpc-prf-merlin/shared_cache/tmp/mms_h100_2step_checkpoint_eval_smoke/gate.json"
+      "summary_csv": "/scratch/shared_cache/tmp/mms_h100_2step_checkpoint_eval_smoke/summary.csv",
+      "gate_json": "/scratch/shared_cache/tmp/mms_h100_2step_checkpoint_eval_smoke/gate.json"
     }
   }
 }

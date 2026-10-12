@@ -6,7 +6,7 @@ This is a completed descriptive audit, not a new law fit or a manuscript revisio
 
 ## Evidence and reproduction
 
-- Primary data: `/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/result_analysis/stage1_abcd_jointmoe_x1_v1/`. The loader verifies the sealed manifest and numerical table hashes. This is the expert-aware JointMoE x1 release, not the historical fixed-LR release.
+- Primary data: `/workspace/multi-moe-scaling-laws/result_analysis/stage1_abcd_jointmoe_x1_v1/`. The loader verifies the sealed manifest and numerical table hashes. This is the expert-aware JointMoE x1 release, not the historical fixed-LR release.
 - Grid: 64 training trajectories, 400 cooled readouts, 26,300 trained-language losses; four active sizes (92.8M, 190.3M, 349.2M, 589.8M), E=1/4/16/32 and K=1/12/50/200. Readouts share training history; they are endpoint-versus-budget measurements under the reusable-duration protocol.
 - Canonical new output: [result1_interaction_audit_20260914_v2](../../outputs/result1_interaction_audit_20260914_v2/). The unsuffixed directory is the initial audit pass, superseded by v2's observed-checkpoint table and independent replay checks.
 - Builder: [audit_interactions.py](audit_interactions.py). It produces 421,488 language-loss evaluations and 149,796 descriptive contrast summaries, covering all six size pairs and all six expert pairs where supported. These counts include methods, stages and overlapping plans; they are not sample sizes for inference.
@@ -14,14 +14,14 @@ This is a completed descriptive audit, not a new law fit or a manuscript revisio
 
 ```bash
 conda run -n bridge-train python result_analysis/stage1_joint_capacity_response_20260912/audit_interactions.py \
-  --source /scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study \
+  --source /workspace/multi-moe-scaling-laws \
   --matched outputs/result1_onboarding_20260913/joint_capacity \
   --output outputs/result1_interaction_audit_NEW
 conda run -n bridge-train python result_analysis/stage1_joint_capacity_response_20260912/summarize_interaction_audit.py \
   --output outputs/result1_interaction_audit_NEW
 ```
 
-Execution here used `/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python`, the same environment's interpreter. The builder requires a fresh output directory.
+Execution here used `/opt/conda/envs/bridge-train/bin/python`, the same environment's interpreter. The builder requires a fresh output directory.
 
 The summary command writes `headline_evidence.csv`, `effect_inventory.csv`,
 `claim_ledger.csv` and `supporting_checks.json`. Verification passed 19,752

@@ -20,8 +20,8 @@
         "system/CUDA/12.6.0",
         "lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0"
       ],
-      "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
-      "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train",
+      "conda_base": "/opt/software/cluster/EB-SW/software/Miniforge3/25.3.0-3",
+      "conda_env": "/opt/conda/envs/bridge-train",
       "extra_sbatch_flags": [
         "--export=NIL",
         "--nodes=1",

@@ -196,7 +196,7 @@ Reproduce into a **new** output directory (availability may have advanced):
 
 ```bash
 PYTHONPATH=src:. OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MPLCONFIGDIR=/tmp/stage1-mpl \
-conda run --no-capture-output -p /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train \
+conda run --no-capture-output -p /opt/conda/envs/bridge-train \
 python -m result_analysis.stage1_full_benchmark_scaling_20260920.endpoint_diagnostics \
   --output outputs/benchmark_review/stage1_endpoint_diagnostics_NEW
 ```

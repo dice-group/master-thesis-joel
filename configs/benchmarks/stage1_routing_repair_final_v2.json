@@ -64,8 +64,8 @@
   "repo_root": "../..",
   "output_root": "../../outputs/pipeline_runs/stage1_routing_repair_final_v2",
   "bridge_root": "../../external/Megatron-Bridge",
-  "bridge_commit": "f79fe71e2093e65db3917d9e2ebed66456d4a3f2",
-  "python": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",
+  "bridge_commit": "snapshot-f35ef541d8fbee40",
+  "python": "/opt/conda/envs/bridge-train/bin/python",
   "resources": {
     "cpu": {
       "partition": "normal",
@@ -77,8 +77,8 @@
       "modules": [
         "toolchain/foss/2024a"
       ],
-      "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
-      "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train",
+      "conda_base": "/opt/software/cluster/EB-SW/software/Miniforge3/25.3.0-3",
+      "conda_env": "/opt/conda/envs/bridge-train",
       "extra_sbatch_flags": [
         "--export=NIL"
       ]
@@ -95,8 +95,8 @@
         "system/CUDA/12.6.0",
         "lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0"
       ],
-      "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
-      "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train",
+      "conda_base": "/opt/software/cluster/EB-SW/software/Miniforge3/25.3.0-3",
+      "conda_env": "/opt/conda/envs/bridge-train",
       "extra_sbatch_flags": [
         "--export=NIL",
         "--nodes=1",
@@ -120,11 +120,11 @@
     "NVTE_FUSED_ATTN": "1",
     "NVTE_UNFUSED_ATTN": "0",
     "LD_LIBRARY_PATH": "${CONDA_PREFIX}/lib",
-    "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
-    "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
-    "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp"
+    "TMPDIR": "/scratch/shared_cache/tmp",
+    "TMP": "/scratch/shared_cache/tmp",
+    "TEMP": "/scratch/shared_cache/tmp"
   },
-  "account": "hpc-prf-merlin",
+  "account": "research-project",
   "qos": "nocont",
   "retries": {
     "maximum_attempts": 3,

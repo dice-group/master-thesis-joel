@@ -9,6 +9,6 @@
   ],
   "diagnostic_tasks": [11,12,153,248,347,806,10980,12300,15109,21216],
   "authorization": "2026-09-06 user requested resolution of fitting problems; training-only numerical recovery within existing 250 cumulative allocated CPU-core-hour and 1024 concurrent CPU caps; unchanged equations, data, holdouts, physical KKT and agreement thresholds; no GPU training or conference submission",
-  "python_executable": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",
-  "partition": "normal", "account": "hpc-prf-merlin", "memory": "8G"
+  "python_executable": "/opt/conda/envs/bridge-train/bin/python",
+  "partition": "normal", "account": "research-project", "memory": "8G"
 }

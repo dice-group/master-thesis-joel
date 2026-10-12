@@ -8,9 +8,9 @@
     "path": "result_analysis/stage1_scaling_fit_baseline_recovery_v1/reports/primary_baseline_comparison.json",
     "file_sha256": "2d2b60b7fd6e39e61fa83321a39ae3095e06dd6e2ad3bc3a2d0cd3da461f3402"
   },
-  "python_executable": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",
+  "python_executable": "/opt/conda/envs/bridge-train/bin/python",
   "partition": "normal",
-  "account": "hpc-prf-merlin",
+  "account": "research-project",
   "memory": "4G",
   "time_limit": "01:00:00"
 }

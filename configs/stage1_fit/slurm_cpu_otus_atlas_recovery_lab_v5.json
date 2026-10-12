@@ -146,7 +146,7 @@
   "cores": 8,
   "minutes": 10,
   "memory": "8G",
-  "account": "hpc-prf-merlin",
+  "account": "research-project",
   "partition": "normal",
-  "python_executable": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python"
+  "python_executable": "/opt/conda/envs/bridge-train/bin/python"
 }

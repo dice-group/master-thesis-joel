@@ -9,7 +9,7 @@
   "workflow_job_prefix": "cv1p1",
   "scheduling": {
     "reservation": "merlin_phase1",
-    "account": "hpc-prf-merlin",
+    "account": "research-project",
     "reservation_start": "2026-07-23T00:00:00+02:00",
     "reservation_end": "2026-07-29T23:59:59+02:00",
     "partition_max_time": "7-00:00:00",
@@ -27,7 +27,7 @@
         "--export=NIL",
         "--nodes=1",
         "--ntasks-per-node=1",
-        "--account=hpc-prf-merlin",
+        "--account=research-project",
         "--reservation=merlin_phase1"
       ]
     },
@@ -36,7 +36,7 @@
         "--export=NIL",
         "--nodes=1",
         "--ntasks-per-node=1",
-        "--account=hpc-prf-merlin",
+        "--account=research-project",
         "--reservation=merlin_phase1"
       ]
     }

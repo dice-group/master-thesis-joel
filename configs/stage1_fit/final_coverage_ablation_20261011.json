@@ -1,8 +1,8 @@
 {
   "inputs": "../../outputs/paper_refit/full_lbfgsb_20260926/inputs/manifest.json",
   "output_root": "../../outputs/paper_refit/final_coverage_ablation_20261011",
-  "python_executable": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",
-  "account": "hpc-prf-merlin",
+  "python_executable": "/opt/conda/envs/bridge-train/bin/python",
+  "account": "research-project",
   "partition": "normal",
   "memory": "8G",
   "grid_chunk_size": 12,

@@ -3,7 +3,7 @@
   "study_id": "multilingual_moe_ab_v2",
   "output_root": "outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_optimized_v3",
   "python_executable": "python",
-  "bridge_python_executable": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",
+  "bridge_python_executable": "/opt/conda/envs/bridge-train/bin/python",
   "seeds": {
     "data": 42,
     "model": 1234
@@ -19,8 +19,8 @@
       "modules": [
         "toolchain/foss/2024a"
       ],
-      "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
-      "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train",
+      "conda_base": "/opt/software/cluster/EB-SW/software/Miniforge3/25.3.0-3",
+      "conda_env": "/opt/conda/envs/bridge-train",
       "extra_sbatch_flags": ["--export=NIL"]
     },
     "cpu_largemem": {
@@ -33,8 +33,8 @@
       "modules": [
         "toolchain/foss/2024a"
       ],
-      "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
-      "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train",
+      "conda_base": "/opt/software/cluster/EB-SW/software/Miniforge3/25.3.0-3",
+      "conda_env": "/opt/conda/envs/bridge-train",
       "extra_sbatch_flags": ["--export=NIL"]
     },
     "cpu_streaming": {
@@ -47,8 +47,8 @@
       "modules": [
         "toolchain/foss/2024a"
       ],
-      "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
-      "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train",
+      "conda_base": "/opt/software/cluster/EB-SW/software/Miniforge3/25.3.0-3",
+      "conda_env": "/opt/conda/envs/bridge-train",
       "extra_sbatch_flags": ["--export=NIL"]
     },
     "cpu_tokenizer": {
@@ -61,8 +61,8 @@
       "modules": [
         "toolchain/foss/2024a"
       ],
-      "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
-      "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train",
+      "conda_base": "/opt/software/cluster/EB-SW/software/Miniforge3/25.3.0-3",
+      "conda_env": "/opt/conda/envs/bridge-train",
       "extra_sbatch_flags": ["--export=NIL"]
     },
     "h100": {
@@ -77,8 +77,8 @@
         "system/CUDA/12.6.0",
         "lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0"
       ],
-      "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
-      "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train",
+      "conda_base": "/opt/software/cluster/EB-SW/software/Miniforge3/25.3.0-3",
+      "conda_env": "/opt/conda/envs/bridge-train",
       "extra_sbatch_flags": [
         "--export=NIL",
         "--nodes=1",
@@ -90,11 +90,11 @@
     "mode": "reuse_sealed_k12",
     "sealed_corpus_root": "outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3",
     "runtime_env": {
-      "HF_HOME": "/scratch/hpc-prf-merlin/shared_cache/huggingface",
-      "HF_DATASETS_CACHE": "/scratch/hpc-prf-merlin/shared_cache/huggingface/datasets",
-      "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
-      "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
-      "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+      "HF_HOME": "/scratch/shared_cache/huggingface",
+      "HF_DATASETS_CACHE": "/scratch/shared_cache/huggingface/datasets",
+      "TMPDIR": "/scratch/shared_cache/tmp",
+      "TMP": "/scratch/shared_cache/tmp",
+      "TEMP": "/scratch/shared_cache/tmp",
       "TOKENIZERS_PARALLELISM": "false"
     },
     "language_array": "0-199%32",
@@ -133,9 +133,9 @@
       "NVTE_FUSED_ATTN": "1",
       "NVTE_UNFUSED_ATTN": "0",
       "LD_LIBRARY_PATH": "${CONDA_PREFIX}/lib",
-      "TMPDIR": "/scratch/hpc-prf-merlin/shared_cache/tmp",
-      "TMP": "/scratch/hpc-prf-merlin/shared_cache/tmp",
-      "TEMP": "/scratch/hpc-prf-merlin/shared_cache/tmp"
+      "TMPDIR": "/scratch/shared_cache/tmp",
+      "TMP": "/scratch/shared_cache/tmp",
+      "TEMP": "/scratch/shared_cache/tmp"
     },
     "experts": [1, 4, 16, 32],
     "language_counts": [1, 12, 50, 200],

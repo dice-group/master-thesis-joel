@@ -1,6 +1,6 @@
 {
   "schema": "stage1-paper-inputs/v1",
-  "paper_commit": "aa9de18bdfe25354a34d1390a1645fa590af8522",
+  "paper_commit": "snapshot-685d01a8deb12f3f",
   "analysis": {
     "version": "stage1-paper-v2",
     "main_law": "RN14-stored-reuse",
@@ -35,16 +35,16 @@
     "scope": "Five current paper results. No training, evaluation or nonlinear law refitting. Historical v1 remains unchanged."
   },
   "roots": {
-    "legacy": "/scratch/hpc-prf-merlin/joel/megatron_bridge/simpler_law/master-thesis-joel/outputs/paper_results/stage1_v1/evidence",
-    "paper": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws",
-    "allocation": "/scratch/hpc-prf-merlin/joel/megatron_bridge/result_analysis/master-thesis-joel/outputs/result1_fitted_weights_10b_1e23_20260915",
-    "benchmark": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/benchmark_review/stage1_complete_diagnostics_20260921_v2",
-    "transfer": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/benchmark_review/stage1_transfer_accounting_20260922_v3",
-    "routing": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/result_analysis/stage1_routing_report_v2",
-    "coverage": "/scratch/hpc-prf-merlin/joel/megatron_bridge/simpler_law/master-thesis-joel/outputs/law_search/coverage_exponents_v1/report",
-    "expert": "/scratch/hpc-prf-merlin/joel/megatron_bridge/simpler_law/master-thesis-joel/outputs/law_search/expert_transform_parallel_v1/report",
-    "release": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/result_analysis/stage1_abcd_jointmoe_x1_v1",
-    "metadata": "/scratch/hpc-prf-merlin/joel/megatron_bridge/simpler_law/master-thesis-joel/configs/data_sources"
+    "legacy": "/workspace/simpler_law/multi-moe-scaling-laws/outputs/paper_results/stage1_v1/evidence",
+    "paper": "/workspace/multi-moe-scaling-laws/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws",
+    "allocation": "/workspace/result_analysis/multi-moe-scaling-laws/outputs/result1_fitted_weights_10b_1e23_20260915",
+    "benchmark": "/workspace/multi-moe-scaling-laws/outputs/benchmark_review/stage1_complete_diagnostics_20260921_v2",
+    "transfer": "/workspace/multi-moe-scaling-laws/outputs/benchmark_review/stage1_transfer_accounting_20260922_v3",
+    "routing": "/workspace/multi-moe-scaling-laws/result_analysis/stage1_routing_report_v2",
+    "coverage": "/workspace/simpler_law/multi-moe-scaling-laws/outputs/law_search/coverage_exponents_v1/report",
+    "expert": "/workspace/simpler_law/multi-moe-scaling-laws/outputs/law_search/expert_transform_parallel_v1/report",
+    "release": "/workspace/multi-moe-scaling-laws/result_analysis/stage1_abcd_jointmoe_x1_v1",
+    "metadata": "/workspace/simpler_law/multi-moe-scaling-laws/configs/data_sources"
   },
   "files": {
     "allocation/candidate_optima.csv.gz": {

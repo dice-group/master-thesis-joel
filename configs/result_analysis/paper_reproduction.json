@@ -1,7 +1,7 @@
 {
   "schema": "stage1-paper-reproduction/v1",
-  "baseline_commit": "42d9b3fc537987145d69961c99b0203a1f87895a",
-  "paper_commit": "aa9de18bdfe25354a34d1390a1645fa590af8522",
+  "baseline_commit": "snapshot-5c4286a39b16f04a",
+  "paper_commit": "snapshot-685d01a8deb12f3f",
   "analysis": {
     "version": "stage1-paper-v2",
     "main_law": "RN14-stored-reuse",

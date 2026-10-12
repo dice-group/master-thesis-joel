@@ -1,5 +1,5 @@
 {
-  "campaign": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/paper_refit/full_lbfgsb_20260926",
+  "campaign": "/workspace/multi-moe-scaling-laws/outputs/paper_refit/full_lbfgsb_20260926",
   "input_sha256": "9d33ed3b5539549ab0a0ffb404ab6165b911ed62efc36e46f3b11d53493d97a8",
   "runner_sha256": "7e8307f88d5299f6196603165216bf15ff20703fd953bb09737c17e92da22246",
   "workers": 16,

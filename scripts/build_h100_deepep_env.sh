@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ENV_PREFIX="${1:-${H100_DEEPEP_ENV_PREFIX:-/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-h100-deepep-cu126}}"
+ENV_PREFIX="${1:-${H100_DEEPEP_ENV_PREFIX:-/opt/conda/envs/bridge-train-h100-deepep-cu126}}"
 BASE_ENV="${H100_DEEPEP_BASE_ENV:-bridge-train}"
-CONDA_BASE="${CONDA_BASE:-/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3}"
-BUILD_ROOT="${H100_DEEPEP_BUILD_ROOT:-/scratch/hpc-prf-merlin/shared_cache/tmp/h100_deepep_sm90_build}"
-DEEPEP_SOURCE="${H100_DEEPEP_SOURCE:-/scratch/hpc-prf-merlin/shared_cache/tmp/DeepEP}"
+CONDA_BASE="${CONDA_BASE:-/opt/software/cluster/EB-SW/software/Miniforge3/25.3.0-3}"
+BUILD_ROOT="${H100_DEEPEP_BUILD_ROOT:-/scratch/shared_cache/tmp/h100_deepep_sm90_build}"
+DEEPEP_SOURCE="${H100_DEEPEP_SOURCE:-/scratch/shared_cache/tmp/DeepEP}"
 DEEPEP_REF="${H100_DEEPEP_REF:-v1.2.1}"
 DEEPEP_SAFE_REF="${DEEPEP_REF//[^A-Za-z0-9_.-]/_}"
 DEEPEP_BUILD_SRC="${H100_DEEPEP_BUILD_SRC:-${BUILD_ROOT}/DeepEP-${DEEPEP_SAFE_REF}-sm90}"
@@ -38,10 +38,10 @@ fi
 if [[ -z "${RDMA_CORE_ROOT}" ]] && command -v ibv_devinfo >/dev/null 2>&1; then
   RDMA_CORE_ROOT="$(cd "$(dirname "$(command -v ibv_devinfo)")/.." && pwd)"
 fi
-if [[ -z "${NVTX_LIB_DIR}" && -d "${CUDA_HOME:-/opt/software/pc2/EB-SW/software/CUDA/12.6.0}/targets/x86_64-linux/lib" ]]; then
-  NVTX_LIB_DIR="${CUDA_HOME:-/opt/software/pc2/EB-SW/software/CUDA/12.6.0}/targets/x86_64-linux/lib"
+if [[ -z "${NVTX_LIB_DIR}" && -d "${CUDA_HOME:-/opt/software/cluster/EB-SW/software/CUDA/12.6.0}/targets/x86_64-linux/lib" ]]; then
+  NVTX_LIB_DIR="${CUDA_HOME:-/opt/software/cluster/EB-SW/software/CUDA/12.6.0}/targets/x86_64-linux/lib"
 fi
-export CUDA_HOME="${CUDA_HOME:-/opt/software/pc2/EB-SW/software/CUDA/12.6.0}"
+export CUDA_HOME="${CUDA_HOME:-/opt/software/cluster/EB-SW/software/CUDA/12.6.0}"
 export RDMA_CORE_ROOT
 export CC="${CC:-gcc}"
 export CXX="${CXX:-g++}"

@@ -16,8 +16,8 @@
     "result_analysis/stage1_atlas_comparison_v7_native/execution/slurm_accounting.json"
   ],
   "authorization": "2026-09-06 user explicitly requested highly parallel cluster execution; 128 array jobs x 8 CPUs, at most 1024 concurrent CPUs, 13 minutes per job; preserve the 250 CPU-core-hour total cap and all scientific settings and completed receipts; no GPU training or conference submission",
-  "python_executable": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",
+  "python_executable": "/opt/conda/envs/bridge-train/bin/python",
   "partition": "normal",
-  "account": "hpc-prf-merlin",
+  "account": "research-project",
   "memory": "8G"
 }

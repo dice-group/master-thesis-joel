@@ -13,7 +13,7 @@ writing generated tables into its new implementation directory.
 report and receipts are retained. The complete endpoint pipeline now reduces the
 completed candidate matrix and validates paired populations, so the live partial
 queue snapshot is no longer a maintained workflow. Recover its exact implementation
-from revision `644dbbc07a8a8a5a481098b2d2c35ac4eece2801`; use the original snapshot inventory for
+from revision `snapshot-89e5be75d575ff2c`; use the original snapshot inventory for
 historical reproduction rather than reselecting jobs from current completion state.
 
 ## Retained supplementary analyses

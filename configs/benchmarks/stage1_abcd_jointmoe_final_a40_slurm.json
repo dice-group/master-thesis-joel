@@ -1,11 +1,11 @@
 {
   "schema": "stage1_jointmoe_benchmark_slurm/v3",
-  "account": "hpc-prf-merlin",
+  "account": "research-project",
   "partition": "gpu_a40",
   "gpu_type": "a40",
   "environment": {
     "slurm_bin": "/opt/software/slurm/25.11.5-1/bin",
-    "tmp_root": "/scratch/hpc-prf-merlin/shared_cache/tmp",
+    "tmp_root": "/scratch/shared_cache/tmp",
     "module_init": "/etc/profile.d/z00_lmod.sh",
     "gpu_modules": [
       "toolchain/foss/2024a",

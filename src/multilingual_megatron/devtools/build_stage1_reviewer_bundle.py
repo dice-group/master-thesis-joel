@@ -8,12 +8,16 @@ import csv
 import gzip
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
 from typing import Any, Sequence
 
 from multilingual_megatron.repo import find_repo_root
+from multilingual_megatron.devtools.anonymous_provenance import (
+    anonymous_source_id, anonymize_metadata, anonymize_text_source_ids,
+)
 
 
 CONFIG_SCHEMA = "stage1_reviewer_bundle/v1"
@@ -33,14 +37,13 @@ TEXT_SUFFIXES = {
     ".yaml",
     ".yml",
 }
-REDACTED_USERNAME = "joel" + "dag"
+REDACTED_USERNAME = os.environ.get("MMS_REDACTED_USERNAME", "")
 FORBIDDEN_BYTES = (
     b"/" + b"scratch/",
     b"/" + b"pc2/",
     b"/" + b"home/",
     b"/" + b"opt/software/",
-    REDACTED_USERNAME.encode(),
-)
+) + ((REDACTED_USERNAME.encode(),) if REDACTED_USERNAME else ())
 ABSOLUTE_HPC_PATH = re.compile(
     r"/(?:scratch|pc2|home|opt/software)/[^\s\"'<>\[\]{},)]+"
 )
@@ -104,9 +107,13 @@ def _sanitize_text(text: str, *, repo_root: Path) -> tuple[str, list[str]]:
     if ABSOLUTE_HPC_PATH.search(rendered):
         rendered = ABSOLUTE_HPC_PATH.sub("${REDACTED_HPC_PATH}", rendered)
         replacements.append("other_hpc_path")
-    if REDACTED_USERNAME in rendered:
+    if REDACTED_USERNAME and REDACTED_USERNAME in rendered:
         rendered = rendered.replace(REDACTED_USERNAME, "${REDACTED_USER}")
         replacements.append("username")
+    anonymous = anonymize_text_source_ids(rendered)
+    if anonymous != rendered:
+        rendered = anonymous
+        replacements.append("source_identifiers")
     return rendered, replacements
 
 
@@ -411,7 +418,9 @@ def _provenance_text(text: str) -> str:
     # are metadata, never fallback paths for the portable analysis readers.
     rendered = ABSOLUTE_HPC_PATH.sub(
         lambda match: "source:" + _sha256_bytes(match[0].encode()), text)
-    return rendered.replace(REDACTED_USERNAME, "anonymous")
+    if REDACTED_USERNAME:
+        rendered = rendered.replace(REDACTED_USERNAME, "anonymous")
+    return anonymize_text_source_ids(rendered)
 
 
 def _current_projection(path: Path, provenance_columns: list[str]) -> dict[str, Any]:
@@ -544,8 +553,8 @@ def _build_current(repo_root, config, output, inputs, paper_assets):
         files[name] = {"sha256": record["bundle_sha256"], "source_sha256": original["sha256"]}
     # These paths are all relative to inputs/. Original histories remain in
     # the private bundle; source hashes preserve their identity without paths.
-    manifest = {key: value for key, value in evidence.manifest.items()
-                if key not in ("files", "roots_at_preparation")}
+    manifest = anonymize_metadata({key: value for key, value in evidence.manifest.items()
+                if key not in ("files", "roots_at_preparation")})
     manifest["files"] = files
     manifest["delivery"] = "anonymous; provenance identifiers are not executable paths"
     manifest_path = output / "inputs/manifest.json"
@@ -557,7 +566,7 @@ def _build_current(repo_root, config, output, inputs, paper_assets):
         copy(paper_assets / asset["path"], "paper_assets/" + asset["path"])
     result = {"schema": BUNDLE_SCHEMA, "scope": "Stage 1 only; Stage 2 excluded",
               "private_repository_no_license_grant": True,
-              "paper_commit": contract["paper_commit"], "analysis": contract["analysis"],
+              "paper_commit": anonymous_source_id(contract["paper_commit"]), "analysis": contract["analysis"],
               "verification": {"command": "sha256sum --strict --check SHA256SUMS",
                   "scientific_columns": "All numeric and categorical columns except explicitly listed provenance fields are unchanged.",
                   "replay": "PYTHONPATH=src:. python -m result_analysis.reproduce --inputs inputs --output ../paper-results --mode full"},

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ENV_PREFIX="${H100_DEEPEP_ENV_PREFIX:-/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-h100-deepep-cu126}"
+ENV_PREFIX="${H100_DEEPEP_ENV_PREFIX:-/opt/conda/envs/bridge-train-h100-deepep-cu126}"
 OUT_DIR="${H100_DEEPEP_PREFLIGHT_OUT:-${REPO_ROOT}/outputs/pipeline_runs/h100_moe_goal_loop_phase01_20260621/analysis/deepep_preflight}"
 JOB_NAME="${H100_DEEPEP_PREFLIGHT_JOB_NAME:-h100_deepep_preflight}"
 TIME_LIMIT="${H100_DEEPEP_PREFLIGHT_TIME:-00:05:00}"
@@ -31,7 +31,7 @@ module load lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0; \
 module load .spack >/dev/null 2>&1 || true; \
 module load ${RDMA_CORE_MODULE} >/dev/null 2>&1 || true; \
 if [ -z \"\${CUDA_HOME:-}\" ] && command -v nvcc >/dev/null 2>&1; then CUDA_HOME=\"\$(cd \"\$(dirname \"\$(command -v nvcc)\")/..\" && pwd)\"; fi; \
-CUDA_HOME=\"\${CUDA_HOME:-/opt/software/pc2/EB-SW/software/CUDA/12.6.0}\"; \
+CUDA_HOME=\"\${CUDA_HOME:-/opt/software/cluster/EB-SW/software/CUDA/12.6.0}\"; \
 RDMA_CORE_ROOT=\"\"; \
 if command -v ibv_devinfo >/dev/null 2>&1; then RDMA_CORE_ROOT=\"\$(cd \"\$(dirname \"\$(command -v ibv_devinfo)\")/..\" && pwd)\"; fi; \
 if [ -n \"\${RDMA_CORE_ROOT}\" ] && [ -d \"\${RDMA_CORE_ROOT}/lib64\" ]; then export LD_LIBRARY_PATH=\"\${RDMA_CORE_ROOT}/lib64:\${LD_LIBRARY_PATH:-}\"; fi; \

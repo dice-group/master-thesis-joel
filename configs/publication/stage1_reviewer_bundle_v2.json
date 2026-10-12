@@ -47,6 +47,7 @@
     "result_analysis/scaling_law_fit/reproduce.py",
     "src/multilingual_megatron/__init__.py",
     "src/multilingual_megatron/devtools/__init__.py",
+    "src/multilingual_megatron/devtools/anonymous_provenance.py",
     "src/multilingual_megatron/devtools/reproduce_paper.py",
     "src/multilingual_megatron/experiments/__init__.py",
     "src/multilingual_megatron/experiments/thesis/__init__.py",

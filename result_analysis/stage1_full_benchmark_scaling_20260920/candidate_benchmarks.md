@@ -202,7 +202,7 @@ for a direct replication of the paper's central interaction.
 
 Checked 2026-09-21. The installed `external/lm-evaluation-harness` is already
 the DICE fork. Its clean checkout and the live GitHub default `main` both point
-to `a5e45891a17dbd0d460090f25266b0e616bfad41`. This review covers that revision;
+to `snapshot-665b6115b25df405`. This review covers that revision;
 feature-branch implementations were not reviewed. Source hashes, public API
 receipts and CPU checks are in
 `outputs/benchmark_review/candidate_extensions_20260921/harness_assessment/`.
@@ -224,11 +224,11 @@ the appropriate execution path.
 | Taxi1500 | Reconstructs official labeled splits against the released v3.0 corpus; chooses an edition by verse overlap | Audit the actual archive, enforce script/edition identity and exact split membership, replace another project's configuration discovery |
 | ARC Easy | Existing question/answer template and accuracy metrics | Map and audit EU20 data, preserving the scoring protocol of our completed ARC family |
 
-Sources: [FLORES task](https://github.com/dice-group/lm-evaluation-harness/tree/a5e45891a17dbd0d460090f25266b0e616bfad41/lm_eval/tasks/flores_en_perplexity),
-[metric aggregation](https://github.com/dice-group/lm-evaluation-harness/blob/a5e45891a17dbd0d460090f25266b0e616bfad41/lm_eval/api/metrics.py),
-[SIB task](https://github.com/dice-group/lm-evaluation-harness/tree/a5e45891a17dbd0d460090f25266b0e616bfad41/lm_eval/tasks/sib200),
-[Taxi loader](https://github.com/dice-group/lm-evaluation-harness/blob/a5e45891a17dbd0d460090f25266b0e616bfad41/lm_eval/tasks/taxi1500/utils.py),
-[ARC template](https://github.com/dice-group/lm-evaluation-harness/blob/a5e45891a17dbd0d460090f25266b0e616bfad41/lm_eval/tasks/arc/arc_easy.yaml).
+Sources: [FLORES task](https://anonymous.4open.science/r/lm-evaluation-harness-mmsl/lm_eval/tasks/flores_en_perplexity),
+[metric aggregation](https://anonymous.4open.science/r/lm-evaluation-harness-mmsl/lm_eval/api/metrics.py),
+[SIB task](https://anonymous.4open.science/r/lm-evaluation-harness-mmsl/lm_eval/tasks/sib200),
+[Taxi loader](https://anonymous.4open.science/r/lm-evaluation-harness-mmsl/lm_eval/tasks/taxi1500/utils.py),
+[ARC template](https://anonymous.4open.science/r/lm-evaluation-harness-mmsl/lm_eval/tasks/arc/arc_easy.yaml).
 
 **FLORES can use the existing ordinary likelihood path.** A fresh CPU audit of
 the locally available, hashed original archive found:

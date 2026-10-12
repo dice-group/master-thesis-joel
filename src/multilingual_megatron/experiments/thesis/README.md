@@ -64,9 +64,9 @@ historical tests, were retired after checking tracked references. Their only
 external references were the opt-in historical test list and archived research
 notes. Canonical A/B audit and sealing logic remains in `ab_v2/`.
 
-Their source is preserved at Git commit
-`404aeaa3d5e94bb67d613b5ea9716027c6951375`. Recover a file to a separate directory
-with `git show COMMIT:PATH`; historical corpus and result artifacts were not
+Their source is preserved privately as
+`snapshot-2312ecc318eee2e2`; private Git history is not distributed in this
+reviewer snapshot. Historical corpus and result artifacts were not
 deleted. The file-by-file inventory for this pass is under the ignored
 `outputs/repository_cleanup/thesis_layout_20260925/` directory.
 
@@ -101,8 +101,8 @@ Historical contracts, manifests and source snapshots remain unchanged.
 The four root modules `stage1_scaling_fit`, `stage1_thesis_fit`,
 `stage1_holdout_validation` and `stage1_scaling_readiness`, and the old
 `result_analysis/scaling_law_fit/release_diagnostics.py`, are retired.
-Their original implementations remain at commit
-`1df49ad85a0f36cf03b0664c62ab044b54bb3a3b`.
+Their original implementations are archived privately as
+`snapshot-ac3736f2a2c9573f`.
 The paper's maintained fitting implementation is `stage1_fit/`; observation
 replay is `python -m multilingual_megatron.devtools.reproduce_paper`.
 
@@ -121,8 +121,8 @@ requires their original checkout; do not reinterpret them as current-law fits.
 Retired the completed July A/B throughput and evaluation-microbatch tuning
 launchers (`ab_v2_performance`, `ab_v2_validation_performance`) and the
 manifest-specific C/K200 recovery launcher (`c_v1_recovery`), together with
-their dedicated tests. Their implementations remain at commit
-`b689a5950abbfe5db1c485413aeb9fb5822fc8d0`.
+their dedicated tests. Their implementations are archived privately as
+`snapshot-e8cc8b4dff807e8f`.
 
 The retained owners are:
 
@@ -146,7 +146,7 @@ revision above; do not apply the old recovery tool to a new campaign.
 `select_thesis_h100_local_configs` selected candidates for the completed early
 H100 sweep; `reservation_preflight` was an unreferenced reservation diagnostic.
 These tools and the selector's dedicated tests were retired. Their source is
-preserved at commit `b689a5950abbfe5db1c485413aeb9fb5822fc8d0`.
+archived privately as `snapshot-e8cc8b4dff807e8f`.
 June planning documents retain their historical references; they do not define
 the submitted experiment. Current model/data configurations remain unchanged.
 

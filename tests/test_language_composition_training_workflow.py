@@ -196,7 +196,7 @@ class LanguageCompositionTrainingWorkflowTest(unittest.TestCase):
         source = self.runtime["language_composition"]["diagnostic_source_manifest"]
         self.assertEqual(
             source,
-            "/scratch/hpc-prf-merlin/joel/megatron_bridge/language_composition/"
+            "/workspace/language_composition/"
             "outputs/pipeline_runs/stage1_language_composition_v1_attempt2/"
             "control/launch_manifest.json",
         )

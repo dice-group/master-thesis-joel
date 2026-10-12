@@ -1704,8 +1704,8 @@ class AbV2WorkflowTest(unittest.TestCase):
                 "time": "72:00:00",
                 "module_init": "/etc/profile.d/z00_lmod.sh",
                 "modules": ["toolchain/foss/2024a"],
-                "conda_base": "/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3",
-                "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train",
+                "conda_base": "/opt/software/cluster/EB-SW/software/Miniforge3/25.3.0-3",
+                "conda_env": "/opt/conda/envs/bridge-train",
                 "extra_sbatch_flags": ["--export=NIL"],
             },
         )
@@ -1756,7 +1756,7 @@ class AbV2WorkflowTest(unittest.TestCase):
         self.assertNotIn("#SBATCH --gres", script)
         self.assertIn('MODULE_INIT="/etc/profile.d/z00_lmod.sh"', script)
         self.assertIn(
-            'CONDA_ENV="/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train"',
+            'CONDA_ENV="/opt/conda/envs/bridge-train"',
             script,
         )
 
@@ -1796,7 +1796,7 @@ class AbV2WorkflowTest(unittest.TestCase):
         self.assertIn('if [[ -z "${MODULEPATH:-}" ]]; then', script)
         self.assertIn('export PATH="/usr/local/bin:/usr/bin:/bin"', script)
         self.assertIn(
-            'CONDA_ENV="/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train"',
+            'CONDA_ENV="/opt/conda/envs/bridge-train"',
             script,
         )
         self.assertLess(
@@ -1812,7 +1812,7 @@ class AbV2WorkflowTest(unittest.TestCase):
             'export PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS="1"',
             'export PROOF_REQUIRE_REAL_MODELOPT="1"',
             'export PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"',
-            'export TMPDIR="/scratch/hpc-prf-merlin/shared_cache/tmp"',
+            'export TMPDIR="/scratch/shared_cache/tmp"',
             'export LD_LIBRARY_PATH="${CONDA_PREFIX}/lib:${LD_LIBRARY_PATH:-}"',
             f'export PROOF_EXPECTED_PYTHON_EXECUTABLE="{FROZEN_BRIDGE_PYTHON}"',
         ):
@@ -2238,7 +2238,7 @@ class AbV2WorkflowTest(unittest.TestCase):
         self.assertEqual(profile["runtime"]["env"]["CUDA_DEVICE_MAX_CONNECTIONS"], "8")
         self.assertEqual(
             profile["runtime"]["env"]["TMPDIR"],
-            "/scratch/hpc-prf-merlin/shared_cache/tmp",
+            "/scratch/shared_cache/tmp",
         )
         self.assertNotIn("sample", profile)
         self.assertNotIn("tokenizer_training", profile)

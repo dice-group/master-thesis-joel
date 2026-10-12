@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ENV_ROOT="/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train-noctua2"
+ENV_ROOT="/opt/conda/envs/bridge-train-noctua2"
 SYSROOT_LIB="${ENV_ROOT}/x86_64-conda-linux-gnu/sysroot/lib64"
 PYTHON_BIN="${ENV_ROOT}/bin/python"
 LOADER="${SYSROOT_LIB}/ld-linux-x86-64.so.2"

@@ -97,7 +97,7 @@ C_JOINTMOE_VARIANT = WorkflowVariant(
 def _systems_evidence_paths(runtime: Mapping[str, Any]) -> tuple[Path, ...]:
     expected = {
         "source_runtime_path": "configs/scaling_law/multilingual_moe_c_v1/workflow_runtime.json",
-        "source_runtime_sha256": "492aec699253df9f350bec622b88f269c2159280da1522b81958c9d566a3ea33",
+        "source_runtime_sha256": "96b4385ffd19683e0e2abefb82f600dc3bbf44777810db405ba7919560337979",
         "scope": "topology, memory, throughput, evaluation rate, and walltime only; not LR validity",
     }
     if runtime.get("systems_evidence_adoption") != expected:

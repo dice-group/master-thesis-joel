@@ -1,7 +1,7 @@
 {
   "inherits": {
     "spec_path": "workflow_runtime.json",
-    "spec_sha256": "d2345195cf739afff028af543113e2b7bef2e08b8c87671f4cf9c5de5f1e06c9"
+    "spec_sha256": "872e61b1870d03fe21a3941e4a9970df085fdbdd497a0fdb37709badce7394d8"
   },
   "schema_version": 2,
   "output_root": "outputs/pipeline_runs/h100_ab_v2_jointmoe_paper_lr_v1",

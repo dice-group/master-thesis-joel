@@ -103,7 +103,7 @@ From the repository root, with the `bridge-train` environment:
 ```bash
 PYTHONPATH=src:. conda run -n bridge-train python \
   result_analysis/capacity_response/composition_coverage.py \
-  --data-root /scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study \
+  --data-root /workspace/multi-moe-scaling-laws \
   --output outputs/stage1_composition_coverage_new
 ```
 

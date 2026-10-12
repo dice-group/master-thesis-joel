@@ -1,6 +1,6 @@
 {
   "schema_version": "stage1_m3_m4_continuous_profile/v1",
-  "output_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/result_analysis/stage1_m3_m4_continuous_v1",
+  "output_root": "/workspace/multi-moe-scaling-laws/result_analysis/stage1_m3_m4_continuous_v1",
   "mode": "slurm_array",
   "chunk_size": 12,
   "memory": "2G",
@@ -8,7 +8,7 @@
   "array_concurrency": 20000,
   "blas_threads": 1,
   "partition": "normal",
-  "account": "hpc-prf-merlin",
+  "account": "research-project",
   "reservation": null,
   "anchor_count": 8,
   "tau_seeds": [0.0, 0.003, 0.03],

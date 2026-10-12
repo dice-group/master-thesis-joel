@@ -3,7 +3,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ENV_NAME="${BRIDGE_TRAIN_ENV_NAME:-bridge-train}"
-CONDA_BASE="${CONDA_BASE:-/opt/software/pc2/EB-SW/software/Miniforge3/25.3.0-3}"
+CONDA_BASE="${CONDA_BASE:-/opt/software/cluster/EB-SW/software/Miniforge3/25.3.0-3}"
 
 if [[ "${BRIDGE_TRAIN_LOAD_MODULES:-1}" == "1" ]]; then
   if ! type module >/dev/null 2>&1 && [[ -f /etc/profile.d/modules.sh ]]; then

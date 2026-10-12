@@ -420,7 +420,7 @@ PYTHONPATH=src:. conda run -n bridge-train python -m result_analysis.downstream_
 ```
 
 All three commands require a fresh output directory. This session used the same
-environment through `conda run -p /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train`.
+environment through `conda run -p /opt/conda/envs/bridge-train`.
 `analyze.py` owns source validation, language mapping, matched contrasts and
 summaries; `plot.py` reads hash-verified tables only. `compare_paper.py` owns
 the historical versus full D-endpoint comparison. Existing benchmark and loss

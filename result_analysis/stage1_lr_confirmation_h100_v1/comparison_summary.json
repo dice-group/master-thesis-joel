@@ -72,20 +72,20 @@
   "sources": {
     "h100_gate": {
       "gate_sha256": "28fc9ff3d31a6af060d14a7ef020a8956fbd9aab576b3a775dc8e479e9a02a41",
-      "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/stage1_lr_confirmation_h100_v1/control/lr_confirmation_gate.json",
+      "path": "/workspace/multi-moe-scaling-laws/outputs/pipeline_runs/stage1_lr_confirmation_h100_v1/control/lr_confirmation_gate.json",
       "sha256": "d039f107198f9eceed53ddfee1c34f386d7954d3e3fcea3fc291d7bafc96297e"
     },
     "matched_data_identity": {
-      "h100_data_reuse_evidence_path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/outputs/pipeline_runs/stage1_lr_confirmation_h100_v1/control/data_reuse_evidence.json",
+      "h100_data_reuse_evidence_path": "/workspace/multi-moe-scaling-laws/outputs/pipeline_runs/stage1_lr_confirmation_h100_v1/control/data_reuse_evidence.json",
       "h100_data_reuse_evidence_sha256": "af7dac6809cb524f42186f0abbf754b42d5106330706108ab4e15fb3d75a773a",
-      "noctua2_runtime_blob": "bedbb63d33cfec95430d6c112b56b530b84966a6",
+      "noctua2_runtime_blob": "snapshot-98f6516274e26ae6",
       "noctua2_runtime_path": "configs/scaling_law/stage1_lr_seed_v1/workflow_runtime_noctua2_a100.json",
       "source_data_seal_payload_sha256": "a40e5046c0dca317d56ab5c54eabe219b95797dc37965ad969c33afb3ada769a",
       "status": "exact_source_seal_payload_match"
     },
     "noctua2_reference": {
-      "blob": "c679aad43bd73b516c7496b59f721610f7636e8b",
-      "commit": "64d577ac3cd09e568d546cbd402e241164cb4d4b",
+      "blob": "snapshot-7dcc60e9e69654d4",
+      "commit": "snapshot-6b0fdbd56975f24e",
       "git_ref": "origin/stage1/lr-calibration-v1",
       "path": "result_analysis/stage1_lr_seed_v1_a100_screen_results.csv",
       "source_collection_report_sha256": "f078c02012de574170d3cbf7dc836c2d77e9b43f84b8a96e36429dd53dd57941"

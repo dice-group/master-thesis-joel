@@ -1,7 +1,7 @@
 {
   "inherits": {
     "spec_path": "workflow_runtime_jointmoe_x1_production_v1.json",
-    "spec_sha256": "920324201df0ea16de20830990c5b1633d42b77a3076099e3d6ee754d397d0aa"
+    "spec_sha256": "48c0b1e5179a23db106e73cc2f90d88f693669a9cbb6c2a2f19499bc8fe9f12c"
   },
   "output_root": "outputs/pipeline_runs/stage1_b_seed_confirmation_v1",
   "workflow_attempt_id": "stage1_b_seed_confirmation_v1",

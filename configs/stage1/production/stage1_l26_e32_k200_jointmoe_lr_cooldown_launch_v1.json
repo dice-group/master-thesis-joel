@@ -12,7 +12,7 @@
   },
   "trunk": {
     "job_id": 2758779,
-    "source_commit": "a05bf91b7b33d4cfd707cb932b66862043765d24",
+    "source_commit": "snapshot-62c03f96aa1bb968",
     "source_seal": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/preflight/production_launch_source_seal.json",
     "required_terminal_state": "COMPLETED",
     "required_exit_code": "0:0",
@@ -47,7 +47,7 @@
       "verified_at_every_submit": true
     },
     "partition": "gpu_h100",
-    "account": "hpc-prf-merlin",
+    "account": "research-project",
     "nodes": 2,
     "tasks_per_node": 1,
     "h100_gpus_per_node": 4,
@@ -101,12 +101,12 @@
     }
   },
   "source_lock": {
-    "preparation_base_commit": "d49d1ebc5bd328760b8e8185110dadf2f518661f",
-    "retry_preparation_base_commit": "092ac6fd28423d4ca68c3e2f6f5fbbd0c5bc4277",
-    "terminal_gate_fix_base_commit": "22eaa0d001b03ad69915aebb5d6b22faee75a2d6",
+    "preparation_base_commit": "snapshot-cfec345867bd772a",
+    "retry_preparation_base_commit": "snapshot-39290ba46d23bf3a",
+    "terminal_gate_fix_base_commit": "snapshot-2662f8450f0b3a57",
     "pipeline_python_tree_sha256": "5ce08839e69a8d42838636ac669db29b02050f79e032087210cedde202df9787",
-    "pipeline_config_tree_sha256": "39266f11302295501ff6805a8b6eac724277845671201c4691247af03a4a51f8",
-    "bridge_commit": "f79fe71e2093e65db3917d9e2ebed66456d4a3f2",
+    "pipeline_config_tree_sha256": "27fe59372bd085cc9cbac4829f3eb25b458ad387526b0c364cf1a6182658cbb2",
+    "bridge_commit": "snapshot-f35ef541d8fbee40",
     "megatron_lm_commit": "d0b3b775498a8ae6870075f1a5fc32bc260aa1b3",
     "committed_paths": [
       "scripts/slurm/submit_stage1_l26_e32_jointmoe_lr_cooldown.sh",
@@ -129,12 +129,12 @@
       },
       {
         "path": "configs/pipeline/profiles/stage1_l26_e32_k200_production.json",
-        "sha256": "0386d91d16d43a83f263309ad120c80a5b799b192d7bc3cb888fa87d155eb9eb",
+        "sha256": "149b7287d839cf55103654f4dd9761408ceb9775e8d220318cc68b97112b8120",
         "role": "frozen_production_recipe"
       },
       {
         "path": "configs/stage1/production/stage1_l26_e32_k200_jointmoe_lr_production_v1.json",
-        "sha256": "c68e57c7accffb7c84fd2b46db9e613480c126a18e997e9f62307f1790eba6fd",
+        "sha256": "678d3a8b8da4722ec3ee6f79b148906fedac1f45e2a30bacb3fd55294975393e",
         "role": "scientific_contract",
         "historical_sha256": "451db2ec891f8efeb42e87e2d0a774609e2e95a685030053dd06ad29ec9d7457"
       },
@@ -146,7 +146,7 @@
       },
       {
         "path": "configs/stage1/l26_e32/winner_pp4_ep2_mbs8_v1.json",
-        "sha256": "4eb9d8c2cdb5c6090fd0c10c4849dc8c6bab90108487cdfe30b8b9194ab1e1ab",
+        "sha256": "f54160c500dab98252487d09ee3ca4fc04bacf791117be8500956d548fb40dd8",
         "role": "systems_authority",
         "historical_sha256": "e4a10ea2202d7be7e4c6236f366232295c46a18509b366ac3cf3a8e278f895ea"
       },

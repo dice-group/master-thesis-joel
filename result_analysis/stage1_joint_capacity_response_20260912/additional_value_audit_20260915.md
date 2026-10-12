@@ -178,17 +178,17 @@ For the present draft, revise “we capture the interactions” to “we improve
 
 ## Reproduction and evidence
 
-Primary data root: `/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study`.
+Primary data root: `/workspace/multi-moe-scaling-laws`.
 
 Run from this checkout, using the bridge-train environment:
 
 ```bash
 conda run -n bridge-train python result_analysis/stage1_joint_capacity_response_20260912/audit_additional_value.py \
-  --source /scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study \
+  --source /workspace/multi-moe-scaling-laws \
   --audit outputs/result1_interaction_audit_20260914_v2 \
   --output outputs/stage1_additional_value_audit_NEW
 conda run -n bridge-train python result_analysis/stage1_joint_capacity_response_20260912/review_additional_value.py \
-  --source /scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study \
+  --source /workspace/multi-moe-scaling-laws \
   --audit outputs/result1_interaction_audit_20260914_v2 \
   --output outputs/stage1_additional_value_audit_NEW
 ```

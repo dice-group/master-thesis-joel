@@ -6,8 +6,8 @@
   "parent_plan": "result_analysis/stage1_m6_size_duration_v3/plan.json",
   "shared_fits": "external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/joint_story_supplement_final/evidence/fits",
   "literature": "external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/evidence/literature_v10",
-  "python_executable": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",
-  "account": "hpc-prf-merlin",
+  "python_executable": "/opt/conda/envs/bridge-train/bin/python",
+  "account": "research-project",
   "partition": "normal",
   "memory": "4G",
   "concurrency": 8

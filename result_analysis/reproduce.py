@@ -9,6 +9,7 @@ import shutil
 import time
 
 from result_analysis.evidence import Evidence, inside, output_directory, sha256, write_json
+from multilingual_megatron.devtools.anonymous_provenance import anonymous_source_id
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,7 +19,7 @@ CONTRACT = ROOT / "configs/result_analysis/paper_reproduction.json"
 def validate_inputs(evidence, contract):
     if contract["schema"] != "stage1-paper-reproduction/v1":
         raise ValueError("unsupported reproduction contract")
-    if evidence.manifest["paper_commit"] != contract["paper_commit"]:
+    if anonymous_source_id(evidence.manifest["paper_commit"]) != anonymous_source_id(contract["paper_commit"]):
         raise ValueError("paper revision differs from reproduction contract")
     if evidence.require_current() != contract["analysis"]:
         raise ValueError("law attribution or scoring membership differs from reproduction contract")

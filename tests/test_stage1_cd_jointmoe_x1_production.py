@@ -248,7 +248,7 @@ class Stage1CDJointMoeX1ProductionTest(unittest.TestCase):
     def test_slurm_site_contract_is_resolved_from_bound_runtime_profiles(self) -> None:
         contract = _slurm_contract(self.c, self.d)
         self.assertEqual(contract["partition"], "gpu_h100")
-        self.assertEqual(contract["account"], "hpc-prf-merlin")
+        self.assertEqual(contract["account"], "research-project")
         self.assertEqual(contract["expected_partition_max_time"], "7-00:00:00")
         self.assertEqual(len(contract["runtime_paths"]), 2)
 

@@ -1,17 +1,17 @@
 {
   "protocol": "expert_transform_parallel_v1",
-  "workspace_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/simpler_law/master-thesis-joel",
-  "read_only_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study",
+  "workspace_root": "/workspace/simpler_law/multi-moe-scaling-laws",
+  "read_only_root": "/workspace/multi-moe-scaling-laws",
   "output_root": "outputs/law_search/expert_transform_parallel_v1",
   "parent_plan": "outputs/law_search/law_search_v1/plan.json",
   "baseline_metrics": "outputs/law_search/result2_v1/assessment/metrics.csv",
   "review_shortlist": "docs/stage1_expert_transform_ablation.md",
   "reference_sources": [
     "docs/stage1_expert_transform_ablation.md",
-    "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/external/research/master_thesis/.reference-paper-sources/joint-moe-2502.05172/src/main.tex"
+    "/workspace/multi-moe-scaling-laws/external/research/master_thesis/.reference-paper-sources/joint-moe-2502.05172/src/main.tex"
   ],
-  "python_executable": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",
-  "account": "hpc-prf-merlin",
+  "python_executable": "/opt/conda/envs/bridge-train/bin/python",
+  "account": "research-project",
   "partition": "normal",
   "memory": "4G",
   "concurrency": 1536,

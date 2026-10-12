@@ -13,7 +13,7 @@
         "--export=NIL",
         "--nodes=2-2",
         "--ntasks-per-node=1",
-        "--account=hpc-prf-merlin"
+        "--account=research-project"
       ]
     },
     "runtime": {
