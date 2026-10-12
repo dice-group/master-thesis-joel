@@ -407,7 +407,7 @@ def load_native_benchmark_score_spec(
     if minimum_sequence_width > sequence_length:
         raise ValueError("minimum scoring width exceeds the model sequence length")
     # Native tokenizers can have fewer IDs than the padded embedding/output
-    # vocabulary (for example Qwen). Keep both identities in the spec: model
+    # vocabulary. Keep both identities in the spec: model
     # construction checks the embedding size, tokenization checks the ID range.
     model_vocab_size = expected_model.get("vocab_size")
     if (

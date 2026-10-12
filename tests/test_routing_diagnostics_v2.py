@@ -152,13 +152,11 @@ class RoutingDiagnosticsV2Tests(unittest.TestCase):
         report = collect_moe_validation_diagnostics(expected_num_layers=2)
         self.assertFalse(report["evidence_available"])
 
-    def test_sparse_and_hybrid_decoder_layers(self):
-        deepseek = SimpleNamespace(num_layers=27, moe_layer_freq=[0] * 3 + [1] * 24)
-        self.assertEqual(expected_router_layers(deepseek), frozenset(range(3, 27)))
-        nemotron = SimpleNamespace(num_layers=35,
-            hybrid_layer_pattern="MEMEMEM*EMEMEMEM*EMEMEMEM*EMEMEMEME/*E/*E")
-        expected = frozenset({1, 3, 5, 8, 10, 12, 14, 17, 19, 21, 23, 26, 28, 30, 32, 34})
-        self.assertEqual(expected_router_layers(nemotron), expected)
+    def test_stage1_decoder_layers(self):
+        expected = frozenset(range(8))
+        for frequency in (1, [1] * 8):
+            config = SimpleNamespace(num_layers=8, moe_layer_freq=frequency)
+            self.assertEqual(expected_router_layers(config), expected)
         batch = {"input_valid_mask": torch.tensor([[True]]), "sample_id": torch.tensor([0])}
 
         def forward(iterator, model, return_schedule_plan=False):
@@ -178,3 +176,9 @@ class RoutingDiagnosticsV2Tests(unittest.TestCase):
         wrapped(iter([batch]), None)
         wrong_layers = collect_moe_validation_diagnostics(expected_layer_indices={0, 1, 2})
         self.assertFalse(wrong_layers["evidence_available"])
+
+    def test_non_stage1_decoder_layouts_are_rejected(self):
+        for layout in ({"hybrid_layer_pattern": "MEME"},
+                       {"moe_layer_freq": [0, 1, 0, 1]}, {"moe_layer_freq": 2}):
+            with self.assertRaises(ValueError):
+                expected_router_layers(SimpleNamespace(num_layers=4, **layout))

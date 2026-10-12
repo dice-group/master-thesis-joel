@@ -46,27 +46,21 @@ def validate_routing_topology(model_config: Any) -> None:
 
 
 def expected_router_layers(model_config: Any) -> frozenset[int]:
-    """Return main-decoder router IDs, including sparse and hybrid layouts."""
+    """Return router IDs for the Stage 1 all-MoE decoder."""
     layers = int(model_config.num_layers)
     pattern = getattr(model_config, "hybrid_override_pattern", None) or getattr(
         model_config, "hybrid_layer_pattern", None
     )
     if pattern is not None:
-        if not isinstance(pattern, str):
-            raise ValueError("hybrid layer pattern must be a string")
-        # Bridge appends /-separated MTP blocks when finalizing Nemotron.
-        pattern = pattern.split("/", 1)[0]
-        if len(pattern) != layers:
-            raise ValueError("hybrid layer pattern must describe every decoder layer")
-        return frozenset(i for i, block in enumerate(pattern) if block == "E")
+        raise ValueError("Stage 1 routing diagnostics do not support hybrid decoders")
     frequency = getattr(model_config, "moe_layer_freq", 1)
-    if isinstance(frequency, int) and not isinstance(frequency, bool) and frequency > 0:
-        return frozenset(range(0, layers, frequency))
+    if isinstance(frequency, int) and not isinstance(frequency, bool) and frequency == 1:
+        return frozenset(range(layers))
     if isinstance(frequency, (list, tuple)) and len(frequency) == layers and all(
-        value in (0, 1) for value in frequency
+        value == 1 for value in frequency
     ):
-        return frozenset(i for i, value in enumerate(frequency) if value)
-    raise ValueError("unsupported MoE layer frequency for routing diagnostics")
+        return frozenset(range(layers))
+    raise ValueError("Stage 1 routing diagnostics require an expert layer in every decoder block")
 
 
 def wrap_routing_forward_step(forward_step: Any, *, expected_layers: int | Collection[int]) -> Any:

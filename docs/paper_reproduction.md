@@ -133,6 +133,7 @@ paths, including their shared dependencies and scientific checks.
 | Environment setup and smoke validation | Keep dependency installation, training preflight and one fixture smoke path. |
 | Hardware throughput/topology sweeps | Omit the tuning package, dedicated tests and CLI entries; these do not generate the paper's scientific observations. |
 | Model recipe registry | Keep dense and Switch-MoE recipes for A–D and L26. Omit generic architecture families, fair-tier recipes, thirteen throughput-only scales, the unused pilot recipe and their metadata helpers. Retained model geometry and builder calculations are unchanged. |
+| Other model families | Omit Qwen, DeepSeek and Nemotron registration hooks and hybrid/sparse-layer routing support and fixtures. DeepEP remains a Stage 1 communication dependency. Historical `stage2` labels in the L26 provenance records refer to retained Stage 1 stress-test inputs. |
 | Incident-specific receipt/queue repairs and loss backfill | Omit the scripts targeting completed historical runs. Retain ordinary execution and validation. |
 | Old reviewer-bundle packaging | Omit the RN14 bundle builder, packaging config and templates. Historical numerical replay remains available as documented above. |
 | Numerical recovery lab and CPU pilot timing report | Omit the standalone diagnostic launcher and timing report; retain numerical recovery routines used by fitting and certification checks. |

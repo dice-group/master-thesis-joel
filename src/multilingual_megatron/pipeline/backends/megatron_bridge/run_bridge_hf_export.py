@@ -37,12 +37,9 @@ def _import_auto_bridge():
 def _register_bridge_modules() -> None:
     for module_name in (
         "megatron.bridge.models.llama",
-        "megatron.bridge.models.qwen",
         "megatron.bridge.models.gemma",
-        "megatron.bridge.models.deepseek",
         "megatron.bridge.models.glm",
         "megatron.bridge.models.mistral",
-        "megatron.bridge.models.nemotron",
     ):
         try:
             importlib.import_module(module_name)
