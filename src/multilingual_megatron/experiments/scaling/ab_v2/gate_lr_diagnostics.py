@@ -676,5 +676,5 @@ def _run_lr_diagnostic_gate(
     if blocked and not confirmation_protocol:
         directions = analysis["learning_rate_transfer"]["blocked_directions"]
         raise WorkflowError(
-            f"LR transfer gate blocked production for supervisor review: {directions}"
+            f"LR transfer gate blocked production for scientific review: {directions}"
         )

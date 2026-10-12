@@ -84,7 +84,7 @@ class ABV2SpecTest(unittest.TestCase):
         k200 = _load_languages(200)
         audit_path = (
             REPO_ROOT
-            / "external/research/scaling/docs/research_extraction/atlas50_fineweb2_top150_by_documents.csv"
+            / "configs/data_sources/atlas50_fineweb2_top150_by_documents.csv"
         )
         with audit_path.open(
             encoding="utf-8", newline=""

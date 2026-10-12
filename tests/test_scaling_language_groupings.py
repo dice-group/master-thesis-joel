@@ -15,7 +15,7 @@ from multilingual_megatron.pipeline.stages.sampling.tools.multilingual_moe_scali
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-class ThesisLanguageGroupingTest(unittest.TestCase):
+class ScalingLanguageGroupingTest(unittest.TestCase):
     def test_k12_is_exact_atlas_cohort_with_frozen_ordered_hash(self) -> None:
         self.assertEqual(
             K12_CODES,
