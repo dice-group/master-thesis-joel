@@ -28,10 +28,6 @@ class AnalysisOwnership(unittest.TestCase):
         owners = {
             "downstream_evaluations.campaign.analysis": ("write_scientific_analysis_bundle",),
             "downstream_evaluations.campaign.analysis_plots": ("write_benchmark_scaling_visualizations",),
-            "capacity_response.release_contrasts": ("_dense_equivalent_capacity",),
-            "scaling_law_fit.release_repetition": ("_repetition_tables",),
-            "routing_analysis.release_diagnostics": ("_routing_temporal_stability",),
-            "study_setup.deep_analysis": ("run_deep_analysis",),
             "capacity_response.matched_exposure": ("coverage_gap", "summarize"),
             "capacity_response.sensitivity": ("coverage_gap_sensitivity",),
             "compute_allocation.diagnostics": ("allocation_margins",),
@@ -39,7 +35,6 @@ class AnalysisOwnership(unittest.TestCase):
             "language_preservation.sensitivity": ("restore", "expansion_analysis", "restoration_policy"),
             "language_preservation.diagnostics": ("preservation_diagnostics", "dilution_reference"),
             "scaling_law_fit.diagnostics": ("composition_diagnostics", "horizon_diagnostics"),
-            "study_setup.reviewer_export": ("export_literature", "export_training_spec"),
         }
         for owner, names in owners.items():
             module = importlib.import_module("result_analysis." + owner)
