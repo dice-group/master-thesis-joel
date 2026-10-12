@@ -29,53 +29,15 @@ from .scaling_registry import (
     scale_spec as _scaling_scale_spec,
 )
 from .study_recipes.common import _finish_qwen_tokenized_local_config, _kv_channels
-from .study_recipes.deepseek_gemma import (
-    _LocalGemma3DotProductAttention,
-    _LocalMLADotProductAttention,
-    _deepseek_mla_moe_config,
-    _deepseek_mla_moe_mtp_config,
-    _gemma3_fair_config,
-    _gemma3_provider_module,
-    _is_gemma3_local_attn_layer,
-    _kimi_mla_moe_config,
-    _local_gemma3_layer_spec,
-    _local_mla_layer_spec,
-    _local_mtp_block_spec,
-    _mla_moe_fair_config,
-    deepseek_v3_mla_moe_mtp_proxy_pretrain_config,
-    gemma3_1b_native_proxy_pretrain_config,
-    kimi_k25_mla_moe_proxy_pretrain_config,
-    stage2_deepseek_v3_mla_moe_l27_pretrain_config,
-)
 from .study_recipes.generic import (
     _finish_thesis_switch_config,
     _generic_dense_gpt_config,
     _generic_moe_gpt_config,
-    _glm_dense_config,
     _pilot_local_layer_spec,
     _thesis_dense_config,
     _thesis_switch_base_config,
     _thesis_switch_moe_config,
     pilot_switch_swiglu_pretrain_config,
-)
-from .study_recipes.nemotron import (
-    _SmokeMambaMixer,
-    _local_mamba_hybrid_stack_spec,
-    _mamba_pattern,
-    _nemotron_hybrid_fair_config,
-    nemotron_h_nano_hybrid_proxy_pretrain_config,
-    stage2_nemotron3_super_l35_pretrain_config,
-)
-from .study_recipes.qwen import (
-    _qwen3_dense_config,
-    _qwen3_moe_fair_config,
-    _qwen3_moe_large_config,
-    _qwen3_moe_proxy_config,
-    _qwen3_moe_small_config,
-    qwen3_30b_a3b_moe_proxy_pretrain_config,
-    qwen3_235b_a22b_moe_proxy_pretrain_config,
-    qwen3_600m_pretrain_config,
-    stage2_qwen3_moe_l33_pretrain_config,
 )
 from .study_recipes.registration import (
     _arch_tier_spec,
@@ -90,17 +52,7 @@ from .study_recipes.specs import FAIR_TIER_ARCH_SPECS, FAIR_TIER_SPECS
 globals().update(RECIPE_EXPORTS)
 
 _EXPLICIT_RECIPES = (
-    qwen3_600m_pretrain_config,
     pilot_switch_swiglu_pretrain_config,
-    qwen3_30b_a3b_moe_proxy_pretrain_config,
-    qwen3_235b_a22b_moe_proxy_pretrain_config,
-    stage2_qwen3_moe_l33_pretrain_config,
-    stage2_nemotron3_super_l35_pretrain_config,
-    stage2_deepseek_v3_mla_moe_l27_pretrain_config,
-    gemma3_1b_native_proxy_pretrain_config,
-    nemotron_h_nano_hybrid_proxy_pretrain_config,
-    kimi_k25_mla_moe_proxy_pretrain_config,
-    deepseek_v3_mla_moe_mtp_proxy_pretrain_config,
 )
 
 # Preserve introspection and serialized callable references through the legacy

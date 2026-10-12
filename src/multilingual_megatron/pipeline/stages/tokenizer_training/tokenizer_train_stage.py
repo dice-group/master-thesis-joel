@@ -18,8 +18,6 @@ from ...context import PipelineContext
 from ...tokenizer_manifest import tokenizer_manifest_path
 from ...types import ArtifactSpec, StagePlan, StageResult
 from .config import SCRATCH_TOKENIZER_MODES, TokenizerTrainingConfig, TokenizerTrainingSpec, resolve_tokenizer_training_config
-from .native_bpe import audit_trained_tokenizer, inspect_authority
-from .multilingual_audit import require_multilingual_audit
 from .sentencepiece_v2 import audit_production_v2_model
 
 
@@ -30,59 +28,6 @@ def _read_training_result(path: Path) -> dict[str, Any]:
     return _load_json(result_path)
 
 
-def _native_result_matches_request(result: dict[str, Any], spec: TokenizerTrainingSpec, repo_root: Path) -> bool:
-    assert spec.native_bpe is not None
-    native = result.get("native_bpe")
-    if not isinstance(native, dict) or native.get("enabled") is not True:
-        return False
-    behavior = native.get("behavior_audit")
-    if not isinstance(behavior, dict):
-        return False
-    if behavior.get("unknown_token_count") != 0 or behavior.get("roundtrip") != "exact_after_declared_normalization":
-        return False
-    source = native.get("source_artifact")
-    authority_result = native.get("authority")
-    if not isinstance(source, dict) or not isinstance(authority_result, dict):
-        return False
-    source_path = Path(spec.native_bpe.sentence_jsonl_path)
-    authority_path = Path(spec.native_bpe.authority_tokenizer_json)
-    if not source_path.is_absolute():
-        source_path = repo_root / source_path
-    if not authority_path.is_absolute():
-        authority_path = repo_root / authority_path
-    if Path(str(source.get("path", ""))).resolve() != source_path.resolve():
-        return False
-    if Path(str(authority_result.get("path", ""))).resolve() != authority_path.resolve():
-        return False
-    if str(source.get("sha256", "")) != spec.native_bpe.sentence_jsonl_sha256:
-        return False
-    if int(source.get("sentence_count", 0) or 0) != spec.native_bpe.expected_sentence_count:
-        return False
-    if str(authority_result.get("sha256", "")) != spec.native_bpe.authority_tokenizer_sha256:
-        return False
-    tokenizer_path = Path(str(result.get("tokenizer_model", ""))) / "tokenizer.json"
-    try:
-        if spec.native_bpe.validation_manifest_path:
-            require_multilingual_audit(
-                native.get("multilingual_audit"),
-                manifest_sha256=spec.native_bpe.validation_manifest_sha256,
-                tokenizer_sha256=result.get("tokenizer_model_sha256", ""),
-            )
-        _, authority = inspect_authority(authority_path, recipe_name=spec.native_bpe.recipe)
-        effective = audit_trained_tokenizer(
-            tokenizer_path,
-            recipe_name=spec.native_bpe.recipe,
-            authority=authority,
-        )
-    except (OSError, SystemExit, ValueError):
-        return False
-    expected_max_samples = spec.max_samples if spec.max_samples > 0 else None
-    return (
-        effective == result.get("effective_native_bpe_config")
-        and effective.get("tokenizer_json_sha256") == result.get("tokenizer_model_sha256")
-        and effective.get("effective_config_sha256") == result.get("effective_config_sha256")
-        and native.get("pilot_max_samples") == expected_max_samples
-    )
 
 
 def _result_matches_request(
@@ -120,10 +65,8 @@ def _result_matches_request(
     tokenizer_model = str(result.get("tokenizer_model", result.get("output_dir", ""))).strip()
     if not tokenizer_model or not Path(tokenizer_model).exists():
         return False
-    if spec.native_bpe is not None:
-        return _native_result_matches_request(result, spec, repo_root)
     if spec.production_v2 is None:
-        return result.get("production_v2") in (None, False) and result.get("native_bpe") in (None, False)
+        return result.get("production_v2") in (None, False)
 
     production = result.get("production_v2")
     if not isinstance(production, dict) or production.get("enabled") is not True:
@@ -206,30 +149,7 @@ def _build_tokenizer_train_cmd(
         "--pad-token",
         spec.pad_token,
     ]
-    if spec.native_bpe is not None:
-        sentence_jsonl = Path(spec.native_bpe.sentence_jsonl_path)
-        authority_path = Path(spec.native_bpe.authority_tokenizer_json)
-        if not sentence_jsonl.is_absolute():
-            sentence_jsonl = ctx.repo_root / sentence_jsonl
-        if not authority_path.is_absolute():
-            authority_path = ctx.repo_root / authority_path
-        cmd.extend(
-            [
-                "--native-bpe-recipe", spec.native_bpe.recipe,
-                "--native-bpe-sentence-jsonl", str(sentence_jsonl.resolve()),
-                "--native-bpe-sentence-jsonl-sha256", spec.native_bpe.sentence_jsonl_sha256,
-                "--native-bpe-expected-sentence-count", str(spec.native_bpe.expected_sentence_count),
-                "--native-bpe-authority-tokenizer-json", str(authority_path.resolve()),
-                "--native-bpe-authority-tokenizer-sha256", spec.native_bpe.authority_tokenizer_sha256,
-            ]
-        )
-        if spec.native_bpe.validation_manifest_path:
-            cmd.extend([
-                "--native-bpe-validation-manifest", str((ctx.repo_root / spec.native_bpe.validation_manifest_path).resolve()),
-                "--native-bpe-validation-manifest-sha256", spec.native_bpe.validation_manifest_sha256,
-                "--native-bpe-megatron-preprocess-script", str((ctx.repo_root / spec.native_bpe.megatron_preprocess_script).resolve()),
-            ])
-    elif spec.production_v2 is None:
+    if spec.production_v2 is None:
         cmd.extend(["--input-dir", str(ctx.sample_shard_dir)])
     else:
         sentence_jsonl = Path(spec.production_v2.sentence_jsonl_path)
@@ -329,38 +249,6 @@ def _record_manifest_entry(
                 "source_artifact_sha256": str(result.get("source_artifact_sha256", "")),
             }
         )
-    if spec.native_bpe is not None:
-        native = result.get("native_bpe")
-        effective = result.get("effective_native_bpe_config")
-        if not isinstance(native, dict) or not isinstance(effective, dict):
-            raise SystemExit(f"tokenizer '{spec.id}' is missing audited native_bpe metadata")
-        behavior = native.get("behavior_audit")
-        if not isinstance(behavior, dict) or behavior.get("unknown_token_count") != 0:
-            raise SystemExit(f"tokenizer '{spec.id}' failed native BPE behavior audit")
-        if actual_vocab_size != spec.vocab_size:
-            raise SystemExit(
-                f"tokenizer '{spec.id}' native BPE vocabulary mismatch: "
-                f"actual={actual_vocab_size}, tokenizer={spec.vocab_size}"
-            )
-        model_sha256 = str(result.get("tokenizer_model_sha256", ""))
-        effective_sha256 = str(result.get("effective_config_sha256", ""))
-        if not model_sha256 or not effective_sha256:
-            raise SystemExit(f"tokenizer '{spec.id}' is missing native BPE hashes")
-        if spec.native_bpe.validation_manifest_path:
-            require_multilingual_audit(
-                native.get("multilingual_audit"),
-                manifest_sha256=spec.native_bpe.validation_manifest_sha256,
-                tokenizer_sha256=model_sha256,
-            )
-        manifest_entry.update(
-            {
-                "native_bpe": native,
-                "tokenizer_model_sha256": model_sha256,
-                "effective_config_sha256": effective_sha256,
-                "effective_native_bpe_config": effective,
-                "source_artifact_sha256": str(result.get("source_artifact_sha256", "")),
-            }
-        )
     trained[spec.id] = manifest_entry
 
 
@@ -447,8 +335,7 @@ def stage_tokenizer_train(ctx: PipelineContext) -> None:
     if not ctx.args.dry_run:
         manifest = {
             "schema_version": (
-                3 if any("native_bpe" in entry for entry in trained.values())
-                else 2 if any("production_v2" in entry for entry in trained.values())
+                2 if any("production_v2" in entry for entry in trained.values())
                 else 1
             ),
             "stage": "tokenizer_train",

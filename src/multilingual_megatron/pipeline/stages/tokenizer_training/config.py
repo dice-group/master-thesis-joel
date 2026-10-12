@@ -4,7 +4,6 @@ from dataclasses import dataclass
 import re
 from typing import Any
 
-from .native_bpe import RECIPES
 
 
 SUPPORTED_TOKENIZER_MODES = {"train_bpe", "train_unigram", "train_new", "copy_base"}
@@ -78,17 +77,6 @@ class ProductionSentencePieceV2Spec:
     expected_sentence_count: int
 
 
-@dataclass(frozen=True, slots=True)
-class NativeBpeSpec:
-    recipe: str
-    sentence_jsonl_path: str
-    sentence_jsonl_sha256: str
-    expected_sentence_count: int
-    authority_tokenizer_json: str
-    authority_tokenizer_sha256: str
-    validation_manifest_path: str = ""
-    validation_manifest_sha256: str = ""
-    megatron_preprocess_script: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,7 +104,6 @@ class TokenizerTrainingSpec:
     tokenizer_type: str
     family: str
     production_v2: ProductionSentencePieceV2Spec | None
-    native_bpe: NativeBpeSpec | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,14 +218,6 @@ def resolve_tokenizer_training_config(
             and _as_bool(raw_production_v2.get("enabled", False))
         )
 
-        raw_native_bpe = raw.get("native_bpe")
-        if raw_native_bpe is not None and not isinstance(raw_native_bpe, dict):
-            raise SystemExit(f"tokenizer '{tokenizer_id}' native_bpe must be an object")
-        native_bpe_enabled = bool(
-            isinstance(raw_native_bpe, dict) and _as_bool(raw_native_bpe.get("enabled", False))
-        )
-        if production_v2_enabled and native_bpe_enabled:
-            raise SystemExit(f"tokenizer '{tokenizer_id}' cannot enable production_v2 and native_bpe together")
 
         mode_default = "train_unigram" if production_v2_enabled else default_mode
         mode = str(raw.get("mode", mode_default)).strip() or mode_default
@@ -263,7 +242,6 @@ def resolve_tokenizer_training_config(
             raise SystemExit(f"tokenizer '{tokenizer_id}' sets both max_samples and max_sample_fraction; choose one")
 
         production_v2: ProductionSentencePieceV2Spec | None = None
-        native_bpe: NativeBpeSpec | None = None
         normalizer_default = PRODUCTION_V2_NORMALIZER if production_v2_enabled else default_normalizer
         pre_tokenizer_default = "metaspace" if production_v2_enabled else default_pre_tokenizer
         special_tokens_default: tuple[str, ...] = () if production_v2_enabled else default_special_tokens
@@ -329,82 +307,6 @@ def resolve_tokenizer_training_config(
                 expected_sentence_count=expected_sentence_count,
             )
 
-        if native_bpe_enabled:
-            assert isinstance(raw_native_bpe, dict)
-            recipe_name = str(raw_native_bpe.get("recipe", "")).strip()
-            recipe = RECIPES.get(recipe_name)
-            if recipe is None:
-                raise SystemExit(f"tokenizer '{tokenizer_id}' native_bpe.recipe is unsupported")
-            sentence_jsonl_path = str(raw_native_bpe.get("sentence_jsonl_path", "")).strip()
-            sentence_jsonl_sha256 = str(raw_native_bpe.get("sentence_jsonl_sha256", "")).strip().lower()
-            authority_path = str(raw_native_bpe.get("authority_tokenizer_json", "")).strip()
-            authority_sha256 = str(raw_native_bpe.get("authority_tokenizer_sha256", "")).strip().lower()
-            expected_sentence_count = _as_int(
-                raw_native_bpe.get("expected_sentence_count"), PRODUCTION_V2_SENTENCE_COUNT
-            )
-            missing = [
-                name
-                for name, value in {
-                    "sentence_jsonl_path": sentence_jsonl_path,
-                    "authority_tokenizer_json": authority_path,
-                }.items()
-                if not value
-            ]
-            if missing:
-                raise SystemExit(f"tokenizer '{tokenizer_id}' native_bpe missing: {', '.join(missing)}")
-            for field, value in {
-                "sentence_jsonl_sha256": sentence_jsonl_sha256,
-                "authority_tokenizer_sha256": authority_sha256,
-            }.items():
-                if _SHA256_RE.fullmatch(value) is None:
-                    raise SystemExit(
-                        f"tokenizer '{tokenizer_id}' native_bpe.{field} must be a 64-character SHA-256"
-                    )
-            expected = {
-                "mode": (mode, "train_bpe"),
-                "vocab_size": (vocab_size, recipe.tokenizer_vocab_size),
-                "model_vocab_size": (model_vocab_size, recipe.model_padding_vocab_size),
-                "normalizer": (normalizer, recipe.normalizer),
-                "pre_tokenizer": (pre_tokenizer, "byte_level"),
-                "min_frequency": (max(1, _as_int(raw.get("min_frequency"), default_min_frequency)), 2),
-                "unk_token": (unk_token, recipe.unk_token or ""),
-                "bos_token": (bos_token, recipe.bos_token or ""),
-                "eos_token": (eos_token, recipe.eos_token),
-                "pad_token": (pad_token, recipe.pad_token),
-                "expected_sentence_count": (expected_sentence_count, PRODUCTION_V2_SENTENCE_COUNT),
-                "authority_tokenizer_sha256": (authority_sha256, recipe.authority_sha256),
-            }
-            mismatches = [
-                f"{name}={actual!r} (expected {wanted!r})"
-                for name, (actual, wanted) in expected.items()
-                if actual != wanted
-            ]
-            if max_sample_fraction != 0.0:
-                mismatches.append("max_sample_fraction must be 0.0")
-            if special_tokens:
-                mismatches.append("special_tokens must be empty; authority fixes the complete token table")
-            validation_path = str(raw_native_bpe.get("validation_manifest_path", "")).strip()
-            validation_hash = str(raw_native_bpe.get("validation_manifest_sha256", "")).strip()
-            preprocess_script = str(raw_native_bpe.get("megatron_preprocess_script", "")).strip()
-            if any((validation_path, validation_hash, preprocess_script)) and (
-                not validation_path or _SHA256_RE.fullmatch(validation_hash) is None or not preprocess_script
-            ):
-                mismatches.append("multilingual validation requires its manifest path, SHA-256 and preprocessing script")
-            if mismatches:
-                raise SystemExit(
-                    f"tokenizer '{tokenizer_id}' native_bpe configuration mismatch: " + "; ".join(mismatches)
-                )
-            native_bpe = NativeBpeSpec(
-                recipe=recipe.name,
-                sentence_jsonl_path=sentence_jsonl_path,
-                sentence_jsonl_sha256=sentence_jsonl_sha256,
-                expected_sentence_count=expected_sentence_count,
-                authority_tokenizer_json=authority_path,
-                authority_tokenizer_sha256=authority_sha256,
-                validation_manifest_path=validation_path,
-                validation_manifest_sha256=validation_hash,
-                megatron_preprocess_script=preprocess_script,
-            )
 
         specs.append(
             TokenizerTrainingSpec(
@@ -431,7 +333,6 @@ def resolve_tokenizer_training_config(
                 tokenizer_type=str(raw.get("tokenizer_type", default_tokenizer_type)),
                 family=str(raw.get("family", "")),
                 production_v2=production_v2,
-                native_bpe=native_bpe,
             )
         )
 

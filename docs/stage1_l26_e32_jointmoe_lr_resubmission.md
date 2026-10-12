@@ -16,12 +16,12 @@ horizon remain frozen. The run starts from initialization; no checkpoint from
 the historical `2e-4` trajectory is a valid parent.
 
 All calibration, trunk, and cooldown runs log online to the W&B project
-`thesis_stage_2`. Each profile retains a distinct run name and local W&B save
+`stage1_scaling_laws`. Each profile retains a distinct run name and local W&B save
 directory. Production launch fails closed if online W&B initialization cannot
 be confirmed; no offline fallback is authorized by this contract.
 
 The formal contract is
-`configs/stage2/production/stage1_l26_e32_k200_jointmoe_lr_production_v1.json`.
+`configs/stage1/production/stage1_l26_e32_k200_jointmoe_lr_production_v1.json`.
 Fresh calibration and explicit trunk approval are now sealed. Production
 authorization becomes effective after the resulting profile/contract amendment
 is committed, both production profiles pass a fresh dry-run, and that exact

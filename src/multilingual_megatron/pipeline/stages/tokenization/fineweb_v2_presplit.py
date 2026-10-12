@@ -287,87 +287,15 @@ def _resolve_output_tokenizer(
     *,
     selection_tokenizer_model_path: Path,
     selection_tokenizer_model_sha256: str,
-    tokenizer_manifest_path: Path | None,
-    tokenizer_id: str | None,
 ) -> dict[str, Any]:
     """Resolve a production tokenizer while retaining corpus-selection lineage."""
 
-    if tokenizer_manifest_path is None and tokenizer_id is None:
-        return {
-            "tokenizer_type": "SentencePieceTokenizer",
-            "tokenizer_model_path": str(selection_tokenizer_model_path),
-            "tokenizer_model_file_path": str(selection_tokenizer_model_path),
-            "tokenizer_model_sha256": selection_tokenizer_model_sha256,
-            "token_count_policy": "match_selection_tokenizer",
-        }
-    if tokenizer_manifest_path is None or not str(tokenizer_id or "").strip():
-        raise PresplitTokenizationError(
-            "output_tokenizer_manifest_path and output_tokenizer_id must be provided together"
-        )
-
-    manifest_path = tokenizer_manifest_path.resolve()
-    manifest = _load_object(manifest_path, label="output tokenizer manifest")
-    tokenizers = manifest.get("tokenizers")
-    entry = tokenizers.get(str(tokenizer_id)) if isinstance(tokenizers, dict) else None
-    if not isinstance(entry, dict):
-        available = sorted(map(str, tokenizers)) if isinstance(tokenizers, dict) else []
-        raise PresplitTokenizationError(
-            f"unknown output tokenizer id {tokenizer_id!r}; available={available}"
-        )
-    if entry.get("tokenizer_type") != "HuggingFaceTokenizer":
-        raise PresplitTokenizationError("output tokenizer must use HuggingFaceTokenizer")
-    if entry.get("max_samples") is not None or entry.get("max_sample_fraction") is not None:
-        raise PresplitTokenizationError(
-            "pilot tokenizer artifacts cannot be used for production tokenization"
-        )
-    native = entry.get("native_bpe")
-    behavior = native.get("behavior_audit") if isinstance(native, dict) else None
-    if not isinstance(behavior, dict) or behavior.get("unknown_token_count") != 0:
-        raise PresplitTokenizationError("output tokenizer lacks a passing native-BPE audit")
-
-    model_dir = Path(str(entry.get("path", ""))).resolve()
-    model_file = model_dir / "tokenizer.json"
-    model_hash = _require_sha256(
-        entry.get("tokenizer_model_sha256"), field="output tokenizer.tokenizer_model_sha256"
-    )
-    if not model_dir.is_dir() or not model_file.is_file() or sha256_file(model_file) != model_hash:
-        raise PresplitTokenizationError("output tokenizer model identity differs from its manifest")
-    result_path = Path(str(entry.get("result_path", ""))).resolve()
-    result = _load_object(result_path, label="output tokenizer result")
-    result_native = result.get("native_bpe")
-    if (
-        result.get("tokenizer_type") != "HuggingFaceTokenizer"
-        or Path(str(result.get("tokenizer_model", ""))).resolve() != model_dir
-        or result.get("tokenizer_model_sha256") != model_hash
-        or result.get("effective_config_sha256") != entry.get("effective_config_sha256")
-        or result.get("max_samples") not in (None, 0)
-        or not isinstance(result_native, dict)
-        or result_native.get("pilot_max_samples") not in (None, 0)
-        or result_native != native
-    ):
-        raise PresplitTokenizationError("output tokenizer result differs from its manifest entry")
-    tokenizer_vocab_size = int(entry.get("actual_vocab_size", 0))
-    model_vocab_size = int(entry.get("vocab_size", 0))
-    if tokenizer_vocab_size <= 0 or model_vocab_size < tokenizer_vocab_size:
-        raise PresplitTokenizationError("output tokenizer vocabulary metadata is invalid")
-
     return {
-        "tokenizer_type": "HuggingFaceTokenizer",
-        "tokenizer_model_path": str(model_dir),
-        "tokenizer_model_file_path": str(model_file),
-        "tokenizer_model_sha256": model_hash,
-        "token_count_policy": "recompute_for_output_tokenizer",
-        "output_tokenizer_manifest_path": str(manifest_path),
-        "output_tokenizer_manifest_file_sha256": sha256_file(manifest_path),
-        "output_tokenizer_id": str(tokenizer_id),
-        "output_tokenizer_result_path": str(result_path),
-        "output_tokenizer_result_file_sha256": sha256_file(result_path),
-        "output_tokenizer_effective_config_sha256": _require_sha256(
-            entry.get("effective_config_sha256"),
-            field="output tokenizer.effective_config_sha256",
-        ),
-        "output_tokenizer_vocab_size": tokenizer_vocab_size,
-        "output_model_vocab_size": model_vocab_size,
+        "tokenizer_type": "SentencePieceTokenizer",
+        "tokenizer_model_path": str(selection_tokenizer_model_path),
+        "tokenizer_model_file_path": str(selection_tokenizer_model_path),
+        "tokenizer_model_sha256": selection_tokenizer_model_sha256,
+        "token_count_policy": "match_selection_tokenizer",
     }
 
 
@@ -379,8 +307,6 @@ def build_tokenization_plan(
     plan_dir: Path,
     array_ranks: int,
     verification_workers: int = 1,
-    output_tokenizer_manifest_path: Path | None = None,
-    output_tokenizer_id: str | None = None,
     force: bool = False,
 ) -> dict[str, Any]:
     """Verify all immutable inputs and write deterministic Slurm-array plans."""
@@ -429,8 +355,6 @@ def build_tokenization_plan(
     output_tokenizer = _resolve_output_tokenizer(
         selection_tokenizer_model_path=tokenizer_model_path,
         selection_tokenizer_model_sha256=tokenizer_hash,
-        tokenizer_manifest_path=output_tokenizer_manifest_path,
-        tokenizer_id=output_tokenizer_id,
     )
 
     items = _source_items(
@@ -1615,8 +1539,6 @@ def _parser() -> argparse.ArgumentParser:
     plan.add_argument("--corpus-manifest", required=True)
     plan.add_argument("--sampling-plan", required=True)
     plan.add_argument("--tokenizer-model", required=True)
-    plan.add_argument("--output-tokenizer-manifest")
-    plan.add_argument("--output-tokenizer-id")
     plan.add_argument("--plan-dir", required=True)
     plan.add_argument("--array-ranks", required=True, type=int)
     plan.add_argument("--verification-workers", type=int, default=1)
@@ -1654,10 +1576,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             plan_dir=Path(args.plan_dir),
             array_ranks=int(args.array_ranks),
             verification_workers=int(args.verification_workers),
-            output_tokenizer_manifest_path=(
-                Path(args.output_tokenizer_manifest) if args.output_tokenizer_manifest else None
-            ),
-            output_tokenizer_id=args.output_tokenizer_id,
             force=bool(args.force),
         )
         print(

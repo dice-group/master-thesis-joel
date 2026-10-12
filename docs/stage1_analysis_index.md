@@ -59,5 +59,3 @@ this focused pass; it is not a new full-suite certification.
 
 Detailed checks and replay outputs are in
 `outputs/repository_cleanup/integration_20260925/` (external evidence, not Git).
-Stage 2 production/evaluation code and the paper submodule pointer are preserved
-from the pre-integration main commit `040b34a`.

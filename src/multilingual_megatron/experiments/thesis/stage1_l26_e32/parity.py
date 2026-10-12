@@ -30,7 +30,7 @@ MODULE = "multilingual_megatron.experiments.thesis.stage1_l26_e32.parity"
 SOURCE = "src/multilingual_megatron/experiments/thesis/stage1_l26_e32/parity.py"
 EVALUATOR = "src/multilingual_megatron/pipeline/stages/final_loss/per_language_checkpoint_eval.py"
 INFERENCE = "src/multilingual_megatron/pipeline/backends/megatron_bridge/checkpoint_inference.py"
-PROFILE = "configs/stage2/production/stage1_l26_e32_parity_v2.json"
+PROFILE = "configs/stage1/production/stage1_l26_e32_parity_v2.json"
 MODES = ("pp4", "pp1")
 
 

@@ -702,7 +702,7 @@ class Stage1FitCampaignTest(unittest.TestCase):
             replicas[0] = self._report_result(root=root, name="d16-0-expanded", model="M0", fold_id="d16",
                 replicate_id=0, membership=membership0, content=receipt["content"], bound_repeat=previous,
                 bound_version=1, full_data=all_data)
-            points = {"stage2": {"N_act": 1.0e8, "E": 1, "K": 1, "D_t_by_language": {"eng": 1.0e8}}}
+            points = {"stress_test": {"N_act": 1.0e8, "E": 1, "K": 1, "D_t_by_language": {"eng": 1.0e8}}}
             report = build_d16_report(full_result=all_data, resampling_path=resampling,
                 replicate_results=replicas, prediction_points=points)
             self.assertEqual(report["convergence_failures"], [])
@@ -711,8 +711,8 @@ class Stage1FitCampaignTest(unittest.TestCase):
             self.assertEqual(report["boundary_frequency"], .01)
             self.assertEqual(report["adaptive_protocol"]["final_tier_counts"], {"32": 100})
             self.assertEqual(report["adaptive_protocol"]["escalated_replicates"], [])
-            self.assertEqual(report["derived_prediction_estimates"]["stage2"]["macro_adjusted_loss"]["p10"],
-                report["derived_prediction_estimates"]["stage2"]["macro_adjusted_loss"]["full_data"])
+            self.assertEqual(report["derived_prediction_estimates"]["stress_test"]["macro_adjusted_loss"]["p10"],
+                report["derived_prediction_estimates"]["stress_test"]["macro_adjusted_loss"]["full_data"])
             other_resampling = root / "other-resampling.json"; write_json_once(other_resampling,
                 build_resampling_manifest(trajectories, input_sha256=receipt["content"], seed=20260806).to_dict())
             with self.assertRaisesRegex(ReportError, "frozen D16"):
@@ -748,7 +748,7 @@ class Stage1FitCampaignTest(unittest.TestCase):
                 "coordinates": [.01, .25, 0.0, 0.0], "boundary_contacts": [contact]})
             self.assertEqual(audit_grid(failed_manifest_path)["status"], "failed")
             replicas[0] = failed_path
-            points = {"stage2": {"N_act": 1.0e8, "E": 1, "K": 1, "D_t_by_language": {"eng": 1.0e8}}}
+            points = {"stress_test": {"N_act": 1.0e8, "E": 1, "K": 1, "D_t_by_language": {"eng": 1.0e8}}}
             d16 = build_d16_report(full_result=all_data, resampling_path=resampling,
                 replicate_results=replicas, prediction_points=points)
             self.assertEqual(d16["convergence_failures"], [0])

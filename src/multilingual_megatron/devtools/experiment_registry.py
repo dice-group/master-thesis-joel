@@ -10,14 +10,13 @@ from typing import Any
 
 REGISTRY_SCHEMA = "multilingual_megatron_experiment_registry/v1"
 LIFECYCLES = frozenset({"active", "sealed", "archived"})
-STAGES = frozenset({"pipeline", "data", "stage1", "stage2", "systems"})
+STAGES = frozenset({"pipeline", "data", "stage1", "systems"})
 KINDS = frozenset({"pipeline", "experiment", "release", "recipe", "campaign"})
-DEFAULT_SUITES = frozenset({"core_pipeline", "stage1_science", "stage2_active"})
+DEFAULT_SUITES = frozenset({"core_pipeline", "stage1_science"})
 EXPECTED_SUITE_BY_STAGE = {
     "pipeline": "core_pipeline",
     "data": "core_pipeline",
     "stage1": "stage1_science",
-    "stage2": "stage2_active",
 }
 _ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 _DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")

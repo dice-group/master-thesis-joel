@@ -9,8 +9,7 @@ extensions were not implemented in the reported experiments.
 
 This document describes the corpus contract to preserve during repository
 cleanup. The [Stage 1 dataset and validation card](stage1_dataset_validation_card.md)
-and [Stage 2 experimental design](stage2_final_experimental_design.md) provide
-stage-specific details. Configuration proposals are not evidence of data
+provides experiment details. Configuration proposals are not evidence of data
 actually consumed by a training run.
 
 ## Stage 1
@@ -32,21 +31,6 @@ The release evidence is recorded under
 K16 was a predecessor corpus tier, not a tier in the final paper grid.
 Retiring its launch profiles does not remove the need to retain K16-to-K12
 migration records and validation logic used to establish corpus lineage.
-
-## Stage 2
-
-Qwen, Nemotron, and DeepSeek use the retained K200 corpus with family-specific
-trained tokenizers. Preserve each family's document manifest, tokenizer,
-tokenized-data manifest, and checkpoint exposure accounting. Equal native
-token budgets do not imply identical text exposure across tokenizers.
-
-The original-data baseline has a separate data history. Do not describe it
-as a perfectly matched data control for the other families; consult the
-Stage 2 design and source manifests for the comparison boundaries.
-Native tokenizer preparation is configured under `configs/stage2/tokenization/`.
-The historical `configs/language_groupings/200_languages_grouping.json` is
-also referenced by baseline production and pinned cooldown provenance;
-it must not be replaced with a different inventory under the same path.
 
 ## Preservation rules
 
@@ -71,7 +55,7 @@ For inexpensive reproduction of reported findings, follow
 [paper reproduction](paper_reproduction.md), using the released observations
 and fitted artifacts. Retraining requires the original corpus and tokenizer
 manifests, stage-specific preparation configurations, and training recipes;
-see [onboarding](onboarding.md) and the Stage 2 design linked above.
+see [onboarding](onboarding.md).
 
 Unused HQ planning tools and configurations can be retired together with
 their callers and dedicated tests. Their removal must not alter FineWeb

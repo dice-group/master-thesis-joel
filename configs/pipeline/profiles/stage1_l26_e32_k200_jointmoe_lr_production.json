@@ -8,7 +8,7 @@
       "language_count_hint": 200
     },
     "wandb": {
-      "project": "thesis_stage_2"
+      "project": "stage1_scaling_laws"
     },
     "sample": {
       "output_dir": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/preflight/smoke/disabled_sample"
@@ -28,7 +28,7 @@
           "data_manifest_sha256": "feb0a43aa5d8b9842d5fb2d3d41924cef5ed6a425c5a8a712522f76ca0a342f6",
           "overrides": [
             "optimizer.lr=0.00010017337354820424",
-            "logger.wandb_project=thesis_stage_2",
+            "logger.wandb_project=stage1_scaling_laws",
             "logger.wandb_exp_name=stage1-l26-e32-k200-jointmoe-lr-smoke-v1",
             "logger.wandb_save_dir=outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/preflight/smoke/wandb"
           ]
@@ -81,7 +81,7 @@
           "data_manifest_sha256": "feb0a43aa5d8b9842d5fb2d3d41924cef5ed6a425c5a8a712522f76ca0a342f6",
           "overrides": [
             "optimizer.lr=0.00010017337354820424",
-            "logger.wandb_project=thesis_stage_2",
+            "logger.wandb_project=stage1_scaling_laws",
             "logger.wandb_exp_name=stage1-l26-e32-k200-jointmoe-lr-confirm-r1-v1",
             "logger.wandb_save_dir=outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/preflight/confirm_r1/wandb"
           ]
@@ -122,7 +122,7 @@
           "data_manifest_sha256": "feb0a43aa5d8b9842d5fb2d3d41924cef5ed6a425c5a8a712522f76ca0a342f6",
           "overrides": [
             "optimizer.lr=0.00010017337354820424",
-            "logger.wandb_project=thesis_stage_2",
+            "logger.wandb_project=stage1_scaling_laws",
             "logger.wandb_exp_name=stage1-l26-e32-k200-jointmoe-lr-confirm-r2-v1",
             "logger.wandb_save_dir=outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/preflight/confirm_r2/wandb"
           ]
@@ -177,7 +177,7 @@
           "data_manifest_sha256": "feb0a43aa5d8b9842d5fb2d3d41924cef5ed6a425c5a8a712522f76ca0a342f6",
           "overrides": [
             "optimizer.lr=0.00010017337354820424",
-            "logger.wandb_project=thesis_stage_2",
+            "logger.wandb_project=stage1_scaling_laws",
             "logger.wandb_exp_name=stage1-l26-e32-k200-jointmoe-lr-ramp-gbs32-v1",
             "logger.wandb_save_dir=outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/preflight/ramp_gbs32/wandb"
           ]
@@ -222,7 +222,7 @@
           "data_manifest_sha256": "feb0a43aa5d8b9842d5fb2d3d41924cef5ed6a425c5a8a712522f76ca0a342f6",
           "overrides": [
             "optimizer.lr=0.00010017337354820424",
-            "logger.wandb_project=thesis_stage_2",
+            "logger.wandb_project=stage1_scaling_laws",
             "logger.wandb_exp_name=stage1-l26-e32-k200-jointmoe-lr-ramp-gbs64-v1",
             "logger.wandb_save_dir=outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/preflight/ramp_gbs64/wandb"
           ]
@@ -290,7 +290,7 @@
           "data_manifest_sha256": "feb0a43aa5d8b9842d5fb2d3d41924cef5ed6a425c5a8a712522f76ca0a342f6",
           "overrides": [
             "optimizer.lr=0.00010017337354820424",
-            "logger.wandb_project=thesis_stage_2",
+            "logger.wandb_project=stage1_scaling_laws",
             "logger.wandb_exp_name=stage1-l26-e32-k200-jointmoe-lr-checkpoint-resume-v1",
             "logger.wandb_save_dir=outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/preflight/checkpoint_resume/wandb"
           ]
@@ -314,7 +314,7 @@
       "language_count_hint": 200
     },
     "wandb": {
-      "project": "thesis_stage_2"
+      "project": "stage1_scaling_laws"
     },
     "sample": {
       "output_dir": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/trunk/disabled_sample"
@@ -339,7 +339,7 @@
           "data_manifest_sha256": "feb0a43aa5d8b9842d5fb2d3d41924cef5ed6a425c5a8a712522f76ca0a342f6",
           "overrides": [
             "optimizer.lr=0.00010017337354820424",
-            "logger.wandb_project=thesis_stage_2",
+            "logger.wandb_project=stage1_scaling_laws",
             "logger.wandb_exp_name=stage1-l26-e32-k200-jointmoe-lr-trunk-production-v1",
             "logger.wandb_save_dir=outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/trunk/wandb"
           ]
@@ -391,7 +391,7 @@
           "data_manifest_sha256": "feb0a43aa5d8b9842d5fb2d3d41924cef5ed6a425c5a8a712522f76ca0a342f6",
           "overrides": [
             "optimizer.lr=0.00010017337354820424",
-            "logger.wandb_project=thesis_stage_2",
+            "logger.wandb_project=stage1_scaling_laws",
             "logger.wandb_exp_name=stage1-l26-e32-k200-jointmoe-lr-cooldown-production-v1",
             "logger.wandb_save_dir=outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/cooldown/wandb"
           ]

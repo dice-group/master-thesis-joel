@@ -100,7 +100,7 @@ python -m result_analysis.stage1_l26_e32.prediction_comparison \
   --evaluation outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/evaluation/retry1 \
   --shared-bundle external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/joint_story_supplement_final \
   --literature external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/evidence/literature_v10 \
-  --architecture configs/stage2/l26_e32/architecture_stage1_l26_e32_v1.json \
+  --architecture configs/stage1/l26_e32/architecture_stage1_l26_e32_v1.json \
   --all-data-report result_analysis/stage1_scaling_fit_jointmoe_x1_v1/reports/l26_e32_m2_prediction.json \
   --output outputs/reproduction/l26_e32/comparison
 ```

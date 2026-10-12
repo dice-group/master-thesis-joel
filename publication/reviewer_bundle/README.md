@@ -4,7 +4,7 @@ This anonymous supplement contains CPU analysis code, 195 observation/fit/
 prediction/metadata inputs, and 14 retained manuscript figures and tables.
 No GPU, cluster account, private submodule, model weights or raw corpus is
 required. The L26 endpoint is included for the Stage 1 prediction stress test;
-the separate Stage 2 architecture comparison is excluded.
+the artifact is scoped to the scaling-law paper.
 
 ## Quickstart
 

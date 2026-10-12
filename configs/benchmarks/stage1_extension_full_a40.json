@@ -135,7 +135,7 @@
   },
   "local_sources": {
     "flores_archive": {
-      "path": "outputs/stage2_benchmarks_20260914/pilots/data/flores200_dataset.tar.gz",
+      "path": "outputs/benchmark_sources/flores200_dataset.tar.gz",
       "sha256": "b8b0b76783024b85797e5cc75064eb83fc5288b41e9654dabc7be6ae944011f6"
     },
     "candidate_mapping": {

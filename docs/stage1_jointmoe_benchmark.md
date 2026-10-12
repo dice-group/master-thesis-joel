@@ -269,7 +269,7 @@ command.
 
 
 Execution, task definitions, request construction, scoring specifications and
-score collection remain in `src/.../stage1_benchmarking/`, shared with Stage 2.
+score collection remain in `src/.../stage1_benchmarking/`.
 Moving the analysis preserves numerical definitions and existing result
 artifacts. New analysis receipts hash the relocated source files. Exact replay
 of source-bound historical bundles requires their recorded Git revision.

@@ -70,7 +70,6 @@ for _path in reversed(_PATH_BOOTSTRAP):
         sys.path.insert(0, _entry)
 
 from .cpu_affinity import maybe_bind_local_rank_cpus
-from .continuation_stream import attach_continuation_stream, load_continuation_stream_spec
 from .megatron_training_import_shim import (
     install_bridge_mamba_model_import_shim,
     install_bridge_mimo_model_import_shim,
@@ -416,29 +415,12 @@ def _parse_args() -> tuple[argparse.Namespace, list[str]]:
     parser.add_argument("--expected-resume-consumed-samples", type=int, default=0)
     parser.add_argument("--resume-state-receipt", default="")
     parser.add_argument(
-        "--continuation-stream-spec",
-        default="",
-        help=(
-            "Immutable replay/phase-extension stream specification.  It is applied "
-            "after ordinary dataset overrides and installs only process-local guards."
-        ),
-    )
-    parser.add_argument(
         "--per-language-validation-spec",
         default="",
         help=(
             "Run the load-once A/B-v2 per-language checkpoint evaluator instead "
             "of training. The JSON spec freezes checkpoint, language coverage, "
             "validation prefixes, tokenizer, and unigram references."
-        ),
-    )
-    parser.add_argument(
-        "--raw-byte-validation-spec",
-        default="",
-        help=(
-            "Run the native-tokenizer raw-document bits-per-UTF-8-byte checkpoint "
-            "evaluator instead of training. The JSON spec freezes one checkpoint, "
-            "the sealed raw document selection, tokenized artifacts, and model identity."
         ),
     )
     parser.add_argument(
@@ -652,7 +634,6 @@ def main() -> None:
     args, cli_overrides = _parse_args()
     evaluation_modes = (
         args.per_language_validation_spec,
-        args.raw_byte_validation_spec,
         args.native_benchmark_score_spec,
     )
     if sum(bool(value) for value in evaluation_modes) > 1:
@@ -671,22 +652,6 @@ def main() -> None:
         if tuple(cli_overrides) != evaluation_spec.recipe_overrides:
             raise ValueError(
                 "evaluation CLI overrides must exactly match model_recipe.overrides "
-                "in the frozen spec"
-            )
-    if args.raw_byte_validation_spec:
-        from multilingual_megatron.pipeline.stages.final_loss.raw_byte_checkpoint_eval import (
-            load_raw_byte_evaluation_spec,
-        )
-
-        raw_byte_spec = load_raw_byte_evaluation_spec(Path(args.raw_byte_validation_spec))
-        if args.recipe != raw_byte_spec.recipe_name:
-            raise ValueError(
-                f"raw-byte evaluation recipe {args.recipe!r} does not match frozen spec "
-                f"{raw_byte_spec.recipe_name!r}"
-            )
-        if tuple(cli_overrides) != raw_byte_spec.recipe_overrides:
-            raise ValueError(
-                "raw-byte evaluation CLI overrides must exactly match recipe_overrides "
                 "in the frozen spec"
             )
     if args.native_benchmark_score_spec:
@@ -717,11 +682,6 @@ def main() -> None:
     config = _apply_dataset_override(config, args.dataset, args.seq_length)
     config = _apply_cli_overrides(config, cli_overrides or None)
     config = _apply_json_overrides(config, args.overrides_json or None)
-    if args.continuation_stream_spec:
-        attach_continuation_stream(
-            config,
-            load_continuation_stream_spec(Path(args.continuation_stream_spec)),
-        )
     has_model = hasattr(config, "model") and config.model is not None
     has_dataset = hasattr(config, "dataset") and config.dataset is not None
     if has_model and has_dataset:
@@ -749,16 +709,6 @@ def main() -> None:
             config=config,
             forward_step_func=STEP_FUNCTIONS[args.step_func],
             spec_path=Path(args.per_language_validation_spec),
-        )
-    elif args.raw_byte_validation_spec:
-        from multilingual_megatron.pipeline.stages.final_loss.raw_byte_checkpoint_eval import (
-            run_raw_byte_checkpoint_evaluation,
-        )
-
-        run_raw_byte_checkpoint_evaluation(
-            config=config,
-            forward_step_func=STEP_FUNCTIONS[args.step_func],
-            spec_path=Path(args.raw_byte_validation_spec),
         )
     elif args.native_benchmark_score_spec:
         from multilingual_megatron.pipeline.stages.benchmarking.native_megatron_runner import (

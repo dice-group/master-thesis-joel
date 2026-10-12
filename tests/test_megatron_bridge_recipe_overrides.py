@@ -173,144 +173,21 @@ class MegatronBridgeRecipeOverrideTest(unittest.TestCase):
             SCALE_SPECS,
             recipe_name,
         )
-        from multilingual_megatron.pipeline.backends.megatron_bridge.study_recipes import (
-            deepseek_gemma,
-            generic,
-            nemotron,
-            qwen,
-        )
-        from multilingual_megatron.pipeline.backends.megatron_bridge.study_recipes.specs import (
-            FAIR_TIER_SPECS,
-        )
+        from multilingual_megatron.pipeline.backends.megatron_bridge.study_recipes import generic
+        from multilingual_megatron.pipeline.backends.megatron_bridge.study_recipes.specs import FAIR_TIER_SPECS
 
-        self.assertIs(facade.qwen3_600m_pretrain_config, qwen.qwen3_600m_pretrain_config)
-        self.assertIs(
-            facade.pilot_switch_swiglu_pretrain_config,
-            generic.pilot_switch_swiglu_pretrain_config,
-        )
-        self.assertIs(
-            facade.stage2_nemotron3_super_l35_pretrain_config,
-            nemotron.stage2_nemotron3_super_l35_pretrain_config,
-        )
-        self.assertIs(
-            facade.stage2_deepseek_v3_mla_moe_l27_pretrain_config,
-            deepseek_gemma.stage2_deepseek_v3_mla_moe_l27_pretrain_config,
-        )
-
-        fair_families = (
-            "dense_gpt",
-            "generic_moe",
-            "qwen3_dense",
-            "glm_dense",
-            "qwen3_30b_a3b_moe",
-            "qwen3_235b_a22b_moe",
-            "gemma3",
-            "nemotron_hybrid",
-            "kimi_k25_mla_moe",
-            "deepseek_v3_mla_moe_mtp",
-            "deepseek_v3_mla_moe",
-        )
+        self.assertIs(facade.pilot_switch_swiglu_pretrain_config,
+                      generic.pilot_switch_swiglu_pretrain_config)
         expected_generated = {
             f"{family}_fair_{tier}_pretrain_config"
-            for tier in FAIR_TIER_SPECS
-            for family in fair_families
+            for tier in FAIR_TIER_SPECS for family in ("dense_gpt", "generic_moe")
         }
-        expected_generated.update(
-            recipe_name(family, scale)
-            for scale in SCALE_SPECS
-            for family in ARCHITECTURE_FAMILIES
-        )
+        expected_generated.update(recipe_name(family, scale)
+                                  for scale in SCALE_SPECS for family in ARCHITECTURE_FAMILIES)
         for name in expected_generated:
             recipe = getattr(facade, name)
             self.assertEqual(recipe.__name__, name)
             self.assertEqual(recipe.__module__, facade.__name__)
-
-        qwen_config = _load_recipe(
-            "stage2_qwen3_moe_l33_pretrain_config",
-            peft_scheme=None,
-            packed_sequence=False,
-            seq_length=4096,
-            hf_path=None,
-        )
-        self.assertEqual(
-            (
-                qwen_config.model.num_layers,
-                qwen_config.model.hidden_size,
-                qwen_config.model.num_moe_experts,
-                qwen_config.model.moe_router_topk,
-            ),
-            (33, 1280, 128, 8),
-        )
-        from multilingual_megatron.experiments.thesis.stage2_training.lr_runtime import _qwen_guard_config
-        from megatron.bridge.training.mixed_precision import MixedPrecisionConfig
-        import torch
-        precision = MixedPrecisionConfig(bf16=True, params_dtype=torch.bfloat16,
-                                         pipeline_dtype=torch.bfloat16, grad_reduce_in_fp32=True)
-        qwen_config.mixed_precision = precision
-        guard = _qwen_guard_config(qwen_config)
-        self.assertEqual(guard.mixed_precision, "bf16_mixed")
-        self.assertIs(qwen_config.mixed_precision, precision)
-        self.assertIs(guard.model, qwen_config.model)
-        for key, invalid in (("grad_reduce_in_fp32", False), ("params_dtype", torch.float32),
-                             ("fp8", "hybrid"), ("bf16", False)):
-            original = getattr(precision, key)
-            setattr(precision, key, invalid)
-            with self.assertRaises(ValueError):
-                _qwen_guard_config(qwen_config)
-            setattr(precision, key, original)
-        deepseek_config = _load_recipe(
-            "stage2_deepseek_v3_mla_moe_l27_pretrain_config",
-            peft_scheme=None,
-            packed_sequence=False,
-            seq_length=4096,
-            hf_path=None,
-        )
-        # Check the generated layer layout, not only configuration attributes:
-        # the generic GPT builder silently ignored MLA and the dense prefix.
-        block = deepseek_config.model.transformer_layer_spec(deepseek_config.model, pp_rank=0)
-        self.assertEqual(len(block.layer_specs), 27)
-        self.assertEqual(
-            [layer.submodules.self_attention.module.__name__ for layer in block.layer_specs],
-            ["MLASelfAttention"] * 27,
-        )
-        def mlp_class(layer):
-            builder = layer.submodules.mlp.func
-            return getattr(builder, "__self__", builder).__name__
-
-        self.assertEqual(
-            [mlp_class(layer) for layer in block.layer_specs],
-            ["MLP"] * 3 + ["MoELayer"] * 24,
-        )
-        from megatron.core.transformer.multi_token_prediction import get_mtp_layer_spec
-        # MCore uses the last decoder-layer spec for the MTP module.
-        self.assertEqual(deepseek_config.model.mtp_num_layers, 1)
-        mtp_layer = get_mtp_layer_spec(block.layer_specs[-1], use_transformer_engine=True).submodules.mtp_model_layer
-        self.assertEqual(mtp_layer.submodules.self_attention.module.__name__, "MLASelfAttention")
-        self.assertEqual(mlp_class(mtp_layer), "MoELayer")
-        # Context-extension YaRN modifies attention even below 4K. Base
-        # pretraining must use factor 1, including MLA's softmax scaling.
-        self.assertEqual(deepseek_config.model.rope_type, "rope")
-        self.assertEqual(deepseek_config.model.rotary_scaling_factor, 1)
-        self.assertEqual(deepseek_config.model.rotary_base, 10000.0)
-        self.assertFalse(deepseek_config.model.apply_rope_fusion)
-        self.assertTrue(deepseek_config.mixed_precision.grad_reduce_in_fp32)
-        self.assertTrue(deepseek_config.ddp.grad_reduce_in_fp32)
-        self.assertEqual(deepseek_config.tokenizer.vocab_size, 128815)
-        self.assertEqual(deepseek_config.model.vocab_size, 129280)
-        self.assertEqual(deepseek_config.scheduler.lr_warmup_iters, 496)
-        self.assertEqual(deepseek_config.scheduler.lr_decay_style, "WSD")
-        self.assertIsNone(deepseek_config.scheduler.lr_wsd_decay_iters)
-        self.assertAlmostEqual(deepseek_config.optimizer.min_lr / deepseek_config.optimizer.lr, 0.0075)
-        self.assertEqual(
-            (
-                deepseek_config.model.num_layers,
-                deepseek_config.model.hidden_size,
-                deepseek_config.model.num_moe_experts,
-                deepseek_config.model.moe_router_topk,
-                deepseek_config.model.mtp_num_layers,
-            ),
-            (27, 1536, 256, 8, 1),
-        )
 
 
 if __name__ == "__main__":

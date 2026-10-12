@@ -1,7 +1,18 @@
-# Multilingual Megatron Study
+# Scaling Multilingual Mixture-of-Experts
 
-Reproducible multilingual pretraining experiments and analysis for the Stage 1
-scaling paper and Stage 2 architecture comparison.
+Code and analysis for *Scaling Multilingual Mixture-of-Experts: How Language
+Coverage Changes Capacity and Compute Allocation*.
+
+## Anonymous repositories
+
+| Repository | Purpose |
+|---|---|
+| [Multilingual MoE scaling laws](https://anonymous.4open.science/r/multi-moe-scaling-laws/README.md) | Study configurations, scaling-law fitting, and result analysis |
+| [Megatron Bridge](https://anonymous.4open.science/r/megatron-bridge-mmsl/README.md) | Training and native checkpoint evaluation |
+| [LM Evaluation Harness](https://anonymous.4open.science/r/lm-evaluation-harness-mmsl/README.md) | External benchmark evaluation |
+
+The training and evaluation repositories are needed for rerunning experiments;
+CPU analysis of saved observations and predictions does not require them.
 
 ## Paper results: five-minute quickstart
 
@@ -53,9 +64,9 @@ Keep these results distinct.
 | `src/multilingual_megatron/experiments/` | Study recipes, campaign orchestration and scientific fitting |
 | `src/multilingual_megatron/contracts/` | Shared scientific contracts |
 | `configs/` | Scientific specifications, deployment profiles and experiment registry |
-| `tests/suites/` | Maintained pipeline, Stage 1 and Stage 2 suites; opt-in historical/cluster checks |
+| `tests/suites/` | Maintained pipeline and Stage 1 suites; opt-in historical/cluster checks |
 | `envs/` | Pinned CPU reviewer dependencies and separate training environments |
-| `external/` | Pinned training engine, evaluation harness and private research submodules |
+| `external/` | Pinned training engine and evaluation harness |
 | `outputs/`, `dist/` | Ignored results, execution packages and reviewer exports |
 
 Follow [the engineering contract](docs/engineering_contract.md): experiment
@@ -88,9 +99,6 @@ must use separate output roots.
 [Fixed-law refitting](docs/stage1_paper_refit.md) preserves the original
 32 model/fold fits and optimizer settings. It is an expensive optional path,
 distinct from replaying saved coefficients and predictions.
-[Stage 2 status](docs/stage2_status.md) records the four completed final-token
-benchmark collections; the approximately 500-GPU-hour comparison remains a
-separate prepared study.
 
 ## Verification and distribution
 
@@ -98,7 +106,7 @@ Run maintained suites in the full `bridge-train` environment:
 
 ```bash
 conda run -n bridge-train env PYTHONPATH=src:. python -m \
-  multilingual_megatron.devtools.run_test_suite core_pipeline stage1_science stage2_active
+  multilingual_megatron.devtools.run_test_suite core_pipeline stage1_science
 conda run -n bridge-train env PYTHONPATH=src:. python -m \
   multilingual_megatron.devtools.validate_repo_config --scope full
 ```

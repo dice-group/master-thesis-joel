@@ -288,7 +288,7 @@ around 02:00 CEST on September 21 before collection.
 The final package validation reports 492 jobs, 1,021,935 questions and 4,042,495
 requests per checkpoint. Source, input and specification hashes match. All
 job scripts pass Bash syntax checks. The focused native batching, full-suite,
-Stage 1 benchmark and Stage 2 preparation tests pass: **35 tests**. Submission
+The historical verification run passed **35 tests**. Submission
 tests verify 492 independent GPU submissions, one dependent CPU collector and
 duplicate-submission rejection.
 

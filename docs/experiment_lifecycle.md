@@ -33,8 +33,8 @@ scientifically material.
    maintained test suites.
 4. Delete unreferenced implementation only after its experiment is marked
    archived and its durable evidence no longer depends on executing that code.
-5. Keep Stage 1 and Stage 2 verification separate so evidence from one stage
-   cannot silently enter claims for the other.
+5. Keep paper verification scoped to Stage 1 experiments and their shared
+   pipeline dependencies.
 
 The repository validator checks registry structure, lifecycle/test-suite
 consistency, unique identifiers, safe relative authority paths, and the

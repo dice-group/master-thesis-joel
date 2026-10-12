@@ -2,7 +2,6 @@
 tests.test_ab_v2_workflow
 tests.test_c_v1_reservation_workflow
 tests.test_d_v1_workflow
-tests.test_stage2_deepseek_v3_recipe
 tests.test_k12_migration_workflow
 tests.test_migrate_ab_v2_k12_corpus
 tests.test_throughput_attempt_logs

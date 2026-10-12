@@ -24,7 +24,7 @@ PP4/PP1 control and its remaining measurement limits are documented in
 
 The diagnostic CLI is `conda run -n bridge-train env PYTHONPATH=src:. python -m
 multilingual_megatron.experiments.thesis.stage1_l26_e32.parity`: `prepare
---profile configs/stage2/production/stage1_l26_e32_parity_v2.json` creates a new
+--profile configs/stage1/production/stage1_l26_e32_parity_v2.json` creates a new
 frozen attempt, then `submit --plan <attempt-root>/plan.json` preflights and
 submits it once. The v2 attempt is already submitted; do not recreate it or remove
 its submission lock. Further retries require accounting for every earlier attempt

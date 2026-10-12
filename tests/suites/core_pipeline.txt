@@ -10,3 +10,4 @@ tests.test_fineweb_v2_data_policy
 tests.test_fineweb_v2_bootstrap
 tests.test_fineweb_v2_release_audit
 tests.test_training_pipeline
+tests.test_megatron_bridge_recipe_overrides

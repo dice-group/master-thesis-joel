@@ -54,7 +54,7 @@ to evolve.
 - State the independent experimental unit, seed scope, split boundary, planned
   configuration, and observed artifacts separately. Never turn checkpoints,
   languages, or repeated readouts into independent training replicates.
-- Tests follow scientific and lifecycle risk, not file count. The three
+- Tests follow scientific and lifecycle risk, not file count. The two
   maintained suite manifests cover active contracts; historical recovery and
   cluster execution remain explicit opt-in surfaces.
 

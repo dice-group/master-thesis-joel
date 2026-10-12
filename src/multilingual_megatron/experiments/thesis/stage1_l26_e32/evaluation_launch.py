@@ -8,7 +8,7 @@ SOURCE = "src/multilingual_megatron/experiments/thesis/stage1_l26_e32/evaluation
 LAUNCH_SOURCE = "src/multilingual_megatron/experiments/thesis/stage1_l26_e32/evaluation_launch.py"
 EXPOSURE_SOURCE = "src/multilingual_megatron/experiments/thesis/stage1_release/exposure.py"
 PACKAGE_SOURCE = "src/multilingual_megatron/experiments/thesis/stage1_l26_e32/__init__.py"
-PROFILE = "configs/stage2/production/stage1_l26_e32_evaluation_v1.json"
+PROFILE = "configs/stage1/production/stage1_l26_e32_evaluation_v1.json"
 
 
 def allocation(profile, runtime):

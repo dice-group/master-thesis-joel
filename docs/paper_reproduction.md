@@ -93,7 +93,7 @@ PYTHONPATH=src:. python -m multilingual_megatron.devtools.build_stage1_reviewer_
 
 The current allowlist is `configs/publication/stage1_reviewer_bundle_v2.json`.
 It includes current CPU dependencies, evidence and assets; it excludes Git
-history, private submodule trees and unrelated Stage 2 campaigns.
+history and private submodule trees.
 The L26 prediction stress test remains part of Stage 1.
 The old ICLR export configuration is recoverable from baseline commit
 `42d9b3fc`; it is not a current export target.
@@ -152,10 +152,6 @@ hours come from telemetry and shared-prefix accounting, not that proxy.
 The inventory replay reports the recorded costs. Optional exhaustive refitting
 has a documented 50,687 core-hour reservation ceiling (not a runtime forecast).
 No new training, inference or fitting jobs are part of repository cleanup.
-
-For the separate four-architecture study, use [Stage 2 status](stage2_status.md),
-its final configurations and accepted benchmark receipts. Do not mix
-final-token results with the separately prepared compute-budget endpoints.
 
 ## Historical recovery
 

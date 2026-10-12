@@ -15,7 +15,6 @@ from multilingual_megatron.pipeline.stages.final_loss.moe_validation_diagnostics
     _record_router_call, _routing_snapshot, collect_moe_validation_diagnostics,
     prepare_moe_validation_diagnostics, reconcile_snapshots, reset_moe_validation_diagnostics,
 )
-from multilingual_megatron.pipeline.stages.final_loss.raw_byte_checkpoint_eval import _routing_health
 
 
 def router():
@@ -179,17 +178,3 @@ class RoutingDiagnosticsV2Tests(unittest.TestCase):
         wrapped(iter([batch]), None)
         wrong_layers = collect_moe_validation_diagnostics(expected_layer_indices={0, 1, 2})
         self.assertFalse(wrong_layers["evidence_available"])
-
-    def test_optional_diagnostics_skip_hooks_and_report_unmeasured_routing(self):
-        config = SimpleNamespace(num_moe_experts=128, num_layers=2,
-                                 hybrid_layer_pattern="ME", cuda_graph_scope=["mamba", "moe_router"])
-        module = "multilingual_megatron.pipeline.stages.final_loss.moe_validation_diagnostics"
-        with patch(module + ".install_moe_validation_diagnostics") as install:
-            self.assertIsNone(prepare_moe_validation_diagnostics(config, required=False))
-            install.assert_not_called()
-            with self.assertRaisesRegex(ValueError, "requires no graphs"):
-                prepare_moe_validation_diagnostics(config, required=True)
-        report = _routing_health(SimpleNamespace(model=config), diagnostics=None,
-                                 language="eng", rank=0, required=False)
-        self.assertFalse(report["evidence_available"])
-        self.assertIsNone(report["zero_routed_token_drops"])

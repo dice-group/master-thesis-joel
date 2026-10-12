@@ -18,9 +18,6 @@ stages. Follow `docs/engineering_contract.md` when adding code.
 | Stage 1 benchmark execution | `stage1_benchmarking/`; `stage1_benchmarking.api` provides the shared interface |
 | Corrected routing evaluation | `stage1_routing_repair/`; see `docs/stage1_routing_repair.md` |
 | Stage 1 training and confirmations | `stage1_training/`: `ab_production`, `c_production`, `d_production`, `cd_launch`, `seed_confirmation`, `lr_confirmation`, `lr_confirmation_a` |
-| Stage 2 benchmarks | `stage2_benchmarking/`: `preparation`, `campaign`, `calibration`, `extended`, `flores` |
-| Stage 2 preparation and training | `stage2_training/`: `native_tokenization`, `deepseek_preflight`, `lr_calibration`, `lr_runtime`, `production` |
-| Qwen production and accounting | `qwen3/`: `production`, `calibration_accounting`, `budget_accounting`, `budget_overhead`, `budget_production`, `budget_trajectory` |
 | Language-composition experiment | `language_composition/` |
 | Original A/B data and execution contracts | `ab_v2/` |
 | K16-to-K12 corpus lineage | `k12_migration/` with `workflow`, `corpus`, and `data_smoke` |
@@ -82,19 +79,11 @@ remain enforced; full release reconstruction therefore requires that archive.
 Use the owning package in module commands, for example:
 
 ```bash
-python -m multilingual_megatron.experiments.thesis.stage2_training.production --help
-python -m multilingual_megatron.experiments.thesis.stage2_benchmarking.extended --help
 python -m multilingual_megatron.experiments.thesis.stage1_training.cd_launch --help
-python -m multilingual_megatron.experiments.thesis.qwen3.production --help
 ```
 
 Imports and maintained launch scripts use these canonical locations. Historical
-signed Qwen contracts keep their original source paths and hashes: reproduce
-those campaigns using their recorded source snapshots. Do not re-sign their
-payloads merely to follow the new layout. Historical LR follow-ups likewise run
-from their original snapshots; fresh calibration uses the grouped packages.
-New production copies can refresh the grouped orchestration without modifying
-the original calibration snapshot or its training kernels.
+contracts and receipts retain their original source paths and hashes.
 
 L26/E32 production, evaluation and parity commands now use
 `multilingual_megatron.experiments.thesis.stage1_l26_e32.<module>`.

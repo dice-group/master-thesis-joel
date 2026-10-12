@@ -30,7 +30,6 @@ from .config import (
     PRODUCTION_V2_SENTENCE_COUNT,
     PRODUCTION_V2_VOCAB_SIZE,
 )
-from .native_bpe import RECIPES, train_native_bpe
 from .sentencepiece_v2 import (
     audit_production_v2_model,
     inspect_sentence_jsonl,
@@ -428,15 +427,6 @@ def main() -> int:
         type=int,
         default=PRODUCTION_V2_SENTENCE_COUNT,
     )
-    parser.add_argument("--native-bpe-recipe", default="")
-    parser.add_argument("--native-bpe-sentence-jsonl", default="")
-    parser.add_argument("--native-bpe-sentence-jsonl-sha256", default="")
-    parser.add_argument("--native-bpe-expected-sentence-count", type=int, default=PRODUCTION_V2_SENTENCE_COUNT)
-    parser.add_argument("--native-bpe-authority-tokenizer-json", default="")
-    parser.add_argument("--native-bpe-authority-tokenizer-sha256", default="")
-    parser.add_argument("--native-bpe-validation-manifest", default="")
-    parser.add_argument("--native-bpe-validation-manifest-sha256", default="")
-    parser.add_argument("--native-bpe-megatron-preprocess-script", default="")
     args = parser.parse_args()
     args.num_threads = max(1, int(args.num_threads))
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "true")
@@ -445,15 +435,10 @@ def main() -> int:
     production_v2 = bool(str(args.production_v2_sentence_jsonl).strip())
     if production_v2:
         _validate_production_v2_args(args)
-    native_bpe = bool(str(args.native_bpe_recipe).strip())
-    if native_bpe and production_v2:
-        raise SystemExit("native_bpe and production_v2 are mutually exclusive")
-    if native_bpe and args.native_bpe_recipe not in RECIPES:
-        raise SystemExit(f"unsupported native BPE recipe: {args.native_bpe_recipe}")
     input_dir = Path(args.input_dir).resolve() if str(args.input_dir).strip() else None
     output_dir = Path(args.output_dir).resolve()
     jsonl_paths: list[Path] = []
-    if not production_v2 and not native_bpe:
+    if not production_v2:
         if input_dir is None or not input_dir.is_dir():
             raise SystemExit(f"tokenizer_train: missing input directory: {input_dir}")
         jsonl_paths = _discover_jsonl(input_dir)
@@ -473,29 +458,7 @@ def main() -> int:
     actual_vocab_size = int(args.vocab_size)
     output_tokenizer_type = "HuggingFaceTokenizer"
     production_details: dict[str, Any] | None = None
-    native_details: dict[str, Any] | None = None
-    if native_bpe:
-        recipe = RECIPES[args.native_bpe_recipe]
-        if args.mode != "train_bpe" or int(args.vocab_size) != recipe.tokenizer_vocab_size:
-            raise SystemExit("native BPE mode/vocabulary mismatch")
-        if str(args.native_bpe_authority_tokenizer_sha256).lower() != recipe.authority_sha256:
-            raise SystemExit("native BPE authority hash does not match the frozen recipe")
-        actual_vocab_size, native_details = train_native_bpe(
-            recipe_name=args.native_bpe_recipe,
-            authority_path=Path(args.native_bpe_authority_tokenizer_json),
-            sentence_jsonl=Path(args.native_bpe_sentence_jsonl),
-            sentence_sha256=str(args.native_bpe_sentence_jsonl_sha256).lower(),
-            expected_sentence_count=int(args.native_bpe_expected_sentence_count),
-            text_key=str(args.text_key),
-            output_dir=output_dir,
-            num_threads=int(args.num_threads),
-            max_samples=int(args.max_samples),
-            validation_manifest_path=Path(args.native_bpe_validation_manifest) if args.native_bpe_validation_manifest else None,
-            validation_manifest_sha256=args.native_bpe_validation_manifest_sha256,
-            megatron_preprocess_script=Path(args.native_bpe_megatron_preprocess_script) if args.native_bpe_megatron_preprocess_script else None,
-        )
-        tokenizer_model_path = output_dir
-    elif args.mode in {"train_bpe", "train_unigram"}:
+    if args.mode in {"train_bpe", "train_unigram"}:
         actual_vocab_size, tokenizer_model_path, production_details = _train_scratch_tokenizer(
             args,
             input_dir,
@@ -538,7 +501,7 @@ def main() -> int:
         )
         actual_vocab_size = int(len(saved_tokenizer))
     result = {
-        "schema_version": 3 if native_details is not None else 2 if production_details is not None else 1,
+        "schema_version": 2 if production_details is not None else 1,
         "input_dir": str(input_dir) if input_dir is not None else "",
         "output_dir": str(output_dir),
         "tokenizer_model": str(tokenizer_model_path),
@@ -571,7 +534,6 @@ def main() -> int:
             if production_details is not None
             else None
         ),
-        "native_bpe": native_details,
     }
     if production_details is not None:
         result["source_files"] = [production_details["source_artifact"]["path"]]
@@ -581,14 +543,6 @@ def main() -> int:
             "effective_sentencepiece_config"
         ]
         result["effective_config_sha256"] = production_details["effective_config_sha256"]
-    if native_details is not None:
-        result["source_files"] = [native_details["source_artifact"]["path"]]
-        result["source_artifact_sha256"] = native_details["source_artifact"]["sha256"]
-        result["tokenizer_model_sha256"] = native_details["tokenizer_json_sha256"]
-        result["effective_native_bpe_config"] = native_details["effective_config"]
-        result["effective_config_sha256"] = native_details["effective_config_sha256"]
-        result["normalizer"] = RECIPES[args.native_bpe_recipe].normalizer
-        result["pre_tokenizer"] = "byte_level"
     (output_dir / "tokenizer_training_result.json").write_text(
         json.dumps(result, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",

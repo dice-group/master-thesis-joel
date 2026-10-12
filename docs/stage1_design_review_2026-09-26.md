@@ -55,7 +55,7 @@ ATLAS also differs in corpus, sampling, architecture and training settings. Cros
 | D15: structured holds, selection and final refit | Whole-configuration exclusion is correct. Distinguish coefficient exclusion from independent functional-form selection; they are different protections. |
 | D16: subset refits and paired uncertainty | The original 100-subset coefficient-stability plan and later conditional/bootstrap procedures are not automatically equivalent. Attach uncertainty to the named model and procedure; earlier-law intervals do not certify final RN14. |
 | D17: published-form and matched controls | Essential. Maintain both literal-form adaptations and matched pooled controls, and label their parameterization and exposure choices. |
-| D18–D19: large-model confirmation and architecture scope | L26 is developmental extrapolation evidence because its behavior informed later forms; the current appendix acknowledges this. Raw expert counts cannot transfer this law to arbitrary Stage 2 architectures. |
+| D18–D19: large-model confirmation and architecture scope | L26 is developmental extrapolation evidence because its behavior informed later forms; the current appendix acknowledges this. Raw expert counts cannot transfer this law to other architectures. |
 | D20–D22: logical versus physical compute, discretization and cooldown | Keep. Allocation is conditional on the cost model and discrete architecture set. Intermediate WSD checkpoints are not equivalent to separately cooled terminal readouts. |
 
 ## Findings that matter most

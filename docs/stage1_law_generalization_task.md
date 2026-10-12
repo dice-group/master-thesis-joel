@@ -269,7 +269,7 @@ The exact submitted profile and launcher are preserved in that root's frozen
 Do not rerun the failed recipe unchanged or remove its submission lock.
 
 Retry **2974668** was submitted on 2026-09-13 using profile
-`configs/stage2/production/stage1_l26_e32_parity_v2.json` and a separate
+`configs/stage1/production/stage1_l26_e32_parity_v2.json` and a separate
 `evaluation/parity_v2/` evidence root. At the post-submission check it was pending
 for priority; GPU memory feasibility and cross-topology parity remain unverified.
 

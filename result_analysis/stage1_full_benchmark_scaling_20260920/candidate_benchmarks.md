@@ -144,7 +144,7 @@ more directly than simply increasing the number of benchmark families.
 
 Use **monolingual reference-text likelihood** as the external predictive-modeling
 check. This is a proposed protocol, not a completed evaluation. The existing
-`flores_en_perplexity` harness task and `stage2_flores.py` helper condition on a
+`flores_en_perplexity` harness task conditions on a
 source-language translation prompt; their numbers would answer a different
 question. A monolingual run should predict each sentence using its preceding
 same-language text and a declared initial context token, with no translated
@@ -445,7 +445,7 @@ The devtest split contains 1,012 parallel segments. This checks whether our
 predictive-modeling result extends to a different domain and aligned content;
 it is not translation accuracy or independent evidence of task-solving
 ability. Check training contamination and preserve document grouping. The
-existing Stage 2 FLORES helper measures conditional translation loss and is
+existing conditional FLORES task measures translation loss and is
 not interchangeable with this proposed protocol.
 [Official FLORES-200 description](https://github.com/facebookresearch/flores/blob/main/flores200/README.md).
 

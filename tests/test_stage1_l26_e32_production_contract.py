@@ -19,17 +19,17 @@ if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
 
-CONTRACT_PATH = REPO_ROOT / "configs/stage2/production/stage1_l26_e32_k200_law_production_v1.json"
+CONTRACT_PATH = REPO_ROOT / "configs/stage1/production/stage1_l26_e32_k200_law_production_v1.json"
 PROFILE_PATH = REPO_ROOT / "configs/pipeline/profiles/stage1_l26_e32_k200_production.json"
-ARCHITECTURE_PATH = REPO_ROOT / "configs/stage2/architectures/stage1_l26_e32_v1.json"
-SYSTEMS_PATH = REPO_ROOT / "configs/stage2/l26_e32/winner_pp4_ep2_mbs8_v1.json"
+ARCHITECTURE_PATH = REPO_ROOT / "configs/stage1/architectures/stage1_l26_e32_v1.json"
+SYSTEMS_PATH = REPO_ROOT / "configs/stage1/l26_e32/winner_pp4_ep2_mbs8_v1.json"
 JOINTMOE_LR_CONTRACT_PATH = (
     REPO_ROOT
-    / "configs/stage2/production/stage1_l26_e32_k200_jointmoe_lr_production_v1.json"
+    / "configs/stage1/production/stage1_l26_e32_k200_jointmoe_lr_production_v1.json"
 )
 JOINTMOE_LR_COOLDOWN_LAUNCH_PATH = (
     REPO_ROOT
-    / "configs/stage2/production/stage1_l26_e32_k200_jointmoe_lr_cooldown_launch_v1.json"
+    / "configs/stage1/production/stage1_l26_e32_k200_jointmoe_lr_cooldown_launch_v1.json"
 )
 JOINTMOE_LR_COOLDOWN_LAUNCHER_PATH = (
     REPO_ROOT / "scripts/slurm/submit_stage1_l26_e32_jointmoe_lr_cooldown.sh"
@@ -284,7 +284,7 @@ class Stage1L26E32JointMoELRResubmissionTests(unittest.TestCase):
             },
         )
         self.assertEqual(new_overrides["optimizer.lr"], "0.00010017337354820424")
-        self.assertEqual(new_overrides["logger.wandb_project"], "thesis_stage_2")
+        self.assertEqual(new_overrides["logger.wandb_project"], "stage1_scaling_laws")
         self.assertEqual(new_overrides["model.moe_router_fusion"], "true")
         self.assertEqual(new_overrides["rng.seed"], "1234")
         self.assertEqual(new_overrides["model.moe_token_dispatcher_type"], "alltoall")
@@ -341,10 +341,10 @@ class Stage1L26E32JointMoELRResubmissionTests(unittest.TestCase):
                 self._effective_overrides(profile)["optimizer.lr"],
                 "0.00010017337354820424",
             )
-            self.assertEqual(profile["wandb"]["project"], "thesis_stage_2")
+            self.assertEqual(profile["wandb"]["project"], "stage1_scaling_laws")
             self.assertEqual(
                 self._effective_overrides(profile)["logger.wandb_project"],
-                "thesis_stage_2",
+                "stage1_scaling_laws",
             )
             self.assertEqual(
                 run["data_manifest_sha256"],
@@ -373,10 +373,10 @@ class Stage1L26E32JointMoELRResubmissionTests(unittest.TestCase):
             "stage1_l26_e32_k200_jointmoe_lr_cooldown_production_v1"
         ]
         for profile in (trunk, cooldown):
-            self.assertEqual(profile["wandb"]["project"], "thesis_stage_2")
+            self.assertEqual(profile["wandb"]["project"], "stage1_scaling_laws")
             self.assertEqual(
                 self._effective_overrides(profile)["logger.wandb_project"],
-                "thesis_stage_2",
+                "stage1_scaling_laws",
             )
         plan = build_plan_from_profile(trunk)
         self.assertEqual(
@@ -566,7 +566,7 @@ class Stage1L26E32JointMoELRResubmissionTests(unittest.TestCase):
         )
         self.assertEqual(
             self.contract["observability"]["wandb_project"],
-            "thesis_stage_2",
+            "stage1_scaling_laws",
         )
         self.assertFalse(
             self.contract["observability"]["offline_fallback_authorized"]

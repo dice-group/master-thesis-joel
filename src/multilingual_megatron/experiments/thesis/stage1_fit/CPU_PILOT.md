@@ -1,7 +1,7 @@
 # Bounded CPU pilot and definitive-workload estimate
 
 This report describes software benchmarking only. No definitive fit, full
-Cartesian search, uncertainty campaign, Slurm submission, or Stage 2 action was
+Cartesian search, uncertainty campaign, or Slurm submission was
 performed.
 
 ## Pilot conditions

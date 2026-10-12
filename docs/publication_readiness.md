@@ -22,9 +22,8 @@ repository's private licensing status.
   it is **not** an anonymized reviewer bundle. The current explicit export is
   `configs/publication/stage1_reviewer_bundle_v2.json`; build it using
   [the paper guide](paper_reproduction.md). Its original inputs remain unchanged.
-- Unrelated Stage 2 architecture-comparison evidence is thesis-only. The L26
-  prediction stress test is part of Stage 1 and remains in the reviewer bundle.
-  Its current evidence index is `docs/stage2_status.md`.
+- The L26 prediction stress test is part of Stage 1 and remains in the reviewer
+  bundle. See `docs/stage1_l26_e32_evaluation.md`.
 
 ## Refactor invariants
 
@@ -55,12 +54,12 @@ repository's private licensing status.
 ## Verification layers
 
 The checked-in suite manifests under `tests/suites/` separate core pipeline,
-Stage 1 science, Stage 2 active, opt-in recovery/historical, and cluster
+Stage 1 science, opt-in recovery/historical, and cluster
 verification. `configs/experiments/registry.json` binds maintained experiments
 to those suites and records sealed or archived work explicitly. Repository
 configuration validation offers portable and full scopes. A reviewer bundle is
 built into ignored `dist/` from an explicit Stage 1 whitelist and is rejected
-if it contains Stage 2 material or absolute cluster paths. The delivered bundle
+if it contains out-of-scope material or absolute cluster paths. The delivered bundle
 is self-verifying: byte hashes protect every file and redacted Parquet tables
 also carry a digest of numeric and categorical scientific columns; explicitly
 listed historical provenance fields are the only exceptions. Full replay

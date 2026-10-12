@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Generic GPT, GLM, and thesis Switch recipe builders."""
+"""Generic GPT and thesis Switch recipe builders."""
 
 from __future__ import annotations
 
@@ -85,40 +85,6 @@ def _generic_moe_gpt_config(spec: dict[str, int]) -> ConfigContainer:
     return cfg
 
 
-def _glm_dense_config(spec: dict[str, int]) -> ConfigContainer:
-    cfg = vanilla_gpt_pretrain_config()
-    cfg.model = GPTModelProvider(
-        num_layers=spec["num_layers"],
-        hidden_size=spec["hidden_size"],
-        ffn_hidden_size=spec["ffn_hidden_size"],
-        num_attention_heads=spec["num_attention_heads"],
-        num_query_groups=spec["num_query_groups"],
-        kv_channels=_kv_channels(spec),
-        vocab_size=151552,
-        seq_length=4096,
-        position_embedding_type="rope",
-        rotary_base=10000,
-        normalization="RMSNorm",
-        layernorm_epsilon=1e-6,
-        activation_func=F.silu,
-        gated_linear_unit=True,
-        add_bias_linear=False,
-        add_qkv_bias=False,
-        qk_layernorm=True,
-        hidden_dropout=0.0,
-        attention_dropout=0.0,
-        share_embeddings_and_output_weights=False,
-        should_pad_vocab=True,
-        tensor_model_parallel_size=1,
-        pipeline_model_parallel_size=1,
-        context_parallel_size=1,
-        sequence_parallel=False,
-        init_method_std=0.02,
-        transformer_impl="local",
-        cuda_graph_impl="none",
-        cross_entropy_loss_fusion=False,
-    )
-    return _finish_qwen_tokenized_local_config(cfg)
 
 
 def _pilot_local_layer_spec(config, vp_stage=None):
