@@ -35,7 +35,7 @@ class CV1ReservationWorkflowTest(unittest.TestCase):
         for resource_name in ("h100", "h100_2"):
             flags = runtime["resources"][resource_name]["extra_sbatch_flags"]
             self.assertIn("--account=research-project", flags)
-            self.assertIn("--reservation=merlin_phase1", flags)
+            self.assertFalse(any(flag.startswith("--reservation=") for flag in flags))
         self.assertEqual(
             manifest["walltime_contract"]["desired_walltime_safety_margin_hours"],
             96.0,

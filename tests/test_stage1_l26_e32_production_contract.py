@@ -196,27 +196,15 @@ class Stage1L26E32ProductionContractTests(unittest.TestCase):
             {"trunk": "96:00:00", "cooldown": "48:00:00"},
         )
 
-    def test_reservation_profiles_bind_every_launch_to_the_formal_reservation(self) -> None:
-        for name in (
-            "stage1_l26_e32_k200_merlin_phase2_preflight_base_v1",
-            "stage1_l26_e32_k200_law_trunk_merlin_phase2_v1",
-            "stage1_l26_e32_k200_law_cooldown_merlin_phase2_v1",
-            "stage1_l26_e32_k200_checkpoint_resume_merlin_phase2_v1",
-        ):
-            self.assertIn("--reservation=merlin_phase2", self.profiles[name]["executor"]["extra_sbatch_flags"])
-        self.assertFalse(
-            self.profiles["stage1_l26_e32_k200_merlin_phase2_preflight_base_v1"]
-            ["training"]["train"]["batch_policy"]["enabled"]
-        )
-        self.assertEqual(
-            self.profiles["stage1_l26_e32_k200_law_cooldown_merlin_phase2_v1"]["executor"]["time"],
-            "28:00:00",
-        )
-        checkpoint = self.profiles["stage1_l26_e32_k200_checkpoint_resume_merlin_phase2_v1"]
-        self.assertEqual(checkpoint["executor"]["time"], "01:00:00")
-        self.assertTrue(
-            checkpoint["training"]["train"]["batch_policy"]["require_full_state_checkpoint"]
-        )
+    def test_submission_profiles_omit_historical_reservations_and_nodes(self) -> None:
+        self.assertEqual(set(self.profiles), {
+            "stage1_l26_e32_k200_law_trunk_production_v1",
+            "stage1_l26_e32_k200_law_cooldown_production_v1",
+        })
+        for profile in self.profiles.values():
+            flags = profile.get("executor", {}).get("extra_sbatch_flags", [])
+            self.assertFalse(any(flag.startswith(("--reservation=", "--nodelist="))
+                                 for flag in flags))
 
 
 class Stage1L26E32JointMoELRResubmissionTests(unittest.TestCase):

@@ -1,14 +1,21 @@
 {
   "inherits": {
     "spec_path": "study_spec.json",
-    "spec_sha256": "3c2e411e9ce484e28218bac09f52927cc807fac0ea35aabeea90e73990c864b8"
+    "spec_sha256": "598b8d6141ad3762fc1fc035726af9078b12f6b243875f27ba75a1072563c808",
+    "historical_spec_sha256": "1f98f1d3c7839c7e00808ed7aa6b55d64617287f195f922456c59a691311ab2b"
   },
   "schema_version": 3,
   "status_date": "2026-08-22",
   "scope": "Clean Stage-1 C production rerun with the B-selected JointMoE x1 LR rule",
   "training_policy": {
-    "peak_learning_rate": {"__delete__": true},
-    "replication_training_seeds": [1234, 5678, 91011],
+    "peak_learning_rate": {
+      "__delete__": true
+    },
+    "replication_training_seeds": [
+      1234,
+      5678,
+      91011
+    ],
     "replication_seed_scope": "workflow compatibility only; production uses seed 1234 and no seed-general claim",
     "learning_rate_prescription": {
       "source": "JointMoE paper arXiv:2502.05172, printed rounded-coefficient law",
@@ -25,13 +32,13 @@
   "production_lr_decision": {
     "status": "authorized_b_ladder_confirmation_only",
     "selected_rule": "jointmoe_x1_aggregate_a_priori",
-    "decision_panel": "B ladder at 2B tokens on Noctua2 A100 and Otus H100; six prescriptions over nine matched E/K cells",
+    "decision_panel": "B ladder at 2B tokens on A100 and H100; six prescriptions over nine matched E/K cells",
     "a_ladder_role": "post_decision_diagnostic_not_selection_evidence",
     "target_ladder": "C",
     "automatic_per_cell_lr_selection": false,
     "c_or_d_lr_probe_required": false,
     "inference_scope": "Prospective uniform JointMoE-x1 prescription for the clean C/D rerun; not a claim of per-cell, seed-general, long-horizon, or compute-optimal superiority",
-    "disclosed_boundary": "B/E1/K1 selected x4 on Otus, and x1 versus x0.5 is not significant in the conservative two-sided Holm-corrected comparison"
+    "disclosed_boundary": "B/E1/K1 selected x4 on H100, and x1 versus x0.5 is not significant in the conservative two-sided Holm-corrected comparison"
   },
   "lr_analysis_evidence": {
     "analysis_script_path": "result_analysis/stage1_lr_confirmation_analysis.py",

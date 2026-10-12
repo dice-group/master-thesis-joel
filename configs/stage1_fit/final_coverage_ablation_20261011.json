@@ -25,8 +25,5 @@
   },
   "max_reserved_core_hours": 250,
   "full_paper_policy": "lbfgsb_box",
-  "paired_controls": false,
-  "reference_documents": {
-    "ablation_protocol.md": "../../external/research/master_thesis/docs/paper_review_campaign/final_coverage_ablation_protocol.md"
-  }
+  "paired_controls": false
 }

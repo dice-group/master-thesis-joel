@@ -62,7 +62,7 @@ class StageDataPrepIntegrationTest(unittest.TestCase):
 
         config = _load_pipeline_config(REPO_ROOT / "configs" / "pipeline")
         for profile_name in (
-            "thesis_fw2_data_prep_base_noctua2",
+            "thesis_fw2_data_prep_base",
             "thesis_fw2_k200_tokenizer_64k_manifest",
             "thesis_fw2_k001_sample_tokenize",
             "thesis_fw2_k050_sample_tokenize",

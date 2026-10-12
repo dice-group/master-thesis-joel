@@ -6,19 +6,20 @@
   "authorities": {
     "architecture": {
       "path": "configs/stage1/architectures/stage1_l26_e32_v1.json",
-      "sha256": "30087dd2981efc1b4ffa4e000e0b1b46967806ba954dc06c7c7d213a0155806d",
+      "sha256": "792ec1e82a185ea380e1917b9e8c01ce47a38d8e0c00fe1663d9c23e8ca22b04",
       "historical_sha256": "5fafa18bd307a3b54abccf0371e9cf18a0fc638524bee06d9ddeda9ef13a8f13"
     },
     "systems": {
       "path": "configs/stage1/l26_e32/winner_pp4_ep2_mbs8_v1.json",
-      "sha256": "f54160c500dab98252487d09ee3ca4fc04bacf791117be8500956d548fb40dd8",
+      "sha256": "16781587412677dce5906f3f65d66fbea3a0e82202c724b298b74b920063825d",
       "historical_sha256": "e4a10ea2202d7be7e4c6236f366232295c46a18509b366ac3cf3a8e278f895ea"
     },
     "historical_production_contract": "configs/stage1/production/stage1_l26_e32_k200_law_production_v1.json",
     "historical_production_profile": "stage1_l26_e32_k200_law_trunk_production_v1",
     "learning_rate_specification": {
       "path": "configs/scaling_law/multilingual_moe_ab_v2/study_spec_jointmoe_paper_lr_v1.json",
-      "sha256": "6c915f837949fb86882656fd3b2047c0bcc4333a12d8f138029ef9805aef4105"
+      "sha256": "e1dc44a3ec7424dcd86de30632001752fa79d0612ed4a633959268277e0b3e6f",
+      "historical_sha256": "16298630e3579671692dc0cf4f7555fc86673782b536fd799b055cbde21231f9"
     },
     "learning_rate_confirmation": {
       "path": "result_analysis/stage1_lr_confirmation_h100_v1/comparison_summary.json",

@@ -1,19 +1,34 @@
 {
   "inherits": {
     "spec_path": "../multilingual_moe_ab_v2/study_spec_jointmoe_paper_lr_v1.json",
-    "spec_sha256": "6c915f837949fb86882656fd3b2047c0bcc4333a12d8f138029ef9805aef4105"
+    "spec_sha256": "e1dc44a3ec7424dcd86de30632001752fa79d0612ed4a633959268277e0b3e6f",
+    "historical_spec_sha256": "16298630e3579671692dc0cf4f7555fc86673782b536fd799b055cbde21231f9"
   },
   "status_date": "2026-08-19",
-  "scope": "Stage-1 B-ladder JointMoE learning-rate confirmation on Otus H100",
+  "scope": "Stage-1 B-ladder JointMoE learning-rate confirmation on H100",
   "lr_confirmation": {
     "protocol": "stage1_jointmoe_lr_confirmation_v1",
     "method_reference": "Bjorck et al. arXiv:2409.19913 adapted five-point logarithmic bracket",
     "learning_rate_reference": "JointMoE arXiv:2502.05172 printed rounded-coefficient law",
     "ladder": "B",
     "N_act_nonembed": 92012544,
-    "experts": [1, 16, 32],
-    "language_counts": [1, 12, 200],
-    "jointmoe_multipliers": [0.25, 0.5, 1.0, 2.0, 4.0],
+    "experts": [
+      1,
+      16,
+      32
+    ],
+    "language_counts": [
+      1,
+      12,
+      200
+    ],
+    "jointmoe_multipliers": [
+      0.25,
+      0.5,
+      1.0,
+      2.0,
+      4.0
+    ],
     "historical_fixed_control_peak_lr": 0.0002,
     "training_seed": 1234,
     "corpus_seed": 42,

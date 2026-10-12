@@ -1,14 +1,21 @@
 {
   "inherits": {
     "spec_path": "study_spec_launched_20260723.json",
-    "spec_sha256": "645641f4f18fc0f300f5bedf622f8e77317fc8bd1190c6161e96436ae33c3c44"
+    "spec_sha256": "0823fe9fae06afeb38b1d103202f3dba2e2bbf384bfe115bbc2c87717c9f401f",
+    "historical_spec_sha256": "7529b3e9bee0935c633ede69c915ce3f16af9bd90ab0bb099b0b45dfe61ac04d"
   },
   "schema_version": 3,
   "status_date": "2026-08-22",
   "scope": "Clean Stage-1 D production rerun with the B-selected JointMoE x1 LR rule",
   "training_policy": {
-    "peak_learning_rate": {"__delete__": true},
-    "replication_training_seeds": [1234, 5678, 91011],
+    "peak_learning_rate": {
+      "__delete__": true
+    },
+    "replication_training_seeds": [
+      1234,
+      5678,
+      91011
+    ],
     "replication_seed_scope": "workflow compatibility only; production uses seed 1234 and no seed-general claim",
     "learning_rate_prescription": {
       "source": "JointMoE paper arXiv:2502.05172, printed rounded-coefficient law",
@@ -25,13 +32,13 @@
   "production_lr_decision": {
     "status": "authorized_b_ladder_confirmation_only",
     "selected_rule": "jointmoe_x1_aggregate_a_priori",
-    "decision_panel": "B ladder at 2B tokens on Noctua2 A100 and Otus H100; six prescriptions over nine matched E/K cells",
+    "decision_panel": "B ladder at 2B tokens on A100 and H100; six prescriptions over nine matched E/K cells",
     "a_ladder_role": "post_decision_diagnostic_not_selection_evidence",
     "target_ladder": "D",
     "automatic_per_cell_lr_selection": false,
     "c_or_d_lr_probe_required": false,
     "inference_scope": "Prospective uniform JointMoE-x1 prescription for the clean C/D rerun; not a claim of per-cell, seed-general, long-horizon, or compute-optimal superiority",
-    "disclosed_boundary": "B/E1/K1 selected x4 on Otus, and x1 versus x0.5 is not significant in the conservative two-sided Holm-corrected comparison"
+    "disclosed_boundary": "B/E1/K1 selected x4 on H100, and x1 versus x0.5 is not significant in the conservative two-sided Holm-corrected comparison"
   },
   "lr_analysis_evidence": {
     "analysis_script_path": "result_analysis/stage1_lr_confirmation_analysis.py",

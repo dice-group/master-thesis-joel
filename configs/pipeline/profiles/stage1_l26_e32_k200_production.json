@@ -201,15 +201,34 @@
           "planning_method": "joint_moe_full_state_wsd_v2",
           "target_global_batch_size": 128,
           "schedule": [
-            {"start_tokens": 0, "end_tokens": 500000000, "global_batch_size": 32},
-            {"start_tokens": 500000000, "end_tokens": 1000000000, "global_batch_size": 64},
-            {"start_tokens": 1000000000, "end_tokens": 0, "global_batch_size": 128}
+            {
+              "start_tokens": 0,
+              "end_tokens": 500000000,
+              "global_batch_size": 32
+            },
+            {
+              "start_tokens": 500000000,
+              "end_tokens": 1000000000,
+              "global_batch_size": 64
+            },
+            {
+              "start_tokens": 1000000000,
+              "end_tokens": 0,
+              "global_batch_size": 128
+            }
           ],
           "warmup_tokens": 130000000,
           "decay_fraction": 0.2,
           "dataset_horizon_tokens": 68682514430,
-          "checkpoint_horizons_tokens": [68682514430],
-          "readout_horizons_tokens": [17170614784, 34341308928, 45881412097, 51512003072],
+          "checkpoint_horizons_tokens": [
+            68682514430
+          ],
+          "readout_horizons_tokens": [
+            17170614784,
+            34341308928,
+            45881412097,
+            51512003072
+          ],
           "plan_role": "trunk",
           "seq_length": 2048,
           "data_parallel_size": 2
@@ -284,144 +303,6 @@
       "summary_csv": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/cooldown/summary.csv",
       "gate_json": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/cooldown/gate.json",
       "min_relative_improvement": 0.0
-    }
-  },
-  "stage1_l26_e32_k200_merlin_phase2_preflight_base_v1": {
-    "extends": "stage1_l26_e32_k200_law_trunk_production_v1",
-    "training": {
-      "train": {
-        "batch_policy": {
-          "enabled": false
-        }
-      }
-    },
-    "executor": {
-      "extra_sbatch_flags": [
-        "--export=NIL",
-        "--nodes=2-2",
-        "--nodelist=gpu1001,gpu1202",
-        "--ntasks-per-node=1",
-        "--account=research-project",
-        "--reservation=merlin_phase2"
-      ]
-    }
-  },
-  "stage1_l26_e32_k200_law_trunk_merlin_phase2_v1": {
-    "extends": "stage1_l26_e32_k200_law_trunk_production_v1",
-    "executor": {
-      "extra_sbatch_flags": [
-        "--export=NIL",
-        "--nodes=2-2",
-        "--nodelist=gpu1001,gpu1202",
-        "--ntasks-per-node=1",
-        "--account=research-project",
-        "--signal=TERM@1800",
-        "--reservation=merlin_phase2"
-      ]
-    }
-  },
-  "stage1_l26_e32_k200_law_cooldown_merlin_phase2_v1": {
-    "extends": "stage1_l26_e32_k200_law_cooldown_production_v1",
-    "executor": {
-      "time": "28:00:00",
-      "extra_sbatch_flags": [
-        "--export=NIL",
-        "--nodes=2-2",
-        "--nodelist=gpu1001,gpu1202",
-        "--ntasks-per-node=1",
-        "--account=research-project",
-        "--signal=TERM@1800",
-        "--reservation=merlin_phase2"
-      ]
-    }
-  },
-  "stage1_l26_e32_k200_checkpoint_resume_merlin_phase2_v1": {
-    "extends": "stage1_l26_e32_k200_merlin_phase2_preflight_base_v1",
-    "output_root": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/preflight/checkpoint_resume",
-    "logs_dir": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/preflight/checkpoint_resume/logs",
-    "run_naming": {
-      "experiment_tag": "stage1-l26-e32-k200-checkpoint-resume-merlin-phase2-v1",
-      "language_count_hint": 200
-    },
-    "executor": {
-      "time": "01:00:00",
-      "extra_sbatch_flags": [
-        "--export=NIL",
-        "--nodes=2-2",
-        "--nodelist=gpu1001,gpu1202",
-        "--ntasks-per-node=1",
-        "--account=research-project",
-        "--reservation=merlin_phase2"
-      ]
-    },
-    "training": {
-      "output_dir": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/preflight/checkpoint_resume/runs",
-      "train": {
-        "global_batch_size": 128,
-        "micro_batch_size": 8,
-        "log_interval": 8,
-        "token_budget_tokens": 134217728,
-        "batch_policy": {
-          "enabled": true,
-          "mode": "token_ramp",
-          "planning_method": "",
-          "target_global_batch_size": 128,
-          "schedule": [
-            {"start_tokens": 0, "end_tokens": 67108864, "global_batch_size": 128},
-            {"start_tokens": 67108864, "end_tokens": 0, "global_batch_size": 128}
-          ],
-          "seq_length": 2048,
-          "data_parallel_size": 2,
-          "require_full_state_checkpoint": true
-        }
-      },
-      "runs": [
-        {
-          "id": "stage1_l26_e32_k200_checkpoint_resume",
-          "kind": "megatron_bridge",
-          "backend": "megatron_bridge",
-          "recipe": "thesis_switch_moe_scale_thesis_l26_pretrain_config",
-          "data_manifest": "outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3/corpus/tokenized/tiers/K200/megatron_data_manifest.json",
-          "data_manifest_sha256": "feb0a43aa5d8b9842d5fb2d3d41924cef5ed6a425c5a8a712522f76ca0a342f6"
-        }
-      ]
-    },
-    "benchmark": {
-      "enabled": false,
-      "output_dir": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/preflight/checkpoint_resume/benchmarks"
-    },
-    "baseline_eval": {
-      "enabled": false
-    },
-    "summary": {
-      "summary_csv": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/preflight/checkpoint_resume/summary.csv",
-      "gate_json": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/preflight/checkpoint_resume/gate.json",
-      "min_relative_improvement": 0.0
-    }
-  },
-  "stage1_l26_e32_k200_law_cooldown_resume_v2_merlin_phase2_v1": {
-    "extends": "stage1_l26_e32_k200_law_cooldown_merlin_phase2_v1",
-    "output_root": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/cooldown_resume_v2",
-    "logs_dir": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/cooldown_resume_v2/logs",
-    "run_naming": {
-      "experiment_tag": "stage1-l26-e32-k200-law-cooldown-resume-v2",
-      "job_name_prefix": "resumev2"
-    },
-    "sample": {
-      "output_dir": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/cooldown_resume_v2/disabled_sample"
-    },
-    "tokenization": {
-      "output_dir": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/cooldown_resume_v2/disabled_tokenization"
-    },
-    "training": {
-      "output_dir": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/cooldown_resume_v2/runs"
-    },
-    "benchmark": {
-      "output_dir": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/cooldown_resume_v2/benchmarks"
-    },
-    "summary": {
-      "summary_csv": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/cooldown_resume_v2/summary.csv",
-      "gate_json": "outputs/pipeline_runs/stage1_l26_e32_k200_law_production_v1/cooldown_resume_v2/gate.json"
     }
   }
 }

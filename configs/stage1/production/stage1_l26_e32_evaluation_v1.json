@@ -25,7 +25,7 @@
   },
   "corpus_root": "outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3/corpus",
   "contract": "configs/stage1/production/stage1_l26_e32_k200_jointmoe_lr_production_v1.json",
-  "runtime": "configs/stage1/l26_e32/runtime_otus_h100_v1.json",
+  "runtime": "configs/stage1/l26_e32/runtime_h100_v1.json",
   "language_metadata": "configs/data_sources/fineweb2-language-distribution.csv",
   "partition": "gpu_h100",
   "account": "research-project",

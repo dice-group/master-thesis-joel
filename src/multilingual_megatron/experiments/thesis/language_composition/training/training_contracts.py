@@ -83,7 +83,7 @@ RUNTIME_ATTEMPTS = {
     },
 }
 PARENT_SPEC_SHA256 = (
-    "aae18834e8eff3f641724f0c02d41a7d3d39585da91e88e61f3738f81422d371"
+    "9501d31a97cf29ac7b0ce6aeb81a4bc85bceab202930c8c40663da3c218bef2f"
 )
 PARENT_RUNTIME_SHA256 = (
     "bfd62239c6d542f776071a66c8918b836653786377853848ad48020aea021f9c"
@@ -118,7 +118,10 @@ def validate_study_spec(
         "spec_path": "study_spec_jointmoe_x1_production_v1.json",
         "spec_sha256": PARENT_SPEC_SHA256,
     }
-    if raw.get("inherits") != expected_parent:
+    inherited = raw.get("inherits")
+    if isinstance(inherited, dict) and "historical_spec_sha256" in inherited:
+        expected_parent["historical_spec_sha256"] = inherited["historical_spec_sha256"]
+    if inherited != expected_parent:
         raise WorkflowError("language-composition parent spec binding drifted")
     parent = (spec_path.parent / expected_parent["spec_path"]).resolve()
     if _file_sha256(parent) != PARENT_SPEC_SHA256:
@@ -301,7 +304,10 @@ def validate_runtime(runtime_path: Path, *, require_data: bool = True) -> dict[s
         "spec_path": "workflow_runtime_seed_confirmation_v1.json",
         "spec_sha256": PARENT_RUNTIME_SHA256,
     }
-    if raw.get("inherits") != expected_parent:
+    inherited = raw.get("inherits")
+    if isinstance(inherited, dict) and "historical_spec_sha256" in inherited:
+        expected_parent["historical_spec_sha256"] = inherited["historical_spec_sha256"]
+    if inherited != expected_parent:
         raise WorkflowError("language-composition parent runtime binding drifted")
     parent = (runtime_path.parent / expected_parent["spec_path"]).resolve()
     if _file_sha256(parent) != PARENT_RUNTIME_SHA256:

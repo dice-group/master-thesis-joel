@@ -123,16 +123,16 @@ discarded merely to certify a worse result.
 
 Profiles keep all source/runtime paths out of numerical code:
 
-- [`paper_refit_full_inputs_otus.json`](../configs/stage1_fit/paper_refit_full_inputs_otus.json)
-- [`paper_refit_full_lbfgsb_otus.json`](../configs/stage1_fit/paper_refit_full_lbfgsb_otus.json)
+- [`paper_refit_full_inputs.json`](../configs/stage1_fit/paper_refit_full_inputs.json)
+- [`paper_refit_full_lbfgsb.json`](../configs/stage1_fit/paper_refit_full_lbfgsb.json)
 
 Run from the repository root with the bridge-train environment. All destinations
 are create-only; use a new output path for any revised protocol.
 
 ```bash
 fit_module=multilingual_megatron.experiments.thesis.stage1_fit.paper_refit
-conda run -n bridge-train env PYTHONPATH=src:. python -m "$fit_module" prepare --profile configs/stage1_fit/paper_refit_full_inputs_otus.json
-conda run -n bridge-train env PYTHONPATH=src:. python -m "$fit_module" plan --profile configs/stage1_fit/paper_refit_full_lbfgsb_otus.json
+conda run -n bridge-train env PYTHONPATH=src:. python -m "$fit_module" prepare --profile configs/stage1_fit/paper_refit_full_inputs.json
+conda run -n bridge-train env PYTHONPATH=src:. python -m "$fit_module" plan --profile configs/stage1_fit/paper_refit_full_lbfgsb.json
 conda run -n bridge-train env PYTHONPATH=src:. python -m "$fit_module" submit --plan outputs/paper_refit/full_lbfgsb_20260926/plan.json --dry-run
 conda run -n bridge-train env PYTHONPATH=src:. python -m "$fit_module" submit --plan outputs/paper_refit/full_lbfgsb_20260926/plan.json --test-only
 conda run -n bridge-train env PYTHONPATH=src:. python -m "$fit_module" submit --plan outputs/paper_refit/full_lbfgsb_20260926/plan.json

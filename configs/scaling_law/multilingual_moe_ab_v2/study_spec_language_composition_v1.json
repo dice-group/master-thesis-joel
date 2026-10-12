@@ -1,7 +1,8 @@
 {
   "inherits": {
     "spec_path": "study_spec_jointmoe_x1_production_v1.json",
-    "spec_sha256": "aae18834e8eff3f641724f0c02d41a7d3d39585da91e88e61f3738f81422d371"
+    "spec_sha256": "9501d31a97cf29ac7b0ce6aeb81a4bc85bceab202930c8c40663da3c218bef2f",
+    "historical_spec_sha256": "9cb33c326755e9e45fa8f70a32200a2c2067c2bad2b7cbd82b56e8940924e80e"
   },
   "status_date": "2026-08-31",
   "scope": "Predeclared Stage-1 K12 language-composition sensitivity side study",
@@ -18,11 +19,33 @@
       "effective_language_count_absolute_tolerance": 0.25,
       "geography_included": true
     },
-    "arms": ["reference", "compact", "diverse"],
-    "new_training_arms": ["compact", "diverse"],
-    "experts": [1, 16, 32],
-    "seeds": [1234, 5678, 91011],
-    "checkpoint_horizons_tokens": [500000000, 1000000000, 2000000000, 4000000000, 8000000000, 16000000000],
+    "arms": [
+      "reference",
+      "compact",
+      "diverse"
+    ],
+    "new_training_arms": [
+      "compact",
+      "diverse"
+    ],
+    "experts": [
+      1,
+      16,
+      32
+    ],
+    "seeds": [
+      1234,
+      5678,
+      91011
+    ],
+    "checkpoint_horizons_tokens": [
+      500000000,
+      1000000000,
+      2000000000,
+      4000000000,
+      8000000000,
+      16000000000
+    ],
     "trajectory_counts": {
       "reused_reference": 9,
       "new_compact": 9,
@@ -42,15 +65,34 @@
     "data_contract": {
       "release": "one common physical K200 successor release shared by compact and diverse",
       "physical_capacity": "elementwise maximum across reference, compact, and diverse exposure requirements",
-      "canonical_nested_tiers_unchanged": [1, 12, 50, 200],
+      "canonical_nested_tiers_unchanged": [
+        1,
+        12,
+        50,
+        200
+      ],
       "sampling_policy": "document-level alpha=0.3 sampling with exact largest-remainder 32B exposure quotas"
     },
     "evaluation_contract": {
       "eligible_frame": "K196",
-      "excluded_languages": ["hyw_Armn", "epo_Latn", "ido_Latn", "srd_Latn"],
+      "excluded_languages": [
+        "hyw_Armn",
+        "epo_Latn",
+        "ido_Latn",
+        "srd_Latn"
+      ],
       "primary_cohort": "unseen_177",
       "primary_metric": "equal-language mean ATLAS-Tao unigram-adjusted held-out loss",
-      "secondary_cohorts": ["reference_only", "compact_only", "diverse_only", "reference_compact", "reference_diverse", "compact_diverse", "all_three", "k196"]
+      "secondary_cohorts": [
+        "reference_only",
+        "compact_only",
+        "diverse_only",
+        "reference_compact",
+        "reference_diverse",
+        "compact_diverse",
+        "all_three",
+        "k196"
+      ]
     },
     "analysis_contract": {
       "moe_gain": "loss(E1)-loss(E32) within an arm, seed, and horizon",
@@ -61,7 +103,14 @@
       "significance_policy": "no significance inference from languages or nested checkpoint readouts"
     },
     "execution_contract": {
-      "wave_order": ["compact/1234", "diverse/1234", "compact/5678", "diverse/5678", "compact/91011", "diverse/91011"],
+      "wave_order": [
+        "compact/1234",
+        "diverse/1234",
+        "compact/5678",
+        "diverse/5678",
+        "compact/91011",
+        "diverse/91011"
+      ],
       "parallelism": "E1, E16, and E32 trajectories are dependency-eligible together within one arm/seed wave",
       "retention": "after all six K196 evaluations, remove each trunk and five nonterminal branches; retain only its 16B branch",
       "production_authorization": "explicit hash-bound authorization file required after four real-data smokes"

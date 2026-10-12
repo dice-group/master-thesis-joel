@@ -78,7 +78,7 @@ WORKFLOW_MODULE = (
     "multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation"
 )
 
-PARENT_SPEC_SHA256 = "aae18834e8eff3f641724f0c02d41a7d3d39585da91e88e61f3738f81422d371"
+PARENT_SPEC_SHA256 = "9501d31a97cf29ac7b0ce6aeb81a4bc85bceab202930c8c40663da3c218bef2f"
 PARENT_RUNTIME_SHA256 = "48c0b1e5179a23db106e73cc2f90d88f693669a9cbb6c2a2f19499bc8fe9f12c"
 BASELINE_MANIFEST_FILE_SHA256 = (
     "e743d1ef772eef3be167a0c996a49dcf3af0860eae0d1b3560032696198a3d87"
@@ -220,7 +220,10 @@ def validate_seed_confirmation_spec(
         "spec_path": "study_spec_jointmoe_x1_production_v1.json",
         "spec_sha256": PARENT_SPEC_SHA256,
     }
-    if raw.get("inherits") != expected_parent:
+    inherited = raw.get("inherits")
+    if isinstance(inherited, dict) and "historical_spec_sha256" in inherited:
+        expected_parent["historical_spec_sha256"] = inherited["historical_spec_sha256"]
+    if inherited != expected_parent:
         raise WorkflowError("seed-confirmation parent-spec binding drifted")
     parent = (spec_path.parent / expected_parent["spec_path"]).resolve()
     if _file_sha256(parent) != PARENT_SPEC_SHA256:
@@ -266,7 +269,10 @@ def _validate_runtime(runtime_path: Path) -> dict[str, Any]:
         "spec_path": "workflow_runtime_jointmoe_x1_production_v1.json",
         "spec_sha256": PARENT_RUNTIME_SHA256,
     }
-    if raw.get("inherits") != expected_parent:
+    inherited = raw.get("inherits")
+    if isinstance(inherited, dict) and "historical_spec_sha256" in inherited:
+        expected_parent["historical_spec_sha256"] = inherited["historical_spec_sha256"]
+    if inherited != expected_parent:
         raise WorkflowError("seed-confirmation parent-runtime binding drifted")
     parent_path = (runtime_path.parent / expected_parent["spec_path"]).resolve()
     if _file_sha256(parent_path) != PARENT_RUNTIME_SHA256:

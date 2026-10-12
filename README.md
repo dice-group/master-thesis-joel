@@ -27,6 +27,8 @@ dataset pins are unchanged.
 - [Setup](docs/onboarding.md) and [environment dependencies](envs/README.md).
 - [Paper reproduction](docs/paper_reproduction.md): saved-data analysis, model
   versions, fitting commands and required inputs.
+- [Submission configurations](configs/README.md): retained workflows and
+  required configuration dependencies.
 - [Numerical data guide](docs/stage1_data_package.md) and
   [analysis modules](result_analysis/README.md).
 - [Corpus construction](docs/multilingual_corpus_strategy.md) and

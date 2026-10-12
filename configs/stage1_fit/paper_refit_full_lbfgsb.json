@@ -28,9 +28,6 @@
   "paired_controls": true,
   "reference_predictions": "../../result_analysis/stage1_data_v1/fit_predictions.parquet",
   "reference_documents": {
-    "refit_protocol.md": "../../docs/stage1_full_paper_refit.md",
-    "my_content.tex": "../../external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/my_content.tex",
-    "my_appendix.tex": "../../external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/my_appendix.tex",
-    "table_validation.tex": "../../external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/tables/main/table_validation.tex"
+    "refit_protocol.md": "../../docs/stage1_full_paper_refit.md"
   }
 }

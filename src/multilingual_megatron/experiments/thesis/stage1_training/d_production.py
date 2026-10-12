@@ -49,7 +49,7 @@ def validate_production_spec_base(
         spec_path=spec_path,
         ladder="D",
         parent_relative_path="study_spec_launched_20260723.json",
-        parent_sha256="645641f4f18fc0f300f5bedf622f8e77317fc8bd1190c6161e96436ae33c3c44",
+        parent_sha256="0823fe9fae06afeb38b1d103202f3dba2e2bbf384bfe115bbc2c87717c9f401f",
         parent_validator=validate_d_v1_spec,
     )
 

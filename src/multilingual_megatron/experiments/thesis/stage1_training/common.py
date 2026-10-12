@@ -67,7 +67,7 @@ def production_lr_decision(ladder: str) -> dict[str, Any]:
         "status": "authorized_b_ladder_confirmation_only",
         "selected_rule": "jointmoe_x1_aggregate_a_priori",
         "decision_panel": (
-            "B ladder at 2B tokens on Noctua2 A100 and Otus H100; "
+            "B ladder at 2B tokens on A100 and H100; "
             "six prescriptions over nine matched E/K cells"
         ),
         "a_ladder_role": "post_decision_diagnostic_not_selection_evidence",
@@ -79,7 +79,7 @@ def production_lr_decision(ladder: str) -> dict[str, Any]:
             "not a claim of per-cell, seed-general, long-horizon, or compute-optimal superiority"
         ),
         "disclosed_boundary": (
-            "B/E1/K1 selected x4 on Otus, and x1 versus x0.5 is not significant "
+            "B/E1/K1 selected x4 on H100, and x1 versus x0.5 is not significant "
             "in the conservative two-sided Holm-corrected comparison"
         ),
     }
@@ -104,10 +104,13 @@ def validate_production_spec(
     if not isinstance(raw, dict):
         raise WorkflowError("JointMoE production spec must be a JSON object")
     inherited = raw.get("inherits")
-    if inherited != {
+    expected_parent = {
         "spec_path": parent_relative_path,
         "spec_sha256": parent_sha256,
-    }:
+    }
+    if isinstance(inherited, dict) and "historical_spec_sha256" in inherited:
+        expected_parent["historical_spec_sha256"] = inherited["historical_spec_sha256"]
+    if inherited != expected_parent:
         raise WorkflowError(f"{ladder} JointMoE parent-spec binding drifted")
     parent = (spec_path.parent / parent_relative_path).resolve()
     if _file_sha256(parent) != parent_sha256:

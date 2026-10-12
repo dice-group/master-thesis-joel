@@ -129,24 +129,25 @@
       },
       {
         "path": "configs/pipeline/profiles/stage1_l26_e32_k200_production.json",
-        "sha256": "149b7287d839cf55103654f4dd9761408ceb9775e8d220318cc68b97112b8120",
-        "role": "frozen_production_recipe"
+        "sha256": "091689873745f1b185f93461b65074bec8cf49fa5b9e1495cd443bf71c43b85d",
+        "role": "frozen_production_recipe",
+        "historical_sha256": "149b7287d839cf55103654f4dd9761408ceb9775e8d220318cc68b97112b8120"
       },
       {
         "path": "configs/stage1/production/stage1_l26_e32_k200_jointmoe_lr_production_v1.json",
-        "sha256": "4ebbe2ef52c012c75ae52fdbe1f9c05f616c6887311e07c7bdc95a2d9ce2c623",
+        "sha256": "b69c5d226324084b760181eadc362b770beb8f05204e23bdc2907e1153eb3031",
         "role": "scientific_contract",
         "historical_sha256": "451db2ec891f8efeb42e87e2d0a774609e2e95a685030053dd06ad29ec9d7457"
       },
       {
         "path": "configs/stage1/architectures/stage1_l26_e32_v1.json",
-        "sha256": "30087dd2981efc1b4ffa4e000e0b1b46967806ba954dc06c7c7d213a0155806d",
+        "sha256": "792ec1e82a185ea380e1917b9e8c01ce47a38d8e0c00fe1663d9c23e8ca22b04",
         "role": "architecture_authority",
         "historical_sha256": "5fafa18bd307a3b54abccf0371e9cf18a0fc638524bee06d9ddeda9ef13a8f13"
       },
       {
         "path": "configs/stage1/l26_e32/winner_pp4_ep2_mbs8_v1.json",
-        "sha256": "f54160c500dab98252487d09ee3ca4fc04bacf791117be8500956d548fb40dd8",
+        "sha256": "16781587412677dce5906f3f65d66fbea3a0e82202c724b298b74b920063825d",
         "role": "systems_authority",
         "historical_sha256": "e4a10ea2202d7be7e4c6236f366232295c46a18509b366ac3cf3a8e278f895ea"
       },

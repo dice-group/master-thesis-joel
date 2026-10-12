@@ -1,17 +1,30 @@
 {
   "inherits": {
     "spec_path": "study_spec.json",
-    "spec_sha256": "dec90eb5fbe3bfef8b5d702feee672f4db771bb4b28c8be59c88510c42d662ba"
+    "spec_sha256": "dec90eb5fbe3bfef8b5d702feee672f4db771bb4b28c8be59c88510c42d662ba",
+    "historical_spec_sha256": "f629380f3afa48d1e06b5e04d01f7a6fc85c34601d3c3b9d5bcb3a4de0123028"
   },
   "schema_version": 3,
   "status_date": "2026-08-13",
   "scope": "A/B JointMoE-prescribed-LR confirmation",
   "training_policy": {
-    "peak_learning_rate": {"__delete__": true},
-    "learning_rate_rule": {"__delete__": true},
-    "learning_rate_limitation": {"__delete__": true},
-    "fixed_learning_rate_verification": {"__delete__": true},
-    "replication_training_seeds": [1234, 5678, 91011],
+    "peak_learning_rate": {
+      "__delete__": true
+    },
+    "learning_rate_rule": {
+      "__delete__": true
+    },
+    "learning_rate_limitation": {
+      "__delete__": true
+    },
+    "fixed_learning_rate_verification": {
+      "__delete__": true
+    },
+    "replication_training_seeds": [
+      1234,
+      5678,
+      91011
+    ],
     "replication_seed_scope": "each replication seed controls both model RNG and dataset ordering; corpus construction remains fixed at seed 42",
     "learning_rate_prescription": {
       "source": "JointMoE paper arXiv:2502.05172, printed rounded-coefficient law",
@@ -25,7 +38,12 @@
       "per_cell_selection_allowed": false
     },
     "prescribed_learning_rate_verification": {
-      "cells": ["A/E1/K1", "A/E1/K200", "B/E32/K1", "B/E32/K200"],
+      "cells": [
+        "A/E1/K1",
+        "A/E1/K200",
+        "B/E32/K1",
+        "B/E32/K200"
+      ],
       "total_tokens": 167772160,
       "global_batch_sequences": 32,
       "total_steps": 2560,
@@ -37,8 +55,17 @@
     },
     "learning_rate_transfer_diagnostic": {
       "horizon_tokens": 2000000000,
-      "cells": ["B/E1/K1", "B/E1/K200", "B/E32/K1", "B/E32/K200"],
-      "multipliers": [0.5, 1.0, 2.0],
+      "cells": [
+        "B/E1/K1",
+        "B/E1/K200",
+        "B/E32/K1",
+        "B/E32/K200"
+      ],
+      "multipliers": [
+        0.5,
+        1.0,
+        2.0
+      ],
       "comparison_seed": 1234,
       "clear_improvement_threshold": "larger than the same cell's three-seed 1x primary-validation loss range",
       "block_rule": "block if the same neighboring multiplier clearly improves at least three of four cells",
@@ -46,8 +73,21 @@
     },
     "seed_replication_panel": {
       "horizon_tokens": 2000000000,
-      "cells": ["A/E1/K1", "A/E1/K200", "A/E32/K1", "A/E32/K200", "B/E1/K1", "B/E1/K200", "B/E32/K1", "B/E32/K200"],
-      "training_seeds": [1234, 5678, 91011],
+      "cells": [
+        "A/E1/K1",
+        "A/E1/K200",
+        "A/E32/K1",
+        "A/E32/K200",
+        "B/E1/K1",
+        "B/E1/K200",
+        "B/E32/K1",
+        "B/E32/K200"
+      ],
+      "training_seeds": [
+        1234,
+        5678,
+        91011
+      ],
       "learning_rate_multiplier": 1.0,
       "inference_scope": "descriptive A/B uncertainty reference; not a formal confidence interval or a C/D seed-variance estimate"
     }

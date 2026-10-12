@@ -1,11 +1,9 @@
 {
-  "schema": "stage2_l26_e32_otus_h100_runtime/v1",
+  "schema": "stage2_l26_e32_h100_runtime/v1",
   "state": "observed_two_node_h100_runtime_for_sealed_systems_baseline",
-  "architecture_authority": "configs/stage2/l26_e32/architecture_stage1_l26_e32_v1.json",
-  "systems_authority": "configs/stage2/l26_e32/winner_pp4_ep2_mbs8_v1.json",
-  "campaign_source": "configs/scaling/otus_l26_e32_iterative_mfu_v2.json",
+  "architecture_authority": "configs/stage1/l26_e32/architecture_stage1_l26_e32_v1.json",
+  "systems_authority": "configs/stage1/l26_e32/winner_pp4_ep2_mbs8_v1.json",
   "hardware": {
-    "cluster": "Otus",
     "nodes": 2,
     "gpus_per_node": 4,
     "gpu_type": "H100",

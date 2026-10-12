@@ -32,9 +32,9 @@ from multilingual_megatron.experiments.thesis.stage1_training.c_v1.spec import v
 
 DEFAULT_SPEC = Path("configs/scaling_law/multilingual_moe_c_v1/study_spec.json")
 DEFAULT_RUNTIME = Path(
-    "configs/scaling_law/multilingual_moe_c_v1/workflow_runtime_merlin_phase1.json"
+    "configs/scaling_law/multilingual_moe_c_v1/workflow_runtime_full.json"
 )
-DEFAULT_OUTPUT = Path("outputs/pipeline_runs/h100_c_v1_full_merlin_phase1_20260723")
+DEFAULT_OUTPUT = Path("outputs/pipeline_runs/h100_c_v1_full")
 WORKFLOW_MODULE = "multilingual_megatron.experiments.thesis.stage1_training.c_v1.workflow"
 C_LADDERS = ("C",)
 C_MBS = {"C": {"1": 16, "4": 32, "16": 16, "32": 8}}

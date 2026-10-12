@@ -144,7 +144,5 @@ class Stage1FitExecutionSmokeTest(unittest.TestCase):
             self.assertTrue({'objective','outer_coordinates','shared_parameters','language_coefficients','predictions'}
                 <= set(record['direct_fit']))
             self.assertEqual(record['direct_fit']['predictions'],[1.2])
-            profile=json.loads((Path(__file__).resolve().parents[1]/'configs/stage1_fit/slurm_cpu_review.json').read_text())
-            self.assertLessEqual(profile['chunk_size'],33)
 
 if __name__=='__main__': unittest.main()

@@ -58,7 +58,7 @@ def validate_production_spec_base(
         spec_path=spec_path,
         ladder="C",
         parent_relative_path="study_spec.json",
-        parent_sha256="3c2e411e9ce484e28218bac09f52927cc807fac0ea35aabeea90e73990c864b8",
+        parent_sha256="598b8d6141ad3762fc1fc035726af9078b12f6b243875f27ba75a1072563c808",
         parent_validator=validate_c_v1_spec,
     )
 
@@ -97,7 +97,7 @@ C_JOINTMOE_VARIANT = WorkflowVariant(
 def _systems_evidence_paths(runtime: Mapping[str, Any]) -> tuple[Path, ...]:
     expected = {
         "source_runtime_path": "configs/scaling_law/multilingual_moe_c_v1/workflow_runtime.json",
-        "source_runtime_sha256": "96b4385ffd19683e0e2abefb82f600dc3bbf44777810db405ba7919560337979",
+        "source_runtime_sha256": "e025b3eb3bb32462ce9c9297a80e03b445bd019a28f372159915f5853a6f8ecb",
         "scope": "topology, memory, throughput, evaluation rate, and walltime only; not LR validity",
     }
     if runtime.get("systems_evidence_adoption") != expected:

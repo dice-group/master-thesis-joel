@@ -33,11 +33,10 @@ per-cell, seed-general, compute-optimal, or universally optimal learning rates.
 - Release build contract: `release_spec.json`
 - Canonical release: `result_analysis/stage1_abcd_jointmoe_x1_v1`
 - Fit output: `result_analysis/stage1_scaling_fit_jointmoe_x1_v1`
-- Ordinary CPU profile: `configs/stage1_fit/slurm_cpu_otus_jointmoe_x1_v1.json`
-- Parallel M1 profile: `configs/stage1_fit/slurm_cpu_otus_jointmoe_x1_m1_parallel_v1.json`
-- Heavy M2 profile: `configs/stage1_fit/slurm_cpu_otus_jointmoe_x1_m2_heavy_v1.json`
-- Generalization profile:
-  `configs/stage1_fit/slurm_cpu_otus_jointmoe_x1_generalization_v1.json`
+- The paper's fitted-law panel is defined by the consolidated profiles in
+  `configs/stage1_fit/paper_refit_full_inputs.json` and
+  `configs/stage1_fit/paper_refit_full_lbfgsb.json`. Earlier per-model Slurm
+  launch profiles are omitted from the submission.
 
 ## Execution order
 
@@ -47,7 +46,7 @@ per-cell, seed-general, compute-optimal, or universally optimal learning rates.
 2. From a clean checkout of the committed fitter source, run the three M0-OLS
    primary folds. Reduce and audit every result.
 3. Run M0-Huber, M1-Huber, and M2-Huber stagewise, always binding the exact
-   completed parents. Use the heavy profile for M2.
+   completed parents. Configure CPU resources for the chosen environment.
 4. Seal the candidate report and apply the paired one-standard-error rule.
 5. Run and audit the selected-law all-data chain, D16 refits, and the declared
    secondary/literature/generalization batteries.

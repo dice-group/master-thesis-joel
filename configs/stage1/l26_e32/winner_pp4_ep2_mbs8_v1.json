@@ -2,8 +2,7 @@
   "schema": "stage2_l26_e32_sealed_winner/v1",
   "state": "sealed_systems_baseline_not_production_authorized",
   "architecture_authority": "configs/stage1/l26_e32/architecture_stage1_l26_e32_v1.json",
-  "archived_source_systems_record": "snapshot-0e8c07b45c2d99c0:configs/stage2/systems/l26_e32_otus_pp4_ep2_mbs8_sealed_v1.json",
-  "source_campaign": "configs/scaling/otus_l26_e32_iterative_mfu_v2.json",
+  "archived_source_systems_record": "snapshot-0e8c07b45c2d99c0",
   "selected_system": {
     "parallelism": "TP1 PP4 CP1 EP2 ETP1; dense-DP2; expert-DP1",
     "pipeline_model_parallel_layout": "Et*6|t*7|t*7|t*6L",
