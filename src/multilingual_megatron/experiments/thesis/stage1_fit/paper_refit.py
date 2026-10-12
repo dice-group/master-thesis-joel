@@ -36,7 +36,7 @@ def main():
     plan = commands.add_parser("plan", help="prepare numerical contracts, source snapshot, and CPU arrays")
     plan.add_argument("--profile", type=Path, required=True)
     plan.add_argument("--output", type=Path)
-    plan.add_argument("--models", nargs="+", choices=tuple(dict.fromkeys((*MODELS, *protocol.MODELS))))
+    plan.add_argument("--models", nargs="+", choices=tuple(dict.fromkeys((*MODELS, *protocol.MODELS, *protocol.ADDITIONAL_ABLATIONS))))
     seal = commands.add_parser("seal", help="seal a complete full-paper refit after bound downstream review")
     seal.add_argument("--plan", type=Path, required=True)
     seal.add_argument("--review", type=Path, required=True)

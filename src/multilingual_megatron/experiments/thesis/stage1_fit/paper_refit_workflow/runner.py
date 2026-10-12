@@ -145,8 +145,8 @@ def prepare(profile_path, *, models=None, output=None):
     root = Path(output).resolve() if output else resolve("output_root")
     if root.exists() or root.is_relative_to(source_input.parent) or source_input.is_relative_to(root):
         raise ValueError("execution requires a new directory separate from input evidence")
-    allowed_models = protocol.MODELS if "full_paper_policy" in profile else inputs.MODELS
-    models = list(allowed_models) if models is None else list(models)
+    allowed_models = (*protocol.MODELS, *protocol.ADDITIONAL_ABLATIONS) if "full_paper_policy" in profile else inputs.MODELS
+    models = list(protocol.MODELS if "full_paper_policy" in profile else inputs.MODELS) if models is None else list(models)
     if not models or len(set(models)) != len(models) or set(models)-set(allowed_models):
         raise ValueError("choose unique models from the fixed main-paper panel")
     models = [n for n in allowed_models if n in models]

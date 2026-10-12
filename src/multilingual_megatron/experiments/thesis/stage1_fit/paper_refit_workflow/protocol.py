@@ -12,6 +12,7 @@ SHARED = ("C0", "J0", "J0-ND", "M0", "M1", "M1-PhiE", "M1-PsiE", "M2",
           "Pooled-JointMoE-JH", "Pooled-ATLAS-full-active", "Pooled-ATLAS-full-total",
           "JointMoE-Skaling-pooled-active-Dt")
 MODELS = (*NATIVE, *SHARED)
+ADDITIONAL_ABLATIONS = ("RN12-stored-common-K",)
 INNER_MODELS = ("RN13-psi-tied", "RN14-stored-reuse", "RN16-stored-reuse-ehat",
                 "RN14-stored-data-exponent", "RN14-stored-shared-exponent",
                 "RN15-stored-separate-exponents")

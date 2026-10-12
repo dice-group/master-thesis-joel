@@ -94,7 +94,8 @@ DATA_EXPONENT_RULES = RULES | dict(
     selection="all four eligible on 3 inner configuration folds; inherited minimax ratios, 1% simplicity band, 2% guards, count/mean/order; no automatic paper promotion",
     scope="question 1 only: exponent ablation; no resource-allocation or doubling study",
 )
-ALL_FORMS = {**FORMS, **ROUND2_FORMS, **ROUND3_FORMS, **EXPERT_FORMS, **DATA_EXPONENT_FORMS}
+ALL_FORMS = {**FORMS, **ROUND2_FORMS, **ROUND3_FORMS, **EXPERT_FORMS, **DATA_EXPONENT_FORMS,
+             "RN12-stored-common-K": 12}
 ROUND3_RULES = RULES | dict(
     schema="stage1_law_improvement_round3/v1", protocol="law_improvement_round3_v1",
     candidates=ROUND3_CANDIDATES, controls=ROUND3_CONTROLS,

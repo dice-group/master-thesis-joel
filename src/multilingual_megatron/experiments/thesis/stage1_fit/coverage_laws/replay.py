@@ -17,7 +17,7 @@ def components(name, record, rows):
         cap = e**x[4]*g**x[6]*n**(-alpha)
         term = e**x[5]*g**x[8]*n**x[14]*effective**(-beta)
     elif name.startswith("Cap-burden") or name in (
-            "RN14-stored-data", "RN14-stored-reuse", "RN14-psi-tied-zetaE", "RN13-psi-tied",
+            "RN14-stored-data", "RN14-stored-reuse", "RN12-stored-common-K", "RN14-psi-tied-zetaE", "RN13-psi-tied",
             "RN13-psi-tied-stored", "RN15-psi-tied-ehat", "RN16-stored-reuse-ehat",
             "RN14-stored-data-exponent", "RN14-stored-shared-exponent", "RN15-stored-separate-exponents"):
         n, e, k = rows.N_act.to_numpy()/1e8, rows.E.to_numpy(), rows.K.to_numpy()
@@ -41,7 +41,7 @@ def components(name, record, rows):
             if name == "Cap-burden-stored-gamma14":
                 cap *= n**(-x[10]*hinge)
         stored = name.startswith("RN14-stored") or name in (
-            "RN13-psi-tied-stored", "Cap-burden-stored-13", "Cap-burden-stored-gamma14",
+            "RN13-psi-tied-stored", "RN12-stored-common-K", "Cap-burden-stored-13", "Cap-burden-stored-gamma14",
             "RN16-stored-reuse-ehat", "RN15-stored-separate-exponents")
         repeat_size = rows.N_total.to_numpy()/1e8 if stored else n
         effective = saturate(rows.D_t, rows.U_t, x[15]*repeat_size**x[16])/1e9

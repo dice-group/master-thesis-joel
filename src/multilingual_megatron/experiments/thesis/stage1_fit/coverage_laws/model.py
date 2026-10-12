@@ -21,7 +21,7 @@ class Model(legacy.Model):
         self.data_coverage = name in DATA_EXPONENT_FORMS
         self.load_form = name.startswith("Shared-load")
         self.burden_form = name.startswith("Cap-burden")
-        self.stored_form = name in ("RN14-stored-data", "RN14-stored-reuse",
+        self.stored_form = name in ("RN14-stored-data", "RN14-stored-reuse", "RN12-stored-common-K",
             "RN13-psi-tied-stored", "Cap-burden-stored-13", "Cap-burden-stored-gamma14",
             "RN16-stored-reuse-ehat") or self.data_coverage
         self.stored_parameters = None
@@ -39,7 +39,7 @@ class Model(legacy.Model):
                 self.bounds[10] = replace(self.bounds[10], lower=0., upper=0.)
             elif name == "RN14-stored-shared-exponent":
                 self.equalities = ((10, 17),)
-        if name == "RN12-common-K":
+        if name in ("RN12-common-K", "RN12-stored-common-K"):
             self.equalities = ((6, 7), (8, 9))
         elif name == "RN13-capacity-tied":
             self.equalities = ((6, 7),)

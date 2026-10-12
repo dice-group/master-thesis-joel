@@ -45,8 +45,22 @@ class FullRefitTest(unittest.TestCase):
         with self.assertRaisesRegex(FloatingPointError, "non-positive"):
             model.terms(x)
 
+    def test_stored_coverage_control_is_exact_nested_restriction(self):
+        parent = self.model()
+        control = self.model("RN12-stored-common-K")
+        self.assertTrue(control.stored_form)
+        self.assertEqual(control.equalities, ((6, 7), (8, 9)))
+        self.assertEqual(len(Reduction(parent).bounds)-len(Reduction(control).bounds), 2)
+        expected = numerics.starts(parent, self.cal).copy()
+        for a, b in control.equalities:
+            expected[:, a] = expected[:, b] = (expected[:, a]+expected[:, b])/2
+        np.testing.assert_array_equal(numerics.starts(control, self.cal), expected)
+        for x in expected[:3]:
+            for a, b in zip(parent.terms(x), control.terms(x)):
+                np.testing.assert_allclose(a, b, atol=1e-12, rtol=0)
+
     def test_all_models_replay_and_analytic_derivatives(self):
-        for name in protocol.SHARED:
+        for name in (*protocol.SHARED, *protocol.ADDITIONAL_ABLATIONS):
             with self.subTest(model=name):
                 model = self.model(name)
                 x = numerics.starts(model, self.cal)[5]

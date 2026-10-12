@@ -1,5 +1,6 @@
 """Matched full-paper solver experiment; historical fitting defaults are untouched."""
 from dataclasses import asdict
+from copy import copy
 from types import SimpleNamespace
 import time
 
@@ -66,6 +67,13 @@ def make_model(name, rows, sources, packets, calibration, policy):
 
 def starts(model, calibration):
     """Same 48 starts in every arm, including coverage of the relaxed domain."""
+    if model.name == "RN12-stored-common-K":
+        parent = copy(model)
+        parent.name, parent.equalities = "RN14-stored-reuse", ()
+        seeds = starts(parent, calibration).copy()
+        for a, b in model.equalities:
+            seeds[:, a] = seeds[:, b] = (seeds[:, a]+seeds[:, b])/2
+        return seeds
     # Historical near-origin/parent starts plus independent full-box exploration.
     if model.name in ALL_FORMS:
         seeds = coverage.starts(model, calibration["anchor"])
