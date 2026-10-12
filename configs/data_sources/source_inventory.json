@@ -1,6 +1,5 @@
 {
   "schema_version": 1,
-  "description": "FineWeb2 source and the local multilingual fixture used by the retained corpus tools. Other proposed corpora are outside the paper.",
   "sources": {
     "fixture_fineweb2_proxy": {
       "type": "local_jsonl",

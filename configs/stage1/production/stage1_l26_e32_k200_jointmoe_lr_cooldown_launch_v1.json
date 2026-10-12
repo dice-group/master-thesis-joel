@@ -3,7 +3,6 @@
   "schema_version": 1,
   "id": "stage1_l26_e32_k200_jointmoe_lr_cooldown_launch_v1",
   "status": "retry_authorized_with_submission_commit_snapshot",
-  "purpose": "Run the already-planned final WSD cooldown from an immutable snapshot of the submission commit, without introducing a manual checkpoint-selection gate or allowing later checkout changes to alter execution.",
   "authorization": {
     "mode": "terminal_parent_gated_postcompletion_submission",
     "authorized_by_user": true,
@@ -38,7 +37,6 @@
   "scheduler": {
     "effective_dependency": null,
     "authorized_presubmission_dependency": "afterok:2758779",
-    "dependency_omission_reason": "Slurm rejected a new dependency on the already-completed parent; the launcher instead requires a fresh exact COMPLETED|0:0 accounting receipt before sbatch.",
     "parent_gate": {
       "mode": "terminal_parent_verified_before_submission",
       "job_id": 2758779,
@@ -78,26 +76,20 @@
     "started_at": "2026-09-04T12:36:36+02:00",
     "ended_at": "2026-09-04T12:37:06+02:00",
     "failure_stage": "pre_execution_source_gate",
-    "failure_reason": "The mutable checkout advanced after queue submission, changing the aggregate pipeline hash before any cooldown code or checkpoint load ran.",
     "parent_checkpoint_untouched": true,
-    "replacement_policy": "Materialize and verify the exact submission commit before sbatch, then execute only that snapshot.",
     "excluded_scratch_restart": {
       "job_id": 2857840,
       "terminal_state": "CANCELLED",
       "ended_at": "2026-09-07T12:59:36+02:00",
       "allocated_h100_gpu_hours": 8.717777777777778,
-      "failure_reason": "The audited relative parent path was unresolved from the engine working directory; Bridge skipped loading and started at step zero.",
       "eligible_for_scientific_results": false,
       "eligible_as_resume_parent": false,
       "parent_checkpoint_untouched": true,
-      "preserved_artifacts": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/cooldown/excluded/job2857840",
-      "resolution": "Pin the audited absolute iteration directory and require restored step, sample and scheduler counters on every rank before any update."
+      "preserved_artifacts": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/cooldown/excluded/job2857840"
     },
     "snapshot_retry_submission_rejection": {
       "failed_at": "2026-09-04T14:50:40+02:00",
-      "slurm_job_created": false,
-      "reason": "Job dependency problem: the scheduler no longer accepted a new afterok dependency on completed job 2758779.",
-      "resolution": "Require a fresh sacct COMPLETED|0:0 proof for job 2758779 immediately before direct submission."
+      "slurm_job_created": false
     }
   },
   "source_lock": {
@@ -135,19 +127,19 @@
       },
       {
         "path": "configs/stage1/production/stage1_l26_e32_k200_jointmoe_lr_production_v1.json",
-        "sha256": "76e2b760e5755e7a2f272db0a9c638e203efd4c84236d072ebe968dde0fd5734",
+        "sha256": "9b89a8976a2649e2a40ca64fdab2700e2f619eefbc75ff3b2ea0d2e67395a077",
         "role": "scientific_contract",
         "historical_sha256": "451db2ec891f8efeb42e87e2d0a774609e2e95a685030053dd06ad29ec9d7457"
       },
       {
         "path": "configs/stage1/architectures/stage1_l26_e32_v1.json",
-        "sha256": "73cb5c0ef9c97564517cafd522c02d8c234e8a6d0c6a9d39980b0d17850e309f",
+        "sha256": "addf4dd1411e4ca5b37eeeb017f95f5d60bc93dac74ba15470f2e2160d1eea07",
         "role": "architecture_authority",
         "historical_sha256": "5fafa18bd307a3b54abccf0371e9cf18a0fc638524bee06d9ddeda9ef13a8f13"
       },
       {
         "path": "configs/stage1/l26_e32/winner_pp4_ep2_mbs8_v1.json",
-        "sha256": "16781587412677dce5906f3f65d66fbea3a0e82202c724b298b74b920063825d",
+        "sha256": "7057969f0dbdab35af2b7242b848af54304a88f9c1d9b7b9dfe69655764cdfd3",
         "role": "systems_authority",
         "historical_sha256": "e4a10ea2202d7be7e4c6236f366232295c46a18509b366ac3cf3a8e278f895ea"
       },
@@ -197,7 +189,6 @@
     "submit": "scripts/slurm/submit_stage1_l26_e32_jointmoe_lr_cooldown.sh submit"
   },
   "submission_source_relocation": {
-    "original_contract_sha256": "0b82a31459b3445760568a55d0d4817e7497ba9dc26add9eec7eb114d1b1801f",
-    "note": "Stage 1 submission paths and source locks updated after removal of unrelated campaigns. Historical source hashes are retained separately; no training or evaluation was rerun."
+    "original_contract_sha256": "0b82a31459b3445760568a55d0d4817e7497ba9dc26add9eec7eb114d1b1801f"
   }
 }

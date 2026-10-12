@@ -2,11 +2,6 @@
   "schema_version": 1,
   "id": "stage1_l26_e32_k200_law_production_v1",
   "status": "materialized_prelaunch_pending_calibration_and_confirmation",
-  "purpose": "One extended Stage-1 K200 baseline trajectory at the frozen L26/E32 law-selected point. This amendment supersedes the 500-H100-hour final-endpoint cap for this baseline only; it retains a separately metered 500-H100-hour checkpoint.",
-  "decision_sources": {
-    "law_and_schedule": "external/research/scaling/docs/stage1.5_experimetnal_design_decision.tex#D21-D22",
-    "amendment": "Extended logical-FLOP baseline trajectory authorized after the original nominal-500-H100-hour decision."
-  },
   "authorities": {
     "architecture": "configs/stage1/architectures/stage1_l26_e32_v1.json",
     "systems": "configs/stage1/l26_e32/winner_pp4_ep2_mbs8_v1.json",

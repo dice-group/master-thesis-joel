@@ -2,16 +2,15 @@
   "schema_version": 1,
   "id": "stage1_l26_e32_k200_jointmoe_lr_production_v1",
   "status": "production_authorized_pending_committed_amendment_source_seal",
-  "purpose": "Fresh L26/E32 K200 trajectory that preserves the historical production recipe and changes only the peak learning rate to the JointMoE x1 prescription. This is a one-seed transfer run, not an independent replication panel.",
   "authorities": {
     "architecture": {
       "path": "configs/stage1/architectures/stage1_l26_e32_v1.json",
-      "sha256": "73cb5c0ef9c97564517cafd522c02d8c234e8a6d0c6a9d39980b0d17850e309f",
+      "sha256": "addf4dd1411e4ca5b37eeeb017f95f5d60bc93dac74ba15470f2e2160d1eea07",
       "historical_sha256": "5fafa18bd307a3b54abccf0371e9cf18a0fc638524bee06d9ddeda9ef13a8f13"
     },
     "systems": {
       "path": "configs/stage1/l26_e32/winner_pp4_ep2_mbs8_v1.json",
-      "sha256": "16781587412677dce5906f3f65d66fbea3a0e82202c724b298b74b920063825d",
+      "sha256": "7057969f0dbdab35af2b7242b848af54304a88f9c1d9b7b9dfe69655764cdfd3",
       "historical_sha256": "e4a10ea2202d7be7e4c6236f366232295c46a18509b366ac3cf3a8e278f895ea"
     },
     "historical_production_contract": "configs/stage1/production/stage1_l26_e32_k200_law_production_v1.json",
@@ -244,13 +243,11 @@
       "order": 7,
       "gate": "manual_production_authorization",
       "status": "accepted_for_trunk_after_amendment_commit",
-      "evidence": "The user explicitly instructed submission and monitoring on 2026-08-31. At launch, record the submitted job ID or holder, allocated nodes, chosen node subset, and eight-H100 count in the immutable source seal.",
       "acceptance": "Record current allocation or submission capacity, holder ID when applicable, allocated nodes, chosen node subset, eight H100 GPUs, and separate explicit approval before production submission."
     }
   ],
   "release_policy": {
     "production_authorized": true,
-    "reason": "Fresh corrected-LR calibration, health, checkpoint-resume, immutable-input, and exact physical-anchor gates passed, and explicit trunk submission approval was given. Authorization becomes effective only after this amendment is committed, a clean campaign-path diff is confirmed, and that commit is source-sealed in the launch receipt.",
     "launch_condition": "Commit the profile, contract, runbook, and focused test amendment together; verify clean campaign paths; dry-run the amended trunk and cooldown; then source-seal the exact commit before submitting the trunk.",
     "trunk_must_precede_cooldown_execution": true,
     "cooldown_queue_submission_may_precede_trunk_completion": true,

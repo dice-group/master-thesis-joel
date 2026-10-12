@@ -11,11 +11,6 @@
     "K200": "configs/language_groupings/scaling_fw2_k200.json",
     "K50": "configs/language_groupings/scaling_fw2_k050.json"
   },
-  "notes": [
-    "K sets are frozen from configs/language_groupings/scaling_fw2_k*.json.",
-    "K=200 is the largest real-study language set; smaller K sets are fixed subsets for controlled scaling comparisons.",
-    "FineWeb2 subsets missing from the local inventory are retained and require Wikipedia or native-source fallback data before real training."
-  ],
   "schema_version": 1,
   "sets": {
     "K1": {

@@ -60,7 +60,6 @@
   },
   "evidence_boundary": {
     "not_a_production_confirmation": true,
-    "not_promoted_single_observation": "batch_p2p_sync=false",
-    "not_promoted_reason": "1.36% improvement is below the 2% promotion threshold"
+    "not_promoted_single_observation": "batch_p2p_sync=false"
   }
 }

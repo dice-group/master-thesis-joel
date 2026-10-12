@@ -148,7 +148,6 @@
     "bootstrap_replicates": 1000,
     "seed": 20260907
   },
-  "artifact_policy": "Separate attempt outputs are explicit campaign experiments; canonical manifests select one valid attempt.",
   "gate_policy": "fixed_execution_v3",
   "cpu_time_limits": {
     "seal": "01:00:00",

@@ -1,5 +1,4 @@
 {
-  "batch_policy": "user_requested_model_specific_memory_safe_report_sensitivity",
   "batches_by_architecture": {
     "A_e1": 256,
     "A_e16": 256,

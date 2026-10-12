@@ -147,6 +147,5 @@
     "block_sequences": 128,
     "bootstrap_replicates": 1000,
     "seed": 20260907
-  },
-  "artifact_policy": "Separate attempt outputs are explicit campaign experiments; canonical manifests select one valid attempt."
+  }
 }
