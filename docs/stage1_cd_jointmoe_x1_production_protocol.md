@@ -1,6 +1,4 @@
-# Stage 1 C+D JointMoE x1 production protocol
-
-Status: implementation frozen on 2026-08-22; canonical launch manifests must be generated after the review commit.
+# Stage 1 learning-rate and training protocol
 
 ## Scientific decision
 
@@ -29,78 +27,24 @@ The LR is constant across K. All other model, data, sampling, tokenizer, optimiz
 - Readouts: `0.5, 1, 2, 4, 8, 16, 32B` tokens.
 - Per ladder: 16 trunks, 112 cooldown branches, 112 evaluations, and one final summary.
 - Combined: 480 GPU jobs and 224 evaluated endpoints.
-- Every checkpoint is retained. No checkpoint-prune action, production wave, hold, or array throttle is permitted.
+- Every evaluated checkpoint retains its training and cooldown lineage.
 - C uses one H100 for E1/E4/E16 and two for E32. D uses one for E1/E4, two for E16, and four for E32.
 - Historical C/D systems measurements authorize topology, throughput forecasts, memory, evaluation rates, and walltimes only. They provide no evidence about x1 numerical validity.
 
 Primary reporting uses equal-language ATLAS/Tao vocabulary-insensitive adjusted loss. Negative adjusted loss is valid and lower is better. Raw token NLL is secondary. The inferential unit is a trajectory; checkpoints and language rows are nested observations, not seed replications.
 
-## Preflight and provenance
 
-The production DAG intentionally contains no storage, data, sentinel, LR-probe, or LR-evidence Slurm gate. Before the first `sbatch`, the combined launcher synchronously verifies:
+## Reproduction
 
-- both manifests and all fixed input hashes;
-- current committed HEAD matches the manifest launch commit;
-- the sealed corpus/tokenizer and B-ladder LR evidence;
-- adopted C/D systems evidence;
-- physical free bytes and inodes as advisory observations, including active A+B
-  and the conservative 10% checkpoint-headroom reference;
-- Slurm commands, `gpu_h100`, and account `hpc-prf-merlin`.
+The executable study specification is
+`configs/scaling_law/multilingual_moe_ab_v2/study_spec_jointmoe_x1_production_v1.json`;
+the learning-rate rule is specified in `study_spec_jointmoe_paper_lr_v1.json`
+in the same directory. Cluster resources and paths belong in runtime profiles.
+The C/D workflow modules provide `plan`, and
+`multilingual_megatron.experiments.thesis.stage1_training.cd_launch`
+provides `validate` and `submit --dry-run`. These planning checks do not
+launch training. Reproduction requires the sealed corpus, tokenizer,
+checkpoint and input-hash records described in [paper reproduction](paper_reproduction.md).
 
-Worktree cleanliness is recorded but never gates planning, execution, or recovery. Unrelated tracked or untracked changes therefore cannot fail jobs. A changed manifest-bound input remains a scientific contract error and is rejected synchronously before submission.
-
-No storage is deleted automatically. PC2PFS volume and file-count limits are
-soft for this campaign, so storage observations and estimator shortfalls are
-recorded in the launch receipt but never block submission. Actual filesystem
-exhaustion can still cause an external write failure and must be monitored; it
-does not authorize automatic pruning, deletion, or checkpoint recomputation.
-
-## Review-to-launch sequence
-
-Run tests and stage the implementation first. The user reviews and creates the commit. Only then generate canonical manifests:
-
-```bash
-PYTHONPATH=src:. /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python \
-  -m multilingual_megatron.experiments.thesis.stage1_c_jointmoe_x1_production_workflow \
-  plan
-
-PYTHONPATH=src:. /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python \
-  -m multilingual_megatron.experiments.thesis.stage1_d_jointmoe_x1_production_workflow \
-  plan
-```
-
-Validate the combined DAG and inspect the non-submitting order preview:
-
-```bash
-PYTHONPATH=src:. /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python \
-  -m multilingual_megatron.experiments.thesis.stage1_cd_jointmoe_x1_launch validate
-
-PYTHONPATH=src:. /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python \
-  -m multilingual_megatron.experiments.thesis.stage1_cd_jointmoe_x1_launch submit --dry-run
-```
-
-The real submission command, used only after the final readiness audit, is:
-
-```bash
-PYTHONPATH=src:. /scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python \
-  -m multilingual_megatron.experiments.thesis.stage1_cd_jointmoe_x1_launch submit
-```
-
-The launcher queues all jobs consecutively with no holds in this order:
-
-1. D/E32
-2. D/E16
-3. C/E32
-4. D/E4
-5. D/E1
-6. C/E16
-7. C/E4
-8. C/E1
-
-Within each cohort, K order is `200,50,12,1`; all trunks precede branches, branches are ordered `32B` down to `0.5B`, and evaluations follow. Slurm remains free to backfill smaller jobs first.
-
-## Failure policy
-
-Node, scheduler, filesystem-transient, or walltime failures may resume the identical x1 trajectory from its latest hash-valid full-state checkpoint. Completed checkpoints must not be recomputed. NaN/nonfinite loss or gradients, token drops, routing disagreement, LR/schedule mismatch, or data/config drift blocks the affected trajectory and requires a documented replan. No automatic LR reduction or per-cell LR exception is allowed.
-
-The campaign is complete only after all 224 evaluation artifacts pass finite-value, language-coverage, routing, checkpoint-lineage, and hash checks. A later A-D fit may use systematic post-outcome holdouts for model assessment, but it must not describe C/D as an untouched preregistered holdout.
+Historical grid and larger-model outcomes have been used in law development.
+Replaying them does not make them previously untouched validation data.

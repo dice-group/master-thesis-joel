@@ -115,7 +115,6 @@
       "configs/stage1/README.md",
       "configs/pipeline/profiles/stage1_l26_e32_k200_jointmoe_lr_production.json",
       "configs/pipeline/profiles/stage1_l26_e32_k200_production.json",
-      "docs/stage1_l26_e32_jointmoe_lr_resubmission.md",
       "src/multilingual_megatron/repo.py",
       "src/multilingual_megatron/pipeline",
       "tests/test_megatron_bridge_runtime_env.py",
@@ -135,7 +134,7 @@
       },
       {
         "path": "configs/stage1/production/stage1_l26_e32_k200_jointmoe_lr_production_v1.json",
-        "sha256": "6a094cf97f431b017d68168311ebc00f3c0b541357d2267888ae1db64bccc62d",
+        "sha256": "c68e57c7accffb7c84fd2b46db9e613480c126a18e997e9f62307f1790eba6fd",
         "role": "scientific_contract",
         "historical_sha256": "451db2ec891f8efeb42e87e2d0a774609e2e95a685030053dd06ad29ec9d7457"
       },

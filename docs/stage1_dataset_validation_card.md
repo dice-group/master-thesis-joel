@@ -34,9 +34,9 @@ JointMoE-x1 overlay. Release-level evidence is documented under
 - The primary A-D grid has one configured training seed per trajectory. The
   separate B-ladder seed panel is bounded robustness evidence and is not pooled
   into the 64-trajectory fit.
-- Exact unique-token inventories are available for 74 languages. The remaining
-  126 inventories are censored and must not enter exact repetition or
-  effective-epoch fits.
+- Inventory counts and censoring status are release-specific. Use the inventory
+  version bound to each fit; censored corpus counts must not be treated as exact
+  unique-token counts.
 
 ## Filtering, deduplication, and contamination
 

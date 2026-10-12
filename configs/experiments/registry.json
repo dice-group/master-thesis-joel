@@ -40,7 +40,7 @@
         "docs/paper_reproduction.md"
       ],
       "verification_suite": "stage1_science",
-      "summary": "Maintained CPU replay: RN14 prediction, M6-ND fitted allocation, measured response and preservation, downstream evaluation and routing summaries. Original releases and receipts remain unchanged."
+      "summary": "Historical CPU replay profile: RN14 prediction, M6-ND fitted allocation, measured response and preservation, downstream evaluation and routing. The later selected RN12 replay is documented in docs/paper_reproduction.md."
     },
     {
       "id": "stage1_jointmoe_native_benchmark",
@@ -105,8 +105,7 @@
         "configs/scaling_law/multilingual_moe_ab_v2/language_composition_selection_v2.json",
         "configs/language_groupings/thesis_fw2_v2_k012_compact.json",
         "configs/language_groupings/thesis_fw2_v2_k012_diverse.json",
-        "result_analysis/language_composition_selection_v2/selection_manifest.json",
-        "docs/language_composition_selection_decisions.md"
+        "result_analysis/language_composition_selection_v2/selection_manifest.json"
       ],
       "verification_suite": "stage1_science",
       "summary": "Hash-pinned K196 four-axis constrained extrema defining the compact and diverse K12 arms."

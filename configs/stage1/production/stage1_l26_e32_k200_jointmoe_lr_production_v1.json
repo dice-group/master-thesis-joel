@@ -26,7 +26,8 @@
     },
     "learning_rate_protocol": {
       "path": "docs/stage1_cd_jointmoe_x1_production_protocol.md",
-      "sha256": "b8492a628e1aa9bc5bc0108418018103f9a99e25487faa0eea474b17ce228264"
+      "sha256": "04426240e76788df630efaac44c471c5b5c97364ccbacdeb9624f669ce876db4",
+      "historical_sha256": "b8492a628e1aa9bc5bc0108418018103f9a99e25487faa0eea474b17ce228264"
     },
     "pipeline_profiles": [
       "stage1_l26_e32_k200_jointmoe_lr_smoke_v1",

@@ -16,7 +16,7 @@ stages. Follow `docs/engineering_contract.md` when adding code.
 | Stage 1 observation release | `stage1_release/`; command `stage1_release.builder` and contracts `stage1_release.contracts` |
 | Stage 1 scaling-law fitting | `stage1_fit/`; start with its README and `paper_refit` command |
 | Stage 1 benchmark execution | `stage1_benchmarking/`; `stage1_benchmarking.api` provides the shared interface |
-| Corrected routing evaluation | `stage1_routing_repair/`; see `docs/stage1_routing_repair.md` |
+| Corrected routing evaluation | `stage1_routing_repair/`; profiles in `configs/benchmarks/` |
 | Stage 1 training and confirmations | `stage1_training/`: `ab_production`, `c_production`, `d_production`, `cd_launch`, `seed_confirmation`, `lr_confirmation`, `lr_confirmation_a` |
 | Language-composition experiment | `language_composition/` |
 | Original A/B data and execution contracts | `ab_v2/` |
@@ -91,8 +91,8 @@ Prediction analysis commands use `result_analysis.stage1_l26_e32.<module>`;
 see that package's README for the comparison-to-diagnosis replay order.
 
 The C/D production protocol in `docs/stage1_cd_jointmoe_x1_production_protocol.md`
-is hash-bound by the historical L26 production contract and retains its original
-command spellings. For current code, use `stage1_training.c_production`,
+documents the scientific settings. The current L26 source contract binds its checksum;
+archived launches retain their original document and source checksums. For current code, use `stage1_training.c_production`,
 `stage1_training.d_production` and `stage1_training.cd_launch` instead.
 Historical contracts, manifests and source snapshots remain unchanged.
 

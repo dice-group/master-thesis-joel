@@ -169,4 +169,4 @@ XCOMPS has no English, so its K1 trained-language summary is not applicable.
 The replacement collector records null values rather than crashing or
 reporting zero accuracy. GPU scoring and submitted evaluation jobs are
 unchanged; the operational receipt is documented in the
-[campaign report](../../docs/stage1_candidate_benchmark_pilot.md).
+campaign report (historical development note).

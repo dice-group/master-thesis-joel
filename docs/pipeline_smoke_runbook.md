@@ -1,15 +1,14 @@
 # Pipeline Smoke Runbook
 
-This runbook is the merge-readiness checklist for the modular pipeline refactor.
-It keeps the cheap local checks separate from the real H100 train/export/eval
-smoke.
+These checks separate local pipeline validation from GPU training, checkpoint
+export and benchmark execution.
 
 ## Cheap Acceptance Checks
 
-Run these before review or merge:
+Run from the repository root in the configured environment:
 
 ```bash
-PYTHONPATH=src:. python -m unittest discover -s tests
+conda run -n bridge-train env PYTHONPATH=src:. python -m multilingual_megatron.devtools.run_test_suite core_pipeline
 PYTHONPATH=src:. python -m multilingual_megatron.pipeline.config_validator --config configs/pipeline
 git diff --check
 ```
@@ -27,8 +26,8 @@ still internally consistent.
 
 ## Maintained End-to-End Smoke
 
-Use this profile when the refactor needs a real train-checkpoint-export-eval
-proof:
+After adapting cluster paths in a copied profile, this GPU-dependent smoke
+checks training, checkpoint export and evaluation:
 
 ```bash
 PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
@@ -38,11 +37,7 @@ PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
   --stop-after summary
 ```
 
-The profile writes to:
-
-```text
-/scratch/hpc-prf-merlin/shared_cache/tmp/mms_h100_2step_checkpoint_eval_smoke
-```
+Outputs are written beneath the profile's configured `output_root`.
 
 Expected environment split:
 

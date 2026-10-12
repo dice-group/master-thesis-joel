@@ -5,7 +5,7 @@ as its final loss predictor. The report and protocol below retain the
 21 September development decisions. Their numerical composition, policy, and
 allocation comparisons remain relevant; their earlier selected/exploratory
 labels are historical. The fitted 2.70x allocation illustration still belongs
-to M6-ND, not RN14. See the [analysis index](../../docs/stage1_analysis_index.md).
+to M6-ND, not RN14. See the analysis index (historical development note).
 
 Date: 2026-09-21. The manuscript is unchanged. RN14-stored-reuse is an
 exploratory predictor; RN13-psi-tied remains the inner-selected procedure.

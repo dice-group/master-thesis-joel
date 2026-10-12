@@ -2,7 +2,7 @@
 
 **The strongest contribution is a quantitative account of how expert expansion changes the response to broader multilingual training, conditional on active size and target-language exposure.** Several ingredients are already established: larger dense models can reduce multilingual interference; modular capacity can help multilingual models; and expert gains depend on model size and training duration. The contribution should therefore center on measuring their joint behavior, testing how well it can be predicted, and showing its allocation consequences.
 
-This assessment covers primary research available by 12 September 2026. It combines the closest scaling-law and multilingual-expert papers with the current manuscript, the [joint data analysis](README.md), and the [completed compact-law screen](../../docs/stage1_law_simplification_v1.md). The experimental results below concern the studied nested mixtures and Top-1 architecture. A literature search cannot establish exhaustive priority; none of the verified predecessors below provides the same controlled N_act × E × K study with matched realized target exposure.
+This assessment covers primary research available by 12 September 2026. It combines the closest scaling-law and multilingual-expert papers with the current manuscript, the [joint data analysis](README.md), and the completed compact-law screen (historical development note). The experimental results below concern the studied nested mixtures and Top-1 architecture. A literature search cannot establish exhaustive priority; none of the verified predecessors below provides the same controlled N_act × E × K study with matched realized target exposure.
 
 **What is already known**
 
@@ -102,7 +102,7 @@ The newer compact-law screen is especially relevant. Its S8 predictor retains on
 | S8, explicit E × K exponent | 0.043814 | 0.048742 |
 | S7-no-EK, that exponent removed | 0.043690 | 0.048752 |
 
-Removing the explicit term improves mean error by 0.28%, a small descriptive change; K200 error is essentially unchanged. This is compatible with the analytical illustration above: the retained multiplicative factors can still generate an expert–coverage interaction in loss. It does not invalidate the empirical contrast. It also does not prove that the term is unnecessary in the richer law: both compact variants perform worse overall than M5-ND and M6-ND, and other exponents were restricted together. [Screen and independent computational review](../../docs/stage1_law_simplification_v1.md), [retained metrics](../stage1_simplification_v1/report/metrics.csv).
+Removing the explicit term improves mean error by 0.28%, a small descriptive change; K200 error is essentially unchanged. This is compatible with the analytical illustration above: the retained multiplicative factors can still generate an expert–coverage interaction in loss. It does not invalidate the empirical contrast. It also does not prove that the term is unnecessary in the richer law: both compact variants perform worse overall than M5-ND and M6-ND, and other exponents were restricted together. Screen and independent computational review (historical development note), [retained metrics](../stage1_simplification_v1/report/metrics.csv).
 
 This supports a useful distinction in the paper: **the joint response is observed; the choice of predictive terms remains an empirical model comparison.** Do not present every nonlinear coefficient as an independently established scientific mechanism.
 

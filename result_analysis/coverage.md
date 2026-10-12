@@ -1,4 +1,7 @@
-# Current paper → analysis coverage
+# Historical replay → analysis coverage
+
+This map describes the RN14 replay revision; see [paper reproduction](../docs/paper_reproduction.md)
+for the later selected RN12 workflow.
 
 Authority: paper commit `aa9de18bdfe25354a34d1390a1645fa590af8522`, input profile
 `configs/result_analysis/stage1_paper_v2.json`. File names below are relative
@@ -37,7 +40,7 @@ All input/output hashes and actual runtime checks are in `receipt.json` and
 
 Size/data doubling is rerunnable separately through `compute_allocation.doubling`;
 its four fixed fits, support labels and neighboring-architecture check are
-specified in [the results record](../docs/stage1_allocation_doubling_results.md).
+specified in `configs/result_analysis/allocation_doubling_v1.json`.
 The `routing_analysis` module recomputes fixed-cohort contrasts and associations
 from saved routing summaries; it does not replay raw counts or bootstrap draws.
 
@@ -54,9 +57,7 @@ The following remain bound historical inputs or experiment-owned workflows:
   diagnostic; the broader preservation sweep and late-duration diagnostic;
 - conditional benchmark bootstrap draws and raw example-score reduction;
 - optimizer refits, numerical certification/direct-optimization reruns and
-  historical fit cells that were never certified. Plans, source snapshots and
-  missing-status records remain intact; retired live launchers are listed in the
-  [cleanup record](../docs/stage1_repository_cleanup.md).
+  historical fit cells that were never certified. Plans, source snapshots and missing-status records retain their original versions.
 
 Reader figures are deliberately separate review renders. The commands do not
 overwrite manuscript PDFs/TeX or imply pixel-identical paper reproduction.

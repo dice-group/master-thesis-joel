@@ -2,8 +2,8 @@
 
 Prepared 2026-09-22 before fitting these variants. Scope is the matched exponent
 ablation only: no GPU training, allocation/doubling study, statistical test, or
-automatic manuscript/paper-law replacement. RN14-stored-reuse remains the current
-author-chosen main predictor until the results are assessed separately.
+automatic manuscript/paper-law replacement. RN14-stored-reuse was the main
+predictor at the time this historical ablation protocol was specified.
 
 ## Equations and variants
 

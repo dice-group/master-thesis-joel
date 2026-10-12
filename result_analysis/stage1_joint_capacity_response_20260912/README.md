@@ -2,7 +2,7 @@
 
 Current implementation: [`capacity_response/grid`](../capacity_response/grid/). Supplementary allocation generators are mapped in [cleanup.md](../cleanup.md). Historical reports and artifact paths below are preserved.
 
-For current study navigation use the [analysis index](../../docs/stage1_analysis_index.md).
+For current study navigation use the analysis index (historical development note).
 Dated figure-selection suggestions below are historical; the author retained
 the current manuscript plots on 24 September 2026. Retained generators also
 produce numerical evidence and presentation inputs.

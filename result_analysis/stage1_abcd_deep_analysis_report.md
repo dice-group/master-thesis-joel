@@ -25,7 +25,7 @@ Evidence labels used below:
 - **Proposed confirmation:** a new experiment requiring a versioned protocol.
 
 The literature framing follows the
-[tracked ATLAS and JointMoE research-question matrix](../docs/stage1_atlas_jointmoe_research_questions.md).
+tracked ATLAS and JointMoE research-question matrix (historical development note).
 Exact downloaded sources remain local provenance in the ignored control
 archive's [retrieval receipt](../outputs/pipeline_runs/stage1_ad_poststudy_20260730/control/literature_sources/retrieval_receipt.md)
 and [checksum file](../outputs/pipeline_runs/stage1_ad_poststudy_20260730/control/literature_sources/SHA256SUMS).

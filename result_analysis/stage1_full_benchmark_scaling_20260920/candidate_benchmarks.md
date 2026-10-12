@@ -8,7 +8,7 @@ partial snapshot of its expansion. The follow-up below assesses further
 additions; none of those further additions has been evaluated in this audit.
 
 Subsequent preparation and the complete source-row audit are documented in the
-[A40 pilot](../../docs/stage1_candidate_benchmark_pilot.md). That audit identified
+A40 pilot (historical development note). That audit identified
 28 empty-option X-CSQA questions and 2,336 unusable XCOMPS pairs, beyond the
 representative-file checks in this initial assessment.
 
@@ -326,7 +326,7 @@ paper's central scaling interaction.
 ### Prepared extension and measured startup checks
 
 The subsequent preparation request is complete as of 2026-09-21 03:04 CEST.
-The [operational package](../../docs/stage1_extension_benchmarks.md) freezes
+The operational package (historical development note) freezes
 FLORES, NTREX, ARC Easy EU20, SIB-200 and Taxi1500 across all 82 final
 checkpoints: 410 separate single-A40 evaluation jobs. Its one-command submission
 includes CPU collection and monitoring. Sixteen bounded architecture checks

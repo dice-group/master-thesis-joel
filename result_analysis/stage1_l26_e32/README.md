@@ -12,8 +12,7 @@ python -m result_analysis.stage1_l26_e32.prediction_comparison --help
 python -m result_analysis.stage1_l26_e32.diagnosis --help
 ```
 
-The input arguments are documented in `docs/stage1_l26_e32_prediction_comparison.md`
-and `docs/stage1_l26_e32_prediction_diagnosis.md`. For a current-code replay,
+The commands above describe their input arguments. For a current-code replay,
 first generate the comparison into a new directory, then pass that directory
 as `--comparison` to diagnosis. Use a separate new output directory for diagnosis.
 The comparison manifest binds its implementation path and hash; historical

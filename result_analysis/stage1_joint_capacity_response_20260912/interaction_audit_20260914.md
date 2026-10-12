@@ -104,7 +104,7 @@ For the 590M I_EK example, the leave-one-language-out mean ranges are [−0.0135
 
 The retained [190M seed sidecar](../../external/research/master_thesis/archive/stage1_paper_naacl2027_scaling_laws_unused_20260919/tables/appendix/seed_attenuation_by_seed.csv) supports the original estimator's direction for seeds 1234/5678/91011 (83.57%, 82.58%, 66.43% attenuation). It does not replicate the new full-grid crossing or provide its uncertainty. The [LR audit](../stage1_lr_confirmation_h100_v1/README.md) finds x1 the equal-cell aggregate leader, but its preregistered H100 decision remains inconclusive because x4 wins an outer-boundary cell. Do not describe architecture effects as fully separated from optimization.
 
-The [fixed-K composition study](../../docs/stage1_language_composition_analysis.md) has mixed seed signs on its original diversity contrast. It does not resolve K-versus-composition causality here. Full-four-size matched-D_t K1→K200 has no common support; the retained BCD-only plan is explicitly narrower. No unsupported cell is extrapolated. Cross-N contrasts cover the full shared window; wider size-pair windows are retained only where already supplied by the matched-exposure analysis.
+The fixed-K composition study (historical development note) has mixed seed signs on its original diversity contrast. It does not resolve K-versus-composition causality here. Full-four-size matched-D_t K1→K200 has no common support; the retained BCD-only plan is explicitly narrower. No unsupported cell is extrapolated. Cross-N contrasts cover the full shared window; wider size-pair windows are retained only where already supplied by the matched-exposure analysis.
 
 ## Literature reassessment
 

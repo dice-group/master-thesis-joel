@@ -74,8 +74,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         repo_root / "docs" / "engineering_contract.md",
         repo_root / "docs" / "multilingual_corpus_strategy.md",
         repo_root / "docs" / "pipeline_smoke_runbook.md",
-        repo_root / "docs" / "publication_readiness.md",
-        repo_root / "docs" / "experiment_lifecycle.md",
+        repo_root / "docs" / "paper_reproduction.md",
+        repo_root / "docs" / "onboarding.md",
         repo_root / "configs" / "experiments" / "registry.json",
         repo_root / "configs" / "pipeline",
         repo_root / "configs" / "pipeline" / "schema.json",
@@ -90,7 +90,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     full_paths = [
         repo_root / "external" / "Megatron-Bridge",
         repo_root / "external" / "lm-evaluation-harness",
-        repo_root / "external" / "research" / "research-vault",
     ]
 
     for path in [*portable_paths, *(full_paths if args.scope == "full" else [])]:

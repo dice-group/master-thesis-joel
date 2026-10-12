@@ -1,7 +1,7 @@
 # Benchmark configuration inventory
 
 Reviewed individually on 25 September 2026. Current result authority:
-[Stage 1 analyses](../../docs/stage1_analysis_index.md).
+[Stage 1 analyses](../../result_analysis/README.md).
 Historical profiles preserve experiment definitions; their presence does not
 authorize a launch or indicate current readiness. Accepted execution snapshots
 and scoring receipts take precedence over provisional settings in a profile.

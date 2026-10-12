@@ -16,7 +16,7 @@ training packets, objective, coefficient constraints, fitting budget and heldout
 
 All have three fitted coefficients per language. The second pair does not enter
 paper-law selection. All four laws are freshly fitted; historical scores are
-context, not the matched controls. The paper remains RN13 until a separate review.
+context, not the matched controls. RN13 was the paper candidate when this historical protocol was specified.
 
 ## Equation and provenance
 
@@ -26,9 +26,7 @@ JointMoE (arXiv:2502.05172) uses
 1/\hat E = 1/[E-1+(1/E_{start}-1/E_{max})^{-1}]+1/E_{max}.
 \]
 
-Source: local TeX `joint-moe-2502.05172/src/main.tex`, equation label
-`eq:e_transformation`, lines 238–245 and discussion lines 301–326; catalog under
-the main checkout's `external/research/master_thesis/.reference-paper-sources/`.
+Source: JointMoE, equation `eq:e_transformation` in its TeX source.
 Public source: <https://arxiv.org/abs/2502.05172>.
 
 We fit `ell=log(E_start)` and `r=E_start/E_max`, using
@@ -125,3 +123,12 @@ after reviewing downstream allocation/composition consequences. If it does not,
 the matched result supports raw E's parsimony **within tested support**, not a
 claim that saturation never matters. Boundary-hitting or rank-deficient shapes
 require qualification; no automatic bounds expansion is planned.
+
+## Parallel execution profile
+
+`configs/stage1_fit/expert_transform_parallel_v1.json` runs one restart per
+task instead of four. The four forms, eight folds, 48 starts per form/fold,
+equations, bounds, calibration, certification and selection rule are unchanged.
+Each restart has an eight-hour cap; concurrency and memory limits are in
+the profile. Use a new output directory and do not submit both profiles
+for the same intended run.

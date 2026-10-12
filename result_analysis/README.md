@@ -59,7 +59,7 @@ provenance and settings with any new results.
 
 - Languages, layers and checkpoints are not independent training replicates.
 - Interpolation support and extrapolations remain explicitly distinguished.
-- Scaling-law replay does not rerun the optimizer. RN14 is the proposed law;
+- Scaling-law replay does not rerun the optimizer. The older replay profile uses RN14;
   the M6-ND allocation results must not be attributed to RN14.
 - Downstream evaluation does not rerun GPU scoring or bootstrap draws.
 - Routing recomputes contrasts/associations from saved summaries, not raw-count
@@ -98,15 +98,7 @@ conda run -n bridge-train env PYTHONPATH=src:. python -m result_analysis.compute
 
 The first checks study geometry and physical training costs. The second compares
 size/data doublings from fixed fits, retaining interpolation and extrapolation
-labels. Neither is a prerequisite for the six topic commands. See the
-[claim-to-analysis map](coverage.md) and [cleanup record](../docs/stage1_repository_cleanup.md).
-
-The mixed `stage_1_main_results.ipynb` is superseded by the topic notebooks and
-remains recoverable from Git history. Scientific review notes moved to
-`docs/stage1_results_review_2026-09-05.md`,
-`docs/stage1_routing_batch_sensitivity_2026-09-08.md`, and
-`docs/stage1_routing_repair_audit_2026-09-07.md`.
-
+labels. Neither is a prerequisite for the six topic commands. See the [claim-to-analysis map](coverage.md) for the pinned replay revision.
 
 ## Additional release diagnostics
 
@@ -147,7 +139,7 @@ campaign's analysis, seed comparisons, reporting, plot data and renderers.
 It complements the topic's primary portable replay, which consumes released
 observations. The `stage1_benchmarking.jointmoe analyze` and `visualize`
 commands delegate to this owner; their CLI arguments remain unchanged.
-See [the campaign protocol](../docs/stage1_jointmoe_benchmark.md).
+See the campaign protocol (historical development note).
 
 Benchmark execution and score collection remain in the experiment package.
 No analysis copies remain there. Existing observations, manifests and figures
