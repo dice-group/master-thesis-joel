@@ -1381,7 +1381,7 @@ def build_notebook(release_dir: Path, output: Path) -> None:
     }
     notebook["metadata"] = {
         "kernelspec": {
-            "display_name": "Python 3 (merlin)",
+            "display_name": "Python 3 (study)",
             "language": "python",
             "name": "python3",
         },
@@ -1583,8 +1583,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--conda-env",
-        default="merlin",
-        help="Conda environment used by --execute (default: merlin)",
+        default="study",
+        help="Conda environment used by --execute (default: study)",
     )
     parser.add_argument(
         "--timeout",

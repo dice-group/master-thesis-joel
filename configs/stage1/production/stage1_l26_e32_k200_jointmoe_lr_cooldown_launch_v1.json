@@ -104,7 +104,7 @@
     "preparation_base_commit": "snapshot-cfec345867bd772a",
     "retry_preparation_base_commit": "snapshot-39290ba46d23bf3a",
     "terminal_gate_fix_base_commit": "snapshot-2662f8450f0b3a57",
-    "pipeline_python_tree_sha256": "99f3de3b3bd5be4ca003c3f7df683c1fbb766be951fd05efbdeefec9487f08d0",
+    "pipeline_python_tree_sha256": "14fdc0b7fc164f63b3efe3b15604c1a47ef3b03e2aa431a2addf5f670a314a46",
     "pipeline_config_tree_sha256": "94d8f8bcf76d69849400d6176a398f1785875c8ddd9c091247d6509e9d57e875",
     "historical_pipeline_config_tree_sha256": "11a6acc44ee8ea51c4f447a2a1aeb1e70ba0ada430b51a87a637ed8262ee0fbd",
     "bridge_commit": "snapshot-f35ef541d8fbee40",
@@ -136,13 +136,13 @@
       },
       {
         "path": "configs/stage1/production/stage1_l26_e32_k200_jointmoe_lr_production_v1.json",
-        "sha256": "287130313bc7880cb4cdb4a21fe229fa7a0fcd45c77cec516cbbbac34d044db3",
+        "sha256": "694768cf19adde414db62e330a942fc0b07ea84be70761dc1a4dc5acb57c5b13",
         "role": "scientific_contract",
         "historical_sha256": "451db2ec891f8efeb42e87e2d0a774609e2e95a685030053dd06ad29ec9d7457"
       },
       {
         "path": "configs/stage1/architectures/stage1_l26_e32_v1.json",
-        "sha256": "baa4e8aa8a766a2e37eed99167d13744566043ddd7017f47166065b9897df9c8",
+        "sha256": "73cb5c0ef9c97564517cafd522c02d8c234e8a6d0c6a9d39980b0d17850e309f",
         "role": "architecture_authority",
         "historical_sha256": "5fafa18bd307a3b54abccf0371e9cf18a0fc638524bee06d9ddeda9ef13a8f13"
       },

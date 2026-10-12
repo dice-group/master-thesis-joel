@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Materialize and compare the Stage-1 H100 and Noctua2 LR screens."""
+"""Materialize and compare the Stage-1 H100 and A100 LR screens."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from typing import Any, Mapping, Sequence
 
 PRIMARY_METRIC = "equal_language_atlas_tao_adjusted_loss"
 CANDIDATES = ("x025", "x050", "x100", "x200", "x400", "fixed2e4")
-NOCTUA_POLICY_MAP = {
+A100_POLICY_MAP = {
     "jointmoe_x025": "x025",
     "jointmoe_x050": "x050",
     "jointmoe_x100": "x100",
@@ -26,9 +26,9 @@ NOCTUA_POLICY_MAP = {
     "jointmoe_x400": "x400",
     "historical_fixed_2e-4": "fixed2e4",
 }
-NOCTUA_CSV_PATH = "result_analysis/stage1_lr_seed_v1_a100_screen_results.csv"
-NOCTUA_RUNTIME_PATH = (
-    "configs/scaling_law/stage1_lr_seed_v1/workflow_runtime_noctua2_a100.json"
+A100_CSV_PATH = "result_analysis/stage1_lr_seed_v1_a100_screen_results.csv"
+A100_RUNTIME_PATH = (
+    "configs/scaling_law/stage1_lr_seed_v1/workflow_runtime_a100.json"
 )
 
 
@@ -98,7 +98,7 @@ def _load_h100_rows(gate_path: Path) -> tuple[dict[str, Any], list[dict[str, Any
         final_health = training_result["training_health"]["segments"][-1]
         rows.append(
             {
-                "cluster": "Otus",
+                "cluster": "H100",
                 "hardware": "H100",
                 "seed": int(raw["model_seed"]),
                 "cell": cell,
@@ -131,18 +131,18 @@ def _load_h100_rows(gate_path: Path) -> tuple[dict[str, Any], list[dict[str, Any
     return gate, rows
 
 
-def _load_noctua_rows(repo: Path, ref: str) -> tuple[str, str, list[dict[str, Any]]]:
-    content = _git_output(repo, "show", f"{ref}:{NOCTUA_CSV_PATH}")
+def _load_a100_rows(repo: Path, ref: str) -> tuple[str, str, list[dict[str, Any]]]:
+    content = _git_output(repo, "show", f"{ref}:{A100_CSV_PATH}")
     commit = _git_output(repo, "rev-parse", ref).strip()
-    blob = _git_output(repo, "rev-parse", f"{ref}:{NOCTUA_CSV_PATH}").strip()
+    blob = _git_output(repo, "rev-parse", f"{ref}:{A100_CSV_PATH}").strip()
     rows: list[dict[str, Any]] = []
     for raw in csv.DictReader(io.StringIO(content)):
-        candidate = NOCTUA_POLICY_MAP[str(raw["policy_id"])]
+        candidate = A100_POLICY_MAP[str(raw["policy_id"])]
         experts = int(raw["experts"])
         k_value = int(raw["K"])
         rows.append(
             {
-                "cluster": "Noctua2",
+                "cluster": "A100",
                 "hardware": "A100-40GB",
                 "seed": int(raw["model_seed"]),
                 "cell": f"B/E{experts}/K{k_value}",
@@ -169,15 +169,15 @@ def _load_noctua_rows(repo: Path, ref: str) -> tuple[str, str, list[dict[str, An
 
 def _validate_alignment(
     h100_rows: Sequence[Mapping[str, Any]],
-    noctua_rows: Sequence[Mapping[str, Any]],
+    a100_rows: Sequence[Mapping[str, Any]],
 ) -> None:
     h100 = {
         (int(row["experts"]), int(row["K"]), str(row["candidate"]))
         for row in h100_rows
     }
-    noctua = {
+    a100 = {
         (int(row["experts"]), int(row["K"]), str(row["candidate"]))
-        for row in noctua_rows
+        for row in a100_rows
     }
     expected = {
         (experts, k_value, candidate)
@@ -185,9 +185,9 @@ def _validate_alignment(
         for k_value in (1, 12, 200)
         for candidate in CANDIDATES
     }
-    if h100 != expected or noctua != expected:
-        raise ValueError("H100 and Noctua2 grids do not match the frozen 9x6 panel")
-    for left, right in zip(h100_rows, noctua_rows, strict=True):
+    if h100 != expected or a100 != expected:
+        raise ValueError("H100 and A100 grids do not match the frozen 9x6 panel")
+    for left, right in zip(h100_rows, a100_rows, strict=True):
         identity = (left["experts"], left["K"], left["candidate"])
         if identity != (right["experts"], right["K"], right["candidate"]):
             raise ValueError(f"row alignment drifted at {identity}")
@@ -263,35 +263,35 @@ def _winner_by_cell(rows: Sequence[Mapping[str, Any]]) -> dict[str, str]:
 
 
 def _materialize(
-    *, repo: Path, gate_path: Path, noctua_ref: str, output_dir: Path
+    *, repo: Path, gate_path: Path, a100_ref: str, output_dir: Path
 ) -> dict[str, Any]:
     output_dir.mkdir(parents=True, exist_ok=True)
     gate, h100_rows = _load_h100_rows(gate_path)
-    noctua_commit, noctua_blob, noctua_rows = _load_noctua_rows(repo, noctua_ref)
-    _validate_alignment(h100_rows, noctua_rows)
+    a100_commit, a100_blob, a100_rows = _load_a100_rows(repo, a100_ref)
+    _validate_alignment(h100_rows, a100_rows)
     h100_data_evidence_path = gate_path.parent / "data_reuse_evidence.json"
     h100_data_evidence = json.loads(
         h100_data_evidence_path.read_text(encoding="utf-8")
     )
-    noctua_runtime_content = _git_output(
-        repo, "show", f"{noctua_ref}:{NOCTUA_RUNTIME_PATH}"
+    a100_runtime_content = _git_output(
+        repo, "show", f"{a100_ref}:{A100_RUNTIME_PATH}"
     )
-    noctua_runtime = json.loads(noctua_runtime_content)
+    a100_runtime = json.loads(a100_runtime_content)
     h100_data_seal = h100_data_evidence["reused_corpus"]["source_data_seal"]
-    noctua_data = noctua_runtime["data"]
-    noctua_source_seal = noctua_data["content_copy"][
+    a100_data = a100_runtime["data"]
+    a100_source_seal = a100_data["content_copy"][
         "source_data_seal_payload_sha256"
     ]
-    if h100_data_seal["seal_payload_sha256"] != noctua_source_seal:
-        raise ValueError("H100 and Noctua2 corpus seal identities differ")
+    if h100_data_seal["seal_payload_sha256"] != a100_source_seal:
+        raise ValueError("H100 and A100 corpus seal identities differ")
 
     h100_path = output_dir / "h100_results.csv"
-    noctua_path = output_dir / "noctua2_reference.csv"
+    a100_path = output_dir / "a100_reference.csv"
     _write_csv(h100_path, h100_rows)
-    _write_csv(noctua_path, noctua_rows)
+    _write_csv(a100_path, a100_rows)
 
     comparisons: list[dict[str, Any]] = []
-    for h100, noctua in zip(h100_rows, noctua_rows, strict=True):
+    for h100, a100 in zip(h100_rows, a100_rows, strict=True):
         comparisons.append(
             {
                 "cell": h100["cell"],
@@ -303,12 +303,12 @@ def _materialize(
                 "h100_primary_validation_loss": h100["primary_validation_loss"],
                 "h100_rank": h100["rank"],
                 "h100_regret": h100["loss_regret"],
-                "noctua2_seed": noctua["seed"],
-                "noctua2_primary_validation_loss": noctua["primary_validation_loss"],
-                "noctua2_rank": noctua["rank"],
-                "noctua2_regret": noctua["loss_regret"],
-                "rank_delta_h100_minus_noctua2": int(h100["rank"])
-                - int(noctua["rank"]),
+                "a100_seed": a100["seed"],
+                "a100_primary_validation_loss": a100["primary_validation_loss"],
+                "a100_rank": a100["rank"],
+                "a100_regret": a100["loss_regret"],
+                "rank_delta_h100_minus_a100": int(h100["rank"])
+                - int(a100["rank"]),
             }
         )
     comparison_path = output_dir / "cross_cluster_comparison.csv"
@@ -340,14 +340,14 @@ def _materialize(
     boundary_path = output_dir / "boundary_e1_k1_diagnostics.csv"
     _write_csv(boundary_path, boundary_rows)
 
-    candidate_rows = _candidate_summary(h100_rows, "Otus H100") + _candidate_summary(
-        noctua_rows, "Noctua2 A100"
+    candidate_rows = _candidate_summary(h100_rows, "H100") + _candidate_summary(
+        a100_rows, "A100"
     )
     candidate_path = output_dir / "candidate_summary.csv"
     _write_csv(candidate_path, candidate_rows)
 
     h100_winners = _winner_by_cell(h100_rows)
-    noctua_winners = _winner_by_cell(noctua_rows)
+    a100_winners = _winner_by_cell(a100_rows)
     cell_rows: list[dict[str, Any]] = []
     cell_spearman: dict[str, float] = {}
     for experts in (1, 16, 32):
@@ -356,7 +356,7 @@ def _materialize(
             selected = [row for row in comparisons if row["cell"] == cell]
             correlation = _pearson(
                 [float(row["h100_rank"]) for row in selected],
-                [float(row["noctua2_rank"]) for row in selected],
+                [float(row["a100_rank"]) for row in selected],
             )
             cell_spearman[cell] = correlation
             x1 = next(row for row in selected if row["candidate"] == "x100")
@@ -364,27 +364,27 @@ def _materialize(
                 {
                     "cell": cell,
                     "h100_winner": h100_winners[cell],
-                    "noctua2_winner": noctua_winners[cell],
-                    "exact_winner_agreement": h100_winners[cell] == noctua_winners[cell],
+                    "a100_winner": a100_winners[cell],
+                    "exact_winner_agreement": h100_winners[cell] == a100_winners[cell],
                     "h100_x1_rank": x1["h100_rank"],
-                    "noctua2_x1_rank": x1["noctua2_rank"],
+                    "a100_x1_rank": x1["a100_rank"],
                     "h100_x1_regret": x1["h100_regret"],
-                    "noctua2_x1_regret": x1["noctua2_regret"],
+                    "a100_x1_regret": x1["a100_regret"],
                     "within_cell_rank_spearman": correlation,
                 }
             )
     cell_path = output_dir / "cell_winners.csv"
     _write_csv(cell_path, cell_rows)
 
-    h100_summary = [row for row in candidate_rows if row["cluster"] == "Otus H100"]
-    noctua_summary = [row for row in candidate_rows if row["cluster"] == "Noctua2 A100"]
+    h100_summary = [row for row in candidate_rows if row["cluster"] == "H100"]
+    a100_summary = [row for row in candidate_rows if row["cluster"] == "A100"]
     exact_winner_agreements = sum(bool(row["exact_winner_agreement"]) for row in cell_rows)
     pooled_rank_spearman = _pearson(
         [float(row["h100_rank"]) for row in comparisons],
-        [float(row["noctua2_rank"]) for row in comparisons],
+        [float(row["a100_rank"]) for row in comparisons],
     )
     x1_h100 = next(row for row in h100_summary if row["candidate"] == "x100")
-    x1_noctua = next(row for row in noctua_summary if row["candidate"] == "x100")
+    x1_a100 = next(row for row in a100_summary if row["candidate"] == "x100")
     boundary_by_candidate = {
         str(row["candidate"]): row for row in boundary_rows
     }
@@ -403,8 +403,8 @@ def _materialize(
                 h100_summary,
                 key=lambda row: (row["equal_cell_mean_regret"], row["candidate"]),
             )["candidate"],
-            "aggregate_leader_noctua2": min(
-                noctua_summary,
+            "aggregate_leader_a100": min(
+                a100_summary,
                 key=lambda row: (row["equal_cell_mean_regret"], row["candidate"]),
             )["candidate"],
             "h100_preregistered_decision": gate["analysis"]["decision"],
@@ -445,19 +445,19 @@ def _materialize(
             "maximum_cell_rank_spearman": max(cell_spearman.values()),
             "cell_rank_spearman": cell_spearman,
             "h100_winner_counts": dict(sorted(Counter(h100_winners.values()).items())),
-            "noctua2_winner_counts": dict(sorted(Counter(noctua_winners.values()).items())),
+            "a100_winner_counts": dict(sorted(Counter(a100_winners.values()).items())),
             "x1_h100_wins": x1_h100["cell_wins"],
-            "x1_noctua2_wins": x1_noctua["cell_wins"],
+            "x1_a100_wins": x1_a100["cell_wins"],
             "x1_h100_top_two_cells": x1_h100["top_two_cells"],
-            "x1_noctua2_top_two_cells": x1_noctua["top_two_cells"],
+            "x1_a100_top_two_cells": x1_a100["top_two_cells"],
             "x1_beats_fixed_h100_cells": sum(
                 values["x100"]["h100_primary_validation_loss"]
                 < values["fixed2e4"]["h100_primary_validation_loss"]
                 for values in fixed_by_cell.values()
             ),
-            "x1_beats_fixed_noctua2_cells": sum(
-                values["x100"]["noctua2_primary_validation_loss"]
-                < values["fixed2e4"]["noctua2_primary_validation_loss"]
+            "x1_beats_fixed_a100_cells": sum(
+                values["x100"]["a100_primary_validation_loss"]
+                < values["fixed2e4"]["a100_primary_validation_loss"]
                 for values in fixed_by_cell.values()
             ),
         },
@@ -470,8 +470,8 @@ def _materialize(
             ],
             "intentionally_different": {
                 "h100_seed": 1234,
-                "noctua2_seed": 1729,
-                "hardware_topology": "Otus H100 versus Noctua2 8x A100-40GB TP4/EP2/DP2",
+                "a100_seed": 1729,
+                "hardware_topology": "H100 versus A100 8x A100-40GB TP4/EP2/DP2",
             },
             "inference_limit": (
                 "Cross-cluster agreement is a robustness check with seed and hardware "
@@ -484,27 +484,27 @@ def _materialize(
                 "sha256": _sha256(gate_path),
                 "gate_sha256": gate["gate_sha256"],
             },
-            "noctua2_reference": {
-                "git_ref": noctua_ref,
-                "commit": noctua_commit,
-                "blob": noctua_blob,
-                "path": NOCTUA_CSV_PATH,
-                "source_collection_report_sha256": noctua_rows[0][
+            "a100_reference": {
+                "git_ref": a100_ref,
+                "commit": a100_commit,
+                "blob": a100_blob,
+                "path": A100_CSV_PATH,
+                "source_collection_report_sha256": a100_rows[0][
                     "source_collection_report_sha256"
                 ],
             },
             "matched_data_identity": {
                 "status": "exact_source_seal_payload_match",
-                "source_data_seal_payload_sha256": noctua_source_seal,
+                "source_data_seal_payload_sha256": a100_source_seal,
                 "h100_data_reuse_evidence_path": str(
                     h100_data_evidence_path.resolve()
                 ),
                 "h100_data_reuse_evidence_sha256": _sha256(
                     h100_data_evidence_path
                 ),
-                "noctua2_runtime_path": NOCTUA_RUNTIME_PATH,
-                "noctua2_runtime_blob": _git_output(
-                    repo, "rev-parse", f"{noctua_ref}:{NOCTUA_RUNTIME_PATH}"
+                "a100_runtime_path": A100_RUNTIME_PATH,
+                "a100_runtime_blob": _git_output(
+                    repo, "rev-parse", f"{a100_ref}:{A100_RUNTIME_PATH}"
                 ).strip(),
             },
         },
@@ -516,7 +516,7 @@ def _materialize(
         (str(row["cluster"]), str(row["candidate"])): row for row in candidate_rows
     }
     markdown = [
-        "# Stage-1 JointMoE LR confirmation: H100 and Noctua2 comparison",
+        "# Stage-1 JointMoE LR confirmation: H100 and A100 comparison",
         "",
         "## Result",
         "",
@@ -528,30 +528,30 @@ def _materialize(
         "",
         "## Candidate aggregates",
         "",
-        "| Candidate | H100 mean regret | H100 mean rank | H100 wins | Noctua2 mean regret | Noctua2 mean rank | Noctua2 wins |",
+        "| Candidate | H100 mean regret | H100 mean rank | H100 wins | A100 mean regret | A100 mean rank | A100 wins |",
         "|---|---:|---:|---:|---:|---:|---:|",
     ]
     for candidate in CANDIDATES:
-        h100 = candidate_lookup[("Otus H100", candidate)]
-        noctua = candidate_lookup[("Noctua2 A100", candidate)]
+        h100 = candidate_lookup[("H100", candidate)]
+        a100 = candidate_lookup[("A100", candidate)]
         markdown.append(
             f"| {candidate} | {h100['equal_cell_mean_regret']:.9f} | "
             f"{h100['mean_rank']:.3f} | {h100['cell_wins']} | "
-            f"{noctua['equal_cell_mean_regret']:.9f} | {noctua['mean_rank']:.3f} | "
-            f"{noctua['cell_wins']} |"
+            f"{a100['equal_cell_mean_regret']:.9f} | {a100['mean_rank']:.3f} | "
+            f"{a100['cell_wins']} |"
         )
     markdown.extend(
         [
             "",
             "## Cell winners",
             "",
-            "| Cell | H100 seed 1234 | Noctua2 seed 1729 | Same winner | H100 x1 regret |",
+            "| Cell | H100 seed 1234 | A100 seed 1729 | Same winner | H100 x1 regret |",
             "|---|---|---|:---:|---:|",
         ]
     )
     for row in cell_rows:
         markdown.append(
-            f"| {row['cell']} | {row['h100_winner']} | {row['noctua2_winner']} | "
+            f"| {row['cell']} | {row['h100_winner']} | {row['a100_winner']} | "
             f"{'yes' if row['exact_winner_agreement'] else 'no'} | "
             f"{float(row['h100_x1_regret']):.9f} |"
         )
@@ -563,7 +563,7 @@ def _materialize(
             f"- Exact cell winner agreement: {exact_winner_agreements}/9.",
             f"- Pooled within-cell rank Spearman: {pooled_rank_spearman:.3f}.",
             f"- x1 is top-two in {x1_h100['top_two_cells']}/9 H100 cells and "
-            f"{x1_noctua['top_two_cells']}/9 Noctua2 cells.",
+            f"{x1_a100['top_two_cells']}/9 A100 cells.",
             "- x1 beats the historical fixed 2e-4 control in all nine cells on both clusters.",
             "- Both campaigns resolve to the same sealed 1,012-file corpus payload.",
             "- Seed and hardware/topology changed together, so this comparison cannot isolate a hardware effect.",
@@ -575,7 +575,7 @@ def _materialize(
             "  including the two-sided and one-sided protocols and why they differ.",
             "- `h100_results.csv`: tidy 54-row H100 table.",
             "- `boundary_e1_k1_diagnostics.csv`: health and metric audit for the boundary cell.",
-            "- `noctua2_reference.csv`: portable 54-row A100 reference table.",
+            "- `a100_reference.csv`: portable 54-row A100 reference table.",
             "- `cross_cluster_comparison.csv`: aligned 54-row comparison.",
             "- `candidate_summary.csv`: candidate-level aggregate diagnostics.",
             "- `cell_winners.csv`: nine cell-level winner comparisons.",
@@ -596,7 +596,7 @@ def _materialize(
         "comparison_summary.json",
         "cross_cluster_comparison.csv",
         "h100_results.csv",
-        "noctua2_reference.csv",
+        "a100_reference.csv",
     )
     manifest = {
         "schema": "stage1_lr_confirmation_analysis_manifest/v1",
@@ -621,7 +621,7 @@ def main() -> int:
             "lr_confirmation_gate.json"
         ),
     )
-    parser.add_argument("--noctua-ref", default="origin/stage1/lr-calibration-v1")
+    parser.add_argument("--a100-ref", default="origin/stage1/lr-calibration-v1")
     parser.add_argument(
         "--output-dir",
         type=Path,
@@ -632,7 +632,7 @@ def main() -> int:
     summary = _materialize(
         repo=repo,
         gate_path=(repo / args.h100_gate).resolve(),
-        noctua_ref=args.noctua_ref,
+        a100_ref=args.a100_ref,
         output_dir=(repo / args.output_dir).resolve(),
     )
     print(json.dumps(summary["scientific_conclusion"], indent=2, sort_keys=True))

@@ -664,8 +664,8 @@
     },
     "learning_rate": {
       "rows": 108,
-      "bytes": 21710,
-      "sha256": "2ffa0984a5da80d69d081005b3da30f5381cc62a240b4d5c68afdfb54cc182b6",
+      "bytes": 21701,
+      "sha256": "aa41a006a72ae6560585e5e38d970876aec3cb51af464f3bf846c816ea37a764",
       "grain": "one cluster x seed x configuration x learning-rate candidate",
       "keys": null,
       "columns": {
@@ -734,7 +734,7 @@
       }
     }
   },
-  "bytes": 48518533,
+  "bytes": 48518539,
   "variant": "compact",
   "parent_manifest_sha256": "d942708745bc43bdc34a47c9ec554f46d586a62c35259a7d2213083da0103290",
   "exporter_sha256": "768556f453ebb0eda7c1d886facded20a2d7a3d9689315dfe24c3fdb269efa3f",

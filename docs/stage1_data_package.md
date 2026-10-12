@@ -32,7 +32,7 @@ against the current paper fitting inputs and retains all 46,200 validation rows.
 | `benchmarks` | H100 per-checkpoint, per-task, per-language scores and counts, with evaluation batch, padding, precision and provenance |
 | `routing_counts` | Corrected real-token expert counts by layer/language, padding counts |
 | `routing_losses` | Corresponding corrected validation loss observations |
-| `learning_rate` | Measured B-size LR-candidate results on H100 and Noctua2 |
+| `learning_rate` | Measured B-size LR-candidate results on H100 and A100 |
 | `languages`, `language_membership`, `model_configs`, `hardware` | Language sets, inventory, architecture and hardware/MFU definitions |
 
 There are no saved coverage contrasts, RMSE tables, allocation decisions,

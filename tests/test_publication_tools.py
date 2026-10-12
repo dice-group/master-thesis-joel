@@ -109,6 +109,16 @@ class PublicationToolsTest(unittest.TestCase):
         self.assertEqual(rendered, "${REPO_ROOT}/result.json loss=0.050668 user=${REDACTED_USER}")
         self.assertEqual(redactions, ["repository_root", "username"])
 
+    def test_path_redaction_handles_generic_user_and_group_mounts(self) -> None:
+        source = ('user="/site42/users/researcher/result.json" '
+                  'group="/shared/groups/project/checkpoint" loss=0.050668 '
+                  'public="/workspace/study/config.json"')
+        rendered, redactions = _sanitize_text(source, repo_root=REPO_ROOT)
+        self.assertEqual(rendered,
+            'user="${REDACTED_HPC_PATH}" group="${REDACTED_HPC_PATH}" '
+            'loss=0.050668 public="/workspace/study/config.json"')
+        self.assertEqual(redactions, ["other_hpc_path"])
+
     def test_bundle_whitelist_is_stage1_only(self) -> None:
         config = json.loads(BUNDLE_CONFIG.read_text(encoding="utf-8"))
         self.assertEqual(config["schema"], "stage1_reviewer_bundle/v2")

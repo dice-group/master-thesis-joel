@@ -80,7 +80,7 @@ therefore do not support seed-general uncertainty.
 
 ## Mechanism-led deep analysis
 
-The final deep-analysis notebook was executed end to end with the `merlin`
+The final deep-analysis notebook was executed end to end with the `study`
 Conda Python kernel: all 11 code cells have sequential execution counts and no
 error outputs. The schema-v2 bundle contains 27 tables, 8 figures, and 43
 scientific artifacts. Its manifest SHA-256 is

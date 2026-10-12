@@ -2063,7 +2063,7 @@ class AbV2WorkflowTest(unittest.TestCase):
             "incomplete_array_task_accounting_with_completed_parent",
         )
 
-    def test_reconcile_pc2_array_uses_jobid_and_surfaces_task_failure(self) -> None:
+    def test_reconcile_hpc_array_uses_jobid_and_surfaces_task_failure(self) -> None:
         accounting = _parse_sacct_output(
             "1988246_18|1988276|FAILED|2:0|5|cpu=8|\n"
             "1988246_18.batch|1988276.batch|FAILED|2:0|5|cpu=8|\n"

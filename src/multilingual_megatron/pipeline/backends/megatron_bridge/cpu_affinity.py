@@ -59,7 +59,7 @@ def select_local_rank_cpus(
     ``socket`` maps 4-GPU H100 jobs as ranks 0/1 to the first half of the
     current CPU set and ranks 2/3 to the second half. For 2-GPU jobs using
     visible devices 0/1, both ranks stay on the first half because those GPUs
-    are colocated in the observed Otus topology. ``rank`` splits the available
+    are colocated in the observed H100 topology. ``rank`` splits the available
     CPU set into one chunk per local rank.
     """
 

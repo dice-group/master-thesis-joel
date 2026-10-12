@@ -32,8 +32,8 @@ EXPECTED_COUNTS = {
 LADDER_COUNTS = {"A": 80, "B": 96, "C": 112, "D": 112}
 PRIMARY_ROOT_NAMES = {
     "AB": "h100_ab_v2_k12_fixed_lr_optimized_v3",
-    "C": "h100_c_v1_full_merlin_phase1_20260723",
-    "D": "h100_d_v1_full_merlin_phase1_20260723",
+    "C": "h100_c_v1_full_study_phase1_20260723",
+    "D": "h100_d_v1_full_study_phase1_20260723",
 }
 SPEC_PATHS = {
     "AB": Path("configs/scaling_law/multilingual_moe_ab_v2/study_spec.json"),
@@ -239,7 +239,7 @@ def _require_analysis_stack() -> tuple[Any, Any]:
     except ImportError as exc:
         raise Stage1ReleaseError(
             "The release builder requires pandas and pyarrow; run it in the "
-            "merlin analysis environment."
+            "study analysis environment."
         ) from exc
     return pd, pyarrow
 

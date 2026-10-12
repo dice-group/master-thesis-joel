@@ -110,7 +110,7 @@ class Stage1L26E32ProductionContractTests(unittest.TestCase):
                 profile["runtime"]["env"]["BRIDGE_MOE_TOKEN_DROP_METRICS"], "1"
             )
             self.assertNotIn(
-                "--reservation=merlin_phase2",
+                "--reservation=study_phase2",
                 profile["executor"]["extra_sbatch_flags"],
             )
             run = profile["training"]["runs"][0]

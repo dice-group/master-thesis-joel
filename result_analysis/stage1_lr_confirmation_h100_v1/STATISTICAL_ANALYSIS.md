@@ -3,7 +3,7 @@
 ## Scope and conclusion
 
 This note records the two statistical analyses discussed for the completed
-Noctua2 A100 and Otus H100 B-ladder panels. It keeps their hypotheses and
+A100 and H100 B-ladder panels. It keeps their hypotheses and
 multiplicity families separate because they answer different questions.
 
 JointMoE x1 is the aggregate leader on both clusters. The LR rule materially
@@ -11,11 +11,11 @@ affects adjusted validation loss on both clusters under either omnibus
 definition. The strongest statement common to both analyses is:
 
 - x1 is significantly better than x0.25, x2, and x4 on both clusters;
-- x1 and x0.5 are not significantly different on Noctua2;
-- on Otus, x1 versus x0.5 is significant under the one-sided directional
+- x1 and x0.5 are not significantly different on A100;
+- on H100, x1 versus x0.5 is significant under the one-sided directional
   analysis, but not under the two-sided analysis after Holm correction.
 
-The Otus result supports the same aggregate trend as Noctua2, but it is not an
+The H100 result supports the same aggregate trend as A100, but it is not an
 exact replication at every cell. The frozen H100 decision remains
 `inconclusive_boundary` because x4 wins B/E1/K1. Promoting x1 for the A- and
 B-sized Stage-1 reruns is therefore a best-supported global policy decision,
@@ -26,8 +26,8 @@ not a claim that x1 is optimal in every configuration.
 - Primary metric: `equal_language_atlas_tao_adjusted_loss`; lower is better.
   Negative values are valid.
 - Blocks: the nine matched `(E, K)` B-ladder cells.
-- Noctua2: A100-40GB, seed 1729.
-- Otus: H100, seed 1234.
+- A100: A100-40GB, seed 1729.
+- H100: H100, seed 1234.
 - LR rules: JointMoE x0.25, x0.5, x1, x2, x4, plus historical fixed `2e-4`.
 - Tests: Friedman omnibus and exact paired Wilcoxon signed-rank tests.
 - Threshold: alpha = 0.05.
@@ -52,12 +52,12 @@ This is the protocol implemented in
 
 | Cluster | Statistic | df | p-value | Kendall's W |
 |---|---:|---:|---:|---:|
-| Noctua2 | 25.6889 | 4 | 3.656e-5 | 0.7136 |
-| Otus | 21.1556 | 4 | 2.950e-4 | 0.5877 |
+| A100 | 25.6889 | 4 | 3.656e-5 | 0.7136 |
+| H100 | 21.1556 | 4 | 2.950e-4 | 0.5877 |
 
 ### Exact two-sided Wilcoxon, x1 versus JointMoE factors
 
-| Comparison | Noctua2 raw p | Noctua2 Holm p | Otus raw p | Otus Holm p |
+| Comparison | A100 raw p | A100 Holm p | H100 raw p | H100 Holm p |
 |---|---:|---:|---:|---:|
 | x1 vs x0.25 | 0.003906 | 0.015625 | 0.003906 | 0.015625 |
 | x1 vs x0.5 | 0.300781 | 0.300781 | 0.054688 | 0.054688 |
@@ -85,12 +85,12 @@ reproducible protocol:
 
 | Cluster | Statistic | df | p-value | Kendall's W |
 |---|---:|---:|---:|---:|
-| Noctua2 | 31.0317 | 5 | 9.233e-6 | 0.6896 |
-| Otus | 27.9841 | 5 | 3.666e-5 | 0.6219 |
+| A100 | 31.0317 | 5 | 9.233e-6 | 0.6896 |
+| H100 | 27.9841 | 5 | 3.666e-5 | 0.6219 |
 
 ### Exact one-sided Wilcoxon, x1 lower than alternative
 
-| Comparison | Noctua2 raw p | Noctua2 Holm p | Otus raw p | Otus Holm p |
+| Comparison | A100 raw p | A100 Holm p | H100 raw p | H100 Holm p |
 |---|---:|---:|---:|---:|
 | x1 vs x0.25 | 0.001953 | 0.009766 | 0.001953 | 0.009766 |
 | x1 vs x0.5 | 0.150391 | 0.150391 | 0.027344 | 0.027344 |
@@ -99,7 +99,7 @@ reproducible protocol:
 | x1 vs fixed2e4 | 0.001953 | 0.009766 | 0.001953 | 0.009766 |
 
 Under this directional analysis, x1 significantly beats every alternative on
-Otus, including x0.5. On Noctua2, x0.5 remains the sole nonsignificant
+H100, including x0.5. On A100, x0.5 remains the sole nonsignificant
 comparison.
 
 ## Why the numbers differ
@@ -119,7 +119,7 @@ hypothesis and comparison family were fixed before examining the confirmation
 outcomes. Otherwise it must be labelled a post-hoc sensitivity analysis.
 Selecting only the empirically best two rules after observing the same panel
 would not be a clean confirmatory test. If the H100 campaign is documented as a
-prospective confirmation of the earlier Noctua2 x1 trend, Analysis B can be
+prospective confirmation of the earlier A100 x1 trend, Analysis B can be
 reported as the directional H100 confirmation while Analysis A remains the
 two-sided sensitivity analysis.
 
@@ -131,17 +131,17 @@ The following wording is supported:
 > choice had a significant omnibus effect. In two-sided Holm-corrected
 > comparisons, x1 significantly outperformed x0.25, x2, and x4 on both
 > clusters, while x0.5 remained statistically indistinguishable. In the
-> directional Otus confirmation, x1 also outperformed x0.5 after Holm
-> correction; this comparison remained nonsignificant on Noctua2.
+> directional H100 confirmation, x1 also outperformed x0.5 after Holm
+> correction; this comparison remained nonsignificant on A100.
 
 Do not write that x1 significantly outperformed every alternative in both
 experiments: that is false under both protocols because x1 versus x0.5 is
-nonsignificant on Noctua2.
+nonsignificant on A100.
 
 ## Provenance
 
 - H100 panel: `h100_results.csv`
-- Noctua2 panel: `noctua2_reference.csv`
+- A100 panel: `a100_reference.csv`
 - Aggregate and cell analysis: `comparison_summary.json`
 - Frozen H100 gate:
   `../../outputs/pipeline_runs/stage1_lr_confirmation_h100_v1/control/lr_confirmation_gate.json`

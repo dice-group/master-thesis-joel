@@ -89,7 +89,7 @@
       "sha256": "451db2ec891f8efeb42e87e2d0a774609e2e95a685030053dd06ad29ec9d7457"
     },
     {
-      "path": "/workspace/multi-moe-scaling-laws/outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/evaluation/retry1/source/configs/stage2/l26_e32/runtime_otus_h100_v1.json",
+      "path": "/workspace/multi-moe-scaling-laws/outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/evaluation/retry1/source/configs/stage2/l26_e32/runtime_h100_v1.json",
       "sha256": "f1e3489b7c99e9f413a0335ac3ae2622dbd827cf2a614bcf4b2d7cdc731681c4"
     },
     {

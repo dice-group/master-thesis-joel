@@ -295,7 +295,7 @@ def _jointmoe_analysis_registry(
         or comparison.get("status") != "complete"
         or not isinstance(conclusion, Mapping)
         or conclusion.get("aggregate_leader_h100") != "x100"
-        or conclusion.get("aggregate_leader_noctua2") != "x100"
+        or conclusion.get("aggregate_leader_a100") != "x100"
         or conclusion.get("h100_preregistered_decision")
         != "inconclusive_boundary"
     ):
@@ -1116,8 +1116,8 @@ def _jointmoe_scope_disclosures() -> list[dict[str, str]]:
             "severity": "limitation",
             "title": "Learning-rate confirmation is B-ladder evidence",
             "statement": (
-                "JointMoE x1 is the equal-cell aggregate leader on the Otus H100 "
-                "and Noctua2 A100 B-ladder confirmations. The original H100 "
+                "JointMoE x1 is the equal-cell aggregate leader on the H100 "
+                "and A100 B-ladder confirmations. The original H100 "
                 "preregistered gate remained inconclusive because x4 won the "
                 "E1/K1 boundary cell."
             ),

@@ -464,7 +464,7 @@ def routing(export):
 def lr_study(export):
     root = Path(export.config["lr_study"])
     rows = [export.read(root/file).drop(columns=["rank", "loss_regret"], errors="ignore")
-            for file in ("h100_results.csv", "noctua2_reference.csv")]
+            for file in ("h100_results.csv", "a100_reference.csv")]
     export.write("learning_rate", portable(pd.concat(rows, ignore_index=True)),
                  "one cluster x seed x configuration x learning-rate candidate")
 

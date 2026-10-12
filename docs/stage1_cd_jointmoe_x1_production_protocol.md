@@ -2,9 +2,9 @@
 
 ## Scientific decision
 
-The decision-bearing LR experiment is the completed B-ladder panel at 2B tokens. It compares JointMoE factors `0.25, 0.5, 1, 2, 4` and historical fixed `2e-4` over nine matched `(E,K)` cells on Noctua2 A100 and Otus H100. JointMoE x1 is the equal-cell aggregate leader on both clusters.
+The decision-bearing LR experiment is the completed B-ladder panel at 2B tokens. It compares JointMoE factors `0.25, 0.5, 1, 2, 4` and historical fixed `2e-4` over nine matched `(E,K)` cells on A100 and H100. JointMoE x1 is the equal-cell aggregate leader on both clusters.
 
-The evidence does not establish universal LR optimality. In particular, B/E1/K1 selects x4 on Otus, and x1 versus x0.5 is not significant in the conservative two-sided Holm-corrected analysis. The A-ladder LR campaign occurred after the selection decision and is diagnostic only. No C/D LR calibration or numerical LR probe is part of this protocol.
+The evidence does not establish universal LR optimality. In particular, B/E1/K1 selects x4 on H100, and x1 versus x0.5 is not significant in the conservative two-sided Holm-corrected analysis. The A-ladder LR campaign occurred after the selection decision and is diagnostic only. No C/D LR calibration or numerical LR probe is part of this protocol.
 
 The prospective rule is
 

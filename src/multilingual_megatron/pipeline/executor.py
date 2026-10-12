@@ -42,7 +42,7 @@ def _write_private_text(path: Path, text: str) -> None:
 class Executor(Protocol):
     """
         Minimal contract every executor backend must satisfy
-        We use this because the pipline should be usable within different environments e.g. Otus Cluster and GPU VM
+        We use this because the pipline should be usable within different environments e.g. H100 Cluster and GPU VM
     """
 
     def run(

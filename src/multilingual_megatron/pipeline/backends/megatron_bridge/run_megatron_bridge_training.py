@@ -200,7 +200,7 @@ def _prepend_bridge_venv_cuda_libs(env: dict[str, str], bridge_root: Path) -> No
 def _prepare_pybind11_shim(output_dir: Path, env: dict[str, str]) -> Path | None:
     """Provide the small pybind11/python-config surface Megatron needs.
 
-    The Otus ``merlin`` environment has torch and the pybind11 headers bundled
+    The H100 ``study`` environment has torch and the pybind11 headers bundled
     under torch, but it does not install the pybind11 Python package. Megatron
     Core's dataset helper Makefile shells out to ``python3 -m pybind11
     --includes`` and ``python3-config --extension-suffix``; this runtime shim

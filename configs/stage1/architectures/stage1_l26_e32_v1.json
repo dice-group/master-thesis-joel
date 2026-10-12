@@ -38,8 +38,8 @@
     "systems_baseline": "sealed in configs/stage1/l26_e32/winner_pp4_ep2_mbs8_v1.json; it is not production authorization",
     "production": "not yet authorized; restore and separately validate the frozen long-run schedule, checkpointing, and evaluation before any production launch",
     "precision": "BF16 parameters/compute with ordinary FP32 Adam moments and FP32 main parameters; precision-aware optimizer disabled",
-    "morel_role": "functional, memory, relative-MFU and Nsight tuning",
-    "otus_role": "authoritative absolute throughput, communication, MFU and 500-H100-hour token ledger",
+    "profiling_host_role": "functional, memory, relative-MFU and Nsight tuning",
+    "h100_role": "authoritative absolute throughput, communication, MFU and 500-H100-hour token ledger",
     "final_tokens": "unresolved until H100 calibration",
     "tunable": "systems topology, micro-batch, accumulation, dispatcher, communication overlap, kernels, fusions, checkpointing and data loading; change only through a new evidence-gated campaign",
     "fixed": "model geometry, E/top-k, K200 mixture, tokenizer, optimizer, schedule and evaluation semantics"

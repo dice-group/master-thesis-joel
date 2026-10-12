@@ -34,7 +34,7 @@ def _sacct_job(
         "name": "cv1p1_prod_branch_c_e16_k001_d1b",
         "user": "researcher",
         "account": "study",
-        "cluster": "otus",
+        "cluster": "h100",
         "partition": "gpu_h100",
         "qos": "lowcont",
         "qosreq": "lowcont",
@@ -74,8 +74,8 @@ def _sacct_job(
         },
         "reservation": {
             "id": 81,
-            "name": "merlin_phase1",
-            "requested": "merlin_phase1",
+            "name": "study_phase1",
+            "requested": "study_phase1",
         },
         "submit_line": "sbatch --dependency=afterok:41 --partition=gpu_h100 job.sh",
         "tres": {
@@ -178,7 +178,7 @@ class Stage1ADSlurmTest(unittest.TestCase):
         self.assertEqual(row["state"], "COMPLETED")
         self.assertEqual(row["exit_code"], "0:0")
         self.assertEqual(row["partition"], "gpu_h100")
-        self.assertEqual(row["reservation_name"], "merlin_phase1")
+        self.assertEqual(row["reservation_name"], "study_phase1")
         self.assertEqual(row["node_list"], "gpu1012")
         self.assertEqual(row["allocated_cpus"], 32)
         self.assertEqual(row["allocated_memory_mib"], 131072)
@@ -255,7 +255,7 @@ class Stage1ADSlurmTest(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            payload = {"jobs": [_sacct_job(10)], "meta": {"cluster": "otus"}}
+            payload = {"jobs": [_sacct_job(10)], "meta": {"cluster": "h100"}}
 
             report = collect_slurm_accounting(
                 [root],

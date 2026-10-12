@@ -22,7 +22,7 @@ and receipts are the maintained analytical record; the construction code is
 not part of the active training pipeline. That one-off code and its tests are
 retained under the ignored archive
 `outputs/pipeline_runs/stage1_ad_poststudy_20260730/control/archived_release_construction/`
-with a SHA-256 manifest and should be copied into the next PC2 backup
+with a SHA-256 manifest and should be copied into the next HPC backup
 supplement.
 
 The generated `data_dictionary.json` and `release_manifest.json` are retained

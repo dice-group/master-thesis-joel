@@ -40,12 +40,13 @@ TEXT_SUFFIXES = {
 REDACTED_USERNAME = os.environ.get("MMS_REDACTED_USERNAME", "")
 FORBIDDEN_BYTES = (
     b"/" + b"scratch/",
-    b"/" + b"pc2/",
+    b"/" + b"users/",
+    b"/" + b"groups/",
     b"/" + b"home/",
     b"/" + b"opt/software/",
 ) + ((REDACTED_USERNAME.encode(),) if REDACTED_USERNAME else ())
 ABSOLUTE_HPC_PATH = re.compile(
-    r"/(?:scratch|pc2|home|opt/software)/[^\s\"'<>\[\]{},)]+"
+    r"/(?:scratch|home|opt/software|[^/\s]+/(?:users|groups))/[^\s\"'<>\[\]{},)]+"
 )
 
 

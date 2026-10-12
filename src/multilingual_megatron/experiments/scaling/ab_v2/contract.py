@@ -293,7 +293,7 @@ def build_manifest(
             )
         if module_init != expected_module_init:
             raise WorkflowError(
-                "every A/B-v2 resource must use the frozen PC2 Lmod profile init"
+                "every A/B-v2 resource must use the frozen HPC Lmod profile init"
             )
         conda_env = Path(str(resource.get("conda_env", "")))
         if conda_env != expected_conda_env:

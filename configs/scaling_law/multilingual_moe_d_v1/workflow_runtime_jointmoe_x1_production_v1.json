@@ -123,22 +123,22 @@
       "checkpoint_overhead_seconds": {"D": 90.0},
       "evaluation_setup_seconds": {"D": 7.857537845993647},
       "evaluation_residual_seconds_per_language": {"D": 0.8528309630055446},
-      "evidence": "D-specific Merlin phase-1 systems measurements only; no inference about JointMoE-x1 numerical validity",
+      "evidence": "D-specific Study phase-1 systems measurements only; no inference about JointMoE-x1 numerical validity",
       "training_throughput_evidence": {
         "GBS32": {
-          "report": "outputs/pipeline_runs/h100_d_v1_full_merlin_phase1_20260723/control/throughput/d_gbs32_long_report.json",
+          "report": "outputs/pipeline_runs/h100_d_v1_full_study_phase1_20260723/control/throughput/d_gbs32_long_report.json",
           "file_sha256": "65b951de89892d53203691944266b2ea301934c56a3829735ef9e54ea2f46d71",
           "payload_sha256": "87da66041639a679f9860511a90e7eedb3d283ad14302ffece896ca728d48965",
           "contract": "all four D cells; GBS32; 134,217,728 tokens; 32-step final window; ordinary FP32 optimizer moments"
         },
         "GBS64": {
-          "report": "outputs/pipeline_runs/h100_d_v1_full_merlin_phase1_20260723/control/throughput/d_gbs64_long_report.json",
+          "report": "outputs/pipeline_runs/h100_d_v1_full_study_phase1_20260723/control/throughput/d_gbs64_long_report.json",
           "file_sha256": "cf334c74c48441d49fa217194743a925a763e93bf3476de70b35b77649d30dcb",
           "payload_sha256": "d56e08498ffbe5772aedb2e1bc059062a179c60fad013819e4bf49092ff14571",
           "contract": "all four D cells; GBS64; 134,217,728 tokens; 32-step final window; ordinary FP32 optimizer moments"
         },
         "GBS128": {
-          "report": "outputs/pipeline_runs/h100_d_v1_full_merlin_phase1_20260723/control/throughput/d_gbs128_long_report.json",
+          "report": "outputs/pipeline_runs/h100_d_v1_full_study_phase1_20260723/control/throughput/d_gbs128_long_report.json",
           "file_sha256": "946590c8567a147d49db7860d7504967d94d16edc18c68b4323a557fc91369cc",
           "payload_sha256": "8af0465297cdb16d9e1490d48857f6b87594873d66605a1e3365a588f8346b5f",
           "contract": "all four D cells; GBS128; 134,217,728 tokens; 32-step final window; ordinary FP32 optimizer moments"
@@ -147,9 +147,9 @@
     }
   },
   "systems_evidence_adoption": {
-    "source_runtime_path": "outputs/pipeline_runs/h100_d_v1_full_merlin_phase1_20260723/control/workflow_runtime_measured.json",
+    "source_runtime_path": "outputs/pipeline_runs/h100_d_v1_full_study_phase1_20260723/control/workflow_runtime_measured.json",
     "source_runtime_sha256": "ead3c73c6c056c2b114db91eeb029acd2ca7674495aecb945acd04472d2855df",
-    "promotion_receipt_path": "outputs/pipeline_runs/h100_d_v1_full_merlin_phase1_20260723/control/runtime_promotion_cost_amended.json",
+    "promotion_receipt_path": "outputs/pipeline_runs/h100_d_v1_full_study_phase1_20260723/control/runtime_promotion_cost_amended.json",
     "promotion_receipt_sha256": "94e8c38e261a4f7513fb44b8ef6529c50cdae387f8aaa7df9faafbafffe2cbe4",
     "scope": "topology, memory, throughput, evaluation rate, and walltime only; not LR validity"
   },

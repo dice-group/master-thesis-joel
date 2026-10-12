@@ -1,4 +1,4 @@
-# Stage-1 JointMoE LR confirmation: H100 and Noctua2 comparison
+# Stage-1 JointMoE LR confirmation: H100 and A100 comparison
 
 ## Result
 
@@ -10,7 +10,7 @@ confirmation without a targeted boundary follow-up.
 
 ## Candidate aggregates
 
-| Candidate | H100 mean regret | H100 mean rank | H100 wins | Noctua2 mean regret | Noctua2 mean rank | Noctua2 wins |
+| Candidate | H100 mean regret | H100 mean rank | H100 wins | A100 mean regret | A100 mean rank | A100 wins |
 |---|---:|---:|---:|---:|---:|---:|
 | x025 | 0.046180547 | 4.778 | 0 | 0.039792275 | 4.556 | 0 |
 | x050 | 0.007634248 | 2.111 | 2 | 0.005359529 | 2.111 | 2 |
@@ -21,7 +21,7 @@ confirmation without a targeted boundary follow-up.
 
 ## Cell winners
 
-| Cell | H100 seed 1234 | Noctua2 seed 1729 | Same winner | H100 x1 regret |
+| Cell | H100 seed 1234 | A100 seed 1729 | Same winner | H100 x1 regret |
 |---|---|---|:---:|---:|
 | B/E1/K1 | x400 | x050 | no | 0.007262705 |
 | B/E1/K12 | x200 | x200 | yes | 0.002570001 |
@@ -37,7 +37,7 @@ confirmation without a targeted boundary follow-up.
 
 - Exact cell winner agreement: 5/9.
 - Pooled within-cell rank Spearman: 0.879.
-- x1 is top-two in 8/9 H100 cells and 9/9 Noctua2 cells.
+- x1 is top-two in 8/9 H100 cells and 9/9 A100 cells.
 - x1 beats the historical fixed 2e-4 control in all nine cells on both clusters.
 - Both campaigns resolve to the same sealed 1,012-file corpus payload.
 - Seed and hardware/topology changed together, so this comparison cannot isolate a hardware effect.
@@ -49,7 +49,7 @@ confirmation without a targeted boundary follow-up.
   including the two-sided and one-sided protocols and why they differ.
 - `h100_results.csv`: tidy 54-row H100 table.
 - `boundary_e1_k1_diagnostics.csv`: health and metric audit for the boundary cell.
-- `noctua2_reference.csv`: portable 54-row A100 reference table.
+- `a100_reference.csv`: portable 54-row A100 reference table.
 - `cross_cluster_comparison.csv`: aligned 54-row comparison.
 - `candidate_summary.csv`: candidate-level aggregate diagnostics.
 - `cell_winners.csv`: nine cell-level winner comparisons.

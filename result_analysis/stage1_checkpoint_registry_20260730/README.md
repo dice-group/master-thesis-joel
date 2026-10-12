@@ -25,7 +25,7 @@ endpoints: one for every E={1,4,16,32} by K={1,12,50,200} cell.
 The canonical release references 144 earlier A/B readout checkpoints
 (64 A and 80 B) that are absent. The training-job table additionally
 records 32 absent A/B trunk endpoints, for 176 absent job endpoints in
-total. No alternate canonical copies were found in PC2DATA.
+total. No alternate canonical copies were found in shared storage.
 
 ## Scope summary
 

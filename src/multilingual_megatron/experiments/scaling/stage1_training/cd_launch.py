@@ -247,7 +247,7 @@ def _capacity_preflight(
 ) -> dict[str, Any]:
     """Record live capacity without making storage a submission gate.
 
-    PC2PFS reports soft quota limits, and the manifest parameter-based checkpoint
+    The shared filesystem reports soft quota limits, and the manifest parameter-based checkpoint
     estimator is intentionally conservative.  Capacity therefore remains visible
     in the immutable launch receipt, but neither a low reading nor a failed
     statvfs probe may prevent the already validated Slurm DAG from being released.

@@ -87,9 +87,9 @@ D_JOINTMOE_VARIANT = WorkflowVariant(
 
 def _systems_evidence_paths(runtime: Mapping[str, Any]) -> tuple[Path, ...]:
     expected = {
-        "source_runtime_path": "outputs/pipeline_runs/h100_d_v1_full_merlin_phase1_20260723/control/workflow_runtime_measured.json",
+        "source_runtime_path": "outputs/pipeline_runs/h100_d_v1_full_study_phase1_20260723/control/workflow_runtime_measured.json",
         "source_runtime_sha256": "ead3c73c6c056c2b114db91eeb029acd2ca7674495aecb945acd04472d2855df",
-        "promotion_receipt_path": "outputs/pipeline_runs/h100_d_v1_full_merlin_phase1_20260723/control/runtime_promotion_cost_amended.json",
+        "promotion_receipt_path": "outputs/pipeline_runs/h100_d_v1_full_study_phase1_20260723/control/runtime_promotion_cost_amended.json",
         "promotion_receipt_sha256": "94e8c38e261a4f7513fb44b8ef6529c50cdae387f8aaa7df9faafbafffe2cbe4",
         "scope": "topology, memory, throughput, evaluation rate, and walltime only; not LR validity",
     }
@@ -163,7 +163,7 @@ def validate_manifest(
     validate_lr_only_runtime(
         runtime,
         historical_runtime_path=Path(
-            "outputs/pipeline_runs/h100_d_v1_full_merlin_phase1_20260723/control/workflow_runtime_measured.json"
+            "outputs/pipeline_runs/h100_d_v1_full_study_phase1_20260723/control/workflow_runtime_measured.json"
         ),
     )
     if runtime["training"]["data_parallel_size_by_ladder_and_experts"] != {

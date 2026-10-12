@@ -52,7 +52,7 @@ per-cell, seed-general, compute-optimal, or universally optimal learning rates.
    secondary/literature/generalization batteries.
 6. Regenerate paper artifacts only from the sealed new outputs; preserve the
    release, contracts, manifests, results, reports, code revision, and hashes
-   in PC2DATA.
+   in shared storage.
 
 Dirty Git state is recorded, not used as a scheduler gate. Definitive manifests
 still require the fitter bytes to exist at their recorded commit. Workers bind

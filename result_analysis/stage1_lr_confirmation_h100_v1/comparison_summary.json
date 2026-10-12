@@ -23,18 +23,18 @@
     "maximum_cell_rank_spearman": 1.0,
     "mean_cell_rank_spearman": 0.8793650793650793,
     "minimum_cell_rank_spearman": 0.37142857142857144,
-    "noctua2_winner_counts": {
+    "a100_winner_counts": {
       "x050": 2,
       "x100": 6,
       "x200": 1
     },
     "pooled_within_cell_rank_spearman": 0.8793650793650793,
     "x1_beats_fixed_h100_cells": 9,
-    "x1_beats_fixed_noctua2_cells": 9,
+    "x1_beats_fixed_a100_cells": 9,
     "x1_h100_top_two_cells": 8,
     "x1_h100_wins": 5,
-    "x1_noctua2_top_two_cells": 9,
-    "x1_noctua2_wins": 6
+    "x1_a100_top_two_cells": 9,
+    "x1_a100_wins": 6
   },
   "h100_boundary_diagnostic": {
     "all_training_health_ok": true,
@@ -48,7 +48,7 @@
   "schema": "stage1_lr_confirmation_cross_cluster_analysis/v1",
   "scientific_conclusion": {
     "aggregate_leader_h100": "x100",
-    "aggregate_leader_noctua2": "x100",
+    "aggregate_leader_a100": "x100",
     "h100_boundary_cells": [
       "B/E1/K1"
     ],
@@ -59,8 +59,8 @@
     "inference_limit": "Cross-cluster agreement is a robustness check with seed and hardware jointly changed; it does not isolate a hardware effect or estimate seed variance.",
     "intentionally_different": {
       "h100_seed": 1234,
-      "hardware_topology": "Otus H100 versus Noctua2 8x A100-40GB TP4/EP2/DP2",
-      "noctua2_seed": 1729
+      "hardware_topology": "H100 versus A100 8x A100-40GB TP4/EP2/DP2",
+      "a100_seed": 1729
     },
     "matched": [
       "B architecture and E/K cells",
@@ -78,12 +78,12 @@
     "matched_data_identity": {
       "h100_data_reuse_evidence_path": "/workspace/multi-moe-scaling-laws/outputs/pipeline_runs/stage1_lr_confirmation_h100_v1/control/data_reuse_evidence.json",
       "h100_data_reuse_evidence_sha256": "af7dac6809cb524f42186f0abbf754b42d5106330706108ab4e15fb3d75a773a",
-      "noctua2_runtime_blob": "snapshot-98f6516274e26ae6",
-      "noctua2_runtime_path": "configs/scaling_law/stage1_lr_seed_v1/workflow_runtime_noctua2_a100.json",
+      "a100_runtime_blob": "snapshot-98f6516274e26ae6",
+      "a100_runtime_path": "configs/scaling_law/stage1_lr_seed_v1/workflow_runtime_a100.json",
       "source_data_seal_payload_sha256": "a40e5046c0dca317d56ab5c54eabe219b95797dc37965ad969c33afb3ada769a",
       "status": "exact_source_seal_payload_match"
     },
-    "noctua2_reference": {
+    "a100_reference": {
       "blob": "snapshot-7dcc60e9e69654d4",
       "commit": "snapshot-6b0fdbd56975f24e",
       "git_ref": "origin/stage1/lr-calibration-v1",
