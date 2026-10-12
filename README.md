@@ -1,36 +1,36 @@
 # Scaling Multilingual Mixture-of-Experts
 
-## CPU reproduction
+Code and released numerical results for *Scaling Multilingual Mixture-of-Experts: How Language Coverage Changes Capacity and Compute Allocation*.
+
+The study examines active model size, expert count and language coverage through
+controlled pretraining experiments, joint scaling laws and multilingual evaluation.
+See the [repository orientation](docs/repo_orientation.md) for the code layout,
+analysis modules and included data.
+
+## Setup and reproduce results
 
 Run from the repository root with Python 3.12:
 
 ```bash
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install -r envs/paper-cpu.txt
-export PYTHONPATH=src:.
-export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+pip install -r envs/paper-cpu.txt
+export PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 python -m multilingual_megatron.devtools.run_test_suite reviewer_cpu
 python -m result_analysis.scaling_law_fit.submission_replay --output outputs/replay
 ```
 
-The output directory must be new. This replays the delivered RN12 and JointMoE
-coefficients and scores; it does not rerun training.
+Choose a new output directory. The commands verify and replay the included numerical results.
 
-## Training and refitting
+## Training dependencies
 
-Place the anonymous [Megatron Bridge](https://anonymous.4open.science/r/megatron-bridge-mmsl/README.md)
-and [evaluation harness](https://anonymous.4open.science/r/lm-evaluation-harness-mmsl/README.md)
-sources in `external/Megatron-Bridge/` and `external/lm-evaluation-harness/`.
-Include Bridge's pinned Megatron-LM dependency, then run
-`scripts/env/create_bridge_train.sh`. Set local paths and scheduler settings in
-`configs/`; training requires corpus/tokenizer manifests and GPU resources.
+**Note:** We use custom forks of Megatron Bridge and LM Evaluation Harness for
+training and external evaluation. These dependencies were managed as submodules;
+for anonymous review, their source is provided in separate repositories:
 
-```bash
-PYTHONPATH=src:. python -m multilingual_megatron.pipeline --help
-PYTHONPATH=src:. python -m multilingual_megatron.experiments.scaling.stage1_fit.paper_refit --help
-```
+- [Megatron Bridge](https://anonymous.4open.science/r/megatron-bridge-mmsl/README.md) → `external/Megatron-Bridge/`
+- [LM Evaluation Harness](https://anonymous.4open.science/r/lm-evaluation-harness-mmsl/README.md) → `external/lm-evaluation-harness/`
 
-Refitting requires the inputs specified in `configs/stage1_fit/` and local Git
-provenance. For an archive checkout, initialize and commit a local Git repository
-first. Anonymous `snapshot-*` labels are historical identifiers, not Git revisions.
+Include Bridge's pinned Megatron-LM dependency, then run `scripts/env/create_bridge_train.sh`.
+Configure local paths and scheduler settings in `configs/`. See
+[experiment reproduction](docs/repo_orientation.md#experiment-reproduction) for the required inputs.
