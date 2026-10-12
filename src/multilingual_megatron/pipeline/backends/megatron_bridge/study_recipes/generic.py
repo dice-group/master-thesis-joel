@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Generic GPT and scaling Switch recipe builders."""
+"""Stage 1 dense and Switch-MoE recipe builders."""
 
 from __future__ import annotations
 
@@ -27,64 +27,7 @@ from megatron.bridge.models.gpt_provider import GPTModelProvider
 from megatron.bridge.recipes.gpt.vanilla_gpt import vanilla_gpt_pretrain_config
 from megatron.bridge.training.config import ConfigContainer
 
-from .common import _finish_qwen_tokenized_local_config, _kv_channels
-
-def _generic_dense_gpt_config(spec: dict[str, int]) -> ConfigContainer:
-    cfg = vanilla_gpt_pretrain_config()
-    cfg.model = GPTModelProvider(
-        num_layers=spec["num_layers"],
-        hidden_size=spec["hidden_size"],
-        ffn_hidden_size=spec["ffn_hidden_size"],
-        num_attention_heads=spec["num_attention_heads"],
-        num_query_groups=spec["num_attention_heads"],
-        kv_channels=_kv_channels(spec),
-        vocab_size=151936,
-        seq_length=4096,
-        position_embedding_type="rope",
-        rotary_base=10000,
-        normalization="LayerNorm",
-        activation_func=F.gelu,
-        gated_linear_unit=False,
-        add_bias_linear=True,
-        add_qkv_bias=True,
-        qk_layernorm=False,
-        hidden_dropout=0.0,
-        attention_dropout=0.0,
-        share_embeddings_and_output_weights=True,
-        should_pad_vocab=True,
-        tensor_model_parallel_size=1,
-        pipeline_model_parallel_size=1,
-        context_parallel_size=1,
-        sequence_parallel=False,
-        init_method_std=0.02,
-        transformer_impl="local",
-        cuda_graph_impl="none",
-        cross_entropy_loss_fusion=False,
-    )
-    return _finish_qwen_tokenized_local_config(cfg)
-
-
-def _generic_moe_gpt_config(spec: dict[str, int]) -> ConfigContainer:
-    cfg = _generic_dense_gpt_config(spec)
-    cfg.model.add_bias_linear = False
-    cfg.model.num_moe_experts = spec.get(
-        "generic_moe_experts",
-        4 if spec["hidden_size"] <= 384 else 8,
-    )
-    cfg.model.moe_ffn_hidden_size = spec.get("generic_moe_ffn_hidden_size", spec["ffn_hidden_size"])
-    cfg.model.moe_layer_freq = 1
-    cfg.model.moe_router_topk = 1
-    cfg.model.moe_router_pre_softmax = True
-    cfg.model.moe_router_load_balancing_type = "aux_loss"
-    cfg.model.moe_aux_loss_coeff = 1e-3
-    cfg.model.moe_token_dispatcher_type = "allgather"
-    cfg.model.moe_router_dtype = "fp32"
-    cfg.model.moe_grouped_gemm = False
-    cfg.model.moe_permute_fusion = False
-    cfg.model.moe_router_force_load_balancing = False
-    return cfg
-
-
+from .common import _kv_channels
 
 
 def _pilot_local_layer_spec(config, vp_stage=None):
@@ -109,61 +52,6 @@ def _pilot_local_layer_spec(config, vp_stage=None):
         qk_layernorm=getattr(config, "qk_layernorm", False),
         normalization="RMSNorm",
     )
-
-
-def pilot_switch_swiglu_pretrain_config() -> ConfigContainer:
-    """Return the pilot's Bridge-native Switch/SwiGLU GPT config.
-
-    Dimensions, vocab size, and MoE routing are supplied by generated pipeline
-    overrides. The recipe exists so callable fields such as ``activation_func``
-    are configured in Python rather than via string overrides.
-    """
-    cfg = vanilla_gpt_pretrain_config()
-    cfg.model = GPTModelProvider(
-        num_layers=8,
-        hidden_size=512,
-        ffn_hidden_size=1536,
-        num_attention_heads=8,
-        num_query_groups=8,
-        kv_channels=64,
-        attention_backend="unfused",
-        vocab_size=64_000,
-        seq_length=2048,
-        position_embedding_type="rope",
-        rotary_base=10000,
-        normalization="RMSNorm",
-        layernorm_epsilon=1e-6,
-        activation_func=F.silu,
-        gated_linear_unit=True,
-        add_bias_linear=False,
-        add_qkv_bias=False,
-        qk_layernorm=False,
-        hidden_dropout=0.0,
-        attention_dropout=0.0,
-        share_embeddings_and_output_weights=True,
-        should_pad_vocab=True,
-        tensor_model_parallel_size=1,
-        pipeline_model_parallel_size=1,
-        context_parallel_size=1,
-        expert_model_parallel_size=1,
-        expert_tensor_parallel_size=1,
-        sequence_parallel=False,
-        init_method_std=0.02,
-        transformer_impl="transformer_engine",
-        cuda_graph_impl="none",
-        cross_entropy_loss_fusion=True,
-        transformer_layer_spec=_pilot_local_layer_spec,
-    )
-    cfg.tokenizer.tokenizer_type = "HuggingFaceTokenizer"
-    cfg.tokenizer.vocab_size = cfg.model.vocab_size
-    cfg.dataset.seq_length = cfg.model.seq_length
-    cfg.model.bf16 = True
-    cfg.optimizer.bf16 = True
-    cfg.optimizer.use_distributed_optimizer = False
-    cfg.ddp.use_distributed_optimizer = False
-    cfg.ddp.overlap_grad_reduce = False
-    cfg.ddp.overlap_param_gather = False
-    return cfg
 
 
 def _finish_scaling_switch_config(cfg: ConfigContainer) -> ConfigContainer:

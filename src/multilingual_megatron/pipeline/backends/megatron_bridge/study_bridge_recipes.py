@@ -22,45 +22,13 @@ by pipeline profiles and ``run_study_bridge_recipe``.
 
 from __future__ import annotations
 
-from .scaling_registry import (
-    ARCHITECTURE_FAMILIES,
-    SCALE_SPECS,
-    recipe_name as _scaling_recipe_name,
-    scale_spec as _scaling_scale_spec,
-)
-from .study_recipes.common import _finish_qwen_tokenized_local_config, _kv_channels
-from .study_recipes.generic import (
-    _finish_scaling_switch_config,
-    _generic_dense_gpt_config,
-    _generic_moe_gpt_config,
-    _pilot_local_layer_spec,
-    _scaling_dense_config,
-    _scaling_switch_base_config,
-    _scaling_switch_moe_config,
-    pilot_switch_swiglu_pretrain_config,
-)
-from .study_recipes.registration import (
-    _arch_tier_spec,
-    _make_fair_recipe,
-    _make_scaling_recipe,
-    _tier_spec,
-)
-from .study_recipes.registry import RECIPE_EXPORTS, _SCALING_BUILDERS
-from .study_recipes.specs import FAIR_TIER_ARCH_SPECS, FAIR_TIER_SPECS
+from .study_recipes.registry import RECIPE_EXPORTS
 
 
 globals().update(RECIPE_EXPORTS)
 
-_EXPLICIT_RECIPES = (
-    pilot_switch_swiglu_pretrain_config,
-)
-
-# Preserve introspection and serialized callable references through the legacy
-# module path even though implementations now live in family modules.
-for _recipe in (*_EXPLICIT_RECIPES, *RECIPE_EXPORTS.values()):
+# Preserve the public module path used by serialized production recipes.
+for _recipe in RECIPE_EXPORTS.values():
     _recipe.__module__ = __name__
 
-
-__all__ = tuple(recipe.__name__ for recipe in _EXPLICIT_RECIPES) + tuple(
-    sorted(RECIPE_EXPORTS)
-)
+__all__ = tuple(sorted(RECIPE_EXPORTS))

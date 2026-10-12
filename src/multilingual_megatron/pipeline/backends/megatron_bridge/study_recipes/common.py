@@ -16,25 +16,6 @@
 
 from __future__ import annotations
 
-import torch
-from megatron.bridge.training.config import ConfigContainer
-
-def _finish_qwen_tokenized_local_config(cfg: ConfigContainer) -> ConfigContainer:
-    cfg.tokenizer.tokenizer_type = "HuggingFaceTokenizer"
-    cfg.tokenizer.tokenizer_model = "Qwen/Qwen3-0.6B"
-    cfg.tokenizer.vocab_size = cfg.model.vocab_size
-    cfg.dataset.seq_length = cfg.model.seq_length
-    cfg.mixed_precision = None
-    cfg.model.bf16 = False
-    cfg.optimizer.bf16 = False
-    cfg.optimizer.use_distributed_optimizer = False
-    cfg.ddp.use_distributed_optimizer = False
-    cfg.ddp.overlap_grad_reduce = False
-    cfg.ddp.overlap_param_gather = False
-    cfg.model.params_dtype = torch.float32
-    cfg.optimizer.params_dtype = torch.float32
-    return cfg
-
 
 def _kv_channels(spec: dict[str, int]) -> int:
     return int(spec["hidden_size"]) // int(spec["num_attention_heads"])

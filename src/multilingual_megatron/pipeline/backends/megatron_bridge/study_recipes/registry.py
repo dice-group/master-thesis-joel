@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Register generated fair-tier and scaling recipe names."""
+"""Register Stage 1 dense and Switch-MoE recipe names."""
 
 from __future__ import annotations
 
@@ -22,13 +22,10 @@ from ..scaling_registry import (
     recipe_name as _scaling_recipe_name,
 )
 from .generic import (
-    _generic_dense_gpt_config,
-    _generic_moe_gpt_config,
     _scaling_dense_config,
     _scaling_switch_moe_config,
 )
-from .registration import _make_fair_recipe, _make_scaling_recipe
-from .specs import FAIR_TIER_SPECS
+from .registration import _make_scaling_recipe
 
 
 RECIPE_EXPORTS: dict[str, object] = {}
@@ -39,26 +36,9 @@ def _export(name: str, recipe: object) -> None:
     globals()[name] = recipe
 
 
-_FAIR_BUILDERS = (
-    ("dense_gpt", "dense", _generic_dense_gpt_config),
-    ("generic_moe", "generic_moe", _generic_moe_gpt_config),
-)
-
-
-for _tier_name in FAIR_TIER_SPECS:
-    for _family_name, _arch_key, _builder in _FAIR_BUILDERS:
-        _recipe_name = f"{_family_name}_fair_{_tier_name}_pretrain_config"
-        _export(
-            _recipe_name,
-            _make_fair_recipe(_recipe_name, _tier_name, _arch_key, _builder),
-        )
-
-
 _SCALING_BUILDERS = {
     "scaling_dense": _scaling_dense_config,
     "scaling_switch_moe": _scaling_switch_moe_config,
-    "dense": _generic_dense_gpt_config,
-    "generic_moe": _generic_moe_gpt_config,
 }
 
 

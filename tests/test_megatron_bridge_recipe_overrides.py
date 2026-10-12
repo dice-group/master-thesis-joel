@@ -16,6 +16,44 @@ if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
 
+class Stage1RecipeGeometryTest(unittest.TestCase):
+    """Check checkpoint-compatible geometry without the GPU training stack."""
+
+    def test_production_geometries_and_families(self) -> None:
+        from multilingual_megatron.pipeline.backends.megatron_bridge.scaling_registry import (
+            ARCHITECTURE_FAMILIES, SCALE_SPECS, scale_spec,
+        )
+
+        expected = {
+            "scaling_a": (8, 512, 1536, 8, 4),
+            "scaling_b": (12, 768, 2304, 12, 4),
+            "scaling_c": (16, 1024, 3072, 16, 4),
+            "scaling_d": (20, 1280, 3840, 20, 4),
+            "scaling_l26": (26, 1664, 4992, 26, 32),
+        }
+        self.assertEqual(set(SCALE_SPECS), set(expected))
+        self.assertEqual(set(ARCHITECTURE_FAMILIES), {"scaling_dense", "scaling_switch_moe"})
+        for scale, geometry in expected.items():
+            spec = scale_spec(scale, "scaling_switch")
+            self.assertEqual(tuple(spec[k] for k in (
+                "num_layers", "hidden_size", "ffn_hidden_size",
+                "num_attention_heads", "scaling_default_experts",
+            )), geometry)
+            self.assertEqual(spec["num_query_groups"], spec["num_attention_heads"])
+            self.assertEqual((spec["vocab_size"], spec["seq_length"]), (64000, 2048))
+
+    def test_geometry_copies_and_retired_scales(self) -> None:
+        from multilingual_megatron.pipeline.backends.megatron_bridge.scaling_registry import scale_spec
+
+        spec = scale_spec("scaling_a", "scaling_switch")
+        spec["hidden_size"] = 1
+        self.assertEqual(scale_spec("scaling_a", "scaling_switch")["hidden_size"], 512)
+        with self.assertRaises(KeyError):
+            scale_spec("100m", "scaling_switch")
+        with self.assertRaises(KeyError):
+            scale_spec("scaling_a", "generic_moe")
+
+
 class MegatronBridgeRecipeOverrideTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -173,17 +211,10 @@ class MegatronBridgeRecipeOverrideTest(unittest.TestCase):
             SCALE_SPECS,
             recipe_name,
         )
-        from multilingual_megatron.pipeline.backends.megatron_bridge.study_recipes import generic
-        from multilingual_megatron.pipeline.backends.megatron_bridge.study_recipes.specs import FAIR_TIER_SPECS
-
-        self.assertIs(facade.pilot_switch_swiglu_pretrain_config,
-                      generic.pilot_switch_swiglu_pretrain_config)
-        expected_generated = {
-            f"{family}_fair_{tier}_pretrain_config"
-            for tier in FAIR_TIER_SPECS for family in ("dense_gpt", "generic_moe")
-        }
-        expected_generated.update(recipe_name(family, scale)
-                                  for scale in SCALE_SPECS for family in ARCHITECTURE_FAMILIES)
+        expected_generated = {recipe_name(family, scale)
+                              for scale in SCALE_SPECS for family in ARCHITECTURE_FAMILIES}
+        self.assertEqual(set(facade.__all__), expected_generated)
+        self.assertEqual(len(expected_generated), 10)
         for name in expected_generated:
             recipe = getattr(facade, name)
             self.assertEqual(recipe.__name__, name)
