@@ -373,8 +373,6 @@ def prepare(profile_path: Path) -> Path:
             "calibration_models": len(profile.calibration_model_ids),
             "remaining_models": len(profile.model_ids) - len(profile.calibration_model_ids),
         },
-        "validity": profile.payload["validity"],
-        "claim_boundary": profile.payload["claim_boundary"],
         "submitted": False,
     }
     inventory_root = profile.output_root / "analysis_inputs"
@@ -725,8 +723,6 @@ def report(profile_path: Path) -> Path:
             ),
             "seed_scope": "seed-general inference is limited to the declared replicated B cohort",
         },
-        "validity": profile.payload["validity"],
-        "claim_boundary": profile.payload["claim_boundary"],
     }
     payload["report_sha256"] = _payload_sha256(payload)
     report_path = profile.output_root / "comparison_report.json"

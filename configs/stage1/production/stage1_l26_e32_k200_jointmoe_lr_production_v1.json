@@ -25,11 +25,6 @@
       "path": "result_analysis/stage1_lr_confirmation_h100_v1/comparison_summary.json",
       "sha256": "141e479adca5900ab0d50c47a07780c18c08a59e0852a092ef47fd94f8198c9b"
     },
-    "learning_rate_protocol": {
-      "path": "docs/stage1_cd_jointmoe_x1_production_protocol.md",
-      "sha256": "0a62e3115c0323f2acd6ab19db18588ff00633a7fd34621683fda3b85a9bea2c",
-      "historical_sha256": "b8492a628e1aa9bc5bc0108418018103f9a99e25487faa0eea474b17ce228264"
-    },
     "pipeline_profiles": [
       "stage1_l26_e32_k200_jointmoe_lr_smoke_v1",
       "stage1_l26_e32_k200_jointmoe_lr_confirm_r1_v1",

@@ -1,8 +1,7 @@
 {
   "analysis_registry_paths": [
     "result_analysis/stage1_lr_confirmation_h100_v1/analysis_manifest.json",
-    "result_analysis/stage1_lr_confirmation_h100_v1/comparison_summary.json",
-    "result_analysis/stage1_lr_confirmation_h100_v1/STATISTICAL_ANALYSIS.md"
+    "result_analysis/stage1_lr_confirmation_h100_v1/comparison_summary.json"
   ],
   "cd_ledger": null,
   "cd_source": "direct_final_summaries",

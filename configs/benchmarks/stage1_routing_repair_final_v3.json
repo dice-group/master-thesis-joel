@@ -149,7 +149,6 @@
     "seed": 20260907
   },
   "artifact_policy": "Separate attempt outputs are explicit campaign experiments; canonical manifests select one valid attempt.",
-  "claim_boundary": "Final-only descriptive routing; independently trained trajectories are the units. Compare common12/common50 at matched size, E, horizon and seed. Three seeds exist only for B/E16,32/K1,12,200. Cross-size final horizons differ. No causal or matched-D_t attenuation claim. Batch size and topology are fixed evaluation conditions; C/D cross-batch sensitivity is documented separately. Exact execution settings match within every ladder/E group across K and seeds.",
   "gate_policy": "fixed_execution_v3",
   "cpu_time_limits": {
     "seal": "01:00:00",

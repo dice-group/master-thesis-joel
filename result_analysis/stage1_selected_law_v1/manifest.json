@@ -2,7 +2,6 @@
   "arm": "lbfgsb_box",
   "exporter_sha256": "12b0d7a8f430b82bb3c10480700992a81e6c25b790de531c84f80e4ba27d49d8",
   "files": {
-    "README.md": "807ddf8322507c1cdf401717fd68ada4c445dc0fefcc57ec34761e93a1666655",
     "certification.json": "f5ab270cb734c0d2219b25697852491393f267b2ad88bc7ad913f8c924d20faf",
     "coefficients.json": "c158c040eccea38a4ad899c09bf5044ec1653bf5ccfa61c70d85599a79cefbe9",
     "comparison_lbfgsb_box.csv": "c64fdaf8b4d80bd96795bb97dde93076050409502572402b8b0a4316dc81d81f",

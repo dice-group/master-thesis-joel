@@ -1,7 +1,5 @@
 {
   "artifacts": {
-    "README.md": "6f413cb9ea8478f50c18e2b80135e5b92286b448cd895c8fe260c1e152db004b",
-    "STATISTICAL_ANALYSIS.md": "8c660dd00f7d12f94d7dfda092edfa618e297536276732440efcfef8b8e47776",
     "boundary_e1_k1_diagnostics.csv": "96782b0f7ee2f7b4dc962088a06d629c068b8b439a6e29ee4cf3fcb4fa28363f",
     "candidate_summary.csv": "f9f3f6828b4eaca5ba4ea81cc0d7107f6c4c2344d09e613121a14016cf8af752",
     "cell_winners.csv": "51711be5866c9f402dd2c1df6ea40d1b611f3ef4a1b409652b8ecfad468e637a",

@@ -1,74 +1,36 @@
 # Scaling Multilingual Mixture-of-Experts
 
-Code and analysis for *Scaling Multilingual Mixture-of-Experts: How Language
-Coverage Changes Capacity and Compute Allocation*.
+## CPU reproduction
 
-## Anonymous repositories
-
-| Repository | Purpose |
-|---|---|
-| [Multilingual MoE scaling laws](https://anonymous.4open.science/r/multi-moe-scaling-laws/README.md) | Study configurations, scaling-law fitting, and result analysis |
-| [Megatron Bridge](https://anonymous.4open.science/r/megatron-bridge-mmsl/README.md) | Training and native checkpoint evaluation |
-| [LM Evaluation Harness](https://anonymous.4open.science/r/lm-evaluation-harness-mmsl/README.md) | External benchmark evaluation |
-
-The training and evaluation repositories are needed for rerunning experiments;
-CPU analysis of saved observations and predictions does not require them.
-
-Author-side source revisions are represented by anonymous `snapshot-*` labels;
-these are provenance identifiers, not Git references. Public dependency revisions
-and data checksums are retained. Cluster paths are templates requiring local
-configuration. The reviewer distribution excludes private Git history and retired
-source archives; see [setup](docs/onboarding.md) for the anonymous dependency snapshots.
-File bindings are refreshed for the anonymized copies; measured values and public
-dataset pins are unchanged.
-
-## Start here
-
-- [Setup](docs/onboarding.md) and [environment dependencies](envs/README.md).
-- [Paper reproduction](docs/paper_reproduction.md): saved-data analysis, model
-  versions, fitting commands and required inputs.
-- [Submission configurations](configs/README.md): retained workflows and
-  required configuration dependencies.
-- [Numerical data guide](docs/stage1_data_package.md) and
-  [analysis modules](result_analysis/README.md).
-- [Corpus construction](docs/multilingual_corpus_strategy.md) and
-  [dataset and validation card](docs/stage1_dataset_validation_card.md).
-- [Pipeline architecture](docs/architecture.md) and
-  [smoke checks](docs/pipeline_smoke_runbook.md).
-
-The source checkout includes the compact observation package, final selected-law
-coefficients and predictions, and JointMoE token-comparison archive. See the
-reproduction guide for their separate manifests and model identities. Raw
-corpora, checkpoints and full optimizer campaign histories are separate inputs.
-
-## Repository layout
-
-| Directory | Contents |
-|---|---|
-| `configs/` | Study definitions, language groups, fitting and execution profiles |
-| `src/multilingual_megatron/pipeline/` | Sampling, tokenization, training and evaluation stages |
-| `src/multilingual_megatron/experiments/scaling/` | Stage 1 experiment and fitting workflows |
-| `result_analysis/` | Analysis of saved observations and predictions |
-| `tests/` | Pipeline, scientific-contract and numerical checks |
-| `envs/` | CPU and training environment specifications |
-
-Raw corpus data, checkpoints and generated run directories are separate inputs.
-
-## Checks
-
-Run from the repository root after installing the environment:
+Run from the repository root with Python 3.12:
 
 ```bash
-PYTHONPATH=src:. python -m \
-  multilingual_megatron.devtools.validate_repo_config --scope portable
-PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m \
-  multilingual_megatron.devtools.run_test_suite reviewer_cpu
-PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m \
-  result_analysis.scaling_law_fit.submission_replay --output outputs/submission_replay
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r envs/paper-cpu.txt
+export PYTHONPATH=src:.
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m multilingual_megatron.devtools.run_test_suite reviewer_cpu
+python -m result_analysis.scaling_law_fit.submission_replay --output outputs/replay
 ```
 
-These checks do not train models or establish independent experimental replication.
-The broader developer suites require additional training or historical inputs;
-see [test scopes](tests/suites/README.md) before running them.
-Scientific protocols for training, mixture composition and fitting remain in
-`docs/`; development discussions and internal status reports are omitted.
+The output directory must be new. This replays the delivered RN12 and JointMoE
+coefficients and scores; it does not rerun training.
+
+## Training and refitting
+
+Place the anonymous [Megatron Bridge](https://anonymous.4open.science/r/megatron-bridge-mmsl/README.md)
+and [evaluation harness](https://anonymous.4open.science/r/lm-evaluation-harness-mmsl/README.md)
+sources in `external/Megatron-Bridge/` and `external/lm-evaluation-harness/`.
+Include Bridge's pinned Megatron-LM dependency, then run
+`scripts/env/create_bridge_train.sh`. Set local paths and scheduler settings in
+`configs/`; training requires corpus/tokenizer manifests and GPU resources.
+
+```bash
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline --help
+PYTHONPATH=src:. python -m multilingual_megatron.experiments.scaling.stage1_fit.paper_refit --help
+```
+
+Refitting requires the inputs specified in `configs/stage1_fit/` and local Git
+provenance. For an archive checkout, initialize and commit a local Git repository
+first. Anonymous `snapshot-*` labels are historical identifiers, not Git revisions.

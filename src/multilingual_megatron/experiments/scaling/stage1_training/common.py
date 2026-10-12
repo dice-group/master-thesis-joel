@@ -52,11 +52,9 @@ LR_ANALYSIS_EVIDENCE = {
     "analysis_script_path": "result_analysis/stage1_lr_confirmation_analysis.py",
     "analysis_script_sha256": "20eaa5648b2647524145e356d5e238f4e9e5149b3e040880dbe022a6c76d5b58",
     "analysis_manifest_path": "result_analysis/stage1_lr_confirmation_h100_v1/analysis_manifest.json",
-    "analysis_manifest_sha256": "19819d2b2686cb4d87a110baaa2573435a0be1fad57c9849ffdf40d783629c08",
+    "analysis_manifest_sha256": "b8bd437a2b5f81d4cd34868efe26163dbe1ee40f7ace63ed3b19fda8b6765d17",
     "statistical_script_path": "result_analysis/stage1_lr_confirmation_panel_statistics.py",
     "statistical_script_sha256": "fe2b5edc8936fb029c013cbdf6513a236d089d96dcc86ec356264e4af9807243",
-    "statistical_report_path": "result_analysis/stage1_lr_confirmation_h100_v1/STATISTICAL_ANALYSIS.md",
-    "statistical_report_sha256": "8c660dd00f7d12f94d7dfda092edfa618e297536276732440efcfef8b8e47776",
     "comparison_summary_path": "result_analysis/stage1_lr_confirmation_h100_v1/comparison_summary.json",
     "comparison_summary_sha256": "141e479adca5900ab0d50c47a07780c18c08a59e0852a092ef47fd94f8198c9b",
 }
@@ -194,7 +192,6 @@ def adopt_synchronous_preflight(
         ("analysis_script_path", "analysis_script_sha256"),
         ("analysis_manifest_path", "analysis_manifest_sha256"),
         ("statistical_script_path", "statistical_script_sha256"),
-        ("statistical_report_path", "statistical_report_sha256"),
         ("comparison_summary_path", "comparison_summary_sha256"),
     )
     for path_key, sha_key in evidence_file_keys:

@@ -26,8 +26,5 @@
   "max_reserved_core_hours": 30000,
   "full_paper_policy": "lbfgsb_box",
   "paired_controls": true,
-  "reference_predictions": "../../result_analysis/stage1_data_v1/fit_predictions.parquet",
-  "reference_documents": {
-    "refit_protocol.md": "../../docs/stage1_full_paper_refit.md"
-  }
+  "reference_predictions": "../../result_analysis/stage1_data_v1/fit_predictions.parquet"
 }

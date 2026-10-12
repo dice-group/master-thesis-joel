@@ -19,7 +19,7 @@
   "learning_rate_contract": {
     "name": "jointmoe_x1",
     "formula": "exp(8.39 - 0.81 * ln(N_act_nonembed) - 0.25 * ln(E))",
-    "relative_tolerance": 1E-12
+    "relative_tolerance": 1e-12
   },
   "tokenizer": {
     "type": "SentencePieceTokenizer",
@@ -218,22 +218,12 @@
   },
   "parity": {
     "requests": 8,
-    "raw_nll_abs_tolerance": 0.000001,
-    "nll_sum_relative_tolerance": 1E-7
+    "raw_nll_abs_tolerance": 1e-06,
+    "nll_sum_relative_tolerance": 1e-07
   },
   "budget": {
     "hardware": "A40",
     "max_gpu_hours": 408.0
-  },
-  "claim_boundary": "Final-checkpoint downstream side study over all 64 canonical Stage-1 A-D JointMoE-x1 trajectories plus 18 additional B training trajectories. K=1 is evaluated only in English; K in {12,50,200} uses the frozen multilingual suite. Seed-general claims are restricted to the declared replicated B cohort. Results do not identify when capabilities emerge or establish compute-optimal, per-cell-optimal, or universally optimal learning rates.",
-  "validity": {
-    "statistical_unit": "The independently trained trajectory is the statistical unit; benchmark tasks, languages, and examples are nested readouts.",
-    "checkpoint_policy": "Only the final checkpoint of every declared trajectory is benchmarked; no learning-curve onset claim is made.",
-    "seed_scope": "Three-seed inference is limited to B/E={1,16,32}/K={1,12,200}; all other cells are descriptive one-seed results.",
-    "request_freeze": "English and multilingual requests are regenerated once from pinned dataset revisions and one declared sampling seed.",
-    "contamination_assessment": "No benchmark-contamination audit is claimed for the pretraining corpus; report this limitation with benchmark results.",
-    "comparison_policy": "Compare models only on identical frozen requests. Cross-language-count claims require English or explicit common-language slices.",
-    "extension_policy": "Any later checkpoint or training seed must be a separate declared campaign extension with sealed lineage."
   },
   "selection": {
     "checkpoint_policy": "final_only",

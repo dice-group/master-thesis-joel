@@ -481,20 +481,6 @@ def load_campaign_profile(path: Path) -> CampaignProfile:
     ):
         raise ValueError("per-model caps do not sum to the campaign budget")
 
-    required_validity_fields = {
-        "statistical_unit",
-        "checkpoint_policy",
-        "seed_scope",
-        "request_freeze",
-        "contamination_assessment",
-        "comparison_policy",
-        "extension_policy",
-    }
-    validity = payload.get("validity")
-    if not isinstance(validity, dict) or set(validity) != required_validity_fields:
-        raise ValueError("validity must define the complete scientific claim contract")
-    if any(not isinstance(value, str) or not value.strip() for value in validity.values()):
-        raise ValueError("validity statements must be non-empty strings")
     parity = payload.get("parity")
     if not isinstance(parity, dict):
         raise ValueError("parity must be an object")

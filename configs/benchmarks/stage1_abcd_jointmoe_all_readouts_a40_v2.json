@@ -1,22 +1,12 @@
 {
   "schema": "stage1_jointmoe_benchmark_profile/v4",
   "base_profile": "stage1_abcd_jointmoe_final_a40.json",
-  "base_profile_sha256": "a2d91b9016e08833957ebb58ba558e31d242d25197b03586c6e733d3e2ff921d",
+  "base_profile_sha256": "365939690bd10a34142673bbf2807f7b6ab73b151f64d2ebb40ffe9487e4597d",
   "campaign_id": "stage1_abcd_jointmoe_all_readouts_a40_v2",
   "output_root": "../../outputs/stage1_benchmark_jointmoe/stage1_abcd_jointmoe_all_readouts_a40_v2",
   "budget": {
     "hardware": "A40",
     "max_gpu_hours": 2592.0
-  },
-  "claim_boundary": "Nested downstream benchmark readouts over all 400 canonical Stage-1 A-D JointMoE-x1 checkpoints plus all 108 checkpoints from the two additional B training seeds. K=1 is evaluated only in English; K in {12,50,200} uses the frozen multilingual suite. Checkpoints within one trajectory are repeated, dependent readouts rather than independent training samples. Three-seed inference is restricted to B/E={1,16,32}/K={1,12,200}. Capability-onset and scaling summaries are descriptive unless a separate preregistered inferential analysis is completed.",
-  "validity": {
-    "statistical_unit": "The independently trained trajectory is the statistical unit; checkpoints are nested repeated readouts, and benchmark tasks, languages, and examples are further nested within checkpoints.",
-    "checkpoint_policy": "Every sealed canonical readout and every sealed additional B-seed readout is benchmarked at its declared nominal token horizon.",
-    "seed_scope": "Three-seed inference is limited to B/E={1,16,32}/K={1,12,200}; all other learning curves remain descriptive one-seed results.",
-    "request_freeze": "Every checkpoint is evaluated on the same English or multilingual frozen request manifest generated from pinned dataset revisions and sampling seed 20260828.",
-    "contamination_assessment": "No benchmark-contamination audit is claimed for the pretraining corpus; report this limitation with benchmark-scaling results.",
-    "comparison_policy": "Compare checkpoints only on identical frozen requests; treat within-trajectory checkpoints as dependent, and use English or explicit common-language slices for cross-K comparisons.",
-    "extension_policy": "Any later checkpoint, training seed, task, language, request sample, or scoring change must be a separate declared campaign extension with sealed lineage."
   },
   "selection": {
     "checkpoint_policy": "all_declared_readouts",
@@ -41,10 +31,39 @@
       ],
       "seed": 1234,
       "nominal_tokens_by_ladder": {
-        "A": [500000000, 1000000000, 2000000000, 4000000000, 8000000000],
-        "B": [500000000, 1000000000, 2000000000, 4000000000, 8000000000, 16000000000],
-        "C": [500000000, 1000000000, 2000000000, 4000000000, 8000000000, 16000000000, 32000000000],
-        "D": [500000000, 1000000000, 2000000000, 4000000000, 8000000000, 16000000000, 32000000000]
+        "A": [
+          500000000,
+          1000000000,
+          2000000000,
+          4000000000,
+          8000000000
+        ],
+        "B": [
+          500000000,
+          1000000000,
+          2000000000,
+          4000000000,
+          8000000000,
+          16000000000
+        ],
+        "C": [
+          500000000,
+          1000000000,
+          2000000000,
+          4000000000,
+          8000000000,
+          16000000000,
+          32000000000
+        ],
+        "D": [
+          500000000,
+          1000000000,
+          2000000000,
+          4000000000,
+          8000000000,
+          16000000000,
+          32000000000
+        ]
       }
     },
     "b_seed_replication": {

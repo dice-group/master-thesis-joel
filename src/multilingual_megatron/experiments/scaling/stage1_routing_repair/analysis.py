@@ -261,12 +261,12 @@ def analyze(campaign):
         "Differences between old and new all-position values can expose the old rank reconciliation defect.\n\n"
         "Intervals use 1,000 paired bootstrap draws of 128-sequence blocks within each language. They describe evaluation-sample "
         "uncertainty conditional on each trained model. B seed summaries report all three seeds plus mean and range, not a seed CI.\n\n"
-        +campaign['claim_boundary']+"\n\nNo manuscript files were changed.\n")
+        +campaign.get('claim_boundary', '')+"\n\nNo manuscript files were changed.\n")
     (out/'README.md').write_text(report)
     release = {'schema':'stage1_corrected_routing_release/v2','status':'complete','campaign_sha256':sha(root/'campaign.json'),
         'gate_policy':campaign['runtime'].get('gate_policy','cross_batch_v2'),
         'table_inventory':inventory,'valid_input_positions':valid_total,'scored_target_tokens':scored_total,
-        'bootstrap':campaign['runtime']['analysis'],'claim_boundary':campaign['claim_boundary']}
+        'bootstrap':campaign['runtime']['analysis'],'claim_boundary':campaign.get('claim_boundary', '')}
     write(out/'release_manifest.json',release)
     return release
 

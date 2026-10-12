@@ -9,7 +9,6 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from multilingual_megatron.devtools.experiment_registry import validate_experiment_registry
 from multilingual_megatron.devtools.test_suites import validate_suite_manifests
 from multilingual_megatron.repo import find_repo_root
 
@@ -69,14 +68,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     errors: list[str] = []
 
     portable_paths = [
-        repo_root / "AGENTS.md",
         repo_root / "README.md",
-        repo_root / "docs" / "engineering_contract.md",
-        repo_root / "docs" / "multilingual_corpus_strategy.md",
-        repo_root / "docs" / "pipeline_smoke_runbook.md",
-        repo_root / "docs" / "paper_reproduction.md",
-        repo_root / "docs" / "onboarding.md",
-        repo_root / "configs" / "experiments" / "registry.json",
         repo_root / "configs" / "pipeline",
         repo_root / "configs" / "pipeline" / "schema.json",
         repo_root / "configs" / "language_groupings" / "bridge_smoke_4lang.json",
@@ -102,7 +94,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             _require_json_object(tier_file, errors)
 
     _validate_pipeline_config(repo_root, errors)
-    errors.extend(f"experiment registry: {error}" for error in validate_experiment_registry(repo_root))
     errors.extend(f"test suites: {error}" for error in validate_suite_manifests(repo_root))
 
     if errors:

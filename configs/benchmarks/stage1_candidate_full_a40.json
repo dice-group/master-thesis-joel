@@ -31,8 +31,7 @@
     "x_csqa": "Full 1000-item labeled validation per language; Question: {stem}\\nAnswer: plus space-prefixed option; PMI against Answer: plus the same option primary; raw/token/byte sensitivities",
     "ties": "Minimal-pair ties are incorrect and counted explicitly; MCQ ties use first argmax",
     "batching": "Fixed A40-tested batches; reuse length sorting and token caches. Earlier adaptive-batch trials changed predictions, so no automatic enlargement in the pilot",
-    "selection_rule": "Judge task validity and informativeness independently of the sign of expert or coverage effects; retain all pilot outcomes",
-    "claim_boundary": "64 main-study finals at seed 1234 plus the 18 existing B-scale seed-repeat finals; nested task/language/item observations; no contamination audit or matched-target-exposure claim"
+    "selection_rule": "Judge task validity and informativeness independently of the sign of expert or coverage effects; retain all pilot outcomes"
   },
   "batches": {
     "A_E1": 64,

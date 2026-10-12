@@ -565,7 +565,6 @@ class Stage1L26E32JointMoELRResubmissionTests(unittest.TestCase):
             "systems",
             "learning_rate_specification",
             "learning_rate_confirmation",
-            "learning_rate_protocol",
         ):
             authority = self.contract["authorities"][key]
             path = REPO_ROOT / authority["path"]

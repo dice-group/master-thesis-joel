@@ -34,8 +34,7 @@
     "metrics": "Accuracy, character/token/byte sensitivities, macro/weighted F1 for classification; raw NLL, frozen training-unigram adjusted loss, BPB and derived token/byte perplexity for text",
     "batching": "Frozen A40 reference batch sizes, length sorting and CPU token caches; combined longest-input startup checks per architecture; no automatic score-changing enlargement",
     "ties": "Classification ties use first argmax; explicitly count ties",
-    "selection_rule": "Only mechanically invalid or unavailable rows excluded with IDs; no score-based filtering",
-    "claim_boundary": "Final checkpoint comparisons are not matched-target-exposure estimates; language and question observations are nested"
+    "selection_rule": "Only mechanically invalid or unavailable rows excluded with IDs; no score-based filtering"
   },
   "batches": {
     "A_E1": 32,

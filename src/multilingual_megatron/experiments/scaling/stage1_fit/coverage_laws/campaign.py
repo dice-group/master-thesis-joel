@@ -33,7 +33,7 @@ def prepare(profile_path):
     parent_path = Path(profile["parent_plan"]).resolve()
     parent = load_parent(parent_path, all_inputs=True)
     old = parent_path.parent
-    inputs = [binding(profile_path), binding(parent_path), binding(profile["review_shortlist"])]
+    inputs = [binding(profile_path), binding(parent_path)]
     inputs.extend(binding(path) for path in profile.get("reference_sources", []))
     calibrations = {}
     for fold in rules["folds"]:

@@ -5,7 +5,6 @@
   "output_root": "outputs/law_search/coverage_exponents_v1",
   "parent_plan": "outputs/law_search/law_search_v1/plan.json",
   "baseline_metrics": "outputs/law_search/result2_v1/assessment/metrics.csv",
-  "review_shortlist": "docs/stage1_coverage_exponents_protocol.md",
   "python_executable": "/opt/conda/envs/bridge-train/bin/python",
   "account": "research-project",
   "partition": "normal",

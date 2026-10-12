@@ -66,10 +66,6 @@ class Stage1JointMoEBenchmarkTest(unittest.TestCase):
                 for seed in (1234, 5678, 91011)
             },
         )
-        self.assertIn(
-            "no learning-curve onset claim",
-            self.profile.payload["validity"]["checkpoint_policy"],
-        )
 
     def test_lr_topology_and_calibration_contracts_match_sealed_models(self) -> None:
         tolerance = self.profile.payload["learning_rate_contract"]["relative_tolerance"]
@@ -203,10 +199,6 @@ class Stage1JointMoEBenchmarkTest(unittest.TestCase):
             expected_id = payload["request_sets"][request_set]["pilot_id"]
             self.assertEqual(pilot.benchmark_id, expected_id)
             self.assertEqual(pilot.request_manifest_pilot_id, expected_id)
-        self.assertIn(
-            "contamination",
-            payload["validity"]["contamination_assessment"].lower(),
-        )
 
         slurm = json.loads(SLURM_PATH.read_text(encoding="utf-8"))
         self.assertEqual(set(slurm["job_classes"]), {"1", "2", "4"})

@@ -340,7 +340,7 @@ def refresh_fits(config, output):
         export = Export({**config, "output": str(Path(tmp) / "tables")})
         refit_package.export_refit(export, output)
         manifest["previous_fit_manifest_sha256"] = digest(manifest_path)
-        readme = apply_fit_metadata(manifest, (output / "README.md").read_text(), export)
+        readme = apply_fit_metadata(manifest, ((output / "README.md").read_text() if (output / "README.md").exists() else "Total parquet bytes: 0.\n"), export)
         (export.output / "manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False)+"\n")
         (export.output / "README.md").write_text(readme)
         for name in (*[f"{n}.parquet" for n in export.tables], "README.md", "manifest.json"):
@@ -422,7 +422,7 @@ def refresh_benchmarks(config, output):
         manifest["bytes"] = sum(t["bytes"] for t in manifest["tables"].values())
         manifest["benchmark_revision"] = revision
         manifest["previous_manifest_sha256"] = previous_manifest
-        readme = (output / "README.md").read_text().split("Total parquet bytes:")[0]
+        readme = ((output / "README.md").read_text() if (output / "README.md").exists() else "Total parquet bytes: 0.\n").split("Total parquet bytes:")[0]
         fit_notes = "Fitting revision:" + readme.split("Fitting revision:", 1)[1] if "Fitting revision:" in readme else ""
         readme = readme.split("Benchmark revision:")[0].split("Fitting revision:")[0]
         readme += benchmark_readme(revision) + fit_notes + f"Total parquet bytes: {manifest['bytes']:,}.\n"
@@ -552,7 +552,7 @@ def compact(source, output):
         "Training iterations retain LM loss, learning rate and tokens; detailed step telemetry is omitted.",
         "Detailed source-file provenance is in the full package manifest, identified by parent_manifest_sha256."]
     (export.output / "manifest.json").write_text(json.dumps(compact_manifest, indent=2)+"\n")
-    readme = (source / "README.md").read_text()
+    readme = ((source / "README.md").read_text() if (source / "README.md").exists() else "Total parquet bytes: 0.\n")
     readme = readme.replace("# Stage 1 numerical data", "# Stage 1 numerical data (compact)")
     readme = readme.replace("; block_expert_counts supports evaluation bootstrap recomputation.",
                            "; sequence-block bootstrap counts are omitted in this compact package.")

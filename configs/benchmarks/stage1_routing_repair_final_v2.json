@@ -148,6 +148,5 @@
     "bootstrap_replicates": 1000,
     "seed": 20260907
   },
-  "artifact_policy": "Separate attempt outputs are explicit campaign experiments; canonical manifests select one valid attempt.",
-  "claim_boundary": "Final-only descriptive routing; independently trained trajectories are the units. Compare common12/common50 at matched size, E, horizon and seed. Three seeds exist only for B/E16,32/K1,12,200. Cross-size final horizons differ. No causal or matched-D_t attenuation claim."
+  "artifact_policy": "Separate attempt outputs are explicit campaign experiments; canonical manifests select one valid attempt."
 }

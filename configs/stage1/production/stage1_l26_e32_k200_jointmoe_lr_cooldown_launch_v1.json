@@ -106,14 +106,13 @@
     "terminal_gate_fix_base_commit": "snapshot-2662f8450f0b3a57",
     "pipeline_python_tree_sha256": "14fdc0b7fc164f63b3efe3b15604c1a47ef3b03e2aa431a2addf5f670a314a46",
     "pipeline_config_tree_sha256": "94d8f8bcf76d69849400d6176a398f1785875c8ddd9c091247d6509e9d57e875",
-    "historical_pipeline_config_tree_sha256": "11a6acc44ee8ea51c4f447a2a1aeb1e70ba0ada430b51a87a637ed8262ee0fbd",
+    "historical_pipeline_config_tree_sha256": "438948ae5bb3f7fa1d8485cb7b2998c026838f8721d15460c6735fd3d046ef55",
     "bridge_commit": "snapshot-f35ef541d8fbee40",
     "megatron_lm_commit": "d0b3b775498a8ae6870075f1a5fc32bc260aa1b3",
     "committed_paths": [
       "scripts/slurm/submit_stage1_l26_e32_jointmoe_lr_cooldown.sh",
       "configs/stage1/production/stage1_l26_e32_k200_jointmoe_lr_cooldown_launch_v1.json",
       "configs/stage1/production/stage1_l26_e32_k200_jointmoe_lr_production_v1.json",
-      "configs/stage1/README.md",
       "configs/pipeline/profiles/stage1_l26_e32_k200_jointmoe_lr_production.json",
       "configs/pipeline/profiles/stage1_l26_e32_k200_production.json",
       "src/multilingual_megatron/repo.py",
@@ -136,7 +135,7 @@
       },
       {
         "path": "configs/stage1/production/stage1_l26_e32_k200_jointmoe_lr_production_v1.json",
-        "sha256": "694768cf19adde414db62e330a942fc0b07ea84be70761dc1a4dc5acb57c5b13",
+        "sha256": "76e2b760e5755e7a2f272db0a9c638e203efd4c84236d072ebe968dde0fd5734",
         "role": "scientific_contract",
         "historical_sha256": "451db2ec891f8efeb42e87e2d0a774609e2e95a685030053dd06ad29ec9d7457"
       },
@@ -178,8 +177,7 @@
         "role": "frozen_tokenizer"
       }
     ],
-    "historical_pipeline_python_tree_sha256": "16a64e9bf2d0d23e44cea2adeea3a6b49aca272c6c4d0a878c47647036aa724a",
-    "historical_pipeline_config_tree_sha256": "438948ae5bb3f7fa1d8485cb7b2998c026838f8721d15460c6735fd3d046ef55"
+    "historical_pipeline_python_tree_sha256": "16a64e9bf2d0d23e44cea2adeea3a6b49aca272c6c4d0a878c47647036aa724a"
   },
   "security": {
     "credential_transport": "Slurm named environment export",

@@ -213,7 +213,7 @@ def prepare(profile_path):
     campaign = {'schema':RECOVERY_SCHEMA if recovery else SCHEMA,'id':profile['campaign_id'],'root':str(root),'profile':identity(profile_path),
         'runtime':profile,'release':identity(release_path),'source':source_info,'tasks':tasks,'cohorts':cohorts,
         'checkpoint_files':list(checkpoint_files.values()),'checkpoint_count':60,'language_stream_count':4008,
-        'historical_gpu_hours':historical,'claim_boundary':profile['claim_boundary']}
+        'historical_gpu_hours':historical}
     write(root / 'campaign.json',campaign)
     (root / 'campaign.sha256').write_text(sha(root / 'campaign.json')+'\n')
     return campaign

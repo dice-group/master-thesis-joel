@@ -533,7 +533,6 @@ def _evidence_paths(runtime: Mapping[str, Any]) -> tuple[Path, ...]:
         "analysis_script_path",
         "analysis_manifest_path",
         "statistical_script_path",
-        "statistical_report_path",
         "comparison_summary_path",
     ):
         result.append(Path(str(LR_ANALYSIS_EVIDENCE[path_key])))
