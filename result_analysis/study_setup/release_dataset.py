@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Sequence
 
-from multilingual_megatron.experiments.thesis.stage1_release.exposure import Stage1DataError
+from multilingual_megatron.experiments.scaling.stage1_release.exposure import Stage1DataError
 
 @dataclass(frozen=True)
 class FitRow:

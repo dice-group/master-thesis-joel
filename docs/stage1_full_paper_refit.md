@@ -15,7 +15,7 @@ additional RN14 cells provide paired optimizer/domain controls: **160 cells**
 in total. This is not 160 independent training experiments.
 
 The executable inventory is
-[`paper_refit_workflow/protocol.py`](../src/multilingual_megatron/experiments/thesis/stage1_fit/paper_refit_workflow/protocol.py).
+[`paper_refit_workflow/protocol.py`](../src/multilingual_megatron/experiments/scaling/stage1_fit/paper_refit_workflow/protocol.py).
 
 | Paper result | Refit models |
 |---|---|
@@ -57,7 +57,7 @@ coefficients without recomputation or an explicit unchanged-input proof.
 - No law reselection, use of test losses to choose restarts, or change to the
   historical RN13 inner-selection record. L26 remains developmental evidence.
 
-These decisions follow the rationale in the two thesis decision registers.
+These decisions follow the rationale in the two scaling decision registers.
 [Chinchilla](https://arxiv.org/abs/2203.15556) and
 [JointMoE](https://arxiv.org/abs/2502.05172) motivate explicit parametric fitting,
 robust residual objectives and multistart local optimization. We retain the
@@ -130,7 +130,7 @@ Run from the repository root with the bridge-train environment. All destinations
 are create-only; use a new output path for any revised protocol.
 
 ```bash
-fit_module=multilingual_megatron.experiments.thesis.stage1_fit.paper_refit
+fit_module=multilingual_megatron.experiments.scaling.stage1_fit.paper_refit
 conda run -n bridge-train env PYTHONPATH=src:. python -m "$fit_module" prepare --profile configs/stage1_fit/paper_refit_full_inputs.json
 conda run -n bridge-train env PYTHONPATH=src:. python -m "$fit_module" plan --profile configs/stage1_fit/paper_refit_full_lbfgsb.json
 conda run -n bridge-train env PYTHONPATH=src:. python -m "$fit_module" submit --plan outputs/paper_refit/full_lbfgsb_20260926/plan.json --dry-run

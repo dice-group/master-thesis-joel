@@ -18,9 +18,9 @@ from result_analysis.scaling_law_fit.submission_replay import (
 class SubmissionReplayTests(unittest.TestCase):
     def test_delivered_study_specs_validate_without_private_campaigns(self):
         # Validate study definitions, not historical launch authorizations/receipts.
-        from multilingual_megatron.experiments.thesis.stage1_training import seed_confirmation as seed
-        from multilingual_megatron.experiments.thesis.stage1_training import lr_confirmation as lr
-        from multilingual_megatron.experiments.thesis.language_composition.training.training_contracts import validate_study_spec
+        from multilingual_megatron.experiments.scaling.stage1_training import seed_confirmation as seed
+        from multilingual_megatron.experiments.scaling.stage1_training import lr_confirmation as lr
+        from multilingual_megatron.experiments.scaling.language_composition.training.training_contracts import validate_study_spec
         repo = ROOT.parent
         seed.validate_seed_confirmation_spec(repo_root=repo, spec_path=repo/seed.DEFAULT_SPEC)
         lr.validate_stage1_lr_confirmation_spec(repo_root=repo, spec_path=repo/lr.DEFAULT_SPEC)

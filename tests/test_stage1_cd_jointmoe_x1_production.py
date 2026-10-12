@@ -8,34 +8,34 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from multilingual_megatron.experiments.thesis.ab_v2.common import (
+from multilingual_megatron.experiments.scaling.ab_v2.common import (
     Paths,
     _load_object,
     _workflow_profile_name,
 )
-from multilingual_megatron.experiments.thesis.ab_v2 import api as workflow_api
-from multilingual_megatron.experiments.thesis.ab_v2.scheduler import _job_env
-from multilingual_megatron.experiments.thesis.ab_v2.training_profile import (
+from multilingual_megatron.experiments.scaling.ab_v2 import api as workflow_api
+from multilingual_megatron.experiments.scaling.ab_v2.scheduler import _job_env
+from multilingual_megatron.experiments.scaling.ab_v2.training_profile import (
     _profile_payload,
 )
-from multilingual_megatron.experiments.thesis.ab_v2.variant import variant_scope
-from multilingual_megatron.experiments.thesis.stage1_training.c_production import C_JOINTMOE_VARIANT
-from multilingual_megatron.experiments.thesis.stage1_training.c_production import DEFAULT_RUNTIME as C_RUNTIME
-from multilingual_megatron.experiments.thesis.stage1_training.c_production import DEFAULT_SPEC as C_SPEC
-from multilingual_megatron.experiments.thesis.stage1_training.c_production import build_manifest as build_c_manifest
-from multilingual_megatron.experiments.thesis.stage1_training.c_production import validate_manifest as validate_c_manifest
-from multilingual_megatron.experiments.thesis.stage1_training.cd_launch import COHORTS
-from multilingual_megatron.experiments.thesis.stage1_training.cd_launch import _capacity_preflight
-from multilingual_megatron.experiments.thesis.stage1_training.cd_launch import _slurm_contract
-from multilingual_megatron.experiments.thesis.stage1_training.cd_launch import preflight
-from multilingual_megatron.experiments.thesis.stage1_training.cd_launch import submission_batches
-from multilingual_megatron.experiments.thesis.stage1_training.cd_launch import submit_heavy_first
-from multilingual_megatron.experiments.thesis.stage1_training.cd_launch import validate_combined
-from multilingual_megatron.experiments.thesis.stage1_training.d_production import DEFAULT_RUNTIME as D_RUNTIME
-from multilingual_megatron.experiments.thesis.stage1_training.d_production import DEFAULT_SPEC as D_SPEC
-from multilingual_megatron.experiments.thesis.stage1_training.d_production import D_JOINTMOE_VARIANT
-from multilingual_megatron.experiments.thesis.stage1_training.d_production import build_manifest as build_d_manifest
-from multilingual_megatron.experiments.thesis.stage1_training.d_production import validate_manifest as validate_d_manifest
+from multilingual_megatron.experiments.scaling.ab_v2.variant import variant_scope
+from multilingual_megatron.experiments.scaling.stage1_training.c_production import C_JOINTMOE_VARIANT
+from multilingual_megatron.experiments.scaling.stage1_training.c_production import DEFAULT_RUNTIME as C_RUNTIME
+from multilingual_megatron.experiments.scaling.stage1_training.c_production import DEFAULT_SPEC as C_SPEC
+from multilingual_megatron.experiments.scaling.stage1_training.c_production import build_manifest as build_c_manifest
+from multilingual_megatron.experiments.scaling.stage1_training.c_production import validate_manifest as validate_c_manifest
+from multilingual_megatron.experiments.scaling.stage1_training.cd_launch import COHORTS
+from multilingual_megatron.experiments.scaling.stage1_training.cd_launch import _capacity_preflight
+from multilingual_megatron.experiments.scaling.stage1_training.cd_launch import _slurm_contract
+from multilingual_megatron.experiments.scaling.stage1_training.cd_launch import preflight
+from multilingual_megatron.experiments.scaling.stage1_training.cd_launch import submission_batches
+from multilingual_megatron.experiments.scaling.stage1_training.cd_launch import submit_heavy_first
+from multilingual_megatron.experiments.scaling.stage1_training.cd_launch import validate_combined
+from multilingual_megatron.experiments.scaling.stage1_training.d_production import DEFAULT_RUNTIME as D_RUNTIME
+from multilingual_megatron.experiments.scaling.stage1_training.d_production import DEFAULT_SPEC as D_SPEC
+from multilingual_megatron.experiments.scaling.stage1_training.d_production import D_JOINTMOE_VARIANT
+from multilingual_megatron.experiments.scaling.stage1_training.d_production import build_manifest as build_d_manifest
+from multilingual_megatron.experiments.scaling.stage1_training.d_production import validate_manifest as validate_d_manifest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -255,15 +255,15 @@ class Stage1CDJointMoeX1ProductionTest(unittest.TestCase):
     def test_dirty_worktree_is_recorded_but_never_a_gate(self) -> None:
         with (
             mock.patch(
-                "multilingual_megatron.experiments.thesis.stage1_training.cd_launch._capacity_preflight",
+                "multilingual_megatron.experiments.scaling.stage1_training.cd_launch._capacity_preflight",
                 return_value={"status": "ok"},
             ),
             mock.patch(
-                "multilingual_megatron.experiments.thesis.stage1_training.cd_launch._slurm_preflight",
+                "multilingual_megatron.experiments.scaling.stage1_training.cd_launch._slurm_preflight",
                 return_value={"status": "ok"},
             ),
             mock.patch(
-                "multilingual_megatron.experiments.thesis.stage1_training.cd_launch._worktree_observation",
+                "multilingual_megatron.experiments.scaling.stage1_training.cd_launch._worktree_observation",
                 return_value={
                     "dirty": True,
                     "porcelain_row_count": 17,
@@ -272,7 +272,7 @@ class Stage1CDJointMoeX1ProductionTest(unittest.TestCase):
                 },
             ),
             mock.patch(
-                "multilingual_megatron.experiments.thesis.stage1_training.cd_launch._launch_controller_identity",
+                "multilingual_megatron.experiments.scaling.stage1_training.cd_launch._launch_controller_identity",
                 return_value={
                     "path": "controller.py",
                     "sha256": "e" * 64,
@@ -333,19 +333,19 @@ class Stage1CDJointMoeX1ProductionTest(unittest.TestCase):
         }
         with (
             mock.patch(
-                "multilingual_megatron.experiments.thesis.stage1_training.cd_launch.preflight",
+                "multilingual_megatron.experiments.scaling.stage1_training.cd_launch.preflight",
                 return_value={"status": "ok"},
             ),
             mock.patch(
-                "multilingual_megatron.experiments.thesis.stage1_training.cd_launch._api.submit_workflow",
+                "multilingual_megatron.experiments.scaling.stage1_training.cd_launch._api.submit_workflow",
                 side_effect=fake_submit,
             ),
             mock.patch(
-                "multilingual_megatron.experiments.thesis.stage1_training.cd_launch._manifest_state",
+                "multilingual_megatron.experiments.scaling.stage1_training.cd_launch._manifest_state",
                 return_value=states,
             ),
             mock.patch(
-                "multilingual_megatron.experiments.thesis.stage1_training.cd_launch._atomic_json"
+                "multilingual_megatron.experiments.scaling.stage1_training.cd_launch._atomic_json"
             ),
         ):
             receipt = submit_heavy_first(

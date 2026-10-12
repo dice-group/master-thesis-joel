@@ -132,10 +132,10 @@ def observed_pairs(panel, geometry, groups, fits, predict):
 
 
 def refit_predictions(result, name, rows):
-    from multilingual_megatron.experiments.thesis.stage1_fit import fit
-    from multilingual_megatron.experiments.thesis.stage1_fit.coverage_laws import model, replay
-    from multilingual_megatron.experiments.thesis.stage1_fit.law_search import model as shared
-    from multilingual_megatron.experiments.thesis.stage1_fit.problems import problem
+    from multilingual_megatron.experiments.scaling.stage1_fit import fit
+    from multilingual_megatron.experiments.scaling.stage1_fit.coverage_laws import model, replay
+    from multilingual_megatron.experiments.scaling.stage1_fit.law_search import model as shared
+    from multilingual_megatron.experiments.scaling.stage1_fit.problems import problem
     regularization = result["regularization"]
     if "strength" in regularization:
         regularization = fit.M5M6Regularization(**regularization).as_dict()
@@ -149,12 +149,12 @@ def refit_predictions(result, name, rows):
 
 def run(config_path):
     from types import SimpleNamespace
-    from multilingual_megatron.experiments.thesis.stage1_fit.artifacts import binding
+    from multilingual_megatron.experiments.scaling.stage1_fit.artifacts import binding
     config_path = Path(config_path).resolve()
     cfg = json.loads(config_path.read_text())
     fits, inputs = {}, [binding(config_path)]
     if cfg.get("refit_plan"):
-        from multilingual_megatron.experiments.thesis.stage1_fit.paper_refit_workflow import inputs as refit_io, runner, recovery
+        from multilingual_megatron.experiments.scaling.stage1_fit.paper_refit_workflow import inputs as refit_io, runner, recovery
         refit_path = Path(cfg["refit_plan"]).resolve()
         refit = runner.load(refit_path)
         report_path = Path(cfg["refit_report"]).resolve()

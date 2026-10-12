@@ -30,13 +30,13 @@ from .scaling_registry import (
 )
 from .study_recipes.common import _finish_qwen_tokenized_local_config, _kv_channels
 from .study_recipes.generic import (
-    _finish_thesis_switch_config,
+    _finish_scaling_switch_config,
     _generic_dense_gpt_config,
     _generic_moe_gpt_config,
     _pilot_local_layer_spec,
-    _thesis_dense_config,
-    _thesis_switch_base_config,
-    _thesis_switch_moe_config,
+    _scaling_dense_config,
+    _scaling_switch_base_config,
+    _scaling_switch_moe_config,
     pilot_switch_swiglu_pretrain_config,
 )
 from .study_recipes.registration import (

@@ -2,10 +2,10 @@
   "schema_version": 1,
   "id": "stage1_l26_e32_v1",
   "status": "preprofile_frozen",
-  "decision": "external/research/master_thesis/docs/stage1.5_experimetnal_design_decision.tex#D21",
+  "decision": "external/research/scaling/docs/stage1.5_experimetnal_design_decision.tex#D21",
   "model": {
-    "family": "thesis_switch_moe",
-    "scale": "thesis_l26",
+    "family": "scaling_switch_moe",
+    "scale": "scaling_l26",
     "layers": 26,
     "hidden_size": 1664,
     "attention_heads": 26,

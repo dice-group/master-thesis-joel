@@ -6,13 +6,13 @@
     "K50": "configs/language_groupings/200_languages_grouping.json"
   },
   "language_groupings": {
-    "K1": "configs/language_groupings/thesis_fw2_k001.json",
-    "K16": "configs/language_groupings/thesis_fw2_k016.json",
-    "K200": "configs/language_groupings/thesis_fw2_k200.json",
-    "K50": "configs/language_groupings/thesis_fw2_k050.json"
+    "K1": "configs/language_groupings/scaling_fw2_k001.json",
+    "K16": "configs/language_groupings/scaling_fw2_k016.json",
+    "K200": "configs/language_groupings/scaling_fw2_k200.json",
+    "K50": "configs/language_groupings/scaling_fw2_k050.json"
   },
   "notes": [
-    "K sets are frozen from configs/language_groupings/thesis_fw2_k*.json.",
+    "K sets are frozen from configs/language_groupings/scaling_fw2_k*.json.",
     "K=200 is the largest real-study language set; smaller K sets are fixed subsets for controlled scaling comparisons.",
     "FineWeb2 subsets missing from the local inventory are retained and require Wikipedia or native-source fallback data before real training."
   ],
@@ -34,7 +34,7 @@
           "resource_availability": "HIGH",
           "script": "Latn",
           "short_code": "eng",
-          "source": "thesis_fw2_k001"
+          "source": "scaling_fw2_k001"
         }
       ]
     },
@@ -54,7 +54,7 @@
           "resource_availability": "HIGH",
           "script": "Latn",
           "short_code": "eng",
-          "source": "thesis_fw2_k016"
+          "source": "scaling_fw2_k016"
         },
         {
           "fallback_sources": [],
@@ -68,7 +68,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "acm",
-          "source": "thesis_fw2_k016"
+          "source": "scaling_fw2_k016"
         },
         {
           "fallback_sources": [],
@@ -82,7 +82,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "ady",
-          "source": "thesis_fw2_k016"
+          "source": "scaling_fw2_k016"
         },
         {
           "fallback_sources": [],
@@ -96,7 +96,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "aeb",
-          "source": "thesis_fw2_k016"
+          "source": "scaling_fw2_k016"
         },
         {
           "fallback_sources": [],
@@ -110,7 +110,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "afr",
-          "source": "thesis_fw2_k016"
+          "source": "scaling_fw2_k016"
         },
         {
           "fallback_sources": [],
@@ -124,7 +124,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "als",
-          "source": "thesis_fw2_k016"
+          "source": "scaling_fw2_k016"
         },
         {
           "fallback_sources": [],
@@ -138,7 +138,7 @@
           "resource_availability": "LOW",
           "script": "Ethi",
           "short_code": "amh",
-          "source": "thesis_fw2_k016"
+          "source": "scaling_fw2_k016"
         },
         {
           "fallback_sources": [],
@@ -152,7 +152,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "apc",
-          "source": "thesis_fw2_k016"
+          "source": "scaling_fw2_k016"
         },
         {
           "fallback_sources": [],
@@ -166,7 +166,7 @@
           "resource_availability": "HIGH",
           "script": "Arab",
           "short_code": "arb",
-          "source": "thesis_fw2_k016"
+          "source": "scaling_fw2_k016"
         },
         {
           "fallback_sources": [],
@@ -180,7 +180,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "arg",
-          "source": "thesis_fw2_k016"
+          "source": "scaling_fw2_k016"
         },
         {
           "fallback_sources": [],
@@ -194,7 +194,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "ars",
-          "source": "thesis_fw2_k016"
+          "source": "scaling_fw2_k016"
         },
         {
           "fallback_sources": [],
@@ -208,7 +208,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "ary",
-          "source": "thesis_fw2_k016"
+          "source": "scaling_fw2_k016"
         },
         {
           "fallback_sources": [],
@@ -222,7 +222,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "arz",
-          "source": "thesis_fw2_k016"
+          "source": "scaling_fw2_k016"
         },
         {
           "fallback_sources": [],
@@ -236,7 +236,7 @@
           "resource_availability": "LOW",
           "script": "Beng",
           "short_code": "asm",
-          "source": "thesis_fw2_k016"
+          "source": "scaling_fw2_k016"
         },
         {
           "fallback_sources": [],
@@ -250,7 +250,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "ast",
-          "source": "thesis_fw2_k016"
+          "source": "scaling_fw2_k016"
         },
         {
           "fallback_sources": [],
@@ -264,7 +264,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "ava",
-          "source": "thesis_fw2_k016"
+          "source": "scaling_fw2_k016"
         }
       ]
     },
@@ -284,7 +284,7 @@
           "resource_availability": "HIGH",
           "script": "Latn",
           "short_code": "eng",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -298,7 +298,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "acm",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -312,7 +312,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "ady",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -326,7 +326,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "aeb",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -340,7 +340,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "afr",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -354,7 +354,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "als",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -368,7 +368,7 @@
           "resource_availability": "LOW",
           "script": "Ethi",
           "short_code": "amh",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -382,7 +382,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "apc",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -396,7 +396,7 @@
           "resource_availability": "HIGH",
           "script": "Arab",
           "short_code": "arb",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -410,7 +410,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "arg",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -424,7 +424,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "ars",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -438,7 +438,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "ary",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -452,7 +452,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "arz",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -466,7 +466,7 @@
           "resource_availability": "LOW",
           "script": "Beng",
           "short_code": "asm",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -480,7 +480,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "ast",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -494,7 +494,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "ava",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -508,7 +508,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "azb",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -522,7 +522,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "bak",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -536,7 +536,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "ban",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -550,7 +550,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "bar",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -564,7 +564,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "bcl",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -578,7 +578,7 @@
           "resource_availability": "MEDIUM",
           "script": "Cyrl",
           "short_code": "bel",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -592,7 +592,7 @@
           "resource_availability": "MEDIUM",
           "script": "Beng",
           "short_code": "ben",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -606,7 +606,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "bew",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -620,7 +620,7 @@
           "resource_availability": "LOW",
           "script": "Deva",
           "short_code": "bho",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -634,7 +634,7 @@
           "resource_availability": "LOW",
           "script": "Tibt",
           "short_code": "bod",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -648,7 +648,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "bos",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -662,7 +662,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "bre",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -676,7 +676,7 @@
           "resource_availability": "HIGH",
           "script": "Cyrl",
           "short_code": "bul",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -690,7 +690,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "bxr",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -704,7 +704,7 @@
           "resource_availability": "MEDIUM",
           "script": "Latn",
           "short_code": "cat",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -718,7 +718,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "ceb",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -732,7 +732,7 @@
           "resource_availability": "HIGH",
           "script": "Latn",
           "short_code": "ces",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -746,7 +746,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "che",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -760,7 +760,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "chv",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -774,7 +774,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "ckb",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -788,7 +788,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "cos",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -802,7 +802,7 @@
           "resource_availability": "UNKNOWN",
           "script": "Cyrl",
           "short_code": "crh",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -816,7 +816,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "cym",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -830,7 +830,7 @@
           "resource_availability": "HIGH",
           "script": "Latn",
           "short_code": "dan",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -844,7 +844,7 @@
           "resource_availability": "HIGH",
           "script": "Latn",
           "short_code": "deu",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -858,7 +858,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "diq",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -872,7 +872,7 @@
           "resource_availability": "LOW",
           "script": "Thaa",
           "short_code": "div",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -886,7 +886,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "dsb",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -900,7 +900,7 @@
           "resource_availability": "LOW",
           "script": "Tibt",
           "short_code": "dzo",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -914,7 +914,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "ekk",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -928,7 +928,7 @@
           "resource_availability": "HIGH",
           "script": "Grek",
           "short_code": "ell",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -942,7 +942,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "epo",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -956,7 +956,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "eus",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -970,7 +970,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "ewe",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -984,7 +984,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "fao",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -998,7 +998,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "fij",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1012,7 +1012,7 @@
           "resource_availability": "HIGH",
           "script": "Latn",
           "short_code": "fin",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1026,7 +1026,7 @@
           "resource_availability": "HIGH",
           "script": "Latn",
           "short_code": "fra",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1040,7 +1040,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "fry",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1054,7 +1054,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "fur",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1068,7 +1068,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "gaz",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1082,7 +1082,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "gla",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1096,7 +1096,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "gle",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1110,7 +1110,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "glg",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1124,7 +1124,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "glk",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1138,7 +1138,7 @@
           "resource_availability": "LOW",
           "script": "Grek",
           "short_code": "grc",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1152,7 +1152,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "gsw",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1166,7 +1166,7 @@
           "resource_availability": "LOW",
           "script": "Gujr",
           "short_code": "guj",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1180,7 +1180,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "hat",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1194,7 +1194,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "haw",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1208,7 +1208,7 @@
           "resource_availability": "LOW",
           "script": "Hebr",
           "short_code": "hbo",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1222,7 +1222,7 @@
           "resource_availability": "HIGH",
           "script": "Hebr",
           "short_code": "heb",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1236,7 +1236,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "hif",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1250,7 +1250,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "hil",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1264,7 +1264,7 @@
           "resource_availability": "MEDIUM",
           "script": "Deva",
           "short_code": "hin",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1278,7 +1278,7 @@
           "resource_availability": "LOW",
           "script": "Deva",
           "short_code": "hne",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1292,7 +1292,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "hrv",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1306,7 +1306,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "hsb",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1320,7 +1320,7 @@
           "resource_availability": "HIGH",
           "script": "Latn",
           "short_code": "hun",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1334,7 +1334,7 @@
           "resource_availability": "MEDIUM",
           "script": "Armn",
           "short_code": "hye",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1348,7 +1348,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "iba",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1362,7 +1362,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "ibo",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1376,7 +1376,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "ido",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1390,7 +1390,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "ilo",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1404,7 +1404,7 @@
           "resource_availability": "HIGH",
           "script": "Latn",
           "short_code": "ind",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1418,7 +1418,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "inh",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1432,7 +1432,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "isl",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1446,7 +1446,7 @@
           "resource_availability": "HIGH",
           "script": "Latn",
           "short_code": "ita",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1460,7 +1460,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "jav",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1474,7 +1474,7 @@
           "resource_availability": "HIGH",
           "script": "Jpan",
           "short_code": "jpn",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1488,7 +1488,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "kab",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1502,7 +1502,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "kac",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1516,7 +1516,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "kal",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1530,7 +1530,7 @@
           "resource_availability": "LOW",
           "script": "Knda",
           "short_code": "kan",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1544,7 +1544,7 @@
           "resource_availability": "MEDIUM",
           "script": "Geor",
           "short_code": "kat",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1558,7 +1558,7 @@
           "resource_availability": "MEDIUM",
           "script": "Cyrl",
           "short_code": "kaz",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1572,7 +1572,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "kbd",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1586,7 +1586,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "kha",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1600,7 +1600,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "khk",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1614,7 +1614,7 @@
           "resource_availability": "LOW",
           "script": "Khmr",
           "short_code": "khm",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1628,7 +1628,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "kik",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1642,7 +1642,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "kin",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1656,7 +1656,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "kir",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1670,7 +1670,7 @@
           "resource_availability": "UNKNOWN",
           "script": "Cyrl",
           "short_code": "kmr",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1684,7 +1684,7 @@
           "resource_availability": "HIGH",
           "script": "Hang",
           "short_code": "kor",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1698,7 +1698,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "kpv",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1712,7 +1712,7 @@
           "resource_availability": "LOW",
           "script": "Laoo",
           "short_code": "lao",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1726,7 +1726,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "lat",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1740,7 +1740,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "lez",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1754,7 +1754,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "lim",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1768,7 +1768,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "lin",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1782,7 +1782,7 @@
           "resource_availability": "MEDIUM",
           "script": "Latn",
           "short_code": "lit",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1796,7 +1796,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "lmo",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1810,7 +1810,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "ltg",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1824,7 +1824,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "ltz",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1838,7 +1838,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "lug",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1852,7 +1852,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "lus",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1866,7 +1866,7 @@
           "resource_availability": "LOW",
           "script": "Deva",
           "short_code": "mai",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1880,7 +1880,7 @@
           "resource_availability": "UNKNOWN",
           "script": "Latn",
           "short_code": "mal",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1894,7 +1894,7 @@
           "resource_availability": "LOW",
           "script": "Deva",
           "short_code": "mar",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1908,7 +1908,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "mfe",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1922,7 +1922,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "mhr",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1936,7 +1936,7 @@
           "resource_availability": "MEDIUM",
           "script": "Cyrl",
           "short_code": "mkd",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1950,7 +1950,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "mlt",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1964,7 +1964,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "mri",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1978,7 +1978,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "mww",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -1992,7 +1992,7 @@
           "resource_availability": "LOW",
           "script": "Mymr",
           "short_code": "mya",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2006,7 +2006,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "myv",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2020,7 +2020,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "nap",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2034,7 +2034,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "nde",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2048,7 +2048,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "ndo",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2062,7 +2062,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "nds",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2076,7 +2076,7 @@
           "resource_availability": "LOW",
           "script": "Deva",
           "short_code": "new",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2090,7 +2090,7 @@
           "resource_availability": "HIGH",
           "script": "Latn",
           "short_code": "nld",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2104,7 +2104,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "nno",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2118,7 +2118,7 @@
           "resource_availability": "MEDIUM",
           "script": "Latn",
           "short_code": "nob",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2132,7 +2132,7 @@
           "resource_availability": "MEDIUM",
           "script": "Deva",
           "short_code": "npi",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2146,7 +2146,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "nrm",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2160,7 +2160,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "nya",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2174,7 +2174,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "oci",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2188,7 +2188,7 @@
           "resource_availability": "UNKNOWN",
           "script": "Latn",
           "short_code": "ory",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2202,7 +2202,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "oss",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2216,7 +2216,7 @@
           "resource_availability": "LOW",
           "script": "Guru",
           "short_code": "pan",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2230,7 +2230,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "pap",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2244,7 +2244,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "pbt",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2258,7 +2258,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "plt",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2272,7 +2272,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "pms",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2286,7 +2286,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "pnb",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2300,7 +2300,7 @@
           "resource_availability": "HIGH",
           "script": "Latn",
           "short_code": "pol",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2314,7 +2314,7 @@
           "resource_availability": "HIGH",
           "script": "Latn",
           "short_code": "por",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2328,7 +2328,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "rmy",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2342,7 +2342,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "roh",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2356,7 +2356,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "ron",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2370,7 +2370,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "rue",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2384,7 +2384,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "run",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2398,7 +2398,7 @@
           "resource_availability": "HIGH",
           "script": "Cyrl",
           "short_code": "rus",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2412,7 +2412,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "sah",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2426,7 +2426,7 @@
           "resource_availability": "LOW",
           "script": "Deva",
           "short_code": "san",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2440,7 +2440,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "scn",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2454,7 +2454,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "sco",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2468,7 +2468,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "sdh",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2482,7 +2482,7 @@
           "resource_availability": "LOW",
           "script": "Mymr",
           "short_code": "shn",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2496,7 +2496,7 @@
           "resource_availability": "LOW",
           "script": "Sinh",
           "short_code": "sin",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2510,7 +2510,7 @@
           "resource_availability": "MEDIUM",
           "script": "Latn",
           "short_code": "slk",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2524,7 +2524,7 @@
           "resource_availability": "MEDIUM",
           "script": "Latn",
           "short_code": "slv",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2538,7 +2538,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "sme",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2552,7 +2552,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "smo",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2566,7 +2566,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "sna",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2580,7 +2580,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "snd",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2594,7 +2594,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "som",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2608,7 +2608,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "sot",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2622,7 +2622,7 @@
           "resource_availability": "HIGH",
           "script": "Latn",
           "short_code": "spa",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2636,7 +2636,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "srd",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2650,7 +2650,7 @@
           "resource_availability": "MEDIUM",
           "script": "Cyrl",
           "short_code": "srp",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2664,7 +2664,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "sun",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2678,7 +2678,7 @@
           "resource_availability": "HIGH",
           "script": "Latn",
           "short_code": "swe",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2692,7 +2692,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "swh",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2706,7 +2706,7 @@
           "resource_availability": "UNKNOWN",
           "script": "Latn",
           "short_code": "tam",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2720,7 +2720,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "tat",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2734,7 +2734,7 @@
           "resource_availability": "UNKNOWN",
           "script": "Latn",
           "short_code": "tel",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2748,7 +2748,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "tgk",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2762,7 +2762,7 @@
           "resource_availability": "HIGH",
           "script": "Thai",
           "short_code": "tha",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2776,7 +2776,7 @@
           "resource_availability": "LOW",
           "script": "Ethi",
           "short_code": "tir",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2790,7 +2790,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "ton",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2804,7 +2804,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "tso",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2818,7 +2818,7 @@
           "resource_availability": "UNKNOWN",
           "script": "Arab",
           "short_code": "tuk",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2832,7 +2832,7 @@
           "resource_availability": "HIGH",
           "script": "Latn",
           "short_code": "tur",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2846,7 +2846,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "tyv",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2860,7 +2860,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "udm",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2874,7 +2874,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "uig",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2888,7 +2888,7 @@
           "resource_availability": "HIGH",
           "script": "Cyrl",
           "short_code": "ukr",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2902,7 +2902,7 @@
           "resource_availability": "MEDIUM",
           "script": "Arab",
           "short_code": "urd",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2916,7 +2916,7 @@
           "resource_availability": "UNKNOWN",
           "script": "Cyrl",
           "short_code": "uzn",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2930,7 +2930,7 @@
           "resource_availability": "HIGH",
           "script": "Latn",
           "short_code": "vie",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2944,7 +2944,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "vls",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2958,7 +2958,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "vro",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2972,7 +2972,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "wln",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -2986,7 +2986,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "wol",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -3000,7 +3000,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "xho",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -3014,7 +3014,7 @@
           "resource_availability": "LOW",
           "script": "Hebr",
           "short_code": "ydd",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -3028,7 +3028,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "yor",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -3042,7 +3042,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "zea",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -3056,7 +3056,7 @@
           "resource_availability": "UNKNOWN",
           "script": "Arab",
           "short_code": "zsm",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         },
         {
           "fallback_sources": [],
@@ -3070,7 +3070,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "zul",
-          "source": "thesis_fw2_k200"
+          "source": "scaling_fw2_k200"
         }
       ]
     },
@@ -3090,7 +3090,7 @@
           "resource_availability": "HIGH",
           "script": "Latn",
           "short_code": "eng",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3104,7 +3104,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "acm",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3118,7 +3118,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "ady",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3132,7 +3132,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "aeb",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3146,7 +3146,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "afr",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3160,7 +3160,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "als",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3174,7 +3174,7 @@
           "resource_availability": "LOW",
           "script": "Ethi",
           "short_code": "amh",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3188,7 +3188,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "apc",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3202,7 +3202,7 @@
           "resource_availability": "HIGH",
           "script": "Arab",
           "short_code": "arb",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3216,7 +3216,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "arg",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3230,7 +3230,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "ars",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3244,7 +3244,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "ary",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3258,7 +3258,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "arz",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3272,7 +3272,7 @@
           "resource_availability": "LOW",
           "script": "Beng",
           "short_code": "asm",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3286,7 +3286,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "ast",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3300,7 +3300,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "ava",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3314,7 +3314,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "azb",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3328,7 +3328,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "bak",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3342,7 +3342,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "ban",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3356,7 +3356,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "bar",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3370,7 +3370,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "bcl",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3384,7 +3384,7 @@
           "resource_availability": "MEDIUM",
           "script": "Cyrl",
           "short_code": "bel",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3398,7 +3398,7 @@
           "resource_availability": "MEDIUM",
           "script": "Beng",
           "short_code": "ben",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3412,7 +3412,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "bew",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3426,7 +3426,7 @@
           "resource_availability": "LOW",
           "script": "Deva",
           "short_code": "bho",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3440,7 +3440,7 @@
           "resource_availability": "LOW",
           "script": "Tibt",
           "short_code": "bod",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3454,7 +3454,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "bos",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3468,7 +3468,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "bre",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3482,7 +3482,7 @@
           "resource_availability": "HIGH",
           "script": "Cyrl",
           "short_code": "bul",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3496,7 +3496,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "bxr",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3510,7 +3510,7 @@
           "resource_availability": "MEDIUM",
           "script": "Latn",
           "short_code": "cat",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3524,7 +3524,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "ceb",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3538,7 +3538,7 @@
           "resource_availability": "HIGH",
           "script": "Latn",
           "short_code": "ces",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3552,7 +3552,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "che",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3566,7 +3566,7 @@
           "resource_availability": "LOW",
           "script": "Cyrl",
           "short_code": "chv",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3580,7 +3580,7 @@
           "resource_availability": "LOW",
           "script": "Arab",
           "short_code": "ckb",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3594,7 +3594,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "cos",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3608,7 +3608,7 @@
           "resource_availability": "UNKNOWN",
           "script": "Cyrl",
           "short_code": "crh",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3622,7 +3622,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "cym",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3636,7 +3636,7 @@
           "resource_availability": "HIGH",
           "script": "Latn",
           "short_code": "dan",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3650,7 +3650,7 @@
           "resource_availability": "HIGH",
           "script": "Latn",
           "short_code": "deu",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3664,7 +3664,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "diq",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3678,7 +3678,7 @@
           "resource_availability": "LOW",
           "script": "Thaa",
           "short_code": "div",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3692,7 +3692,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "dsb",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3706,7 +3706,7 @@
           "resource_availability": "LOW",
           "script": "Tibt",
           "short_code": "dzo",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3720,7 +3720,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "ekk",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3734,7 +3734,7 @@
           "resource_availability": "HIGH",
           "script": "Grek",
           "short_code": "ell",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3748,7 +3748,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "epo",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3762,7 +3762,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "eus",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         },
         {
           "fallback_sources": [],
@@ -3776,7 +3776,7 @@
           "resource_availability": "LOW",
           "script": "Latn",
           "short_code": "ewe",
-          "source": "thesis_fw2_k050"
+          "source": "scaling_fw2_k050"
         }
       ]
     }

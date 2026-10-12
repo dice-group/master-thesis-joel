@@ -27,19 +27,19 @@ from typing import Any, Mapping, Sequence
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_fit.campaign import (
+from multilingual_megatron.experiments.scaling.stage1_fit.campaign import (
     scientific_result,
 )
-from multilingual_megatron.experiments.thesis.stage1_fit.data import (
+from multilingual_megatron.experiments.scaling.stage1_fit.data import (
     canonical_json_sha256,
     load_fit_rows_snapshot,
     sha256_file,
 )
-from multilingual_megatron.experiments.thesis.stage1_fit.execution import (
+from multilingual_megatron.experiments.scaling.stage1_fit.execution import (
     bind_membership,
     read_json,
 )
-from multilingual_megatron.experiments.thesis.stage1_fit.fit import (
+from multilingual_megatron.experiments.scaling.stage1_fit.fit import (
     SharedParameters,
     data_column,
     effective_exponents,

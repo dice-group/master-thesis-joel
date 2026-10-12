@@ -9,12 +9,12 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow import recovery_audit as a
-from multilingual_megatron.experiments.thesis.stage1_fit.execution import write_json_once
-from multilingual_megatron.experiments.thesis.stage1_fit import fit
-from multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow import recovery_numerics as n
-from multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow.recovery_diagnostics import summary
-from multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow import recovery, refit_audit
+from multilingual_megatron.experiments.scaling.stage1_fit.baseline_refit_workflow import recovery_audit as a
+from multilingual_megatron.experiments.scaling.stage1_fit.execution import write_json_once
+from multilingual_megatron.experiments.scaling.stage1_fit import fit
+from multilingual_megatron.experiments.scaling.stage1_fit.baseline_refit_workflow import recovery_numerics as n
+from multilingual_megatron.experiments.scaling.stage1_fit.baseline_refit_workflow.recovery_diagnostics import summary
+from multilingual_megatron.experiments.scaling.stage1_fit.baseline_refit_workflow import recovery, refit_audit
 
 
 class BaselineRecoveryAuditTest(unittest.TestCase):

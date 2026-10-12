@@ -210,9 +210,9 @@ The same simpler expert-plus-language-count candidate is selected under full
 active and non-embedding active parameter bases. The selected candidates score
 0.08207 and 0.08198, respectively; under the non-embedding basis the interaction
 candidate is numerically best at 0.08147 but remains within the 5% simplicity
-rule. These checks use the preliminary nested fitter, not the later thesis-form
+rule. These checks use the preliminary nested fitter, not the later scaling-form
 equation, and therefore test predictive/model-selection stability rather than
-prove invariant thesis exponents.
+prove invariant scaling exponents.
 
 Of 19,725 sparse observations, 7,831 have a dense-equivalent estimate inside
 observed dense support. Within that supported subset, the median dense-equivalent
@@ -288,7 +288,7 @@ training-seed variation and are not seed-general confidence intervals.
 - [Current analysis status](stage1_abcd_analysis_status.md)
 - [Sealed release and data contract](stage1_abcd_v1/README.md)
 - [Frozen C/D score receipt](stage1_abcd_analysis_outputs/scaling_fit/frozen_cd_m1_score.json)
-- [Exploratory A–D fit receipt](stage1_abcd_analysis_outputs/scaling_fit/exploratory_ad_thesis_fit.json)
+- [Exploratory A–D fit receipt](stage1_abcd_analysis_outputs/scaling_fit/exploratory_ad_scaling_fit.json)
 - [Hardened structured-holdout report](stage1_abcd_analysis_outputs/scaling_fit/structured_holdout_validation.md)
 - [Hardened structured-holdout receipt](stage1_abcd_analysis_outputs/scaling_fit/structured_holdout_validation.json)
 - [Generated deep-analysis manifest](stage1_abcd_deep_analysis_outputs/analysis_manifest.json)

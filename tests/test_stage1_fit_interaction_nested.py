@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from multilingual_megatron.experiments.thesis.stage1_fit.interaction_nested import (
+from multilingual_megatron.experiments.scaling.stage1_fit.interaction_nested import (
     INNER_AXES,
     LADDERS,
     _anchored_starts,
@@ -69,7 +69,7 @@ class Stage1NestedInteractionTest(unittest.TestCase):
                 self.assertEqual(len(inner["train_trajectory_ids"]), 48 - expected_test)
 
     def test_retained_start_counts_are_frozen_and_nested(self) -> None:
-        with patch("multilingual_megatron.experiments.thesis.stage1_fit.interaction.load_manifest",
+        with patch("multilingual_megatron.experiments.scaling.stage1_fit.interaction.load_manifest",
                 return_value={"fit": {"model": "M2"}}):
             expected = {"M2": 8, "M2-KN": 24, "M2-KD": 24, "M2-KND": 72}
             for model, count in expected.items():

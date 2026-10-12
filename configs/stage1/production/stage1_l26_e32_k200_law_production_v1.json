@@ -4,7 +4,7 @@
   "status": "materialized_prelaunch_pending_calibration_and_confirmation",
   "purpose": "One extended Stage-1 K200 baseline trajectory at the frozen L26/E32 law-selected point. This amendment supersedes the 500-H100-hour final-endpoint cap for this baseline only; it retains a separately metered 500-H100-hour checkpoint.",
   "decision_sources": {
-    "law_and_schedule": "external/research/master_thesis/docs/stage1.5_experimetnal_design_decision.tex#D21-D22",
+    "law_and_schedule": "external/research/scaling/docs/stage1.5_experimetnal_design_decision.tex#D21-D22",
     "amendment": "Extended logical-FLOP baseline trajectory authorized after the original nominal-500-H100-hour decision."
   },
   "authorities": {
@@ -16,7 +16,7 @@
     ]
   },
   "model": {
-    "recipe": "thesis_switch_moe_scale_thesis_l26_pretrain_config",
+    "recipe": "scaling_switch_moe_scale_scaling_l26_pretrain_config",
     "layers": 26,
     "hidden_size": 1664,
     "attention_heads": 26,

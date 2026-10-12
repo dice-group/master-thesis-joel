@@ -3,7 +3,7 @@
   "study_id": "multilingual_moe_d_v1",
   "inherits": {
     "spec_path": "../multilingual_moe_ab_v2/study_spec.json",
-    "spec_sha256": "dec90eb5fbe3bfef8b5d702feee672f4db771bb4b28c8be59c88510c42d662ba",
+    "spec_sha256": "fb7f389b36ac2d9f46b33897bc1579ed7ee038063e27aac667f990491f296711",
     "historical_spec_sha256": "f629380f3afa48d1e06b5e04d01f7a6fc85c34601d3c3b9d5bcb3a4de0123028"
   },
   "axes": {

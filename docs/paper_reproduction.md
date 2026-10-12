@@ -73,7 +73,7 @@ For development or new fitting with original campaign inputs:
 
 - `configs/stage1_fit/final_coverage_ablation_20261011.json` specifies the final
   coverage-parameter ablation. The implementation is
-  `multilingual_megatron.experiments.thesis.stage1_fit.paper_refit`.
+  `multilingual_megatron.experiments.scaling.stage1_fit.paper_refit`.
 - `result_analysis.scaling_law_fit.selected_law_replay` rescores the selected
   predictions and checks mixture transfer against the parent refit. It requires
   the parent and selected fit directories, including their saved coefficients
@@ -107,10 +107,10 @@ calibration, bounds and model identities when comparing results.
 | Corpus and tokenizer | [Corpus strategy](multilingual_corpus_strategy.md), [dataset card](stage1_dataset_validation_card.md), data-source locks and language groupings in `configs/` |
 | Main grid and learning rates | [Training protocol](stage1_cd_jointmoe_x1_production_protocol.md), `configs/scaling_law/multilingual_moe_ab_v2/` |
 | Seed and composition comparisons | Seed-confirmation specs in the same directory; [composition protocol](stage1_language_composition_protocol.md) |
-| Larger-model stress run | `configs/stage1/`, `experiments.thesis.stage1_l26_e32` |
-| Observation release | `experiments.thesis.stage1_release.builder` |
-| Benchmarks and routing | [Benchmark profiles](../configs/benchmarks/README.md), `experiments.thesis.stage1_benchmarking`, `experiments.thesis.stage1_routing_repair` |
-| Fitting | `experiments.thesis.stage1_fit.paper_refit` and `configs/stage1_fit/` |
+| Larger-model stress run | `configs/stage1/`, `experiments.scaling.stage1_l26_e32` |
+| Observation release | `experiments.scaling.stage1_release.builder` |
+| Benchmarks and routing | [Benchmark profiles](../configs/benchmarks/README.md), `experiments.scaling.stage1_benchmarking`, `experiments.scaling.stage1_routing_repair` |
+| Fitting | `experiments.scaling.stage1_fit.paper_refit` and `configs/stage1_fit/` |
 
 Prefix experiment modules with `multilingual_megatron` in Python commands.
 Preserve realized training tokens per language, split assignments, tokenizer

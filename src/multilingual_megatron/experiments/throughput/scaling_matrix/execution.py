@@ -86,7 +86,7 @@ def _dedupe_overrides_keep_last(overrides: list[str]) -> list[str]:
 
 
 def _filter_overrides_for_family(overrides: list[str], family: str) -> list[str]:
-    if family != "thesis_dense":
+    if family != "scaling_dense":
         return overrides
     blocked_prefixes = (
         "model.moe_",

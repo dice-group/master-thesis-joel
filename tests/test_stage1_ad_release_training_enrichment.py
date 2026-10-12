@@ -14,13 +14,13 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from multilingual_megatron.experiments.thesis.stage1_release.training_enrichment import DESIGN_TOTAL_PARAMETER_FORMULA
-from multilingual_megatron.experiments.thesis.stage1_release.training_enrichment import H100_EFFICIENCY_DOCUMENT_SHA256
-from multilingual_megatron.experiments.thesis.stage1_release.training_enrichment import Stage1ADReleaseTrainingEnrichmentError
-from multilingual_megatron.experiments.thesis.stage1_release.training_enrichment import build_readout_compute_attribution
-from multilingual_megatron.experiments.thesis.stage1_release.training_enrichment import enrich_model_configs
-from multilingual_megatron.experiments.thesis.stage1_release.training_enrichment import enrich_training_summaries
-from multilingual_megatron.experiments.thesis.stage1_release.training_enrichment import validate_production_graph
+from multilingual_megatron.experiments.scaling.stage1_release.training_enrichment import DESIGN_TOTAL_PARAMETER_FORMULA
+from multilingual_megatron.experiments.scaling.stage1_release.training_enrichment import H100_EFFICIENCY_DOCUMENT_SHA256
+from multilingual_megatron.experiments.scaling.stage1_release.training_enrichment import Stage1ADReleaseTrainingEnrichmentError
+from multilingual_megatron.experiments.scaling.stage1_release.training_enrichment import build_readout_compute_attribution
+from multilingual_megatron.experiments.scaling.stage1_release.training_enrichment import enrich_model_configs
+from multilingual_megatron.experiments.scaling.stage1_release.training_enrichment import enrich_training_summaries
+from multilingual_megatron.experiments.scaling.stage1_release.training_enrichment import validate_production_graph
 
 
 def _sha256(path: Path) -> str:

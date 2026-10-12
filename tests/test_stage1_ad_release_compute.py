@@ -10,8 +10,8 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from multilingual_megatron.experiments.thesis.stage1_release.compute import build_physical_compute_category_summary
-from multilingual_megatron.experiments.thesis.stage1_release.compute import classify_compute_records
+from multilingual_megatron.experiments.scaling.stage1_release.compute import build_physical_compute_category_summary
+from multilingual_megatron.experiments.scaling.stage1_release.compute import classify_compute_records
 
 
 class ReleaseComputeTest(unittest.TestCase):

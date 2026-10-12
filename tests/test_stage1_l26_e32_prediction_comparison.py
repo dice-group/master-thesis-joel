@@ -6,7 +6,7 @@ import pandas as pd
 from result_analysis.stage1_l26_e32.prediction_comparison import endpoint_packet
 from result_analysis.stage1_l26_e32.prediction_comparison import shared_predict
 from result_analysis.stage1_l26_e32.prediction_comparison import summarize
-from multilingual_megatron.experiments.thesis.stage1_fit.fit import SharedParameters
+from multilingual_megatron.experiments.scaling.stage1_fit.fit import SharedParameters
 from dataclasses import asdict
 
 

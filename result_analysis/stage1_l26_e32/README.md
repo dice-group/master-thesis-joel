@@ -3,7 +3,7 @@
 This package owns fixed-coefficient prediction comparison, error diagnosis and
 comparability auditing. It does not train, refit laws or submit GPU jobs.
 Production and evaluation are owned by
-`multilingual_megatron.experiments.thesis.stage1_l26_e32`.
+`multilingual_megatron.experiments.scaling.stage1_l26_e32`.
 
 Commands (run in `bridge-train` with `PYTHONPATH=src:.`):
 

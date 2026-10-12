@@ -77,22 +77,22 @@
   "language_sets": {
     "hash_definition": "SHA-256 of the UTF-8 concatenation of each ordered language-script ID followed by a newline",
     "K1": {
-      "path": "configs/language_groupings/thesis_fw2_v2_k001.json",
+      "path": "configs/language_groupings/scaling_fw2_v2_k001.json",
       "sha256": "301b2b693fa2af539ef72f4f59710b2a21928b584b83bc6cb65d46e86a933272",
       "definition": "English"
     },
     "K12": {
-      "path": "configs/language_groupings/thesis_fw2_v2_k012.json",
+      "path": "configs/language_groupings/scaling_fw2_v2_k012.json",
       "sha256": "bbff51cc58457e0e22b228df8bfdc34aa05c91e17acebcd4bd64de981c35839d",
       "definition": "exact ATLAS 12v0"
     },
     "K50": {
-      "path": "configs/language_groupings/thesis_fw2_v2_k050.json",
+      "path": "configs/language_groupings/scaling_fw2_v2_k050.json",
       "sha256": "c4afc84137c08ea89255f05008ab9970d9aa134aafb0cdad651c8dfaad7fdd64",
       "definition": "exact ATLAS 50v0"
     },
     "K200": {
-      "path": "configs/language_groupings/thesis_fw2_v2_k200.json",
+      "path": "configs/language_groupings/scaling_fw2_v2_k200.json",
       "sha256": "5e142af3e289e53120f458a051bcbe324905ff1454ceb5e3ee8376608d15df96",
       "definition": "ATLAS 50v0 plus the deterministic top-150 remaining FineWeb2 languages by train-document availability"
     }

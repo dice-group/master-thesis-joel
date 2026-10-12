@@ -1,6 +1,6 @@
 """Native Megatron scoring for frozen lm-eval loglikelihood requests.
 
-The thesis Switch-MoE checkpoints do not have a validated Hugging Face export.
+The scaling Switch-MoE checkpoints do not have a validated Hugging Face export.
 This module therefore keeps prompt construction and metric aggregation in the
 pinned lm-evaluation-harness environment, while scoring the resulting frozen
 ``loglikelihood`` requests with the original Megatron model and checkpoint.

@@ -192,7 +192,7 @@ class PerLanguageCheckpointEvalTest(unittest.TestCase):
                 "schema": EVALUATION_SPEC_SCHEMA,
                 "run_id": "ab_v2_test",
                 "model_recipe": {
-                    "name": "thesis_dense_scale_thesis_a_pretrain_config",
+                    "name": "scaling_dense_scale_scaling_a_pretrain_config",
                     "overrides": [],
                     "expected_model": {
                         "num_layers": 8,
@@ -322,7 +322,7 @@ class PerLanguageCheckpointEvalTest(unittest.TestCase):
             spec_path = self._spec_fixture(root)
             payload = json.loads(spec_path.read_text(encoding="utf-8"))
             payload["model_recipe"] = {
-                "name": "thesis_switch_moe_scale_thesis_b_pretrain_config",
+                "name": "scaling_switch_moe_scale_scaling_b_pretrain_config",
                 "overrides": ["model.num_moe_experts=32"],
                 "expected_model": {
                     "num_layers": 12,
@@ -373,7 +373,7 @@ class PerLanguageCheckpointEvalTest(unittest.TestCase):
             python_executable="python",
             nnodes=1,
             nproc_per_node=1,
-            recipe="thesis_dense_scale_thesis_a_pretrain_config",
+            recipe="scaling_dense_scale_scaling_a_pretrain_config",
             spec="/tmp/eval.json",
             extra_override=[],
         )
@@ -382,7 +382,7 @@ class PerLanguageCheckpointEvalTest(unittest.TestCase):
             command = build_validation_command(
                 args,
                 sequence_length=2048,
-                recipe_name="thesis_dense_scale_thesis_a_pretrain_config",
+                recipe_name="scaling_dense_scale_scaling_a_pretrain_config",
                 recipe_overrides=(),
             )
 

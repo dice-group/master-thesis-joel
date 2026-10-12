@@ -365,13 +365,13 @@ def _metadata_num_experts(metadata: dict[str, Any]) -> int:
         metadata.get("qwen_moe_experts", 0)
         or metadata.get("generic_moe_experts", 0)
         or metadata.get("mla_experts", 0)
-        or metadata.get("thesis_num_experts", 0)
-        or metadata.get("thesis_default_experts", 0)
+        or metadata.get("scaling_num_experts", 0)
+        or metadata.get("scaling_default_experts", 0)
     )
 
 
 def _effective_num_experts(metadata: dict[str, Any], overrides: list[Any]) -> int:
-    if str(metadata.get("family", "")) == "thesis_dense":
+    if str(metadata.get("family", "")) == "scaling_dense":
         return 1
     raw = _override_value(overrides, "model.num_moe_experts")
     if raw:
@@ -397,12 +397,12 @@ def _positive_int_override(overrides: list[Any], key: str) -> int | None:
 
 def _metadata_with_row_experts(metadata: dict[str, Any], num_experts: int) -> dict[str, Any]:
     row = dict(metadata)
-    if row.get("family") == "thesis_switch_moe" and num_experts > 0:
+    if row.get("family") == "scaling_switch_moe" and num_experts > 0:
         hidden = int(row["hidden_size"])
         layers = int(row["num_layers"])
         vocab_size = int(row.get("vocab_size", 64_000))
         embedding = vocab_size * hidden
-        row["thesis_num_experts"] = num_experts
+        row["scaling_num_experts"] = num_experts
         row["estimated_active_params"] = 2 * embedding + 13 * layers * hidden * hidden
         row["estimated_total_params"] = 2 * embedding + (4 + 9 * num_experts) * layers * hidden * hidden
     return row

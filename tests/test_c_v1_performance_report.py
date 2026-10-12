@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from multilingual_megatron.experiments.thesis.stage1_training.c_v1.performance_report import CPerformanceReportError
-from multilingual_megatron.experiments.thesis.stage1_training.c_v1.performance_report import build_report
+from multilingual_megatron.experiments.scaling.stage1_training.c_v1.performance_report import CPerformanceReportError
+from multilingual_megatron.experiments.scaling.stage1_training.c_v1.performance_report import build_report
 
 
 class CPerformanceReportTests(unittest.TestCase):
@@ -45,7 +45,7 @@ class CPerformanceReportTests(unittest.TestCase):
                 writer.writerow(
                     {
                         "status": "ok",
-                        "scale_label": "thesis_c",
+                        "scale_label": "scaling_c",
                         "variant_label": (
                             f"c_e{experts}_te_attn_graph" if graph else f"c_e{experts}"
                         ),

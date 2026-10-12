@@ -12,7 +12,7 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow.contracts import (
+from multilingual_megatron.experiments.scaling.stage1_fit.baseline_refit_workflow.contracts import (
     BASELINES,
     FOLDS,
     BaselineRefitError,
@@ -22,23 +22,23 @@ from multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow
     seal,
     workflow_path,
 )
-from multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow.gates import (
+from multilingual_megatron.experiments.scaling.stage1_fit.baseline_refit_workflow.gates import (
     GATES,
     execute_gate,
     execute_job,
 )
-from multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow.reporting import (
+from multilingual_megatron.experiments.scaling.stage1_fit.baseline_refit_workflow.reporting import (
     _paired_baseline_minus_m2,
     build_comparison_report,
     build_reproduction_report,
     strict_baseline_decision,
 )
-from multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow.scheduler import (
+from multilingual_megatron.experiments.scaling.stage1_fit.baseline_refit_workflow.scheduler import (
     inspect,
     status,
     submit,
 )
-from multilingual_megatron.experiments.thesis.stage1_fit.execution import read_json, write_json_once
+from multilingual_megatron.experiments.scaling.stage1_fit.execution import read_json, write_json_once
 
 
 class BaselineRefitWorkflowTest(unittest.TestCase):
@@ -149,7 +149,7 @@ class BaselineRefitWorkflowTest(unittest.TestCase):
             self.assertEqual(len(calls), 23)
 
             with patch(
-                "multilingual_megatron.experiments.thesis.stage1_fit."
+                "multilingual_megatron.experiments.scaling.stage1_fit."
                 "baseline_refit_workflow.scheduler._scheduler_states",
                 return_value=({str(value): "PENDING" for value in range(1000, 1023)}, None),
             ):
@@ -159,7 +159,7 @@ class BaselineRefitWorkflowTest(unittest.TestCase):
             failed_states = {str(value): "PENDING" for value in range(1000, 1023)}
             failed_states["1000"] = "FAILED"
             with patch(
-                "multilingual_megatron.experiments.thesis.stage1_fit."
+                "multilingual_megatron.experiments.scaling.stage1_fit."
                 "baseline_refit_workflow.scheduler._scheduler_states",
                 return_value=(failed_states, None),
             ):
@@ -198,7 +198,7 @@ class BaselineRefitWorkflowTest(unittest.TestCase):
                 require_committed=False)
             manifest_path = workflow_path(output)
             with patch(
-                "multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow.gates.execute_task",
+                "multilingual_megatron.experiments.scaling.stage1_fit.baseline_refit_workflow.gates.execute_task",
                 side_effect=lambda manifest, index: {
                     "model": manifest["fit"]["model"],
                     "fold": manifest["fit"]["fold_id"],
@@ -312,7 +312,7 @@ class BaselineRefitWorkflowTest(unittest.TestCase):
 
         candidate = {"schema_version": "stage1_fit_candidate_report/v5", "report_sha256": "c" * 64}
         with patch.multiple(
-            "multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow.reporting",
+            "multilingual_megatron.experiments.scaling.stage1_fit.baseline_refit_workflow.reporting",
             _snapshot=lambda _path: (
                 object(), {"fit_rows_content_sha256": "d" * 64},
                 {"path": "/tmp/input.json", "file_sha256": "e" * 64},
@@ -378,7 +378,7 @@ class BaselineRefitWorkflowTest(unittest.TestCase):
 
         rows = pd.DataFrame({"readout_id": ["r"], "language": ["eng"]})
         with patch.multiple(
-            "multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow.reporting",
+            "multilingual_megatron.experiments.scaling.stage1_fit.baseline_refit_workflow.reporting",
             read_json=lambda _path: historical,
             verify_seal=lambda *_args, **_kwargs: "a" * 64,
             _snapshot=lambda _path: (object(), {"fit_rows_content_sha256": "b" * 64}, {}),

@@ -3,7 +3,7 @@ from pathlib import Path
 
 from result_analysis import evidence as io
 from result_analysis.checks import Checks
-from multilingual_megatron.experiments.thesis.stage1_routing_repair import reporting, report_figures
+from multilingual_megatron.experiments.scaling.stage1_routing_repair import reporting, report_figures
 from . import analysis
 
 

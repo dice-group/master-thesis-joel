@@ -36,7 +36,7 @@
   "scope": "Baseline-composition sensitivity, one active size and one shared K200 mixture; correlated mixture contrasts, not independent expansion experiments.",
   "inputs": {
     "/workspace/result_analysis/multi-moe-scaling-laws/result_analysis/stage1_composition_coverage_20260920/check.py": "9c90eb57448498c8826e1750cc33e19b72ec3194d66b092b6a5861cbc1c13407",
-    "/workspace/result_analysis/multi-moe-scaling-laws/src/multilingual_megatron/experiments/thesis/stage1_scaling_fit.py": "b9e5dcf55a5944de01fb9699bfddfac53837d22ab652c1694cd34d78691c0da5",
+    "/workspace/result_analysis/multi-moe-scaling-laws/src/multilingual_megatron/experiments/scaling/stage1_scaling_fit.py": "b9e5dcf55a5944de01fb9699bfddfac53837d22ab652c1694cd34d78691c0da5",
     "/workspace/multi-moe-scaling-laws/result_analysis/stage1_language_composition_v1/inputs/manifest.json": "112c947e6540f388998d5afb811a83d80b06e5bc60d98c707979888bc752dccd",
     "/workspace/multi-moe-scaling-laws/result_analysis/stage1_language_composition_v1/inputs/spec.json": "daf217f487a613e7131fa88230bfd9d97dcde0d92e8ef3ebd11f7c5d8d6108a3",
     "/workspace/multi-moe-scaling-laws/result_analysis/stage1_language_composition_v1/inputs/losses.parquet": "47a991984acb7b9161374ec3497d1f60d79451e7d8ff1af5c14f2f9617ac39c4",
@@ -1199,7 +1199,7 @@
     "/workspace/multi-moe-scaling-laws/outputs/pipeline_runs/stage1_b_seed_confirmation_v1/jobs/seed_eval_b_e1_k012_d16000000000_s91011/languages/rus_Cyrl.json": "1efc3d21937be95805b7f54591c4509dd3d70d7deb82afae6baa0cb11be569b4",
     "/workspace/multi-moe-scaling-laws/outputs/pipeline_runs/stage1_b_seed_confirmation_v1/jobs/seed_eval_b_e1_k012_d16000000000_s91011/languages/spa_Latn.json": "e363a195eb5d54ceaf3e21cc4ea05d39361bc5b973c4599e913ee303d954b1ec",
     "/workspace/multi-moe-scaling-laws/outputs/pipeline_runs/stage1_b_seed_confirmation_v1/jobs/seed_eval_b_e1_k012_d16000000000_s91011/languages/vie_Latn.json": "51bd6cb0b6b8bdbc1ae0962740da2bfab0e98a8563a12dea2011698e5a2518b4",
-    "/workspace/multi-moe-scaling-laws/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/tables/matched_exposure_robustness_v1/manifest.json": "9fed5015784f23a30c8a3eef7f9fb9db020b966099d7f23b2c229c02afcf8f37",
-    "/workspace/multi-moe-scaling-laws/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/tables/matched_exposure_robustness_v1/seed_pressure_points.csv": "d5d4a2737772fe1ad1ff4f6014edaa2b84444e703af698575a37a12df0e23778"
+    "/workspace/multi-moe-scaling-laws/external/research/scaling/stage1_paper_naacl2027_scaling_laws/tables/matched_exposure_robustness_v1/manifest.json": "9fed5015784f23a30c8a3eef7f9fb9db020b966099d7f23b2c229c02afcf8f37",
+    "/workspace/multi-moe-scaling-laws/external/research/scaling/stage1_paper_naacl2027_scaling_laws/tables/matched_exposure_robustness_v1/seed_pressure_points.csv": "d5d4a2737772fe1ad1ff4f6014edaa2b84444e703af698575a37a12df0e23778"
   }
 }

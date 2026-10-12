@@ -191,8 +191,8 @@
     },
     "model_configs": {
       "rows": 16,
-      "bytes": 32759,
-      "sha256": "b995714e1447b86879e9e05516726490e2b78b99b1f19858e7466019e4c98560",
+      "bytes": 32774,
+      "sha256": "be4827661e5771ece63ab0855181d9af73c1b0e25221b9beca76d2b085edd1f5",
       "grain": "one architecture x expert count",
       "keys": [
         "model_config_id"
@@ -811,7 +811,7 @@
     },
     "plan_sha256": "ebf0cd1c2530c758968e22050c664a6740a6589fd3d3a5171758a6771cafac5b",
     "report_sha256": "289f961270c96f59d140b701f539d785970d213e71494601cc0c28f78aa04aaf",
-    "exporter_sha256": "7b5ec2924404413f2141971767a1e2bc96ecc731b4ac4385811d90a244a4e24c",
+    "exporter_sha256": "f1ed87de5a52d9fe0e1a4c1b73220033a25cb9160ccb8e76ed4c1c6c8778dab5",
     "models": 30,
     "certified_cells": 160,
     "prediction_rows": 656224,

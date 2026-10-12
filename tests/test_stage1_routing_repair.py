@@ -9,13 +9,13 @@ from unittest.mock import patch
 
 import numpy as np
 
-from multilingual_megatron.experiments.thesis.stage1_routing_repair.campaign import (
+from multilingual_megatron.experiments.scaling.stage1_routing_repair.campaign import (
     identity, load_campaign, validate_panel, verify, write,
 )
-from multilingual_megatron.experiments.thesis.stage1_routing_repair.scheduler import build_graph, submit, dependency_text, executor_for, status, definite_rejection
-from multilingual_megatron.experiments.thesis.stage1_routing_repair.execution import loss_parity, retry_allowed, validate_attempt
-from multilingual_megatron.experiments.thesis.stage1_routing_repair.analysis import collect, entropy, mutual_information, js_matrix, bootstrap_probabilities
-from multilingual_megatron.experiments.thesis.stage1_routing_repair.recovery import controls_gate, validate_control_task, require_controls, freeze_recovery_sources
+from multilingual_megatron.experiments.scaling.stage1_routing_repair.scheduler import build_graph, submit, dependency_text, executor_for, status, definite_rejection
+from multilingual_megatron.experiments.scaling.stage1_routing_repair.execution import loss_parity, retry_allowed, validate_attempt
+from multilingual_megatron.experiments.scaling.stage1_routing_repair.analysis import collect, entropy, mutual_information, js_matrix, bootstrap_probabilities
+from multilingual_megatron.experiments.scaling.stage1_routing_repair.recovery import controls_gate, validate_control_task, require_controls, freeze_recovery_sources
 
 
 def models():
@@ -106,7 +106,7 @@ class RoutingCampaignTests(unittest.TestCase):
         task = {'id':'pilot_c','kind':'pilot','languages':['x'],
             'specs':{'1':{name:{} for name in ('baseline','corrected','extra_padding')}}}
         row = {'nll_sum':20.,'token_count':10,'moe_routing':{'layers':[{'layer_index':0,'expert_token_counts':[1,2],'trace':{'0':'fixed'}}]}}
-        target = 'multilingual_megatron.experiments.thesis.stage1_routing_repair.execution.validate_variant'
+        target = 'multilingual_megatron.experiments.scaling.stage1_routing_repair.execution.validate_variant'
         with patch(target,return_value=({'x':row},{},{})):
             self.assertEqual(validate_attempt(c,task,1)['status'],'complete')
             del c['runtime']['gate_policy']
@@ -304,9 +304,9 @@ class RoutingCampaignTests(unittest.TestCase):
                 write(path,{'status':status})
                 self.assertFalse(retry_allowed(c,'x',2))
             write(path,{'status':'runtime_failure'})
-            with patch('multilingual_megatron.experiments.thesis.stage1_routing_repair.execution.scheduler_state',return_value='FAILED'):
+            with patch('multilingual_megatron.experiments.scaling.stage1_routing_repair.execution.scheduler_state',return_value='FAILED'):
                 self.assertFalse(retry_allowed(c,'x',2))
-            with patch('multilingual_megatron.experiments.thesis.stage1_routing_repair.execution.scheduler_state',return_value='NODE_FAIL'):
+            with patch('multilingual_megatron.experiments.scaling.stage1_routing_repair.execution.scheduler_state',return_value='NODE_FAIL'):
                 self.assertTrue(retry_allowed(c,'x',2))
 
     def test_loss_parity_denominators_and_tolerances(self):

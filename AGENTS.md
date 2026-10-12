@@ -147,7 +147,7 @@ Megatron GPT `bin/idx` prefixes, and launches a tiny
   `conda run -n bridge-train ...`; use another environment only when a task or
   cluster profile explicitly requires it.
 - Complete, local arXiv TeX projects live in the ignored directory
-  `external/research/master_thesis/.reference-paper-sources/`. Reuse these
+  `external/research/scaling/.reference-paper-sources/`. Reuse these
   sources before parsing PDFs or downloading another copy, and never stage
   their contents.
 - The core catalog is ATLAS (`2510.22037`), Joint MoE (`2502.05172`),
@@ -182,6 +182,6 @@ when it would provide no additional handoff value.
 
 When a vault note is warranted, prefer a short summary over a transcript.
 Include only the repo path, task, durable decisions or findings, key commands or
-artifacts, files changed, corpus or multilingual impact, thesis impact, and
+artifacts, files changed, corpus or multilingual impact, scaling impact, and
 follow-up items. Promote stable findings into project, method, dataset, paper,
 or experiment notes when they become reusable.

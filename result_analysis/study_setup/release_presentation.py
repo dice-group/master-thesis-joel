@@ -68,11 +68,11 @@ def validate_analysis_cache(
         "exploratory_fit": release_dir.parent
         / "stage1_abcd_analysis_outputs"
         / "scaling_fit"
-        / "exploratory_ad_thesis_fit.json",
+        / "exploratory_ad_scaling_fit.json",
         "exploratory_predictions": release_dir.parent
         / "stage1_abcd_analysis_outputs"
         / "scaling_fit"
-        / "exploratory_ad_thesis_fit_predictions.parquet",
+        / "exploratory_ad_scaling_fit_predictions.parquet",
         "frozen_cd_score": release_dir.parent
         / "stage1_abcd_analysis_outputs"
         / "scaling_fit"

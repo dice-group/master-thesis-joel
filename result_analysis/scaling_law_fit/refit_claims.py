@@ -13,9 +13,9 @@ import pandas as pd
 
 from .dependency_replay import sha, write_json, KEYS
 from .residuals import matched_sizes
-from multilingual_megatron.experiments.thesis.stage1_fit import fit
-from multilingual_megatron.experiments.thesis.stage1_fit.law_search import replay
-from multilingual_megatron.experiments.thesis.stage1_fit.paper_refit_workflow import inputs, protocol
+from multilingual_megatron.experiments.scaling.stage1_fit import fit
+from multilingual_megatron.experiments.scaling.stage1_fit.law_search import replay
+from multilingual_megatron.experiments.scaling.stage1_fit.paper_refit_workflow import inputs, protocol
 
 
 def run(profile_path, output):

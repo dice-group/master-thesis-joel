@@ -2,12 +2,12 @@
   "schema": "language_composition_selection/v2",
   "study_id": "multilingual_moe_ab_v2_language_composition_v2",
   "source_frame": {
-    "path": "configs/language_groupings/thesis_fw2_v2_k200.json",
-    "file_sha256": "6bd0a8f007059dc8831183189b68c2f8fb2f76c94fdec014072080573bddf9b9",
+    "path": "configs/language_groupings/scaling_fw2_v2_k200.json",
+    "file_sha256": "330d7044ff7cda9e2c3338b775608618375351f97b59bd8fc8b3a8e82dde7b60",
     "language_set_sha256": "5e142af3e289e53120f458a051bcbe324905ff1454ceb5e3ee8376608d15df96"
   },
   "reference_arm": {
-    "path": "configs/language_groupings/thesis_fw2_v2_k012.json",
+    "path": "configs/language_groupings/scaling_fw2_v2_k012.json",
     "file_sha256": "dfe0f7730bee84ab06f835e18894efe6da3e740aca90b70b0a213d3f6f531cc0",
     "language_set_sha256": "bbff51cc58457e0e22b228df8bfdc34aa05c91e17acebcd4bd64de981c35839d"
   },

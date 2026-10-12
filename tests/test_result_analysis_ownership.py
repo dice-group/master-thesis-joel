@@ -11,13 +11,13 @@ import unittest
 class AnalysisOwnership(unittest.TestCase):
     def test_removed_packages_contain_no_source(self):
         root = Path(__file__).resolve().parents[1] / "result_analysis"
-        thesis = root.parent / "src/multilingual_megatron/experiments/thesis"
-        self.assertFalse((thesis / "stage1_analysis").exists())
-        self.assertFalse((thesis / "stage1_deep_analysis.py").exists())
+        scaling = root.parent / "src/multilingual_megatron/experiments/scaling"
+        self.assertFalse((scaling / "stage1_analysis").exists())
+        self.assertFalse((scaling / "stage1_deep_analysis.py").exists())
         for name in ("analysis", "analysis_artifacts", "analysis_scores",
                      "analysis_replication", "analysis_reporting", "analysis_plots",
                      "visualization_data", "visualization_plots", "paper_plots"):
-            self.assertFalse((thesis / "stage1_benchmarking" / (name + ".py")).exists())
+            self.assertFalse((scaling / "stage1_benchmarking" / (name + ".py")).exists())
         for name in ("stage1_multilingual_pressure", "result1_capacity_response",
                      "result2_scaling_law", "result3_capacity_allocation",
                      "result3_allocation_preservation", "result4_language_preservation",

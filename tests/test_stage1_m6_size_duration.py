@@ -11,9 +11,9 @@ import numpy as np
 import pandas as pd
 from scipy.optimize._numdiff import approx_derivative
 
-from multilingual_megatron.experiments.thesis.stage1_fit import fit
-from multilingual_megatron.experiments.thesis.stage1_fit.m6_size_duration_workflow import model as m, planning as p, execution as e, reporting as r
-from multilingual_megatron.experiments.thesis.stage1_fit.m6_size_duration_workflow import numerics
+from multilingual_megatron.experiments.scaling.stage1_fit import fit
+from multilingual_megatron.experiments.scaling.stage1_fit.m6_size_duration_workflow import model as m, planning as p, execution as e, reporting as r
+from multilingual_megatron.experiments.scaling.stage1_fit.m6_size_duration_workflow import numerics
 
 
 def fixture():

@@ -23,7 +23,7 @@ from result_analysis.downstream_evaluations.campaign.analysis_artifacts import (
     REPLICATED_B_TOKENS,
     BenchmarkAnalysisError,
 )
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.campaign_profile import (
+from multilingual_megatron.experiments.scaling.stage1_benchmarking.campaign_profile import (
     BENCHMARK_ORDER,
 )
 

@@ -41,7 +41,7 @@ The executable study specification is
 the learning-rate rule is specified in `study_spec_jointmoe_paper_lr_v1.json`
 in the same directory. Cluster resources and paths belong in runtime profiles.
 The C/D workflow modules provide `plan`, and
-`multilingual_megatron.experiments.thesis.stage1_training.cd_launch`
+`multilingual_megatron.experiments.scaling.stage1_training.cd_launch`
 provides `validate` and `submit --dry-run`. These planning checks do not
 launch training. Reproduction requires the sealed corpus, tokenizer,
 checkpoint and input-hash records described in [paper reproduction](paper_reproduction.md).

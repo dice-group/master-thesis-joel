@@ -24,8 +24,8 @@ from ..scaling_registry import (
 from .generic import (
     _generic_dense_gpt_config,
     _generic_moe_gpt_config,
-    _thesis_dense_config,
-    _thesis_switch_moe_config,
+    _scaling_dense_config,
+    _scaling_switch_moe_config,
 )
 from .registration import _make_fair_recipe, _make_scaling_recipe
 from .specs import FAIR_TIER_SPECS
@@ -55,8 +55,8 @@ for _tier_name in FAIR_TIER_SPECS:
 
 
 _SCALING_BUILDERS = {
-    "thesis_dense": _thesis_dense_config,
-    "thesis_switch_moe": _thesis_switch_moe_config,
+    "scaling_dense": _scaling_dense_config,
+    "scaling_switch_moe": _scaling_switch_moe_config,
     "dense": _generic_dense_gpt_config,
     "generic_moe": _generic_moe_gpt_config,
 }

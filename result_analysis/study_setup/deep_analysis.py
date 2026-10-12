@@ -111,7 +111,7 @@ def run_deep_analysis(
     # Validate observed loss, exposure, provenance and model geometry before analysis.
     fit_dataset = build_release_dataset(release_dir)
     if len(fit_dataset.rows) != OFFICIAL_RELEASE_COUNTS["trained_language_rows"]:
-        raise DeepAnalysisError("Thesis-fit dataset row count changed")
+        raise DeepAnalysisError("Scaling-fit dataset row count changed")
     rows = _analysis_rows(release_dir)
     outcome_basis_equivalence = _outcome_basis_equivalence(release_dir)
     common_sets = _common_language_sets(release_dir, rows)

@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import brentq
 
-from multilingual_megatron.experiments.thesis.stage1_fit.m6_size_duration_workflow import model
+from multilingual_megatron.experiments.scaling.stage1_fit.m6_size_duration_workflow import model
 
 COMPONENTS = ["D_t", "D_family", "D_script", "D_other"]
 

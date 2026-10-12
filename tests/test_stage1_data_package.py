@@ -131,7 +131,7 @@ class FittingRefresh(unittest.TestCase):
 
     def test_coefficient_round_trip_preserves_native_and_shared_coordinates(self):
         from result_analysis.study_setup.refit_package import parameters
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import model
+        from multilingual_megatron.experiments.scaling.stage1_fit.atlas_comparison_workflow import model
         spec = model.Spec("native", "chinchilla")
         native = dict(model="native", fold="f", arm="lbfgsb_box", receipt="native.json", result=dict(groups=[
             dict(language="x", spec=spec.payload(), selected=dict(coordinates=[.1, 2., 3., .4, .5]),

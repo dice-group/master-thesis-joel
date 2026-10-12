@@ -49,7 +49,7 @@ mkdir -p "${slurm_dir}"
 
 PYTHONPATH="${repo_root}/src:${repo_root}" \
   "${lm_eval_python}" \
-  -m multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe \
+  -m multilingual_megatron.experiments.scaling.stage1_benchmarking.jointmoe \
   --profile "${profile}" validate >/dev/null
 "${jq_bin}" -e '.schema == "stage1_jointmoe_benchmark_slurm/v3"' \
   "${slurm_config}" >/dev/null
@@ -76,7 +76,7 @@ if [[ "${cohort}" == "remaining" ]]; then
   }
   PYTHONPATH="${repo_root}/src:${repo_root}" \
     "${lm_eval_python}" \
-    -m multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe \
+    -m multilingual_megatron.experiments.scaling.stage1_benchmarking.jointmoe \
     --profile "${profile}" estimate-runtime >/dev/null
   campaign_id="$(${jq_bin} -er '.campaign_id' "${profile}")"
   "${jq_bin}" -e \
@@ -152,7 +152,7 @@ if [[ "${cohort}" == "all" ]]; then
   MASTER_ADDR=preflight.invalid MASTER_PORT=29531 \
     PYTHONPATH="${repo_root}/src:${repo_root}" \
     "${lm_eval_python}" \
-    -m multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe \
+    -m multilingual_megatron.experiments.scaling.stage1_benchmarking.jointmoe \
     --profile "${profile}" preflight >/dev/null
   preflight_receipt="${output_root}/preflight_receipt.json"
   "${jq_bin}" -e --argjson models "${#model_ids[@]}" \

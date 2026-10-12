@@ -104,8 +104,9 @@
     "preparation_base_commit": "snapshot-cfec345867bd772a",
     "retry_preparation_base_commit": "snapshot-39290ba46d23bf3a",
     "terminal_gate_fix_base_commit": "snapshot-2662f8450f0b3a57",
-    "pipeline_python_tree_sha256": "5ce08839e69a8d42838636ac669db29b02050f79e032087210cedde202df9787",
-    "pipeline_config_tree_sha256": "11a6acc44ee8ea51c4f447a2a1aeb1e70ba0ada430b51a87a637ed8262ee0fbd",
+    "pipeline_python_tree_sha256": "99f3de3b3bd5be4ca003c3f7df683c1fbb766be951fd05efbdeefec9487f08d0",
+    "pipeline_config_tree_sha256": "94d8f8bcf76d69849400d6176a398f1785875c8ddd9c091247d6509e9d57e875",
+    "historical_pipeline_config_tree_sha256": "11a6acc44ee8ea51c4f447a2a1aeb1e70ba0ada430b51a87a637ed8262ee0fbd",
     "bridge_commit": "snapshot-f35ef541d8fbee40",
     "megatron_lm_commit": "d0b3b775498a8ae6870075f1a5fc32bc260aa1b3",
     "committed_paths": [
@@ -123,25 +124,25 @@
     "files": [
       {
         "path": "configs/pipeline/profiles/stage1_l26_e32_k200_jointmoe_lr_production.json",
-        "sha256": "5b478ee8b0f921990f9ab5402357340d6ab0e7c89c619225640505726a2b70a8",
+        "sha256": "17e028c5b116b03c486afc36bb1e938a49bd93a75d4f59494fc0bb5be8a08f18",
         "role": "cooldown_profile",
         "historical_sha256": "b57907d26c0514c1ebad34b9bbafd1d0479ff9249494f02a315aacbd3c0fc501"
       },
       {
         "path": "configs/pipeline/profiles/stage1_l26_e32_k200_production.json",
-        "sha256": "091689873745f1b185f93461b65074bec8cf49fa5b9e1495cd443bf71c43b85d",
+        "sha256": "6859c2dfce7da7250a8c52414c358480f07aa4142c154265f05f9a70aa1efb37",
         "role": "frozen_production_recipe",
         "historical_sha256": "149b7287d839cf55103654f4dd9761408ceb9775e8d220318cc68b97112b8120"
       },
       {
         "path": "configs/stage1/production/stage1_l26_e32_k200_jointmoe_lr_production_v1.json",
-        "sha256": "b69c5d226324084b760181eadc362b770beb8f05204e23bdc2907e1153eb3031",
+        "sha256": "287130313bc7880cb4cdb4a21fe229fa7a0fcd45c77cec516cbbbac34d044db3",
         "role": "scientific_contract",
         "historical_sha256": "451db2ec891f8efeb42e87e2d0a774609e2e95a685030053dd06ad29ec9d7457"
       },
       {
         "path": "configs/stage1/architectures/stage1_l26_e32_v1.json",
-        "sha256": "792ec1e82a185ea380e1917b9e8c01ce47a38d8e0c00fe1663d9c23e8ca22b04",
+        "sha256": "baa4e8aa8a766a2e37eed99167d13744566043ddd7017f47166065b9897df9c8",
         "role": "architecture_authority",
         "historical_sha256": "5fafa18bd307a3b54abccf0371e9cf18a0fc638524bee06d9ddeda9ef13a8f13"
       },

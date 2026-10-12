@@ -37,7 +37,7 @@
   },
   "input_files": 195,
   "input_profile": "configs/result_analysis/stage1_paper_v2.json",
-  "asset_source": "external/research/master_thesis/stage1_paper_naacl2027_scaling_laws",
+  "asset_source": "external/research/scaling/stage1_paper_naacl2027_scaling_laws",
   "smoke": [
     "capacity_response",
     "scaling_law_fit"

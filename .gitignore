@@ -84,7 +84,7 @@ result_analysis/stage1_*_2026091[12]/*.parquet
 result_analysis/stage1_*_2026091[12]/*.pdf
 result_analysis/stage1_*_2026091[12]/*.png
 result_analysis/stage1_main8_revision_20260912/analysis/*.csv
-# Standalone eight-page review copy duplicates the maintained thesis project.
+# Standalone eight-page review copy duplicates the maintained scaling project.
 # It remains available locally; the revision patch and review notes stay visible.
 result_analysis/stage1_main8_revision_20260912/paper/
 

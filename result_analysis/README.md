@@ -5,7 +5,7 @@ For a compact numerical handoff, use `result_analysis/stage1_data_v1/` and the
 load this directory with ordinary `pandas.read_parquet`. The commands below
 also accept `--data PATH_TO_PARQUETS` to recompute analyses from these numbers.
 
-Six topic-owned modules serve both the paper and thesis. Each has an editable
+Six topic-owned modules serve both the paper and scaling. Each has an editable
 `<topic>_results.ipynb`, an in-memory analysis API, and a separate CPU command.
 Each can run independently. `mms-reproduce-paper` provides the optional
 reviewer smoke/full workflow by calling these same owners.
@@ -102,7 +102,7 @@ labels. Neither is a prerequisite for the six topic commands. See the [claim-to-
 
 ## Additional release diagnostics
 
-The former `src/.../thesis/stage1_analysis/` implementation and
+The former `src/.../scaling/stage1_analysis/` implementation and
 `stage1_deep_analysis.py` launcher now live entirely in this directory.
 Their supplementary diagnostics have these owners:
 

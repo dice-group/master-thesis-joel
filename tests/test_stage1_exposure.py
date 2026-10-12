@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from multilingual_megatron.experiments.thesis.stage1_release.exposure import _exact_exposures, Stage1DataError
+from multilingual_megatron.experiments.scaling.stage1_release.exposure import _exact_exposures, Stage1DataError
 
 
 class Stage1ExposureTest(unittest.TestCase):

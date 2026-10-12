@@ -36,7 +36,7 @@
   },
   "roots": {
     "legacy": "/workspace/simpler_law/multi-moe-scaling-laws/outputs/paper_results/stage1_v1/evidence",
-    "paper": "/workspace/multi-moe-scaling-laws/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws",
+    "paper": "/workspace/multi-moe-scaling-laws/external/research/scaling/stage1_paper_naacl2027_scaling_laws",
     "allocation": "/workspace/result_analysis/multi-moe-scaling-laws/outputs/result1_fitted_weights_10b_1e23_20260915",
     "benchmark": "/workspace/multi-moe-scaling-laws/outputs/benchmark_review/stage1_complete_diagnostics_20260921_v2",
     "transfer": "/workspace/multi-moe-scaling-laws/outputs/benchmark_review/stage1_transfer_accounting_20260922_v3",

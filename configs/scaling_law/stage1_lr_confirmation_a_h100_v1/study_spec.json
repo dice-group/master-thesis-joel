@@ -1,7 +1,7 @@
 {
   "inherits": {
     "spec_path": "../multilingual_moe_ab_v2/study_spec_jointmoe_paper_lr_v1.json",
-    "spec_sha256": "e1dc44a3ec7424dcd86de30632001752fa79d0612ed4a633959268277e0b3e6f",
+    "spec_sha256": "2e68e2690fbbe6639df963c152a7ac61c5d7ef9d57c459fdea0988e16e6a643d",
     "historical_spec_sha256": "16298630e3579671692dc0cf4f7555fc86673782b536fd799b055cbde21231f9"
   },
   "status_date": "2026-08-20",

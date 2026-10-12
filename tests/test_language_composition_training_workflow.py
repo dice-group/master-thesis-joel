@@ -6,24 +6,24 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from multilingual_megatron.experiments.thesis.ab_v2.common import (
+from multilingual_megatron.experiments.scaling.ab_v2.common import (
     Paths,
     WorkflowError,
     _atomic_json,
     _file_sha256,
     _payload_sha256,
 )
-from multilingual_megatron.experiments.thesis.ab_v2.training import (
+from multilingual_megatron.experiments.scaling.ab_v2.training import (
     _resolved_profile_data_manifest,
 )
-from multilingual_megatron.experiments.thesis.language_composition import study_contracts as contracts
-from multilingual_megatron.experiments.thesis.language_composition.training import (
+from multilingual_megatron.experiments.scaling.language_composition import study_contracts as contracts
+from multilingual_megatron.experiments.scaling.language_composition.training import (
     production_smoke_evidence,
     training_actions,
     training_contracts,
     training_jobs,
 )
-from multilingual_megatron.experiments.thesis.language_composition.study_contracts import (
+from multilingual_megatron.experiments.scaling.language_composition.study_contracts import (
     EXPERTS,
     HORIZONS,
     REPO_ROOT,
@@ -36,7 +36,7 @@ from multilingual_megatron.experiments.thesis.language_composition.study_contrac
 from multilingual_megatron.pipeline.stages.final_loss.validation_metrics import (
     validate_fixed_cohorts,
 )
-from multilingual_megatron.experiments.thesis.language_composition.training.training_actions import (
+from multilingual_megatron.experiments.scaling.language_composition.training.training_actions import (
     AUTHORIZATION_SCHEMA,
     _cohort_means,
     _run_smoke_gate,
@@ -300,7 +300,7 @@ class LanguageCompositionTrainingWorkflowTest(unittest.TestCase):
 
     def test_every_arm_satisfies_the_stable_evaluator_cohort_schema(self) -> None:
         canonical_k50 = training_contracts.grouping_languages(
-            REPO_ROOT / "configs/language_groupings/thesis_fw2_v2_k050.json",
+            REPO_ROOT / "configs/language_groupings/scaling_fw2_v2_k050.json",
             expected_count=50,
         )
         compatibility_by_arm = {}

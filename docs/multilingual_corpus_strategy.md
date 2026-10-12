@@ -19,7 +19,7 @@ SentencePiece Unigram tokenizer, and language sampling with exponent 0.3.
 The study definitions are in
 `configs/scaling_law/multilingual_moe_ab_v2/study_spec.json` and its production
 overlays; the language sets are in
-`configs/language_groupings/thesis_fw2_v2_k*.json`.
+`configs/language_groupings/scaling_fw2_v2_k*.json`.
 
 Preserve document-level sampling manifests, the training/validation split,
 and the tokenizer's training-only inputs. Realized target-language exposure

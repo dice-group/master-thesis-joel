@@ -52,7 +52,7 @@ def _observation_rows(rows: list[dict[str, Any]], *, k_value: int | str) -> list
             {
                 "K": k_value,
                 "E": row.get("num_experts", ""),
-                "ladder": "A" if scale_label == "thesis_a" else ("B" if scale_label == "thesis_b" else ""),
+                "ladder": "A" if scale_label == "scaling_a" else ("B" if scale_label == "scaling_b" else ""),
                 "family": row.get("family", ""),
                 "scale_label": scale_label,
                 "D_checkpoint": row.get("checkpoint_tokens", ""),

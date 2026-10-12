@@ -6,7 +6,7 @@
   "authorities": {
     "architecture": {
       "path": "configs/stage1/architectures/stage1_l26_e32_v1.json",
-      "sha256": "792ec1e82a185ea380e1917b9e8c01ce47a38d8e0c00fe1663d9c23e8ca22b04",
+      "sha256": "baa4e8aa8a766a2e37eed99167d13744566043ddd7017f47166065b9897df9c8",
       "historical_sha256": "5fafa18bd307a3b54abccf0371e9cf18a0fc638524bee06d9ddeda9ef13a8f13"
     },
     "systems": {
@@ -18,7 +18,7 @@
     "historical_production_profile": "stage1_l26_e32_k200_law_trunk_production_v1",
     "learning_rate_specification": {
       "path": "configs/scaling_law/multilingual_moe_ab_v2/study_spec_jointmoe_paper_lr_v1.json",
-      "sha256": "e1dc44a3ec7424dcd86de30632001752fa79d0612ed4a633959268277e0b3e6f",
+      "sha256": "2e68e2690fbbe6639df963c152a7ac61c5d7ef9d57c459fdea0988e16e6a643d",
       "historical_sha256": "16298630e3579671692dc0cf4f7555fc86673782b536fd799b055cbde21231f9"
     },
     "learning_rate_confirmation": {
@@ -27,7 +27,7 @@
     },
     "learning_rate_protocol": {
       "path": "docs/stage1_cd_jointmoe_x1_production_protocol.md",
-      "sha256": "04426240e76788df630efaac44c471c5b5c97364ccbacdeb9624f669ce876db4",
+      "sha256": "673325baba3f38ddddc89d046da5f4415ccdf3383acd2a4df7376710465888ab",
       "historical_sha256": "b8492a628e1aa9bc5bc0108418018103f9a99e25487faa0eea474b17ce228264"
     },
     "pipeline_profiles": [
@@ -55,7 +55,7 @@
     "evidence_boundary": "JointMoE x1 was the equal-cell aggregate leader on both confirmation clusters and beat the historical fixed 2e-4 control in all nine cells on both clusters. It is the best-supported global transfer policy, not a claim that x1 is optimal for every cell or that this single L26/E32 trajectory is a replication study."
   },
   "model": {
-    "recipe": "thesis_switch_moe_scale_thesis_l26_pretrain_config",
+    "recipe": "scaling_switch_moe_scale_scaling_l26_pretrain_config",
     "layers": 26,
     "hidden_size": 1664,
     "attention_heads": 26,
@@ -183,7 +183,7 @@
       "completed_checkpoint_h100_gpu_hours": 499.997212498221,
       "next_update_completed_checkpoint_h100_gpu_hours": 500.0001699407863,
       "remaining_h100_gpu_seconds": 10.035006404388696,
-      "selection_tool": "python -m multilingual_megatron.experiments.thesis.stage1_l26_e32_production",
+      "selection_tool": "python -m multilingual_megatron.experiments.scaling.stage1_l26_e32_production",
       "calibration_receipt": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/preflight/calibration_receipt.json",
       "calibration_receipt_sha256": "59d54547b8d855cfac7866c367952e29f4e908df50310233dfd1ca7b4f676ac2",
       "selection_receipt": "outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/preflight/physical_500h_checkpoint_selection.json",

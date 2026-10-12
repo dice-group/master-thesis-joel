@@ -151,7 +151,7 @@ def _language_entry(short_code: str, inventory: dict[str, dict[str, Any]], *, so
 
 
 def _load_language_grouping(k: int) -> dict[str, Any]:
-    path = LANGUAGE_GROUPING_DIR / f"thesis_fw2_k{k:03d}.json"
+    path = LANGUAGE_GROUPING_DIR / f"scaling_fw2_k{k:03d}.json"
     payload = json.loads(path.read_text(encoding="utf-8"))
     group = payload.get("0")
     if not isinstance(group, dict):
@@ -210,7 +210,7 @@ def build_language_sets(inventory: dict[str, dict[str, Any]] | None = None) -> d
                 subset,
                 inventory,
                 metadata=metadata.get(subset, {}) if isinstance(metadata.get(subset, {}), dict) else {},
-                source=f"thesis_fw2_k{k:03d}",
+                source=f"scaling_fw2_k{k:03d}",
                 rank=rank,
             )
             for rank, subset in enumerate(languages, start=1)
@@ -224,12 +224,12 @@ def build_language_sets(inventory: dict[str, dict[str, Any]] | None = None) -> d
         "status_date": STATUS_DATE,
         "source_inventory": str(DEFAULT_FINEWEB2_CSV.relative_to(REPO_ROOT)),
         "language_groupings": {
-            f"K{k}": str((LANGUAGE_GROUPING_DIR / f"thesis_fw2_k{k:03d}.json").relative_to(REPO_ROOT))
+            f"K{k}": str((LANGUAGE_GROUPING_DIR / f"scaling_fw2_k{k:03d}.json").relative_to(REPO_ROOT))
             for k in K_CORE
         },
         "grouping_source_maps": {f"K{k}": source for k, source in grouping_sources.items()},
         "notes": [
-            "K sets are frozen from configs/language_groupings/thesis_fw2_k*.json.",
+            "K sets are frozen from configs/language_groupings/scaling_fw2_k*.json.",
             "K=200 is the largest real-study language set; smaller K sets are fixed subsets for controlled scaling comparisons.",
             "FineWeb2 subsets missing from the local inventory are retained and require Wikipedia or native-source fallback data before real training.",
         ],

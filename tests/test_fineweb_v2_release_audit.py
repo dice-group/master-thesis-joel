@@ -758,13 +758,13 @@ class FineWebV2ReleaseAuditTest(unittest.TestCase):
         k50 = json.loads(
             (
                 Path(__file__).resolve().parents[1]
-                / "configs/language_groupings/thesis_fw2_v2_k050.json"
+                / "configs/language_groupings/scaling_fw2_v2_k050.json"
             ).read_text(encoding="utf-8")
         )["0"]["languages"]
         k200 = json.loads(
             (
                 Path(__file__).resolve().parents[1]
-                / "configs/language_groupings/thesis_fw2_v2_k200.json"
+                / "configs/language_groupings/scaling_fw2_v2_k200.json"
             ).read_text(encoding="utf-8")
         )["0"]["languages"]
         audit = _audit_materialized_inventory_selection(

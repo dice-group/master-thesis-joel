@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from .jointmoe_token_contrast import literal
-from multilingual_megatron.experiments.thesis.stage1_fit.coverage_laws.replay import predict
+from multilingual_megatron.experiments.scaling.stage1_fit.coverage_laws.replay import predict
 
 ROOT = Path(__file__).resolve().parents[1]
 MODEL = 'RN12-stored-common-K'

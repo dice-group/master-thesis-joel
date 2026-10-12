@@ -12,8 +12,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.candidate_campaign import load, result_for, reduce_scores
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.full_suite_campaign import checked, read, ref, save
+from multilingual_megatron.experiments.scaling.stage1_benchmarking.candidate_campaign import load, result_for, reduce_scores
+from multilingual_megatron.experiments.scaling.stage1_benchmarking.full_suite_campaign import checked, read, ref, save
 from result_analysis.downstream_evaluations.endpoints.analyze import load_inputs, sealed
 
 LOSS = {"flores_mono", "ntrex_mono"}
@@ -46,7 +46,7 @@ def main(root: Path, output: Path, require_complete: bool = False):
          campaign=ref(extension_root / "campaign.json"), jobs=[dict(id=j["id"], spec=j["spec"]) for j in available]), "manifest_sha256")
     old_root = base / "stage1_full_final_h100_20260920"
     source_root = base / "stage1_abcd_jointmoe_all_readouts_a40_v2"
-    mapping = root / "external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/tables/benchmark_training_membership_map.json"
+    mapping = root / "external/research/scaling/stage1_paper_naacl2027_scaling_laws/tables/benchmark_training_membership_map.json"
     _, _, primary, old, metadata, sets = load_inputs(root, old_root, source_root, mapping)
     endpoint = primary.sort_values("D_total").groupby(["ladder", "E", "K", "language"]).tail(1).copy()
     endpoint["seed"] = 1234

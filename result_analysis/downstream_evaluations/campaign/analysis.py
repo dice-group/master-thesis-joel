@@ -43,7 +43,7 @@ from result_analysis.downstream_evaluations.campaign.analysis_scores import (
     _derive_common_english_slice,
     _validate_campaign_grains,
 )
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.campaign_profile import load_campaign_profile
+from multilingual_megatron.experiments.scaling.stage1_benchmarking.campaign_profile import load_campaign_profile
 
 
 def write_scientific_analysis_bundle(profile_path: Path | str) -> Path:
@@ -235,7 +235,7 @@ def write_scientific_analysis_bundle(profile_path: Path | str) -> Path:
         "regeneration_command": (
             "PYTHONPATH=src:external/lm-evaluation-harness:. "
             f"{profile.lm_eval_python} -m "
-            "multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe "
+            "multilingual_megatron.experiments.scaling.stage1_benchmarking.jointmoe "
             "--profile configs/benchmarks/stage1_abcd_jointmoe_all_readouts_a40_v2.json "
             "analyze"
         ),

@@ -8,9 +8,9 @@ import re
 import pandas as pd
 import yaml
 
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation import identity
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation import read
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation import verify_files
+from multilingual_megatron.experiments.scaling.stage1_l26_e32.evaluation import identity
+from multilingual_megatron.experiments.scaling.stage1_l26_e32.evaluation import read
+from multilingual_megatron.experiments.scaling.stage1_l26_e32.evaluation import verify_files
 from multilingual_megatron.pipeline.stages.training.metrics import parse_training_log_metrics
 
 

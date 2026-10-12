@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow.contracts import FOLDS
+from multilingual_megatron.experiments.scaling.stage1_fit.baseline_refit_workflow.contracts import FOLDS
 
 FOCUS_MODELS = ("J0", "M2", "M6")
 

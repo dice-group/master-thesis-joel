@@ -63,6 +63,6 @@ MMS_PAPER_INPUTS=inputs ../paper-cpu/bin/python -m unittest \
 ```
 
 The manuscript sources in `inputs/paper/` document the binding revision;
-this supplement does not include the private thesis project or its Git history.
+this supplement does not include the private scaling project or its Git history.
 The paper's settings describe the full training experiment. Access and
 third-party restrictions are stated in [NOTICE.md](NOTICE.md).

@@ -12,8 +12,8 @@ from unittest.mock import Mock, patch
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_fit import execution as io, fit
-from multilingual_megatron.experiments.thesis.stage1_fit.paper_refit_workflow import (
+from multilingual_megatron.experiments.scaling.stage1_fit import execution as io, fit
+from multilingual_megatron.experiments.scaling.stage1_fit.paper_refit_workflow import (
     inputs, backend, runner, report as reporting)
 from tests.test_stage1_paper_refit import fixture
 

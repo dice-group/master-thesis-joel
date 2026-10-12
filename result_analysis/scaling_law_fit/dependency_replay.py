@@ -45,7 +45,7 @@ class Replay:
         self.repo = Path(__file__).resolve().parents[2]
         sys.path[:0] = [str(self.campaign / "source"), str(self.repo / "src"), str(self.repo)]
         from stage1_fit.coverage_laws import replay as frozen
-        from multilingual_megatron.experiments.thesis.language_composition.analysis import analysis_models, analysis_statistics
+        from multilingual_megatron.experiments.scaling.language_composition.analysis import analysis_models, analysis_statistics
         from result_analysis.learning_curves import LearningCurve
         self.frozen, self.old_predict = frozen, analysis_models.predict
         self.comp_stats, self.LearningCurve = analysis_statistics, LearningCurve
@@ -99,8 +99,8 @@ class Replay:
     def apply_refit(self, plan_path, report_path):
         """Use certified replacement coefficients with the SAME estimators."""
         from dataclasses import asdict
-        from multilingual_megatron.experiments.thesis.stage1_fit import fit
-        from multilingual_megatron.experiments.thesis.stage1_fit.paper_refit_workflow import inputs, runner, recovery
+        from multilingual_megatron.experiments.scaling.stage1_fit import fit
+        from multilingual_megatron.experiments.scaling.stage1_fit.paper_refit_workflow import inputs, runner, recovery
         if report_path is None:
             raise ValueError("refit replay requires an explicit report")
         plan_path, report_path = self.bind(plan_path), self.bind(report_path)

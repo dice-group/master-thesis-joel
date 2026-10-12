@@ -22,7 +22,7 @@ PROFILE_PATH = (
 class Stage1JointMoEAllReadoutsBenchmarkTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        from multilingual_megatron.experiments.thesis.stage1_benchmarking.campaign_profile import (
+        from multilingual_megatron.experiments.scaling.stage1_benchmarking.campaign_profile import (
             load_campaign_profile,
         )
 

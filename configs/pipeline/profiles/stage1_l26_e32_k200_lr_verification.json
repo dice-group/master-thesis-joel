@@ -43,7 +43,7 @@
           "id": "stage1_l26_e32_k200_lr_verification",
           "kind": "megatron_bridge",
           "backend": "megatron_bridge",
-          "recipe": "thesis_switch_moe_scale_thesis_l26_pretrain_config",
+          "recipe": "scaling_switch_moe_scale_scaling_l26_pretrain_config",
           "data_manifest": "outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3/corpus/tokenized/tiers/K200/megatron_data_manifest.json",
           "data_manifest_sha256": "feb0a43aa5d8b9842d5fb2d3d41924cef5ed6a425c5a8a712522f76ca0a342f6",
           "overrides": [

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate frozen thesis language maps from the 200-language grouping."""
+"""Generate frozen scaling language maps from the 200-language grouping."""
 
 from __future__ import annotations
 
@@ -96,7 +96,7 @@ def generate_language_maps(
     for tier, count in TIERS.items():
         selected = rows[:count]
         selected_by_tier[tier] = {row["language"] for row in selected}
-        output_path = output_dir / f"thesis_fw2_{tier}.json"
+        output_path = output_dir / f"scaling_fw2_{tier}.json"
         output_path.write_text(
             json.dumps(
                 _map_payload(selected, tier=tier, source_map=source_map_path, anchor_language=anchor_language),
@@ -123,10 +123,10 @@ def generate_language_maps(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Generate frozen thesis FineWeb2 language maps.")
+    parser = argparse.ArgumentParser(description="Generate frozen scaling FineWeb2 language maps.")
     parser.add_argument("--source-map", default="configs/language_groupings/200_languages_grouping.json")
     parser.add_argument("--output-dir", default="configs/language_groupings")
-    parser.add_argument("--language-sets-tsv", default="configs/language_groupings/thesis_fw2_language_sets.tsv")
+    parser.add_argument("--language-sets-tsv", default="configs/language_groupings/scaling_fw2_language_sets.tsv")
     parser.add_argument("--anchor-language", default="eng_Latn")
     args = parser.parse_args()
 

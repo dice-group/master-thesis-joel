@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_fit.m6_composition import (
+from multilingual_megatron.experiments.scaling.stage1_fit.m6_composition import (
     M6CompositionError,
     build_composition_components,
     component_content_payload,

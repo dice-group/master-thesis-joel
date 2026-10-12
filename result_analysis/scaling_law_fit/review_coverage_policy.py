@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from multilingual_megatron.experiments.thesis.stage1_fit.coverage_laws.replay import predict
+from multilingual_megatron.experiments.scaling.stage1_fit.coverage_laws.replay import predict
 
 
 def run(root, control, output):

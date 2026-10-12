@@ -20,8 +20,8 @@ class RecomputeH100ScalingBudgetTest(unittest.TestCase):
         measured = [
             {
                 "status": "ok",
-                "family": "thesis_switch_moe",
-                "scale_label": "thesis_d",
+                "family": "scaling_switch_moe",
+                "scale_label": "scaling_d",
                 "num_experts": "32",
                 "num_gpus": "4",
                 "variant_label": "phase2_d_e32_ep4_a2a_mbs4_gbs128_overlap",
@@ -50,8 +50,8 @@ class RecomputeH100ScalingBudgetTest(unittest.TestCase):
         measured = [
             {
                 "status": "ok",
-                "family": "thesis_switch_moe",
-                "scale_label": "thesis_c",
+                "family": "scaling_switch_moe",
+                "scale_label": "scaling_c",
                 "num_experts": "32",
                 "num_gpus": "2",
                 "variant_label": "phase2_c_e32_ep2_a2a_mbs8_gbs128_overlap",
@@ -75,8 +75,8 @@ class RecomputeH100ScalingBudgetTest(unittest.TestCase):
         measured = [
             {
                 "status": "ok",
-                "family": "thesis_switch_moe",
-                "scale_label": "thesis_d",
+                "family": "scaling_switch_moe",
+                "scale_label": "scaling_d",
                 "num_experts": "16",
                 "num_gpus": "2",
                 "variant_label": "phase2_d_e16_ep2_a2a_mbs8_gbs256_overlap",
@@ -100,8 +100,8 @@ class RecomputeH100ScalingBudgetTest(unittest.TestCase):
         measured = [
             {
                 "status": "ok",
-                "family": "thesis_switch_moe",
-                "scale_label": "thesis_d",
+                "family": "scaling_switch_moe",
+                "scale_label": "scaling_d",
                 "num_experts": "32",
                 "num_gpus": "4",
                 "variant_label": "phase0_d_e32_ep4_a2a_mbs4_clean",
@@ -113,8 +113,8 @@ class RecomputeH100ScalingBudgetTest(unittest.TestCase):
             },
             {
                 "status": "ok",
-                "family": "thesis_switch_moe",
-                "scale_label": "thesis_d",
+                "family": "scaling_switch_moe",
+                "scale_label": "scaling_d",
                 "num_experts": "32",
                 "num_gpus": "4",
                 "variant_label": "phase2_d_e32_ep4_a2a_mbs4_gbs128_baseline_nsys",
@@ -141,8 +141,8 @@ class RecomputeH100ScalingBudgetTest(unittest.TestCase):
         measured = [
             {
                 "status": "ok",
-                "family": "thesis_switch_moe",
-                "scale_label": "thesis_d",
+                "family": "scaling_switch_moe",
+                "scale_label": "scaling_d",
                 "num_experts": "32",
                 "num_gpus": "4",
                 "variant_label": "phase3e_fast_unstable",
@@ -155,8 +155,8 @@ class RecomputeH100ScalingBudgetTest(unittest.TestCase):
             },
             {
                 "status": "ok",
-                "family": "thesis_switch_moe",
-                "scale_label": "thesis_d",
+                "family": "scaling_switch_moe",
+                "scale_label": "scaling_d",
                 "num_experts": "32",
                 "num_gpus": "4",
                 "variant_label": "phase3e_stable_recompute",
@@ -184,8 +184,8 @@ class RecomputeH100ScalingBudgetTest(unittest.TestCase):
         measured = [
             {
                 "status": "ok",
-                "family": "thesis_switch_moe",
-                "scale_label": "thesis_b",
+                "family": "scaling_switch_moe",
+                "scale_label": "scaling_b",
                 "num_experts": "16",
                 "num_gpus": "1",
                 "variant_label": "phase5c_b_e16_lock",
@@ -198,8 +198,8 @@ class RecomputeH100ScalingBudgetTest(unittest.TestCase):
             },
             {
                 "status": "ok",
-                "family": "thesis_switch_moe",
-                "scale_label": "thesis_b",
+                "family": "scaling_switch_moe",
+                "scale_label": "scaling_b",
                 "num_experts": "16",
                 "num_gpus": "1",
                 "variant_label": "phase19_b_e16_fastpath",
@@ -229,8 +229,8 @@ class RecomputeH100ScalingBudgetTest(unittest.TestCase):
         measured = [
             {
                 "status": "ok",
-                "family": "thesis_switch_moe",
-                "scale_label": "thesis_d",
+                "family": "scaling_switch_moe",
+                "scale_label": "scaling_d",
                 "num_experts": "16",
                 "num_gpus": "2",
                 "variant_label": "phase3_d_e16_ep2_a2a_mbs8_gbs256_precision",
@@ -243,8 +243,8 @@ class RecomputeH100ScalingBudgetTest(unittest.TestCase):
             },
             {
                 "status": "ok",
-                "family": "thesis_switch_moe",
-                "scale_label": "thesis_d",
+                "family": "scaling_switch_moe",
+                "scale_label": "scaling_d",
                 "num_experts": "16",
                 "num_gpus": "2",
                 "variant_label": "phase40_d_e16_ep2_a2a_mbs8_gbs256_precision_te_op_fuser",

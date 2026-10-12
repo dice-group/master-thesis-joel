@@ -8,9 +8,9 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_routing_repair.analysis import bootstrap_probabilities
-from multilingual_megatron.experiments.thesis.stage1_routing_repair.campaign import identity, sha, write
-from multilingual_megatron.experiments.thesis.stage1_routing_repair.reporting import (
+from multilingual_megatron.experiments.scaling.stage1_routing_repair.analysis import bootstrap_probabilities
+from multilingual_megatron.experiments.scaling.stage1_routing_repair.campaign import identity, sha, write
+from multilingual_megatron.experiments.scaling.stage1_routing_repair.reporting import (
     InputFiles, METRICS, _pair_key, matched_gain, real_block_layout,
     report, require_stream_match, routing_metrics, spearman, summarize_layers,
     verify_report,
@@ -158,10 +158,10 @@ class ReportIntegrityTest(unittest.TestCase):
             audit = {"checkpoints": 1}
             inputs = InputFiles()
             inputs.add(root / "campaign/campaign.json")
-            with patch("multilingual_megatron.experiments.thesis.stage1_routing_repair.reporting.compute_report", return_value=(tables, audit, inputs)), \
-                 patch("multilingual_megatron.experiments.thesis.stage1_routing_repair.reporting._validate_tables"), \
-                 patch("multilingual_megatron.experiments.thesis.stage1_routing_repair.report_figures.render_figures"), \
-                 patch("multilingual_megatron.experiments.thesis.stage1_routing_repair.report_figures.write_findings"):
+            with patch("multilingual_megatron.experiments.scaling.stage1_routing_repair.reporting.compute_report", return_value=(tables, audit, inputs)), \
+                 patch("multilingual_megatron.experiments.scaling.stage1_routing_repair.reporting._validate_tables"), \
+                 patch("multilingual_megatron.experiments.scaling.stage1_routing_repair.report_figures.render_figures"), \
+                 patch("multilingual_megatron.experiments.scaling.stage1_routing_repair.report_figures.write_findings"):
                 result = report(campaign, output)
                 self.assertEqual(result["status"], "verified")
                 before = {str(p): (sha(p), p.stat().st_mtime_ns) for p in output.rglob("*") if p.is_file()}

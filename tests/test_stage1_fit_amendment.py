@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from multilingual_megatron.experiments.thesis.stage1_fit.amendment import (
+from multilingual_megatron.experiments.scaling.stage1_fit.amendment import (
     ACCEPTANCE_SCHEMA,
     PROTOCOL,
     RUN_SCHEMA,
@@ -21,14 +21,14 @@ from multilingual_megatron.experiments.thesis.stage1_fit.amendment import (
     accepted_path,
     validate_accepted_amendment,
 )
-from multilingual_megatron.experiments.thesis.stage1_fit.execution import (
+from multilingual_megatron.experiments.scaling.stage1_fit.execution import (
     OPTIONAL_HISTORICAL_SOURCE_FILES,
     SOURCE_FILES,
     read_json,
     source_sha256_at_commit,
     write_json_once,
 )
-from multilingual_megatron.experiments.thesis.stage1_fit.fit import SharedParameters, nested_warm_start
+from multilingual_megatron.experiments.scaling.stage1_fit.fit import SharedParameters, nested_warm_start
 
 
 class Stage1FitAmendmentTest(unittest.TestCase):
@@ -49,7 +49,7 @@ class Stage1FitAmendmentTest(unittest.TestCase):
                 raise subprocess.CalledProcessError(128, command)
             return SimpleNamespace(stdout=contents[name])
 
-        with patch("multilingual_megatron.experiments.thesis.stage1_fit.execution.subprocess.run",
+        with patch("multilingual_megatron.experiments.scaling.stage1_fit.execution.subprocess.run",
                    side_effect=git_show):
             self.assertEqual(source_sha256_at_commit("fixture-revision"), expected.hexdigest())
 
@@ -92,8 +92,8 @@ class Stage1FitAmendmentTest(unittest.TestCase):
                 "grid_manifest": read_json(accepted_path(result, output_root=root))["grid_manifest"],
                 "grid_result": read_json(accepted_path(result, output_root=root))["grid_result"],
                 "failed_audit": read_json(accepted_path(result, output_root=root))["failed_audit"]}
-            with patch("multilingual_megatron.experiments.thesis.stage1_fit.amendment.validate_recorded_provenance"), \
-                    patch("multilingual_megatron.experiments.thesis.stage1_fit.amendment._validate_plan", return_value=plan):
+            with patch("multilingual_megatron.experiments.scaling.stage1_fit.amendment.validate_recorded_provenance"), \
+                    patch("multilingual_megatron.experiments.scaling.stage1_fit.amendment._validate_plan", return_value=plan):
                 validate_accepted_amendment(result, failed, output_root=root)
 
     def test_nested_warm_input_is_recomputed_exactly(self) -> None:
@@ -124,7 +124,7 @@ class Stage1FitAmendmentTest(unittest.TestCase):
                 "membership": grid["membership"], "selection_report": None}
             warm_result = {"selected": {"start_id": expected.start_id},
                 "attempts": [{"start_id": expected.start_id}]}
-            with patch("multilingual_megatron.experiments.thesis.stage1_fit.campaign.scientific_result",
+            with patch("multilingual_megatron.experiments.scaling.stage1_fit.campaign.scientific_result",
                     return_value=source):
                 _validate_nested_warm_input(grid_manifest=grid, grid_result_path=grid_result_path,
                     grid_result=grid_result, warm_manifest=warm, warm_result=warm_result)
@@ -172,8 +172,8 @@ class Stage1FitAmendmentTest(unittest.TestCase):
                 "grid_manifest": read_json(accepted_path(result, output_root=root))["grid_manifest"],
                 "grid_result": read_json(accepted_path(result, output_root=root))["grid_result"],
                 "failed_audit": read_json(accepted_path(result, output_root=root))["failed_audit"]}
-            with patch("multilingual_megatron.experiments.thesis.stage1_fit.amendment.validate_recorded_provenance"), \
-                    patch("multilingual_megatron.experiments.thesis.stage1_fit.amendment._validate_plan", return_value=plan), \
+            with patch("multilingual_megatron.experiments.scaling.stage1_fit.amendment.validate_recorded_provenance"), \
+                    patch("multilingual_megatron.experiments.scaling.stage1_fit.amendment._validate_plan", return_value=plan), \
                     self.assertRaisesRegex(AmendmentError, "incomplete or unresolved"):
                 validate_accepted_amendment(result, failed, output_root=root)
 

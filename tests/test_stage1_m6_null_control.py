@@ -3,8 +3,8 @@ from dataclasses import replace
 import unittest
 
 from tests.test_stage1_m6_size_duration import fixture
-from multilingual_megatron.experiments.thesis.stage1_fit import m6_null_control as c
-from multilingual_megatron.experiments.thesis.stage1_fit.m6_size_duration_workflow import model as m
+from multilingual_megatron.experiments.scaling.stage1_fit import m6_null_control as c
+from multilingual_megatron.experiments.scaling.stage1_fit.m6_size_duration_workflow import model as m
 
 
 class NullControlTest(unittest.TestCase):

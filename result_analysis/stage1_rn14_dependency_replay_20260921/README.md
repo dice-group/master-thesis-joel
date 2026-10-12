@@ -57,7 +57,7 @@ python result_analysis/scaling_law_fit/dependency_replay.py \
   --evidence /path/to/paper/build/conference_revision_20260920/evidence_package/evidence \
   --composition-original /path/to/main/result_analysis/stage1_language_composition_v1 \
   --fitted-source outputs/result1_fitted_weights_10b_1e23_20260915 \
-  --paper external/research/master_thesis/stage1_paper_naacl2027_scaling_laws \
+  --paper external/research/scaling/stage1_paper_naacl2027_scaling_laws \
   --output outputs/stage1_rn14_dependency_replay_20260921
 ```
 

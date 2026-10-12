@@ -7,7 +7,7 @@ import math
 from pathlib import Path
 from typing import Any, Sequence
 
-from multilingual_megatron.experiments.thesis.stage1_release.exposure import Stage1DataError
+from multilingual_megatron.experiments.scaling.stage1_release.exposure import Stage1DataError
 
 
 class DeepAnalysisError(Stage1DataError):
@@ -36,7 +36,7 @@ IMPLEMENTATION_SOURCE_PATHS = (
     "result_analysis/study_setup/release_data.py",
     "result_analysis/study_setup/release_presentation.py",
     "result_analysis/study_setup/release_systems.py",
-    "src/multilingual_megatron/experiments/thesis/stage1_release/exposure.py",
+    "src/multilingual_megatron/experiments/scaling/stage1_release/exposure.py",
     "result_analysis/study_setup/release_dataset.py",
 )
 

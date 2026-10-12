@@ -6,19 +6,19 @@ import unittest
 from pathlib import Path
 import numpy as np
 import pandas as pd
-from multilingual_megatron.experiments.thesis.stage1_fit.atlas_exposure import exposure_components
-from multilingual_megatron.experiments.thesis.stage1_fit.fit import (
+from multilingual_megatron.experiments.scaling.stage1_fit.atlas_exposure import exposure_components
+from multilingual_megatron.experiments.scaling.stage1_fit.fit import (
     ATLAS_TRANSFER_TAU_SCALE, EXPLORATORY_EXPOSURE_MODELS, PRIMARY_MODELS,
     SharedParameters, effective_exposure_data, outer_parameter_names)
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = REPO_ROOT / 'src'
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
-from multilingual_megatron.experiments.thesis.stage1_fit.fit import (data_column, endpoints_from_line,
+from multilingual_megatron.experiments.scaling.stage1_fit.fit import (data_column, endpoints_from_line,
     expert_log_coordinate, line_from_endpoints, outer_from_shared, predict, predictor_terms,
     predictor_terms_and_jacobian, shared_from_outer, transformed_experts)
-from multilingual_megatron.experiments.thesis.stage1_fit.fit import adaptive_huber_scale, huber_loss, huber_score, trajectory_weights, weighted_mad, weighted_mad_scale, weighted_median, weighted_objective_and_gradient
-from multilingual_megatron.experiments.thesis.stage1_fit.fit import DIRECT_PENALTY_OBJECTIVE, BoundaryContact, LanguageProblem, OuterBound, ProjectedOptimizationError, ProjectedProblem, ProjectedStartResult, _direct_objective_gradient, best_basin, boundary_contacts, d16_adaptive_starts, d16_adaptive_tiers, deterministic_local_perturbations, direct_joint_check, equivalence_check, expand_contacted_bounds, floor_is_saturated, initial_bounds, iter_starts, nested_warm_start, run_projected_start, solve_language, solve_language_reference, start_at, start_count, weighted_objective
+from multilingual_megatron.experiments.scaling.stage1_fit.fit import adaptive_huber_scale, huber_loss, huber_score, trajectory_weights, weighted_mad, weighted_mad_scale, weighted_median, weighted_objective_and_gradient
+from multilingual_megatron.experiments.scaling.stage1_fit.fit import DIRECT_PENALTY_OBJECTIVE, BoundaryContact, LanguageProblem, OuterBound, ProjectedOptimizationError, ProjectedProblem, ProjectedStartResult, _direct_objective_gradient, best_basin, boundary_contacts, d16_adaptive_starts, d16_adaptive_tiers, deterministic_local_perturbations, direct_joint_check, equivalence_check, expand_contacted_bounds, floor_is_saturated, initial_bounds, iter_starts, nested_warm_start, run_projected_start, solve_language, solve_language_reference, start_at, start_count, weighted_objective
 
 class Stage1FitModelsObjectiveTest(unittest.TestCase):
 

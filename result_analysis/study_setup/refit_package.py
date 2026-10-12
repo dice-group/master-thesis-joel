@@ -6,9 +6,9 @@ import numpy as np
 import pandas as pd
 
 from multilingual_megatron.contracts.hashing import canonical_json_sha256
-from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import model as native
-from multilingual_megatron.experiments.thesis.stage1_fit.paper_refit_workflow import inputs, protocol
-from multilingual_megatron.experiments.thesis.stage1_fit.paper_refit_workflow.seal import GATES
+from multilingual_megatron.experiments.scaling.stage1_fit.atlas_comparison_workflow import model as native
+from multilingual_megatron.experiments.scaling.stage1_fit.paper_refit_workflow import inputs, protocol
+from multilingual_megatron.experiments.scaling.stage1_fit.paper_refit_workflow.seal import GATES
 
 TABLES = ("fit_predictions", "fit_parameters", "fit_status", "fit_membership")
 CELL = ["model", "fold", "arm"]

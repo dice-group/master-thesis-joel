@@ -55,7 +55,7 @@ def _read_rows(paths: list[Path]) -> list[dict[str, str]]:
 
 def _ladder_from_scale(scale_label: str) -> str:
     value = str(scale_label).strip().lower()
-    if value.startswith("thesis_") and len(value) == len("thesis_a"):
+    if value.startswith("scaling_") and len(value) == len("scaling_a"):
         return value[-1:].upper()
     return value.upper()
 

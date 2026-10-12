@@ -164,10 +164,10 @@ def _scale_metadata(run_cfg: dict[str, Any], train_dir: Path) -> dict[str, Any]:
         if isinstance(scaling, dict) and scaling.get("scale_label"):
             return dict(scaling)
     recipe = str(run_cfg.get("recipe", manifest.get("recipe", "")))
-    if "thesis_a" in recipe:
-        return {"scale_label": "thesis_a"}
-    if "thesis_b" in recipe:
-        return {"scale_label": "thesis_b"}
+    if "scaling_a" in recipe:
+        return {"scale_label": "scaling_a"}
+    if "scaling_b" in recipe:
+        return {"scale_label": "scaling_b"}
     return {}
 
 
@@ -838,7 +838,7 @@ def stage_cooldown_readout(ctx: PipelineContext) -> None:
         {
             "K": _infer_language_count(ctx, cfg),
             "E": row.get("num_experts", ""),
-            "ladder": "A" if row.get("scale_label") == "thesis_a" else ("B" if row.get("scale_label") == "thesis_b" else ""),
+            "ladder": "A" if row.get("scale_label") == "scaling_a" else ("B" if row.get("scale_label") == "scaling_b" else ""),
             "family": row.get("family", ""),
             "scale_label": row.get("scale_label", ""),
             "D_checkpoint": row.get("checkpoint_tokens", ""),

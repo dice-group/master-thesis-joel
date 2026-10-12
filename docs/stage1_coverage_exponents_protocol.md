@@ -73,7 +73,7 @@ relative importance. The resource-allocation question is deferred.
 
 ## Execution and evidence
 
-Owner: `experiments/thesis/stage1_fit/coverage_laws`; no core pipeline changes.
+Owner: `experiments/scaling/stage1_fit/coverage_laws`; no core pipeline changes.
 Create-only profile: `configs/stage1_fit/coverage_exponents_v1.json`.
 32 fit cells, 1,536 single-restart CPU tasks (up to 1,536 concurrent), 32
 certification tasks, then selection and reporting. Each CPU task requests 4 GiB
@@ -82,7 +82,7 @@ core-hours: 12,548 (ceiling 12,600), not predicted usage. Slurm priority and
 individual optimization cost determine wall time; no minutes-scale guarantee.
 
 ```bash
-conda run -n bridge-train env PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 python -m multilingual_megatron.experiments.thesis.stage1_fit.coverage_laws prepare --profile configs/stage1_fit/coverage_exponents_v1.json
+conda run -n bridge-train env PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 python -m multilingual_megatron.experiments.scaling.stage1_fit.coverage_laws prepare --profile configs/stage1_fit/coverage_exponents_v1.json
 bash outputs/law_search/coverage_exponents_v1/verify.sh
 bash outputs/law_search/coverage_exponents_v1/submit.sh --test-only
 bash outputs/law_search/coverage_exponents_v1/submit.sh

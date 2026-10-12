@@ -27,7 +27,7 @@ EVALUATION_ID_RE = re.compile(
 )
 RECOVERY_KIND = "sealed_source_launch_root_output_compatibility_v1"
 WORKFLOW_MODULE = (
-    "multilingual_megatron.experiments.thesis."
+    "multilingual_megatron.experiments.scaling."
     "stage1_ab_jointmoe_x1_production_workflow"
 )
 
@@ -199,13 +199,13 @@ def _install_compatibility(
 ) -> tuple[Any, Any]:
     workflow = importlib.import_module(WORKFLOW_MODULE)
     runner = importlib.import_module(
-        "multilingual_megatron.experiments.thesis.ab_v2.runner"
+        "multilingual_megatron.experiments.scaling.ab_v2.runner"
     )
     artifacts = importlib.import_module(
-        "multilingual_megatron.experiments.thesis.ab_v2.artifacts"
+        "multilingual_megatron.experiments.scaling.ab_v2.artifacts"
     )
     common = importlib.import_module(
-        "multilingual_megatron.experiments.thesis.ab_v2.common"
+        "multilingual_megatron.experiments.scaling.ab_v2.common"
     )
     source_path = Path(workflow.__file__).resolve()
     _require_under(source_path, Path(str(common.REPO_ROOT)), "workflow source")
@@ -306,7 +306,7 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
         bridge_commit=args.expected_bridge_commit,
     )
     artifacts = importlib.import_module(
-        "multilingual_megatron.experiments.thesis.ab_v2.artifacts"
+        "multilingual_megatron.experiments.scaling.ab_v2.artifacts"
     )
     dependencies = _dependency_preflight(manifest, job, artifacts)
     if dependencies["invalid"]:

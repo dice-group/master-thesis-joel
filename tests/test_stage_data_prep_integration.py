@@ -40,13 +40,13 @@ class StageDataPrepIntegrationTest(unittest.TestCase):
             scripts = sorted(path for path in tool_dir.glob("*.py") if path.name != "__init__.py")
             self.assertGreaterEqual(len(scripts), 3, tool_dir)
 
-    def test_thesis_language_maps_are_frozen_and_resolvable(self) -> None:
+    def test_scaling_language_maps_are_frozen_and_resolvable(self) -> None:
         import json
 
         expected_counts = {
-            "thesis_fw2_k001.json": 1,
-            "thesis_fw2_k050.json": 50,
-            "thesis_fw2_k200.json": 200,
+            "scaling_fw2_k001.json": 1,
+            "scaling_fw2_k050.json": 50,
+            "scaling_fw2_k200.json": 200,
         }
         for file_name, expected_count in expected_counts.items():
             path = REPO_ROOT / "configs" / "language_groupings" / file_name
@@ -55,18 +55,18 @@ class StageDataPrepIntegrationTest(unittest.TestCase):
             self.assertEqual(len(languages), expected_count)
             self.assertEqual(languages[0], "eng_Latn")
             self.assertEqual(len(set(languages)), expected_count)
-        self.assertTrue((REPO_ROOT / "configs" / "language_groupings" / "thesis_fw2_language_sets.tsv").exists())
+        self.assertTrue((REPO_ROOT / "configs" / "language_groupings" / "scaling_fw2_language_sets.tsv").exists())
 
-    def test_thesis_data_prep_profiles_resolve_required_inputs(self) -> None:
+    def test_scaling_data_prep_profiles_resolve_required_inputs(self) -> None:
         from multilingual_megatron.pipeline.runtime import _abs, _load_pipeline_config, _resolve_profile
 
         config = _load_pipeline_config(REPO_ROOT / "configs" / "pipeline")
         for profile_name in (
-            "thesis_fw2_data_prep_base",
-            "thesis_fw2_k200_tokenizer_64k_manifest",
-            "thesis_fw2_k001_sample_tokenize",
-            "thesis_fw2_k050_sample_tokenize",
-            "thesis_fw2_k200_sample_tokenize",
+            "scaling_fw2_data_prep_base",
+            "scaling_fw2_k200_tokenizer_64k_manifest",
+            "scaling_fw2_k001_sample_tokenize",
+            "scaling_fw2_k050_sample_tokenize",
+            "scaling_fw2_k200_sample_tokenize",
         ):
             profile = _resolve_profile(config, profile_name)
             self.assertTrue(_abs(REPO_ROOT, profile["language_map_path"]).exists(), profile_name)

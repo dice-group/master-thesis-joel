@@ -13,8 +13,8 @@ from matplotlib.lines import Line2D
 from matplotlib.backends.backend_pdf import PdfPages
 ROOT=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(ROOT/'src'));sys.path.insert(0,str(ROOT))
-from multilingual_megatron.experiments.thesis.stage1_fit.m6_size_duration_workflow import model as nd
-from multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow.contracts import verify_seal
+from multilingual_megatron.experiments.scaling.stage1_fit.m6_size_duration_workflow import model as nd
+from multilingual_megatron.experiments.scaling.stage1_fit.baseline_refit_workflow.contracts import verify_seal
 from result_analysis.capacity_response.tables import load_release_table,sha256_file
 
 

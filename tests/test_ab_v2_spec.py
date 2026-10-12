@@ -13,7 +13,7 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from multilingual_megatron.experiments.thesis.ab_v2.spec import (  # noqa: E402
+from multilingual_megatron.experiments.scaling.ab_v2.spec import (  # noqa: E402
     SpecValidationError,
     language_set_sha256,
     validate_ab_v2_spec,
@@ -35,7 +35,7 @@ EXPECTED_HASHES = {
 
 
 def _load_languages(k: int) -> list[str]:
-    path = REPO_ROOT / "configs" / "language_groupings" / f"thesis_fw2_v2_k{k:03d}.json"
+    path = REPO_ROOT / "configs" / "language_groupings" / f"scaling_fw2_v2_k{k:03d}.json"
     return json.loads(path.read_text(encoding="utf-8"))["0"]["languages"]
 
 
@@ -84,7 +84,7 @@ class ABV2SpecTest(unittest.TestCase):
         k200 = _load_languages(200)
         audit_path = (
             REPO_ROOT
-            / "external/research/master_thesis/docs/research_extraction/atlas50_fineweb2_top150_by_documents.csv"
+            / "external/research/scaling/docs/research_extraction/atlas50_fineweb2_top150_by_documents.csv"
         )
         with audit_path.open(
             encoding="utf-8", newline=""

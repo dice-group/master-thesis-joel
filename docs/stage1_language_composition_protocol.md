@@ -142,8 +142,8 @@ deviation, and range. The other horizons and cohorts are descriptive.
 ## Reproduction entry points
 
 Selection, data preparation, and training are implemented in
-`multilingual_megatron.experiments.thesis.language_composition`.
-Use `python -m multilingual_megatron.experiments.thesis.language_composition.training.training_workflow --help`
+`multilingual_megatron.experiments.scaling.language_composition`.
+Use `python -m multilingual_megatron.experiments.scaling.language_composition.training.training_workflow --help`
 for manifest validation and execution options. The frozen study specification is
 `configs/scaling_law/multilingual_moe_ab_v2/study_spec_language_composition_v1.json`;
 runtime and data profiles are in the same directory. Historical manifests

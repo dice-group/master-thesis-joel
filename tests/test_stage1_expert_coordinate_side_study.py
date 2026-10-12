@@ -9,9 +9,9 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_fit import expert_coordinate_side_study as s
-from multilingual_megatron.experiments.thesis.stage1_fit import fit
-from multilingual_megatron.experiments.thesis.stage1_fit.m6_size_duration_workflow import model as m
+from multilingual_megatron.experiments.scaling.stage1_fit import expert_coordinate_side_study as s
+from multilingual_megatron.experiments.scaling.stage1_fit import fit
+from multilingual_megatron.experiments.scaling.stage1_fit.m6_size_duration_workflow import model as m
 from tests.test_stage1_m6_size_duration import fixture
 
 
@@ -72,7 +72,7 @@ class ExpertCoordinateTest(unittest.TestCase):
             s.validate_plan(broken)
 
     def test_policy_raw_parity_and_physical_accounting(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit import expert_coordinate_reporting as reporting
+        from multilingual_megatron.experiments.scaling.stage1_fit import expert_coordinate_reporting as reporting
         from result_analysis.compute_allocation import policy_validation as story
         problem, x, _ = fixture()
         selected = m.Profile(problem, .05).evaluate(x)[0]

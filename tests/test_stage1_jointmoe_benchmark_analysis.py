@@ -38,7 +38,7 @@ from result_analysis.downstream_evaluations.campaign.visualization_data import (
     build_task_endpoint_rows,
     build_task_slope_rows,
 )
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.campaign_profile import (  # noqa: E402
+from multilingual_megatron.experiments.scaling.stage1_benchmarking.campaign_profile import (  # noqa: E402
     BENCHMARK_ORDER,
 )
 

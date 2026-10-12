@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Generic GPT and thesis Switch recipe builders."""
+"""Generic GPT and scaling Switch recipe builders."""
 
 from __future__ import annotations
 
@@ -166,7 +166,7 @@ def pilot_switch_swiglu_pretrain_config() -> ConfigContainer:
     return cfg
 
 
-def _finish_thesis_switch_config(cfg: ConfigContainer) -> ConfigContainer:
+def _finish_scaling_switch_config(cfg: ConfigContainer) -> ConfigContainer:
     cfg.tokenizer.tokenizer_type = "HuggingFaceTokenizer"
     cfg.tokenizer.vocab_size = cfg.model.vocab_size
     cfg.dataset.seq_length = cfg.model.seq_length
@@ -194,7 +194,7 @@ def _finish_thesis_switch_config(cfg: ConfigContainer) -> ConfigContainer:
     return cfg
 
 
-def _thesis_switch_base_config(spec: dict[str, int]) -> ConfigContainer:
+def _scaling_switch_base_config(spec: dict[str, int]) -> ConfigContainer:
     cfg = vanilla_gpt_pretrain_config()
     cfg.model = GPTModelProvider(
         num_layers=spec["num_layers"],
@@ -231,16 +231,16 @@ def _thesis_switch_base_config(spec: dict[str, int]) -> ConfigContainer:
         cross_entropy_loss_fusion=True,
         transformer_layer_spec=_pilot_local_layer_spec,
     )
-    return _finish_thesis_switch_config(cfg)
+    return _finish_scaling_switch_config(cfg)
 
 
-def _thesis_dense_config(spec: dict[str, int]) -> ConfigContainer:
-    return _thesis_switch_base_config(spec)
+def _scaling_dense_config(spec: dict[str, int]) -> ConfigContainer:
+    return _scaling_switch_base_config(spec)
 
 
-def _thesis_switch_moe_config(spec: dict[str, int]) -> ConfigContainer:
-    cfg = _thesis_switch_base_config(spec)
-    cfg.model.num_moe_experts = spec.get("thesis_num_experts", spec.get("thesis_default_experts", 4))
+def _scaling_switch_moe_config(spec: dict[str, int]) -> ConfigContainer:
+    cfg = _scaling_switch_base_config(spec)
+    cfg.model.num_moe_experts = spec.get("scaling_num_experts", spec.get("scaling_default_experts", 4))
     cfg.model.moe_ffn_hidden_size = spec["ffn_hidden_size"]
     cfg.model.moe_layer_freq = 1
     cfg.model.moe_router_topk = 1

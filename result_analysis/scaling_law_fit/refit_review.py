@@ -7,9 +7,9 @@ import pandas as pd
 
 from result_analysis import evidence
 from .dependency_replay import Replay, write_json, sha
-from multilingual_megatron.experiments.thesis.stage1_fit.paper_refit_workflow import inputs, protocol, recovery, runner
-from multilingual_megatron.experiments.thesis.stage1_fit.coverage_laws import diagnostics
-from multilingual_megatron.experiments.thesis.stage1_fit.m6_size_duration_workflow.reporting import metrics_and_bootstrap
+from multilingual_megatron.experiments.scaling.stage1_fit.paper_refit_workflow import inputs, protocol, recovery, runner
+from multilingual_megatron.experiments.scaling.stage1_fit.coverage_laws import diagnostics
+from multilingual_megatron.experiments.scaling.stage1_fit.m6_size_duration_workflow.reporting import metrics_and_bootstrap
 
 
 def run(profile_path):

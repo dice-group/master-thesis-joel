@@ -362,7 +362,7 @@ def pooled_fit_preview():
     observed-support manifest and from the author's ongoing model selection.
     """
     from matplotlib.lines import Line2D
-    from multilingual_megatron.experiments.thesis.stage1_fit import fit
+    from multilingual_megatron.experiments.scaling.stage1_fit import fit
 
     destination = OUT / "pooled_fit_preview"
     destination.mkdir(parents=True, exist_ok=True)

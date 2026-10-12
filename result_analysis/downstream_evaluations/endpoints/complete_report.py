@@ -12,7 +12,7 @@ import matplotlib.pyplot as plt
 from .analyze import sealed
 from .endpoint_diagnostics import LOSS
 from .example_diagnostics import CLASSIFICATION
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.full_suite_campaign import checked, ref, save
+from multilingual_megatron.experiments.scaling.stage1_benchmarking.full_suite_campaign import checked, ref, save
 
 NAMES={'belebele_cloze':'Belebele','global_mmlu_full':'Global MMLU','okapi_hellaswag':'HellaSwag',
        'uhura_arc_easy':'ARC/Uhura','xcopa':'XCOPA','xstorycloze':'XStoryCloze','multiblimp':'MultiBLiMP',

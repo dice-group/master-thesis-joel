@@ -8,9 +8,9 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_fit import fit, repetition_model as m
-from multilingual_megatron.experiments.thesis.stage1_fit.repetition_campaign import inventories, partition, selected_attempt, render_job, validate_output, binding, verify
-from multilingual_megatron.experiments.thesis.stage1_fit.repetition_reporting import score
+from multilingual_megatron.experiments.scaling.stage1_fit import fit, repetition_model as m
+from multilingual_megatron.experiments.scaling.stage1_fit.repetition_campaign import inventories, partition, selected_attempt, render_job, validate_output, binding, verify
+from multilingual_megatron.experiments.scaling.stage1_fit.repetition_reporting import score
 
 
 def fixture():

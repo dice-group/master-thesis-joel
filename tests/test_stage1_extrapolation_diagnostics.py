@@ -10,10 +10,10 @@ import numpy as np
 import pandas as pd
 
 from result_analysis.scaling_law_fit import residuals as a
-from multilingual_megatron.experiments.thesis.stage1_fit import extrapolation_diagnostics as d
-from multilingual_megatron.experiments.thesis.stage1_fit import execution, fit
-from multilingual_megatron.experiments.thesis.stage1_fit.baseline_refit_workflow.contracts import seal
-from multilingual_megatron.experiments.thesis.stage1_fit.data import sha256_file
+from multilingual_megatron.experiments.scaling.stage1_fit import extrapolation_diagnostics as d
+from multilingual_megatron.experiments.scaling.stage1_fit import execution, fit
+from multilingual_megatron.experiments.scaling.stage1_fit.baseline_refit_workflow.contracts import seal
+from multilingual_megatron.experiments.scaling.stage1_fit.data import sha256_file
 
 
 def fixture() -> pd.DataFrame:

@@ -2,8 +2,8 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_fit import atlas_full_model as m
-from multilingual_megatron.experiments.thesis.stage1_fit.atlas_full_pilot import packet
+from multilingual_megatron.experiments.scaling.stage1_fit import atlas_full_model as m
+from multilingual_megatron.experiments.scaling.stage1_fit.atlas_full_pilot import packet
 
 
 class AtlasFullTests(unittest.TestCase):

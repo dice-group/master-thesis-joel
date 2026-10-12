@@ -1,7 +1,7 @@
 {
   "inherits": {
     "spec_path": "study_spec_jointmoe_x1_production_v1.json",
-    "spec_sha256": "9501d31a97cf29ac7b0ce6aeb81a4bc85bceab202930c8c40663da3c218bef2f",
+    "spec_sha256": "788105aff6f93fa2f0e4a501c864f216c2ac783da2d5e1b0bcbb9fe7a4863585",
     "historical_spec_sha256": "9cb33c326755e9e45fa8f70a32200a2c2067c2bad2b7cbd82b56e8940924e80e"
   },
   "status_date": "2026-08-23",

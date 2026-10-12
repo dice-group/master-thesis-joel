@@ -93,7 +93,7 @@ K50_CODES = (
 )
 
 
-# Canonical bridge from the thesis short codes to FineWeb2 subset identifiers.
+# Canonical bridge from the scaling short codes to FineWeb2 subset identifiers.
 # ``None`` is an explicit source-resolution requirement, not a silent fallback.
 SHORT_CODE_TO_FINEWEB2_SUBSET = {
     "af": "afr_Latn",

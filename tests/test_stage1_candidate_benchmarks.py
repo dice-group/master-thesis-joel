@@ -9,9 +9,9 @@ import unittest
 from unittest.mock import patch
 
 from multilingual_megatron.contracts.hashing import canonical_json_sha256, sha256_file
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.candidate_data import aggregate, freeze_language, render
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.candidate_campaign import cohort_summary, estimate_budget, select_models, submit, validate_matrix
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.full_suite_campaign import write_job
+from multilingual_megatron.experiments.scaling.stage1_benchmarking.candidate_data import aggregate, freeze_language, render
+from multilingual_megatron.experiments.scaling.stage1_benchmarking.candidate_campaign import cohort_summary, estimate_budget, select_models, submit, validate_matrix
+from multilingual_megatron.experiments.scaling.stage1_benchmarking.full_suite_campaign import write_job
 
 
 class CandidateBenchmarksTest(unittest.TestCase):
@@ -60,7 +60,7 @@ class CandidateBenchmarksTest(unittest.TestCase):
                      sbatch_script={'path': '/new/job.sbatch'})]
         campaign = dict(evaluation_phase='full', jobs=jobs, profile_payload={'slurm': {'bin': '/mock'}},
                         collection_job={'path': '/new/collect.sbatch'})
-        module = 'multilingual_megatron.experiments.thesis.stage1_benchmarking.candidate_campaign'
+        module = 'multilingual_megatron.experiments.scaling.stage1_benchmarking.candidate_campaign'
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {}, clear=True), \
              patch(module+'.validate'), patch(module+'.smoke_gate', return_value={'passed': True}), \
              patch(module+'.estimate_budget', return_value={'jobs': []}), \
@@ -95,7 +95,7 @@ class CandidateBenchmarksTest(unittest.TestCase):
         campaign = dict(evaluation_phase='full', jobs=jobs, data_manifests={'full': {}})
         gate = dict(results=[dict(id='startup', timing={'forward_batches': [
             dict(width=8, requests=8, seconds=value) for value in (999., 999., .08)]})])
-        module = 'multilingual_megatron.experiments.thesis.stage1_benchmarking.candidate_campaign'
+        module = 'multilingual_megatron.experiments.scaling.stage1_benchmarking.candidate_campaign'
         with patch(module+'.checked'), patch(module+'.read', return_value={'languages': [
                 dict(benchmark='xcomps', width_histogram={'8':100})]}):
             budget = estimate_budget(campaign, gate)
@@ -156,8 +156,8 @@ class CandidateBenchmarksTest(unittest.TestCase):
 
     def test_pilot_submission_requires_completed_smoke_before_sbatch(self):
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {}, clear=True), \
-             patch("multilingual_megatron.experiments.thesis.stage1_benchmarking.candidate_campaign.validate"), \
-             patch("multilingual_megatron.experiments.thesis.stage1_benchmarking.candidate_campaign.smoke_gate", side_effect=ValueError("smoke missing")), \
+             patch("multilingual_megatron.experiments.scaling.stage1_benchmarking.candidate_campaign.validate"), \
+             patch("multilingual_megatron.experiments.scaling.stage1_benchmarking.candidate_campaign.smoke_gate", side_effect=ValueError("smoke missing")), \
              patch("subprocess.check_output") as call:
             with self.assertRaisesRegex(ValueError, "smoke missing"):
                 submit(Path(temp) / "campaign.json", {}, "pilot")

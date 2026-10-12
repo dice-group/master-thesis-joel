@@ -17,7 +17,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from multilingual_megatron.contracts.hashing import canonical_json_sha256
-from multilingual_megatron.experiments.thesis.stage1_release.exposure import (
+from multilingual_megatron.experiments.scaling.stage1_release.exposure import (
     _exact_exposures, _resolve_training_inputs,
 )
 

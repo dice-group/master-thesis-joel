@@ -121,7 +121,7 @@ def heldout_validation(frame, bank, cohort):
     The primary scoring reference is log-linear interpolation of held-out
     observations. No smoothing is fitted to predictor training/held-out rows.
     """
-    from multilingual_megatron.experiments.thesis.stage1_fit import fit
+    from multilingual_megatron.experiments.scaling.stage1_fit import fit
     fit_root = ROOT / "result_analysis/stage1_scaling_fit_jointmoe_x1_v1"
     report_path = fit_root / "reports/candidate_selection.json"
     report = json.loads(report_path.read_text())

@@ -1,7 +1,7 @@
 {
   "inherits": {
     "spec_path": "study_spec.json",
-    "spec_sha256": "598b8d6141ad3762fc1fc035726af9078b12f6b243875f27ba75a1072563c808",
+    "spec_sha256": "f3bc43ec4a0ce0134dc1c2bc5101d2b68d676a53a55758dddf870366fb98473f",
     "historical_spec_sha256": "1f98f1d3c7839c7e00808ed7aa6b55d64617287f195f922456c59a691311ab2b"
   },
   "schema_version": 3,

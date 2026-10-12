@@ -37,12 +37,12 @@
   },
   "files": {
     "compact_grouping": {
-      "path": "configs/language_groupings/thesis_fw2_v2_k012_compact.json",
-      "sha256": "31575cc0273b0168d48c94e855baf90352a8d5f22ca904a76d1ba5ef33241a36"
+      "path": "configs/language_groupings/scaling_fw2_v2_k012_compact.json",
+      "sha256": "7f433510b869ee6798f199d21bcca4b52593d4916c42758df79a8e899aeee8f6"
     },
     "diverse_grouping": {
-      "path": "configs/language_groupings/thesis_fw2_v2_k012_diverse.json",
-      "sha256": "5e91be9448b3869aadcf9fb9340460e40233575da2d665396e97e7e2014f4228"
+      "path": "configs/language_groupings/scaling_fw2_v2_k012_diverse.json",
+      "sha256": "041bdc23f55fddb57fb077b15765bd52ea15662d04802d1bff42c2252ad2058a"
     }
   },
   "inputs": {
@@ -91,28 +91,28 @@
         "scipy": "1.17.1"
       },
       "source_sha256": {
-        "src/multilingual_megatron/experiments/thesis/language_composition/__init__.py": "b4627afa59d0c570722ad7463e77c3dcfc3d1169d74233d2469cb91fc596b2da",
-        "src/multilingual_megatron/experiments/thesis/language_composition/__main__.py": "ffa852457388a58a7bb3b220957b49fcaebb26dcc057ad9ce1f44adf920ecba1",
-        "src/multilingual_megatron/experiments/thesis/language_composition/cli.py": "7b11029c29aebbd7fe33e5ddf2e051df287a26641a4420ef3f0592ee36e753b1",
-        "src/multilingual_megatron/experiments/thesis/language_composition/common.py": "4abfca8c3c1f177f9809c4ecc8db1555ef5fa35c7b769989d024a606a31a576c",
-        "src/multilingual_megatron/experiments/thesis/language_composition/distances.py": "01742a01c447dd5a2bd7bd6f9bb03ad1501935e0bb5c06c484c5a25e014ffbad",
-        "src/multilingual_megatron/experiments/thesis/language_composition/optimization.py": "3c68421e011529ba863d0ed8c104d0dc49d6ecf8550e60e8c32badffc4fe3cd3",
-        "src/multilingual_megatron/experiments/thesis/language_composition/workflow.py": "2a4cc7b29b6ac96192a437246bb01d01a763c40da33fe8494162148809465feb"
+        "src/multilingual_megatron/experiments/scaling/language_composition/__init__.py": "b4627afa59d0c570722ad7463e77c3dcfc3d1169d74233d2469cb91fc596b2da",
+        "src/multilingual_megatron/experiments/scaling/language_composition/__main__.py": "ffa852457388a58a7bb3b220957b49fcaebb26dcc057ad9ce1f44adf920ecba1",
+        "src/multilingual_megatron/experiments/scaling/language_composition/cli.py": "7b11029c29aebbd7fe33e5ddf2e051df287a26641a4420ef3f0592ee36e753b1",
+        "src/multilingual_megatron/experiments/scaling/language_composition/common.py": "4abfca8c3c1f177f9809c4ecc8db1555ef5fa35c7b769989d024a606a31a576c",
+        "src/multilingual_megatron/experiments/scaling/language_composition/distances.py": "01742a01c447dd5a2bd7bd6f9bb03ad1501935e0bb5c06c484c5a25e014ffbad",
+        "src/multilingual_megatron/experiments/scaling/language_composition/optimization.py": "3c68421e011529ba863d0ed8c104d0dc49d6ecf8550e60e8c32badffc4fe3cd3",
+        "src/multilingual_megatron/experiments/scaling/language_composition/workflow.py": "2a4cc7b29b6ac96192a437246bb01d01a763c40da33fe8494162148809465feb"
       }
     },
     "reference_arm": {
       "file_sha256": "dfe0f7730bee84ab06f835e18894efe6da3e740aca90b70b0a213d3f6f531cc0",
       "language_set_sha256": "bbff51cc58457e0e22b228df8bfdc34aa05c91e17acebcd4bd64de981c35839d",
-      "path": "configs/language_groupings/thesis_fw2_v2_k012.json"
+      "path": "configs/language_groupings/scaling_fw2_v2_k012.json"
     },
     "selection_spec": {
       "path": "configs/scaling_law/multilingual_moe_ab_v2/language_composition_selection_v2.json",
-      "sha256": "eb2759e9011f758550d98ec4e3e1e13ec2cdea6909c490261ea7a2fd7d36a823"
+      "sha256": "f08a11bfd8edb5e9f7f1894fbdd88d7e0a11e91804fb3e104dad43954fd33681"
     },
     "source_frame": {
-      "file_sha256": "6bd0a8f007059dc8831183189b68c2f8fb2f76c94fdec014072080573bddf9b9",
+      "file_sha256": "330d7044ff7cda9e2c3338b775608618375351f97b59bd8fc8b3a8e82dde7b60",
       "language_set_sha256": "5e142af3e289e53120f458a051bcbe324905ff1454ceb5e3ee8376608d15df96",
-      "path": "configs/language_groupings/thesis_fw2_v2_k200.json"
+      "path": "configs/language_groupings/scaling_fw2_v2_k200.json"
     }
   },
   "promotion_policy": {
@@ -130,7 +130,7 @@
     "manual_substitutions": "prohibited",
     "rule": "compact < reference < diverse on the composite and every individual axis"
   },
-  "receipt_sha256": "fddbd217f0b6d720aedbd4bd519adcbff0bcdea7baf863c733b296ce190e849e",
+  "receipt_sha256": "5fc70a27e15381cbaa04e800fcc4bb766f64289bd434c1c5e0e8f55652a80be8",
   "runtime_audit": {
     "source_sampling_plan_reverified": true
   },

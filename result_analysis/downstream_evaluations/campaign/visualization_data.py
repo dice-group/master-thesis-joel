@@ -20,7 +20,7 @@ from result_analysis.downstream_evaluations.campaign.analysis_artifacts import (
 from result_analysis.downstream_evaluations.campaign.analysis_scores import (
     _ols_slope,
 )
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.campaign_profile import (
+from multilingual_megatron.experiments.scaling.stage1_benchmarking.campaign_profile import (
     BENCHMARK_ORDER,
 )
 

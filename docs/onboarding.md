@@ -27,7 +27,7 @@ Place the matching Bridge and harness sources at `external/Megatron-Bridge/`
 and `external/lm-evaluation-harness/`. Include Bridge's pinned public Megatron-LM
 dependency. Use the anonymous links in the README; this submission branch does
 not distribute author-owned Git remotes or their submodule commit pointers.
-The thesis manuscript repository and research vault are not submission dependencies.
+The scaling manuscript repository and research vault are not submission dependencies.
 
 `snapshot-*` values in historical provenance fields are anonymous identifiers,
 not executable Git revisions. They preserve the distinction between source

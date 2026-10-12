@@ -47,13 +47,12 @@ corpora, checkpoints and full optimizer campaign histories are separate inputs.
 |---|---|
 | `configs/` | Study definitions, language groups, fitting and execution profiles |
 | `src/multilingual_megatron/pipeline/` | Sampling, tokenization, training and evaluation stages |
-| `src/multilingual_megatron/experiments/thesis/` | Stage 1 experiment and fitting workflows |
+| `src/multilingual_megatron/experiments/scaling/` | Stage 1 experiment and fitting workflows |
 | `result_analysis/` | Analysis of saved observations and predictions |
 | `tests/` | Pipeline, scientific-contract and numerical checks |
 | `envs/` | CPU and training environment specifications |
 
 Raw corpus data, checkpoints and generated run directories are separate inputs.
-The historical Python namespace `experiments.thesis` is retained for compatibility.
 
 ## Checks
 

@@ -32,7 +32,7 @@ from result_analysis.downstream_evaluations.campaign.analysis_artifacts import (
     _verify_payload_hash,
     validate_generated_bundle,
 )
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.campaign_profile import (
+from multilingual_megatron.experiments.scaling.stage1_benchmarking.campaign_profile import (
     load_campaign_profile,
 )
 from result_analysis.downstream_evaluations.campaign.paper_plots import (
@@ -476,7 +476,7 @@ def write_benchmark_scaling_visualizations(profile_path: Path | str) -> Path:
         "regeneration_command": (
             "PYTHONPATH=src:external/lm-evaluation-harness:. "
             "conda run -n bridge-train python -m "
-            "multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe "
+            "multilingual_megatron.experiments.scaling.stage1_benchmarking.jointmoe "
             "--profile configs/benchmarks/"
             "stage1_abcd_jointmoe_all_readouts_a40_v2.json visualize"
         ),

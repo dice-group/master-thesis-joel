@@ -30,7 +30,7 @@ class CooldownReadoutStageTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             train_root = root / "runs"
-            run_id = "thesis_switch_moe_scale_thesis_a_g1_a_e32_locked"
+            run_id = "scaling_switch_moe_scale_scaling_a_g1_a_e32_locked"
             train_dir = train_root / run_id
             seg0_dir = train_dir / "segments" / "00_gbs6"
             seg1_dir = train_dir / "segments" / "01_gbs8"
@@ -91,7 +91,7 @@ class CooldownReadoutStageTest(unittest.TestCase):
             cfg = CooldownReadoutConfig(
                 enabled=True,
                 output_dir=root / "cooldown",
-                horizons_tokens_by_scale={"thesis_a": [150]},
+                horizons_tokens_by_scale={"scaling_a": [150]},
                 cooldown_fraction=0.2,
                 cooldown_max_tokens=256_000_000,
                 eval_iters=3,
@@ -108,10 +108,10 @@ class CooldownReadoutStageTest(unittest.TestCase):
                 runs=[
                     {
                         "id": run_id,
-                        "recipe": "thesis_switch_moe_scale_thesis_a_pretrain_config",
+                        "recipe": "scaling_switch_moe_scale_scaling_a_pretrain_config",
                         "scaling": {
-                            "scale_label": "thesis_a",
-                            "family": "thesis_switch_moe",
+                            "scale_label": "scaling_a",
+                            "family": "scaling_switch_moe",
                             "variant_label": "a_e32_locked",
                             "num_experts": 32,
                             "num_gpus": 1,
@@ -160,8 +160,8 @@ class CooldownReadoutStageTest(unittest.TestCase):
                 json.dumps(
                     {
                         "tokenizers": {
-                            "thesis_fw2_k200_64k": {
-                                "tokenizer_id": "thesis_fw2_k200_64k",
+                            "scaling_fw2_k200_64k": {
+                                "tokenizer_id": "scaling_fw2_k200_64k",
                                 "tokenizer_type": "SentencePieceTokenizer",
                                 "tokenizer_model": str(root / "tokenizer.model"),
                                 "vocab_size": 64000,
@@ -173,7 +173,7 @@ class CooldownReadoutStageTest(unittest.TestCase):
                 encoding="utf-8",
             )
             train_root = root / "runs"
-            run_id = "thesis_dense_scale_thesis_a_g1_a_e1_dense_g1_locked"
+            run_id = "scaling_dense_scale_scaling_a_g1_a_e1_dense_g1_locked"
             train_dir = train_root / run_id
             (train_dir / "checkpoints" / "iter_0062500").mkdir(parents=True)
             (train_dir / ".training_complete").write_text("", encoding="utf-8")
@@ -193,11 +193,11 @@ class CooldownReadoutStageTest(unittest.TestCase):
                         "id": run_id,
                         "backend": "megatron_bridge",
                         "kind": "megatron_bridge",
-                        "recipe": "thesis_dense_scale_thesis_a_pretrain_config",
-                        "tokenizer_id": "thesis_fw2_k200_64k",
+                        "recipe": "scaling_dense_scale_scaling_a_pretrain_config",
+                        "tokenizer_id": "scaling_fw2_k200_64k",
                         "scaling": {
-                            "family": "thesis_dense",
-                            "scale_label": "thesis_a",
+                            "family": "scaling_dense",
+                            "scale_label": "scaling_a",
                             "variant_label": "a_e1_dense_g1_locked",
                             "num_experts": 1,
                             "num_gpus": 1,
@@ -206,12 +206,12 @@ class CooldownReadoutStageTest(unittest.TestCase):
                 ],
             }
             profile = {
-                "language_map_path": "configs/language_groupings/thesis_fw2_k001.json",
+                "language_map_path": "configs/language_groupings/scaling_fw2_k001.json",
                 "output_root": str(root),
                 "cooldown_readout": {
                     "enabled": True,
                     "output_dir": str(root / "cooldown"),
-                    "horizons_tokens_by_scale": {"thesis_a": [5_000_000]},
+                    "horizons_tokens_by_scale": {"scaling_a": [5_000_000]},
                     "cooldown_fraction": 0.05,
                     "cooldown_max_tokens": 256_000_000,
                     "eval_iters": 3,
@@ -310,8 +310,8 @@ class CooldownReadoutStageTest(unittest.TestCase):
                 json.dumps(
                     {
                         "tokenizers": {
-                            "thesis_fw2_k200_64k": {
-                                "tokenizer_id": "thesis_fw2_k200_64k",
+                            "scaling_fw2_k200_64k": {
+                                "tokenizer_id": "scaling_fw2_k200_64k",
                                 "tokenizer_type": "SentencePieceTokenizer",
                                 "tokenizer_model": str(root / "tokenizer.model"),
                                 "vocab_size": 64000,
@@ -323,7 +323,7 @@ class CooldownReadoutStageTest(unittest.TestCase):
                 encoding="utf-8",
             )
             train_root = root / "runs"
-            run_id = "thesis_switch_moe_scale_thesis_b_g2_b_e16_locked"
+            run_id = "scaling_switch_moe_scale_scaling_b_g2_b_e16_locked"
             train_dir = train_root / run_id
             (train_dir / "checkpoints" / "iter_0000004").mkdir(parents=True)
             (train_dir / ".training_complete").write_text("", encoding="utf-8")
@@ -348,11 +348,11 @@ class CooldownReadoutStageTest(unittest.TestCase):
                         "id": run_id,
                         "backend": "megatron_bridge",
                         "kind": "megatron_bridge",
-                        "recipe": "thesis_switch_moe_scale_thesis_b_pretrain_config",
-                        "tokenizer_id": "thesis_fw2_k200_64k",
+                        "recipe": "scaling_switch_moe_scale_scaling_b_pretrain_config",
+                        "tokenizer_id": "scaling_fw2_k200_64k",
                         "scaling": {
-                            "family": "thesis_switch_moe",
-                            "scale_label": "thesis_b",
+                            "family": "scaling_switch_moe",
+                            "scale_label": "scaling_b",
                             "variant_label": "b_e16_locked",
                             "num_experts": 16,
                             "num_gpus": 2,
@@ -362,12 +362,12 @@ class CooldownReadoutStageTest(unittest.TestCase):
                 ],
             }
             profile = {
-                "language_map_path": "configs/language_groupings/thesis_fw2_v2_k012.json",
+                "language_map_path": "configs/language_groupings/scaling_fw2_v2_k012.json",
                 "output_root": str(root),
                 "cooldown_readout": {
                     "enabled": True,
                     "output_dir": str(root / "cooldown"),
-                    "horizons_tokens_by_scale": {"thesis_b": [10, 20, 30]},
+                    "horizons_tokens_by_scale": {"scaling_b": [10, 20, 30]},
                     "cooldown_fraction": 0.05,
                     "cooldown_max_tokens": 256_000_000,
                     "eval_iters": 3,

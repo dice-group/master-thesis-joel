@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
-PAPER = ROOT / "external/research/master_thesis/stage1_paper_naacl2027_scaling_laws"
+PAPER = ROOT / "external/research/scaling/stage1_paper_naacl2027_scaling_laws"
 PREVIOUS = ROOT / "result_analysis/stage1_joint_story_v1"
 ATLAS = ROOT / "result_analysis/stage1_atlas_comparison_v8_parallel"
 OUTPUT = ROOT / "result_analysis/stage1_reviewer_revision_v1"

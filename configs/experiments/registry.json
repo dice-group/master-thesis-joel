@@ -103,8 +103,8 @@
       "lifecycle": "sealed",
       "authority_paths": [
         "configs/scaling_law/multilingual_moe_ab_v2/language_composition_selection_v2.json",
-        "configs/language_groupings/thesis_fw2_v2_k012_compact.json",
-        "configs/language_groupings/thesis_fw2_v2_k012_diverse.json",
+        "configs/language_groupings/scaling_fw2_v2_k012_compact.json",
+        "configs/language_groupings/scaling_fw2_v2_k012_diverse.json",
         "result_analysis/language_composition_selection_v2/selection_manifest.json"
       ],
       "verification_suite": "stage1_science",

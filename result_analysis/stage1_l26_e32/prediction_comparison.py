@@ -13,14 +13,14 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation import identity
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation import read
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation import verify_files
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation import write
-from multilingual_megatron.experiments.thesis.stage1_fit import fit
-from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow.model import Spec
-from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow.model import predict as native_predict
-from multilingual_megatron.experiments.thesis.stage1_fit.m6_composition import composition_exposure_components
+from multilingual_megatron.experiments.scaling.stage1_l26_e32.evaluation import identity
+from multilingual_megatron.experiments.scaling.stage1_l26_e32.evaluation import read
+from multilingual_megatron.experiments.scaling.stage1_l26_e32.evaluation import verify_files
+from multilingual_megatron.experiments.scaling.stage1_l26_e32.evaluation import write
+from multilingual_megatron.experiments.scaling.stage1_fit import fit
+from multilingual_megatron.experiments.scaling.stage1_fit.atlas_comparison_workflow.model import Spec
+from multilingual_megatron.experiments.scaling.stage1_fit.atlas_comparison_workflow.model import predict as native_predict
+from multilingual_megatron.experiments.scaling.stage1_fit.m6_composition import composition_exposure_components
 
 
 def shared_predict(selected, rows):

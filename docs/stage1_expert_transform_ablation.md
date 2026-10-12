@@ -2,7 +2,7 @@
 
 Status: preparation protocol, not a result. No GPU training, automatic paper-law
 replacement, allocation rerun, or significance claim is authorized by this workflow.
-Owner: `experiments/thesis/stage1_fit/coverage_laws`; the core pipeline is unchanged.
+Owner: `experiments/scaling/stage1_fit/coverage_laws`; the core pipeline is unchanged.
 
 ## Question and fixed comparison
 
@@ -83,7 +83,7 @@ language. L26 has one training run and E=32: it tests larger model/compute scale
 From repository root, with the configured bridge-train environment:
 
 ```bash
-conda run -n bridge-train env PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 python -m multilingual_megatron.experiments.thesis.stage1_fit.coverage_laws prepare --profile configs/stage1_fit/expert_transform_v1.json
+conda run -n bridge-train env PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 python -m multilingual_megatron.experiments.scaling.stage1_fit.coverage_laws prepare --profile configs/stage1_fit/expert_transform_v1.json
 bash outputs/law_search/expert_transform_v1/verify.sh
 bash outputs/law_search/expert_transform_v1/submit.sh --test-only
 # Submit only when explicitly requested, from outside an existing allocation:

@@ -143,11 +143,11 @@
     "changes": "Move Slurm guards before any optimization, add guard test, and emit explicit side-study bootstrap labels. Frozen runtime and original receipts were not changed.",
     "current_source_bindings": [
       {
-        "path": "/workspace/multi-moe-scaling-laws/src/multilingual_megatron/experiments/thesis/stage1_fit/expert_coordinate_reporting.py",
+        "path": "/workspace/multi-moe-scaling-laws/src/multilingual_megatron/experiments/scaling/stage1_fit/expert_coordinate_reporting.py",
         "file_sha256": "be7a6cf9b9cfdde98fd467177bea6ab8316b2b066ef8b14c9f96f5a98de7c0b8"
       },
       {
-        "path": "/workspace/multi-moe-scaling-laws/src/multilingual_megatron/experiments/thesis/stage1_fit/expert_coordinate_side_study.py",
+        "path": "/workspace/multi-moe-scaling-laws/src/multilingual_megatron/experiments/scaling/stage1_fit/expert_coordinate_side_study.py",
         "file_sha256": "3a6e367e35afb9479b137df3b3260effaac12073ddc0fa791548b656d5ead815"
       },
       {

@@ -10,12 +10,12 @@ import hashlib
 import json
 from pathlib import Path
 
-import multilingual_megatron.experiments.thesis.stage1_release.exposure as exposure_source
+import multilingual_megatron.experiments.scaling.stage1_release.exposure as exposure_source
 import numpy as np
 import pandas as pd
 from scipy.interpolate import PchipInterpolator
 
-from multilingual_megatron.experiments.thesis.stage1_release.exposure import (
+from multilingual_megatron.experiments.scaling.stage1_release.exposure import (
     _exact_exposures, _resolve_training_inputs,
 )
 
@@ -174,7 +174,7 @@ def main():
         return pd.DataFrame(result)
 
     points = contrasts("log_linear_D_t")
-    robust = root / "external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/tables/matched_exposure_robustness_v1"
+    robust = root / "external/research/scaling/stage1_paper_naacl2027_scaling_laws/tables/matched_exposure_robustness_v1"
     bm = read(robust / "manifest.json")
     expected_hash = next(v["sha256"] for v in bm["outputs"] if v["path"].endswith("/seed_pressure_points.csv"))
     previous = pd.read_csv(bind(robust / "seed_pressure_points.csv", expected_hash))

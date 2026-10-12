@@ -9,9 +9,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_fit import scoring
-from multilingual_megatron.experiments.thesis.stage1_fit.paper_refit_workflow import inputs, numerics
-from multilingual_megatron.experiments.thesis.language_composition.analysis.analysis_statistics import prediction_metrics
+from multilingual_megatron.experiments.scaling.stage1_fit import scoring
+from multilingual_megatron.experiments.scaling.stage1_fit.paper_refit_workflow import inputs, numerics
+from multilingual_megatron.experiments.scaling.language_composition.analysis.analysis_statistics import prediction_metrics
 
 FOLDS = ("largest_N_act", "E32", "K200_common_languages")
 NATIVE = inputs.NATIVE

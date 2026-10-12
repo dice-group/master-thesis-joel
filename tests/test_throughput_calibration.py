@@ -150,8 +150,8 @@ class ThroughputCalibrationTest(unittest.TestCase):
 
         base = {
             "stage": "h100_batch_autotune",
-            "family": "thesis_switch_moe",
-            "scale_label": "thesis_b",
+            "family": "scaling_switch_moe",
+            "scale_label": "scaling_b",
             "batch_autotune_group": "b_e4_ep1_auto",
             "batch_autotune_kind": "fixed_gbs",
             "batch_autotune_target_mfu_pct": "35.0",
@@ -204,14 +204,14 @@ class ThroughputCalibrationTest(unittest.TestCase):
             "defaults": {},
             "stages": {
                 "invalid_batch": {
-                    "families": ["thesis_switch_moe"],
-                    "scales": ["thesis_b"],
+                    "families": ["scaling_switch_moe"],
+                    "scales": ["scaling_b"],
                     "gpus": [2],
                     "variants": [
                         {
                             "label": "bad_gbs",
-                            "family": "thesis_switch_moe",
-                            "scale": "thesis_b",
+                            "family": "scaling_switch_moe",
+                            "scale": "scaling_b",
                             "gpus": [2],
                             "global_batch_size": 130,
                             "micro_batch_size": 16,
@@ -233,14 +233,14 @@ class ThroughputCalibrationTest(unittest.TestCase):
             "defaults": {"max_gpus_per_node": 4},
             "stages": {
                 "layout_probe": {
-                    "families": ["thesis_switch_moe"],
-                    "scales": ["thesis_b"],
+                    "families": ["scaling_switch_moe"],
+                    "scales": ["scaling_b"],
                     "gpus": [4],
                     "variants": [
                         {
                             "label": "two_per_node",
-                            "family": "thesis_switch_moe",
-                            "scale": "thesis_b",
+                            "family": "scaling_switch_moe",
+                            "scale": "scaling_b",
                             "gpus": [4],
                             "max_gpus_per_node": 2,
                             "global_batch_size": 128,

@@ -13,7 +13,7 @@ from multilingual_megatron.contracts.hashing import (
     canonical_json_sha256,
     sha256_file,
 )
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.campaign_profile import (
+from multilingual_megatron.experiments.scaling.stage1_benchmarking.campaign_profile import (
     CampaignProfile,
 )
 

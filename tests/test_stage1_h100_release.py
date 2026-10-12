@@ -1,7 +1,7 @@
 """Paper release guards: complete matrix and immutable scientific bindings."""
 import copy
 import unittest
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.h100_release import batch_for, check_gate, check_spec, validate_matrix
+from multilingual_megatron.experiments.scaling.stage1_benchmarking.h100_release import batch_for, check_gate, check_spec, validate_matrix
 
 
 class H100ReleaseTest(unittest.TestCase):

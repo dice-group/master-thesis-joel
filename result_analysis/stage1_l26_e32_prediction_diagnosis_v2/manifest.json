@@ -2,7 +2,7 @@
   "inputs": [
     {
       "path": "/workspace/multi-moe-scaling-laws/result_analysis/stage1_l26_e32_prediction_comparison_v2/manifest.json",
-      "sha256": "8480d8f30fd4ae6888747e210996b28f20dc9a1d031c31ffbd8a0ea70d53a8f9"
+      "sha256": "2cb9cb5bf13f9fce289aefa70076d8702a9ad352da79001f1b8eb3f9fd64dddc"
     },
     {
       "path": "/workspace/multi-moe-scaling-laws/outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/evaluation/retry1/release.json",
@@ -17,39 +17,39 @@
       "sha256": "43eabd40796ceb12f7d0ba08b3c7a5bde9948c209958bd58c409459496bd5c21"
     },
     {
-      "path": "/workspace/multi-moe-scaling-laws/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/joint_story_supplement_final/manifest.json",
+      "path": "/workspace/multi-moe-scaling-laws/external/research/scaling/stage1_paper_naacl2027_scaling_laws/build/joint_story_supplement_final/manifest.json",
       "sha256": "cc339afd4d05e3e8bb2efaa1b0cb767468f1e56397b7cac650ddd1e621fbf637"
     },
     {
-      "path": "/workspace/multi-moe-scaling-laws/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/joint_story_supplement_final/evidence/fits/selected.json",
+      "path": "/workspace/multi-moe-scaling-laws/external/research/scaling/stage1_paper_naacl2027_scaling_laws/build/joint_story_supplement_final/evidence/fits/selected.json",
       "sha256": "481810dac7adc41fc9f64d958b02877e504a8706d2c9e8224e28f186e339d2e7"
     },
     {
-      "path": "/workspace/multi-moe-scaling-laws/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/joint_story_supplement_final/evidence/fits/predictions.parquet",
+      "path": "/workspace/multi-moe-scaling-laws/external/research/scaling/stage1_paper_naacl2027_scaling_laws/build/joint_story_supplement_final/evidence/fits/predictions.parquet",
       "sha256": "f33d132ecedce314bea7f46a9fa21229e9dff0397fe293b0b88bfbfd4015392b"
     },
     {
-      "path": "/workspace/multi-moe-scaling-laws/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/joint_story_supplement_final/evidence/fits/fit_rows.parquet",
+      "path": "/workspace/multi-moe-scaling-laws/external/research/scaling/stage1_paper_naacl2027_scaling_laws/build/joint_story_supplement_final/evidence/fits/fit_rows.parquet",
       "sha256": "409a583cec7d60fd8b12c767be0c28be353ec100c69d3cf6dcbab735ee87a9b5"
     },
     {
-      "path": "/workspace/multi-moe-scaling-laws/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/evidence/literature_v10/manifest.json",
+      "path": "/workspace/multi-moe-scaling-laws/external/research/scaling/stage1_paper_naacl2027_scaling_laws/build/evidence/literature_v10/manifest.json",
       "sha256": "808c0b306aa2a9e9654900c3061d5a7d12cf044b63ba3c423cc54410753a95be"
     },
     {
-      "path": "/workspace/multi-moe-scaling-laws/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/evidence/literature_v10/packets.json.gz",
+      "path": "/workspace/multi-moe-scaling-laws/external/research/scaling/stage1_paper_naacl2027_scaling_laws/build/evidence/literature_v10/packets.json.gz",
       "sha256": "841eb3d38d9b7ead610d0ab35e8e0e0dcae4d4040eb706e6642c0fd062fe7ad6"
     },
     {
-      "path": "/workspace/multi-moe-scaling-laws/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/evidence/literature_v10/selected.json.gz",
+      "path": "/workspace/multi-moe-scaling-laws/external/research/scaling/stage1_paper_naacl2027_scaling_laws/build/evidence/literature_v10/selected.json.gz",
       "sha256": "a95aa2600c219a44d48b2779489d5970fdcb2ae15cf92b6312b064f9f64cb398"
     },
     {
-      "path": "/workspace/multi-moe-scaling-laws/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/evidence/literature_v10/model_status.csv",
+      "path": "/workspace/multi-moe-scaling-laws/external/research/scaling/stage1_paper_naacl2027_scaling_laws/build/evidence/literature_v10/model_status.csv",
       "sha256": "0083c19db42a90634e947435fd397aa5c678c27a0b6ac7f0fee3a641b50fdf37"
     },
     {
-      "path": "/workspace/multi-moe-scaling-laws/external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/evidence/literature_v10/predictions.parquet",
+      "path": "/workspace/multi-moe-scaling-laws/external/research/scaling/stage1_paper_naacl2027_scaling_laws/build/evidence/literature_v10/predictions.parquet",
       "sha256": "b24f0eb74af42ee157799d65dc405330b3a97ffcd8afe1bf38336e00c782e800"
     },
     {
@@ -213,20 +213,20 @@
       "sha256": "feb0a43aa5d8b9842d5fb2d3d41924cef5ed6a425c5a8a712522f76ca0a342f6"
     },
     {
-      "path": "/workspace/multi-moe-scaling-laws/outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/evaluation/retry1/source/configs/language_groupings/thesis_fw2_v2_k001.json",
+      "path": "/workspace/multi-moe-scaling-laws/outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/evaluation/retry1/source/configs/language_groupings/scaling_fw2_v2_k001.json",
       "sha256": "da5fa149b072ad8ad29419a9965f37cc2634fd0aceaeec1a6cd2912d139ca157"
     },
     {
-      "path": "/workspace/multi-moe-scaling-laws/outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/evaluation/retry1/source/configs/language_groupings/thesis_fw2_v2_k012.json",
+      "path": "/workspace/multi-moe-scaling-laws/outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/evaluation/retry1/source/configs/language_groupings/scaling_fw2_v2_k012.json",
       "sha256": "dfe0f7730bee84ab06f835e18894efe6da3e740aca90b70b0a213d3f6f531cc0"
     },
     {
-      "path": "/workspace/multi-moe-scaling-laws/outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/evaluation/retry1/source/configs/language_groupings/thesis_fw2_v2_k050.json",
+      "path": "/workspace/multi-moe-scaling-laws/outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/evaluation/retry1/source/configs/language_groupings/scaling_fw2_v2_k050.json",
       "sha256": "8c529cb3496165417c4de75dc7c31cf31e95bc2f5ab616f214b96788b88d61a9"
     },
     {
-      "path": "/workspace/multi-moe-scaling-laws/outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/evaluation/retry1/source/configs/language_groupings/thesis_fw2_v2_k200.json",
-      "sha256": "6bd0a8f007059dc8831183189b68c2f8fb2f76c94fdec014072080573bddf9b9"
+      "path": "/workspace/multi-moe-scaling-laws/outputs/pipeline_runs/stage1_l26_e32_k200_jointmoe_lr_production_v1/evaluation/retry1/source/configs/language_groupings/scaling_fw2_v2_k200.json",
+      "sha256": "330d7044ff7cda9e2c3338b775608618375351f97b59bd8fc8b3a8e82dde7b60"
     },
     {
       "path": "/workspace/multi-moe-scaling-laws/outputs/pipeline_runs/h100_ab_v2_k12_fixed_lr_attempt3/corpus/tokenized/validation_megatron_data_manifest.json",
@@ -4473,27 +4473,27 @@
   ],
   "dependencies": [
     {
-      "path": "/workspace/multi-moe-scaling-laws/src/multilingual_megatron/experiments/thesis/stage1_fit/fit.py",
+      "path": "/workspace/multi-moe-scaling-laws/src/multilingual_megatron/experiments/scaling/stage1_fit/fit.py",
       "sha256": "2e0c3c91e1614dbb2cdac2600b7c99ad4d2f0b6318b5e11a2c852860dc759583"
     },
     {
-      "path": "/workspace/multi-moe-scaling-laws/src/multilingual_megatron/experiments/thesis/stage1_l26_e32_prediction_comparison.py",
+      "path": "/workspace/multi-moe-scaling-laws/src/multilingual_megatron/experiments/scaling/stage1_l26_e32_prediction_comparison.py",
       "sha256": "7f6b675d4af2b911fe8e42a011dd3eef5f3b4a5f02f8b918325c9c16ad76aea1"
     },
     {
-      "path": "/workspace/multi-moe-scaling-laws/src/multilingual_megatron/experiments/thesis/stage1_l26_e32_evaluation.py",
+      "path": "/workspace/multi-moe-scaling-laws/src/multilingual_megatron/experiments/scaling/stage1_l26_e32_evaluation.py",
       "sha256": "47bca6c1a9f4cf70fd1feb57595e223b9aed25ec11c3470b6d2ab803c7123770"
     },
     {
-      "path": "/workspace/multi-moe-scaling-laws/src/multilingual_megatron/experiments/thesis/stage1_fit/atlas_comparison_workflow/model.py",
+      "path": "/workspace/multi-moe-scaling-laws/src/multilingual_megatron/experiments/scaling/stage1_fit/atlas_comparison_workflow/model.py",
       "sha256": "1ca8b461c782fb58631c344c5457230b68b59ffeb1455fc8b2fa2e2ff9fe2f07"
     },
     {
-      "path": "/workspace/multi-moe-scaling-laws/src/multilingual_megatron/experiments/thesis/stage1_fit/atlas_full_model.py",
+      "path": "/workspace/multi-moe-scaling-laws/src/multilingual_megatron/experiments/scaling/stage1_fit/atlas_full_model.py",
       "sha256": "397b073b845aa059ff5fc0c3e9390230be4f2bc5561cc7118c7b7620da78b5d7"
     },
     {
-      "path": "/workspace/multi-moe-scaling-laws/src/multilingual_megatron/experiments/thesis/stage1_fit/extrapolation_analysis.py",
+      "path": "/workspace/multi-moe-scaling-laws/src/multilingual_megatron/experiments/scaling/stage1_fit/extrapolation_analysis.py",
       "sha256": "5a59974ff879cc26bff5a3f9e7a4ef7fa383b1dfa315346c603089117721dbd9"
     }
   ],

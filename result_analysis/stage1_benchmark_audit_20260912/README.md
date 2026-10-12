@@ -20,7 +20,7 @@ make this workflow portable. The current paper's completed benchmark summary
 is separately retained by its `scripts/benchmark_evidence_metrics.json`.
 
 ```bash
-benchmark_tables=external/research/master_thesis/archive/stage1_paper_naacl2027_scaling_laws_unused_20260919/tables/appendix
+benchmark_tables=external/research/scaling/archive/stage1_paper_naacl2027_scaling_laws_unused_20260919/tables/appendix
 
 conda run -n bridge-train python -m result_analysis.downstream_evaluations.exposure.exposure_analysis --tables "$benchmark_tables" --output outputs/benchmark_review/analysis
 conda run -n bridge-train python -m result_analysis.downstream_evaluations.exposure.plot_ke_interaction --source outputs/benchmark_review/analysis --output outputs/benchmark_review/interaction

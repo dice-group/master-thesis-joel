@@ -49,8 +49,8 @@ def interpolate_exposure(tokens, components, query):
 
 
 def model_prediction(name, selected, rows):
-    from multilingual_megatron.experiments.thesis.stage1_fit import fit
-    from multilingual_megatron.experiments.thesis.stage1_fit.m6_size_duration_workflow import model as nd, reporting
+    from multilingual_megatron.experiments.scaling.stage1_fit import fit
+    from multilingual_megatron.experiments.scaling.stage1_fit.m6_size_duration_workflow import model as nd, reporting
     if name in ("M6-ND", "J0-ND", "M5-ND"):
         return nd.predict(reporting.features(rows), selected)
     coefficients = {v["language"]: v for v in selected["language_coefficients"]}
@@ -64,8 +64,8 @@ def model_prediction(name, selected, rows):
 
 
 def load_evidence(ablation_root=ABLATIONS):
-    from multilingual_megatron.experiments.thesis.stage1_fit import size_duration_ablations as ab
-    from multilingual_megatron.experiments.thesis.stage1_fit.m6_size_duration_workflow import planning as p, execution as e
+    from multilingual_megatron.experiments.scaling.stage1_fit import size_duration_ablations as ab
+    from multilingual_megatron.experiments.scaling.stage1_fit.m6_size_duration_workflow import planning as p, execution as e
     plan, parent = ab.load(ablation_root/"plan.json")
     report = p.read_sealed(ablation_root/"report.json")
     if report["plan_sha256"] != plan["sha256"]:

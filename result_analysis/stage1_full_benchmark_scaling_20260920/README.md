@@ -406,7 +406,7 @@ Run from the repository root in the bridge-train environment:
 PYTHONPATH=src:. conda run -n bridge-train python -m result_analysis.downstream_evaluations.endpoints.analyze \
   --campaign outputs/stage1_benchmark_jointmoe/stage1_full_final_h100_20260920 \
   --source-campaign outputs/stage1_benchmark_jointmoe/stage1_abcd_jointmoe_all_readouts_a40_v2 \
-  --membership-map external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/tables/benchmark_training_membership_map.json \
+  --membership-map external/research/scaling/stage1_paper_naacl2027_scaling_laws/tables/benchmark_training_membership_map.json \
   --output outputs/benchmark_review/full_final_scaling_new
 
 PYTHONPATH=src:. conda run -n bridge-train python -m result_analysis.downstream_evaluations.endpoints.plot \
@@ -414,7 +414,7 @@ PYTHONPATH=src:. conda run -n bridge-train python -m result_analysis.downstream_
   --output outputs/benchmark_review/full_final_scaling_new/figures
 
 PYTHONPATH=src:. conda run -n bridge-train python -m result_analysis.downstream_evaluations.endpoints.compare_paper \
-  --paper external/research/master_thesis/stage1_paper_naacl2027_scaling_laws \
+  --paper external/research/scaling/stage1_paper_naacl2027_scaling_laws \
   --analysis outputs/benchmark_review/full_final_scaling_new \
   --output outputs/benchmark_review/full_final_scaling_new/paper_comparison
 ```

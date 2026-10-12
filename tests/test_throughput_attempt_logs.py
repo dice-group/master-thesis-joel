@@ -220,8 +220,8 @@ class ThroughputAttemptLogTest(unittest.TestCase):
 
         base = {
             "stage": "a40_b_ladder_mfu_autoselect",
-            "family": "thesis_switch_moe",
-            "scale_label": "thesis_b",
+            "family": "scaling_switch_moe",
+            "scale_label": "scaling_b",
             "batch_autotune_group": "b_e4_ep1_g1_auto",
             "batch_autotune_kind": "fixed_gbs",
             "batch_autotune_target_mfu_pct": "35.0",
@@ -281,8 +281,8 @@ class ThroughputAttemptLogTest(unittest.TestCase):
             },
             "stages": {
                 "batch_probe": {
-                    "families": ["thesis_switch_moe"],
-                    "scales": ["thesis_b"],
+                    "families": ["scaling_switch_moe"],
+                    "scales": ["scaling_b"],
                     "gpus": [1, 2],
                     "train_iters": 20,
                     "warmup_iters": 4,
@@ -290,13 +290,13 @@ class ThroughputAttemptLogTest(unittest.TestCase):
                     "micro_batch_size": 1,
                     "batch_autotune": {
                         "enabled": True,
-                        "candidate_micro_batch_sizes_by_scale": {"thesis_b": [2, 4, 8]},
+                        "candidate_micro_batch_sizes_by_scale": {"scaling_b": [2, 4, 8]},
                     },
                     "variants": [
                         {
                             "label": "e4_g1_auto",
-                            "family": "thesis_switch_moe",
-                            "scale": "thesis_b",
+                            "family": "scaling_switch_moe",
+                            "scale": "scaling_b",
                             "gpus": [1],
                             "global_batch_size": 128,
                             "overrides": ["model.num_moe_experts=4"],
@@ -304,8 +304,8 @@ class ThroughputAttemptLogTest(unittest.TestCase):
                         },
                         {
                             "label": "e16_g2_auto",
-                            "family": "thesis_switch_moe",
-                            "scale": "thesis_b",
+                            "family": "scaling_switch_moe",
+                            "scale": "scaling_b",
                             "gpus": [2],
                             "global_batch_size": 128,
                             "overrides": ["model.num_moe_experts=16"],
@@ -331,8 +331,8 @@ class ThroughputAttemptLogTest(unittest.TestCase):
             selections=[
                 {
                     "stage": "batch_probe",
-                    "family": "thesis_switch_moe",
-                    "scale_label": "thesis_b",
+                    "family": "scaling_switch_moe",
+                    "scale_label": "scaling_b",
                     "batch_autotune_group": "e4_g1_auto",
                     "num_experts": "4",
                     "num_gpus": "1",
@@ -346,8 +346,8 @@ class ThroughputAttemptLogTest(unittest.TestCase):
                 },
                 {
                     "stage": "batch_probe",
-                    "family": "thesis_switch_moe",
-                    "scale_label": "thesis_b",
+                    "family": "scaling_switch_moe",
+                    "scale_label": "scaling_b",
                     "batch_autotune_group": "e16_g2_auto",
                     "num_experts": "16",
                     "num_gpus": "2",
@@ -361,8 +361,8 @@ class ThroughputAttemptLogTest(unittest.TestCase):
                 },
                 {
                     "stage": "batch_probe",
-                    "family": "thesis_switch_moe",
-                    "scale_label": "thesis_b",
+                    "family": "scaling_switch_moe",
+                    "scale_label": "scaling_b",
                     "batch_autotune_group": "e16_g2_auto",
                     "num_experts": "16",
                     "num_gpus": "2",
@@ -409,8 +409,8 @@ class ThroughputAttemptLogTest(unittest.TestCase):
             "defaults": {"max_gpus_per_node": 3},
             "stages": {
                 "batch_probe": {
-                    "families": ["thesis_switch_moe"],
-                    "scales": ["thesis_b"],
+                    "families": ["scaling_switch_moe"],
+                    "scales": ["scaling_b"],
                     "gpus": [1, 2],
                     "train_iters": 20,
                     "warmup_iters": 4,
@@ -422,13 +422,13 @@ class ThroughputAttemptLogTest(unittest.TestCase):
                         "target_mfu_pct": 35.0,
                         "promotion_mfu_pct": 35.0,
                         "max_reserved_gb": 40.0,
-                        "candidate_micro_batch_sizes_by_scale": {"thesis_b": [2, 4, 8]},
+                        "candidate_micro_batch_sizes_by_scale": {"scaling_b": [2, 4, 8]},
                     },
                     "variants": [
                         {
                             "label": "e4_g1_auto",
-                            "family": "thesis_switch_moe",
-                            "scale": "thesis_b",
+                            "family": "scaling_switch_moe",
+                            "scale": "scaling_b",
                             "gpus": [1],
                             "global_batch_size": 128,
                             "overrides": ["model.num_moe_experts=4"],
@@ -436,8 +436,8 @@ class ThroughputAttemptLogTest(unittest.TestCase):
                         },
                         {
                             "label": "e16_g2_auto",
-                            "family": "thesis_switch_moe",
-                            "scale": "thesis_b",
+                            "family": "scaling_switch_moe",
+                            "scale": "scaling_b",
                             "gpus": [2],
                             "global_batch_size": 128,
                             "overrides": ["model.num_moe_experts=16"],
@@ -530,27 +530,27 @@ class ThroughputAttemptLogTest(unittest.TestCase):
             "defaults": {"max_gpus_per_node": 3},
             "stages": {
                 "batch_probe": {
-                    "families": ["thesis_switch_moe"],
-                    "scales": ["thesis_b"],
+                    "families": ["scaling_switch_moe"],
+                    "scales": ["scaling_b"],
                     "gpus": [1],
                     "global_batch_size": 128,
                     "micro_batch_size": 1,
                     "batch_autotune": {
                         "enabled": True,
-                        "candidate_micro_batch_sizes_by_scale": {"thesis_b": [4, 8]},
+                        "candidate_micro_batch_sizes_by_scale": {"scaling_b": [4, 8]},
                     },
                     "variants": [
                         {
                             "label": "e1_g1_auto",
-                            "family": "thesis_switch_moe",
-                            "scale": "thesis_b",
+                            "family": "scaling_switch_moe",
+                            "scale": "scaling_b",
                             "gpus": [1],
                             "overrides": ["model.num_moe_experts=1"],
                         },
                         {
                             "label": "e4_g1_auto",
-                            "family": "thesis_switch_moe",
-                            "scale": "thesis_b",
+                            "family": "scaling_switch_moe",
+                            "scale": "scaling_b",
                             "gpus": [1],
                             "overrides": ["model.num_moe_experts=4"],
                         },
@@ -563,8 +563,8 @@ class ThroughputAttemptLogTest(unittest.TestCase):
         selections = [
             {
                 "stage": "batch_probe",
-                "family": "thesis_switch_moe",
-                "scale_label": "thesis_b",
+                "family": "scaling_switch_moe",
+                "scale_label": "scaling_b",
                 "batch_autotune_group": "e1_g1_auto",
                 "num_experts": "1",
                 "num_gpus": "1",
@@ -576,8 +576,8 @@ class ThroughputAttemptLogTest(unittest.TestCase):
             },
             {
                 "stage": "batch_probe",
-                "family": "thesis_switch_moe",
-                "scale_label": "thesis_b",
+                "family": "scaling_switch_moe",
+                "scale_label": "scaling_b",
                 "batch_autotune_group": "e4_g1_auto",
                 "num_experts": "4",
                 "num_gpus": "1",
@@ -614,14 +614,14 @@ class ThroughputAttemptLogTest(unittest.TestCase):
             "defaults": {"max_gpus_per_node": 3},
             "stages": {
                 "layout_probe": {
-                    "families": ["thesis_switch_moe"],
-                    "scales": ["thesis_b"],
+                    "families": ["scaling_switch_moe"],
+                    "scales": ["scaling_b"],
                     "gpus": [4],
                     "variants": [
                         {
                             "label": "e32_ep4_two_per_node",
-                            "family": "thesis_switch_moe",
-                            "scale": "thesis_b",
+                            "family": "scaling_switch_moe",
+                            "scale": "scaling_b",
                             "gpus": [4],
                             "max_gpus_per_node": 2,
                             "micro_batch_size": 4,
@@ -648,14 +648,14 @@ class ThroughputAttemptLogTest(unittest.TestCase):
             "defaults": {"max_gpus_per_node": 3},
             "stages": {
                 "distopt_probe": {
-                    "families": ["thesis_switch_moe"],
-                    "scales": ["thesis_b"],
+                    "families": ["scaling_switch_moe"],
+                    "scales": ["scaling_b"],
                     "gpus": [6],
                     "variants": [
                         {
                             "label": "edp3_instances2",
-                            "family": "thesis_switch_moe",
-                            "scale": "thesis_b",
+                            "family": "scaling_switch_moe",
+                            "scale": "scaling_b",
                             "gpus": [6],
                             "micro_batch_size": 8,
                             "global_batch_size": 192,
@@ -690,8 +690,8 @@ class ThroughputAttemptLogTest(unittest.TestCase):
             },
             "stages": {
                 "env_probe": {
-                    "families": ["thesis_switch_moe"],
-                    "scales": ["thesis_b"],
+                    "families": ["scaling_switch_moe"],
+                    "scales": ["scaling_b"],
                     "gpus": [1],
                     "train_iters": 2,
                     "global_batch_size": 8,
@@ -702,8 +702,8 @@ class ThroughputAttemptLogTest(unittest.TestCase):
                     "variants": [
                         {
                             "label": "e4_env_probe",
-                            "family": "thesis_switch_moe",
-                            "scale": "thesis_b",
+                            "family": "scaling_switch_moe",
+                            "scale": "scaling_b",
                             "gpus": [1],
                             "overrides": ["model.num_moe_experts=4"],
                             "parallelism": {"tp": 1, "pp": 1, "cp": 1, "ep": 1, "etp": 1},
@@ -741,8 +741,8 @@ class ThroughputAttemptLogTest(unittest.TestCase):
             "defaults": {"launch": {"nsys_profile": True, "nsys_bin": ""}},
             "stages": {
                 "profile": {
-                    "families": ["thesis_dense"],
-                    "scales": ["thesis_a"],
+                    "families": ["scaling_dense"],
+                    "scales": ["scaling_a"],
                     "gpus": [1],
                 }
             },

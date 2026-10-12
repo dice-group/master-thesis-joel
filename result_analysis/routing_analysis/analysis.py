@@ -4,7 +4,7 @@ from itertools import combinations
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_routing_repair import reporting
+from multilingual_megatron.experiments.scaling.stage1_routing_repair import reporting
 
 
 def from_parquet(data):
@@ -29,7 +29,7 @@ def summaries_from_counts(counts, losses, dense_losses, *, cohorts):
     cohorts maps names to exact language memberships. Bootstrap blocks are optional and unused here; this function computes
     the point estimates consumed by analyze().
     """
-    from multilingual_megatron.experiments.thesis.stage1_routing_repair.analysis import entropy, js_matrix
+    from multilingual_megatron.experiments.scaling.stage1_routing_repair.analysis import entropy, js_matrix
     if counts.duplicated(["id", "language", "layer_index"]).any():
         raise ValueError("duplicate routing count row")
     dense = dense_losses.loc[dense_losses.E.eq(1)].drop_duplicates(["readout_id", "language"])

@@ -4,8 +4,8 @@ peak_tflops_per_gpu: 989.5
 mfu_gate_pct: 35.0
 
 tokenizer_id_by_family:
-  thesis_dense: thesis_fw2_k200_64k
-  thesis_switch_moe: thesis_fw2_k200_64k
+  scaling_dense: scaling_fw2_k200_64k
+  scaling_switch_moe: scaling_fw2_k200_64k
 
 defaults:
   hardware: h100_local
@@ -92,8 +92,8 @@ defaults:
 
 stages:
   h100_ab_ladder_real_training_confirm:
-    families: [thesis_dense, thesis_switch_moe]
-    scales: [thesis_a, thesis_b]
+    families: [scaling_dense, scaling_switch_moe]
+    scales: [scaling_a, scaling_b]
     gpus: [1]
     train_iters: 480
     warmup_iters: 32
@@ -128,8 +128,8 @@ stages:
         enabled: true
         output_dir: "{row_root}/cooldown_readouts"
         horizons_tokens_by_scale:
-          thesis_a: [125829120]
-          thesis_b: [125829120]
+          scaling_a: [125829120]
+          scaling_b: [125829120]
         cooldown_fraction: 0.01
         cooldown_max_tokens: 65536
         eval_iters: 1
@@ -139,8 +139,8 @@ stages:
         strict: true
     variants:
       - label: confirm_a_e1_dense_gbs128_mbs64_real_train
-        family: thesis_dense
-        scale: thesis_a
+        family: scaling_dense
+        scale: scaling_a
         gpus: [1]
         global_batch_size: 128
         micro_batch_size: 64
@@ -148,8 +148,8 @@ stages:
           - model.use_transformer_engine_op_fuser=false
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
       - label: confirm_a_e4_ep1_ag_gbs128_mbs64_real_train
-        family: thesis_switch_moe
-        scale: thesis_a
+        family: scaling_switch_moe
+        scale: scaling_a
         gpus: [1]
         global_batch_size: 128
         micro_batch_size: 64
@@ -160,8 +160,8 @@ stages:
           - model.delay_wgrad_compute=false
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
       - label: confirm_a_e16_ep1_ag_gbs128_mbs64_real_train
-        family: thesis_switch_moe
-        scale: thesis_a
+        family: scaling_switch_moe
+        scale: scaling_a
         gpus: [1]
         global_batch_size: 128
         micro_batch_size: 64
@@ -172,8 +172,8 @@ stages:
           - model.delay_wgrad_compute=false
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
       - label: confirm_a_e32_ep1_ag_gbs128_mbs64_real_train
-        family: thesis_switch_moe
-        scale: thesis_a
+        family: scaling_switch_moe
+        scale: scaling_a
         gpus: [1]
         global_batch_size: 128
         micro_batch_size: 64
@@ -184,8 +184,8 @@ stages:
           - model.delay_wgrad_compute=false
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
       - label: confirm_b_e1_dense_gbs128_mbs64_real_train
-        family: thesis_dense
-        scale: thesis_b
+        family: scaling_dense
+        scale: scaling_b
         gpus: [1]
         global_batch_size: 128
         micro_batch_size: 64
@@ -193,8 +193,8 @@ stages:
           - model.use_transformer_engine_op_fuser=false
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
       - label: confirm_b_e4_ep1_ag_gbs128_mbs64_real_train
-        family: thesis_switch_moe
-        scale: thesis_b
+        family: scaling_switch_moe
+        scale: scaling_b
         gpus: [1]
         global_batch_size: 128
         micro_batch_size: 64
@@ -205,8 +205,8 @@ stages:
           - model.delay_wgrad_compute=false
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
       - label: confirm_b_e16_ep1_ag_gbs128_mbs64_real_train
-        family: thesis_switch_moe
-        scale: thesis_b
+        family: scaling_switch_moe
+        scale: scaling_b
         gpus: [1]
         global_batch_size: 128
         micro_batch_size: 64
@@ -217,8 +217,8 @@ stages:
           - model.delay_wgrad_compute=false
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
       - label: confirm_b_e32_ep1_ag_gbs128_mbs32_no_graph_real_train
-        family: thesis_switch_moe
-        scale: thesis_b
+        family: scaling_switch_moe
+        scale: scaling_b
         gpus: [1]
         global_batch_size: 128
         micro_batch_size: 32
@@ -231,8 +231,8 @@ stages:
         parallelism: {tp: 1, pp: 1, cp: 1, ep: 1, etp: 1}
 
   h100_ab_ladder_segment_checkpoint_smoke:
-    families: [thesis_switch_moe]
-    scales: [thesis_a]
+    families: [scaling_switch_moe]
+    scales: [scaling_a]
     gpus: [1]
     env:
       NCCL_GRAPH_REGISTER: "0"
@@ -261,7 +261,7 @@ stages:
         enabled: true
         output_dir: "{row_root}/cooldown_readouts"
         horizons_tokens_by_scale:
-          thesis_a: [131072, 262144, 524288]
+          scaling_a: [131072, 262144, 524288]
         cooldown_fraction: 0.01
         cooldown_max_tokens: 65536
         eval_iters: 1
@@ -271,8 +271,8 @@ stages:
         strict: true
     variants:
       - label: ready_a_e4_segment_checkpoint_cooldown_smoke
-        family: thesis_switch_moe
-        scale: thesis_a
+        family: scaling_switch_moe
+        scale: scaling_a
         gpus: [1]
         global_batch_size: 128
         micro_batch_size: 64

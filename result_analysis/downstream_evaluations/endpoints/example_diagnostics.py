@@ -18,8 +18,8 @@ import pandas as pd
 from .analyze import sealed
 from multilingual_megatron.contracts.hashing import canonical_json_sha256
 from .endpoint_diagnostics import LOSS
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.candidate_campaign import result_for
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.full_suite_campaign import checked, read, ref, save
+from multilingual_megatron.experiments.scaling.stage1_benchmarking.candidate_campaign import result_for
+from multilingual_megatron.experiments.scaling.stage1_benchmarking.full_suite_campaign import checked, read, ref, save
 
 CLASSIFICATION = {'sib200', 'taxi1500'}
 MINIMAL = {'multiblimp', 'xcomps'}

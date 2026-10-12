@@ -121,14 +121,14 @@ class MegatronBridgeRecipeOverrideTest(unittest.TestCase):
         )
 
         dense = _load_recipe(
-            "thesis_dense_scale_thesis_a_pretrain_config",
+            "scaling_dense_scale_scaling_a_pretrain_config",
             peft_scheme=None,
             packed_sequence=False,
             seq_length=2048,
             hf_path=None,
         )
         moe = _load_recipe(
-            "thesis_switch_moe_scale_thesis_b_pretrain_config",
+            "scaling_switch_moe_scale_scaling_b_pretrain_config",
             peft_scheme=None,
             packed_sequence=False,
             seq_length=2048,

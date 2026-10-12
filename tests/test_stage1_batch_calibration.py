@@ -1,7 +1,7 @@
 """Calibration cannot silently select a batch untested on an expert setting."""
 import unittest
 
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.batch_calibration import (
+from multilingual_megatron.experiments.scaling.stage1_benchmarking.batch_calibration import (
     common_candidates, select_long_documents,
 )
 

@@ -8,13 +8,13 @@ from types import SimpleNamespace
 import numpy as np
 from scipy.optimize._numdiff import approx_derivative
 
-from multilingual_megatron.experiments.thesis.stage1_fit import fit
-from multilingual_megatron.experiments.thesis.stage1_fit.law_search import model as legacy
-from multilingual_megatron.experiments.thesis.stage1_fit.repetition_model import Bound
-from multilingual_megatron.experiments.thesis.stage1_fit.nd_coupling.model import Reduction
-from multilingual_megatron.experiments.thesis.stage1_fit.paper_refit_workflow import inputs, numerics, protocol, runner
-from multilingual_megatron.experiments.thesis.stage1_fit.paper_refit_workflow import full_report, seal
-from multilingual_megatron.experiments.thesis.stage1_fit import execution as io
+from multilingual_megatron.experiments.scaling.stage1_fit import fit
+from multilingual_megatron.experiments.scaling.stage1_fit.law_search import model as legacy
+from multilingual_megatron.experiments.scaling.stage1_fit.repetition_model import Bound
+from multilingual_megatron.experiments.scaling.stage1_fit.nd_coupling.model import Reduction
+from multilingual_megatron.experiments.scaling.stage1_fit.paper_refit_workflow import inputs, numerics, protocol, runner
+from multilingual_megatron.experiments.scaling.stage1_fit.paper_refit_workflow import full_report, seal
+from multilingual_megatron.experiments.scaling.stage1_fit import execution as io
 from tests.test_stage1_paper_refit import fixture
 from tests.test_stage1_paper_refit_execution import runtime_profile
 

@@ -7,7 +7,7 @@ Dated figure-selection suggestions below are historical; the author retained
 the current manuscript plots on 24 September 2026. Retained generators also
 produce numerical evidence and presentation inputs.
 
-The current manuscript uses the [two-panel capacity-response figure](../../external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/figures/main/fig_joint_capacity_response.pdf),
+The current manuscript uses the [two-panel capacity-response figure](../../external/research/scaling/stage1_paper_naacl2027_scaling_laws/figures/main/fig_joint_capacity_response.pdf),
 which is generated from the retained native learning curves and interaction
 audit. The earlier [three-panel candidate](../../outputs/result1_main_capacity_interactions_20260914/Main_result1_capacity_interactions.pdf)
 remains available with its [numerical tables and verification](../../outputs/result1_main_capacity_interactions_20260914/README.md).

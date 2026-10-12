@@ -8,15 +8,15 @@ from typing import Any
 
 
 ARCHITECTURE_FAMILIES = {
-    "thesis_dense": {
-        "arch_key": "thesis_switch",
+    "scaling_dense": {
+        "arch_key": "scaling_switch",
         "tokenizer_id": "multilingual_sp_unigram_64k_k200_s03",
-        "builder": "thesis_dense",
+        "builder": "scaling_dense",
     },
-    "thesis_switch_moe": {
-        "arch_key": "thesis_switch",
+    "scaling_switch_moe": {
+        "arch_key": "scaling_switch",
         "tokenizer_id": "multilingual_sp_unigram_64k_k200_s03",
-        "builder": "thesis_switch_moe",
+        "builder": "scaling_switch_moe",
     },
     "dense_gpt": {
         "arch_key": "dense",
@@ -32,7 +32,7 @@ ARCHITECTURE_FAMILIES = {
 
 
 SCALE_SPECS: dict[str, dict[str, int]] = {
-    "thesis_a": {
+    "scaling_a": {
         "target_active_params": 92_798_976,
         "num_layers": 8,
         "hidden_size": 512,
@@ -41,9 +41,9 @@ SCALE_SPECS: dict[str, dict[str, int]] = {
         "num_query_groups": 8,
         "vocab_size": 64_000,
         "seq_length": 2048,
-        "thesis_default_experts": 4,
+        "scaling_default_experts": 4,
     },
-    "thesis_b": {
+    "scaling_b": {
         "target_active_params": 190_316_544,
         "num_layers": 12,
         "hidden_size": 768,
@@ -52,9 +52,9 @@ SCALE_SPECS: dict[str, dict[str, int]] = {
         "num_query_groups": 12,
         "vocab_size": 64_000,
         "seq_length": 2048,
-        "thesis_default_experts": 4,
+        "scaling_default_experts": 4,
     },
-    "thesis_c": {
+    "scaling_c": {
         "target_active_params": 349_175_808,
         "num_layers": 16,
         "hidden_size": 1024,
@@ -63,9 +63,9 @@ SCALE_SPECS: dict[str, dict[str, int]] = {
         "num_query_groups": 16,
         "vocab_size": 64_000,
         "seq_length": 2048,
-        "thesis_default_experts": 4,
+        "scaling_default_experts": 4,
     },
-    "thesis_d": {
+    "scaling_d": {
         "target_active_params": 589_824_000,
         "num_layers": 20,
         "hidden_size": 1280,
@@ -74,10 +74,10 @@ SCALE_SPECS: dict[str, dict[str, int]] = {
         "num_query_groups": 20,
         "vocab_size": 64_000,
         "seq_length": 2048,
-        "thesis_default_experts": 4,
+        "scaling_default_experts": 4,
     },
     # Stage 1 larger-model stress-test geometry.
-    "thesis_l26": {
+    "scaling_l26": {
         "target_active_params": 1_148_878_848,
         "num_layers": 26,
         "hidden_size": 1664,
@@ -86,7 +86,7 @@ SCALE_SPECS: dict[str, dict[str, int]] = {
         "num_query_groups": 26,
         "vocab_size": 64_000,
         "seq_length": 2048,
-        "thesis_default_experts": 32,
+        "scaling_default_experts": 32,
     },
     "100m": {
         "target_total_params": 100_000_000,
@@ -359,11 +359,11 @@ def estimate_params(family: str, spec: dict[str, int], vocab_size: int = 128_000
     layers = int(spec["num_layers"])
     vocab_size = int(spec.get("vocab_size", vocab_size))
     embedding = vocab_size * hidden
-    if family == "thesis_dense":
+    if family == "scaling_dense":
         active = 2 * embedding + 13 * layers * hidden * hidden
         return active, active
-    if family == "thesis_switch_moe":
-        experts = int(spec.get("thesis_num_experts", spec.get("thesis_default_experts", 4)))
+    if family == "scaling_switch_moe":
+        experts = int(spec.get("scaling_num_experts", spec.get("scaling_default_experts", 4)))
         total = 2 * embedding + (4 + 9 * experts) * layers * hidden * hidden
         active = 2 * embedding + 13 * layers * hidden * hidden
         return total, active
@@ -431,8 +431,8 @@ def as_metadata_row(family: str, scale_label: str) -> dict[str, Any]:
         "num_query_groups",
         "vocab_size",
         "seq_length",
-        "thesis_default_experts",
-        "thesis_num_experts",
+        "scaling_default_experts",
+        "scaling_num_experts",
         "generic_moe_experts",
         "generic_moe_ffn_hidden_size",
     ):

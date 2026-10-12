@@ -12,7 +12,7 @@ pointer; it does not modify or reinterpret the release itself.
 |---|---|---|
 | Central A–D release | Sealed and analysis-ready | `result_analysis/stage1_abcd_v1/` |
 | Frozen A/B model tested on untouched C/D | Complete | `result_analysis/stage1_abcd_analysis_outputs/scaling_fit/frozen_cd_m1_score.json` |
-| A–D thesis-form refit | Complete, exploratory | `result_analysis/stage1_abcd_analysis_outputs/scaling_fit/exploratory_ad_thesis_fit.json` |
+| A–D scaling-form refit | Complete, exploratory | `result_analysis/stage1_abcd_analysis_outputs/scaling_fit/exploratory_ad_scaling_fit.json` |
 | Structured-holdout hardening | Complete, exploratory | `result_analysis/stage1_abcd_analysis_outputs/scaling_fit/structured_holdout_validation.json` |
 | Mechanism-led deep analysis | Complete | `result_analysis/stage1_abcd_deep_analysis_report.md` and `result_analysis/stage1_abcd_deep_analysis_outputs/analysis_manifest.json` |
 | Confirmatory extension runs | Not scheduled | A new versioned and predeclared protocol is required before launch. |
@@ -45,13 +45,13 @@ confirmatory evidence; later fits must not replace them.
 
 The A–D receipt was recorded at
 `2026-07-30T11:29:23.101590+00:00`. It uses 64 training trajectories, 400
-readouts, and 26,300 trained-language observations. Because the final thesis
+readouts, and 26,300 trained-language observations. Because the final scaling
 equation was fitted after observing A–D outcomes, this result is exploratory.
 
 | Candidate | Mean structured-holdout RMSE | Decision |
 |---|---:|---|
-| Thesis main effects | 0.042770 | Selected |
-| Thesis full interactions | 0.042892 | Not retained |
+| Scaling main effects | 0.042770 | Selected |
+| Scaling full interactions | 0.042892 | Not retained |
 
 The predeclared selection rule chooses the simpler nested model when its mean
 trajectory-balanced structured-holdout RMSE is within 5% of the best
@@ -134,6 +134,6 @@ law, arbitrary expert-identity alignment across runs, facility-energy claims,
 or inference and KV-cache conclusions.
 
 The mechanism-led notebook and its output manifest are the presentation layer
-for the current analysis. Any paper or thesis claim should link to a generated
+for the current analysis. Any paper or scaling claim should link to a generated
 table or figure and repeat its evidence label. The structured-holdout receipt
 and report are the presentation layer for scaling-law form selection.

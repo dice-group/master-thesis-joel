@@ -16,13 +16,13 @@ if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
 
-from multilingual_megatron.experiments.thesis.stage1_release.validation_qa import Stage1ReleaseQAError
-from multilingual_megatron.experiments.thesis.stage1_release.validation_qa import build_language_dimensions
-from multilingual_megatron.experiments.thesis.stage1_release.validation_qa import build_validation_cohorts
-from multilingual_megatron.experiments.thesis.stage1_release.validation_qa import reconstruct_and_verify_aggregates
-from multilingual_megatron.experiments.thesis.stage1_release.validation_qa import validate_duplicate_candidate_routing
-from multilingual_megatron.experiments.thesis.stage1_release.validation_qa import validate_routing_rows
-from multilingual_megatron.experiments.thesis.stage1_release.validation_qa import validate_validation_identities
+from multilingual_megatron.experiments.scaling.stage1_release.validation_qa import Stage1ReleaseQAError
+from multilingual_megatron.experiments.scaling.stage1_release.validation_qa import build_language_dimensions
+from multilingual_megatron.experiments.scaling.stage1_release.validation_qa import build_validation_cohorts
+from multilingual_megatron.experiments.scaling.stage1_release.validation_qa import reconstruct_and_verify_aggregates
+from multilingual_megatron.experiments.scaling.stage1_release.validation_qa import validate_duplicate_candidate_routing
+from multilingual_megatron.experiments.scaling.stage1_release.validation_qa import validate_routing_rows
+from multilingual_megatron.experiments.scaling.stage1_release.validation_qa import validate_validation_identities
 
 
 def _canonical_bytes(payload: Any) -> bytes:
@@ -67,7 +67,7 @@ def _language_repo(root: Path) -> tuple[list[str], list[dict[str, Any]]]:
     for size in (1, 12, 50, 200):
         members = languages[:size]
         _write_json(
-            root / "configs" / "language_groupings" / f"thesis_fw2_v2_k{size:03d}.json",
+            root / "configs" / "language_groupings" / f"scaling_fw2_v2_k{size:03d}.json",
             {
                 "schema_version": 2,
                 "language_set_id": f"test_K{size}",
