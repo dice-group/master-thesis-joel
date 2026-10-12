@@ -51,6 +51,26 @@ asset. Retained bootstrap outputs are not new bootstrap calculations.
 
 ## Selected-law and baseline reproduction
 
+The delivered [selected-law package](../result_analysis/stage1_selected_law_v1/README.md)
+contains the final RN12 coefficients, saved predictions, scoring inputs, fold
+memberships and numerical certification records. Its `manifest.json` is the
+complete file inventory with checksums. Together with the delivered JointMoE
+archive it supports this CPU-only check from a source checkout:
+
+```bash
+PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m \
+  result_analysis.scaling_law_fit.submission_replay --output outputs/submission_replay
+```
+
+Choose a fresh output directory. This verifies file integrity, independently
+evaluates the saved coefficients, and recomputes configuration-balanced RMSE
+and weighted R² for the three primary holdouts and the larger-model evaluation.
+It also replays the compact composition checks. No private campaign directories,
+Git history, model checkpoints or training repositories are required. The older
+`stage1_data_v1` fit tables remain RN14-era evidence; they are not relabeled RN12.
+
+For development or new fitting with original campaign inputs:
+
 - `configs/stage1_fit/final_coverage_ablation_20261011.json` specifies the final
   coverage-parameter ablation. The implementation is
   `multilingual_megatron.experiments.thesis.stage1_fit.paper_refit`.

@@ -18,7 +18,7 @@
     "historical_production_profile": "stage1_l26_e32_k200_law_trunk_production_v1",
     "learning_rate_specification": {
       "path": "configs/scaling_law/multilingual_moe_ab_v2/study_spec_jointmoe_paper_lr_v1.json",
-      "sha256": "16298630e3579671692dc0cf4f7555fc86673782b536fd799b055cbde21231f9"
+      "sha256": "6c915f837949fb86882656fd3b2047c0bcc4333a12d8f138029ef9805aef4105"
     },
     "learning_rate_confirmation": {
       "path": "result_analysis/stage1_lr_confirmation_h100_v1/comparison_summary.json",

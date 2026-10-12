@@ -1,5 +1,11 @@
 # Stage 1 numerical data package
 
+The final selected RN12 coefficients and predictions are delivered separately in
+[`stage1_selected_law_v1`](../result_analysis/stage1_selected_law_v1/README.md).
+Use the [saved-law replay command](paper_reproduction.md#selected-law-and-baseline-reproduction)
+for the final-law and JointMoE comparisons; the fit tables below retain their
+original, earlier model identities.
+
 The numerical package is `result_analysis/stage1_data_v1/` (about 46 MiB).
 The largest parquet is about 17 MiB. It contains ordinary
 Parquet files, a short README, and a checksum/schema manifest. Load files with

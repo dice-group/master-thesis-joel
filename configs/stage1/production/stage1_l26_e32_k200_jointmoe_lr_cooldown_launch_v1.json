@@ -105,7 +105,7 @@
     "retry_preparation_base_commit": "snapshot-39290ba46d23bf3a",
     "terminal_gate_fix_base_commit": "snapshot-2662f8450f0b3a57",
     "pipeline_python_tree_sha256": "5ce08839e69a8d42838636ac669db29b02050f79e032087210cedde202df9787",
-    "pipeline_config_tree_sha256": "27fe59372bd085cc9cbac4829f3eb25b458ad387526b0c364cf1a6182658cbb2",
+    "pipeline_config_tree_sha256": "11a6acc44ee8ea51c4f447a2a1aeb1e70ba0ada430b51a87a637ed8262ee0fbd",
     "bridge_commit": "snapshot-f35ef541d8fbee40",
     "megatron_lm_commit": "d0b3b775498a8ae6870075f1a5fc32bc260aa1b3",
     "committed_paths": [
@@ -134,7 +134,7 @@
       },
       {
         "path": "configs/stage1/production/stage1_l26_e32_k200_jointmoe_lr_production_v1.json",
-        "sha256": "678d3a8b8da4722ec3ee6f79b148906fedac1f45e2a30bacb3fd55294975393e",
+        "sha256": "4ebbe2ef52c012c75ae52fdbe1f9c05f616c6887311e07c7bdc95a2d9ce2c623",
         "role": "scientific_contract",
         "historical_sha256": "451db2ec891f8efeb42e87e2d0a774609e2e95a685030053dd06ad29ec9d7457"
       },

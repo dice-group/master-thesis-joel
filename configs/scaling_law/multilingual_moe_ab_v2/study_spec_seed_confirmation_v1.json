@@ -1,7 +1,7 @@
 {
   "inherits": {
     "spec_path": "study_spec_jointmoe_x1_production_v1.json",
-    "spec_sha256": "9cb33c326755e9e45fa8f70a32200a2c2067c2bad2b7cbd82b56e8940924e80e"
+    "spec_sha256": "aae18834e8eff3f641724f0c02d41a7d3d39585da91e88e61f3738f81422d371"
   },
   "status_date": "2026-08-23",
   "scope": "Predeclared Stage-1 B-ladder seed-confirmation side study for the JointMoE x1 main-grid prescription",

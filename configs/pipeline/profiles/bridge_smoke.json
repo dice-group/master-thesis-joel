@@ -11,12 +11,12 @@
       "env": {
         "STRAGGLER_DET_SKIP_CUPTI_EXT_BUILD": "1",
         "BRIDGE_SKIP_JIT_WARMUP": "1",
-        "TMPDIR": "/scratch/shared_cache/tmp",
-        "TMP": "/scratch/shared_cache/tmp",
-        "TEMP": "/scratch/shared_cache/tmp",
-        "HF_HOME": "/scratch/shared_cache/tmp/huggingface",
-        "HF_DATASETS_CACHE": "/scratch/shared_cache/tmp/huggingface/datasets",
-        "TRANSFORMERS_CACHE": "/scratch/shared_cache/tmp/huggingface/hub"
+        "TMPDIR": "outputs/.cache",
+        "TMP": "outputs/.cache",
+        "TEMP": "outputs/.cache",
+        "HF_HOME": "outputs/.cache/huggingface",
+        "HF_DATASETS_CACHE": "outputs/.cache/huggingface/datasets",
+        "TRANSFORMERS_CACHE": "outputs/.cache/huggingface/hub"
       }
     },
     "sample": {

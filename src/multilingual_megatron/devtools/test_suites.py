@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 DEFAULT_SUITES = ("core_pipeline", "stage1_science")
-OPTIONAL_SUITES = ("recovery_historical",)
+OPTIONAL_SUITES = ("recovery_historical", "reviewer_cpu")
 RUNNABLE_SUITES = (*DEFAULT_SUITES, *OPTIONAL_SUITES)
 _MODULE_PATTERN = re.compile(r"^tests\.test_[a-z0-9_]+$")
 

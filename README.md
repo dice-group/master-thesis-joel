@@ -34,10 +34,10 @@ dataset pins are unchanged.
 - [Pipeline architecture](docs/architecture.md) and
   [smoke checks](docs/pipeline_smoke_runbook.md).
 
-The source checkout does not itself include every observation, coefficient,
-checkpoint or corpus required by these workflows. Use the matching data manifest
-for each analysis. The reproduction guide distinguishes the selected
-12-coefficient law from the older 14-coefficient replay profile.
+The source checkout includes the compact observation package, final selected-law
+coefficients and predictions, and JointMoE token-comparison archive. See the
+reproduction guide for their separate manifests and model identities. Raw
+corpora, checkpoints and full optimizer campaign histories are separate inputs.
 
 ## Repository layout
 
@@ -58,12 +58,16 @@ The historical Python namespace `experiments.thesis` is retained for compatibili
 Run from the repository root after installing the environment:
 
 ```bash
-conda run -n bridge-train env PYTHONPATH=src:. python -m \
+PYTHONPATH=src:. python -m \
   multilingual_megatron.devtools.validate_repo_config --scope portable
-conda run -n bridge-train env PYTHONPATH=src:. python -m \
-  multilingual_megatron.devtools.run_test_suite core_pipeline stage1_science
+PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m \
+  multilingual_megatron.devtools.run_test_suite reviewer_cpu
+PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m \
+  result_analysis.scaling_law_fit.submission_replay --output outputs/submission_replay
 ```
 
 These checks do not train models or establish independent experimental replication.
+The broader developer suites require additional training or historical inputs;
+see [test scopes](tests/suites/README.md) before running them.
 Scientific protocols for training, mixture composition and fitting remain in
 `docs/`; development discussions and internal status reports are omitted.

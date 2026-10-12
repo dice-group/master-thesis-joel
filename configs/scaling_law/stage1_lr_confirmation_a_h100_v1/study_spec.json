@@ -1,7 +1,7 @@
 {
   "inherits": {
     "spec_path": "../multilingual_moe_ab_v2/study_spec_jointmoe_paper_lr_v1.json",
-    "spec_sha256": "16298630e3579671692dc0cf4f7555fc86673782b536fd799b055cbde21231f9"
+    "spec_sha256": "6c915f837949fb86882656fd3b2047c0bcc4333a12d8f138029ef9805aef4105"
   },
   "status_date": "2026-08-20",
   "scope": "Stage-1 A-ladder JointMoE learning-rate confirmation on Otus H100",

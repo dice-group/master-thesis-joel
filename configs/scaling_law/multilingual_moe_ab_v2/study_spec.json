@@ -150,7 +150,7 @@
       "sha256": "f43c116b41379e0250829af8cea2f070e65d1344039f380cdd25e070e742760b"
     },
     "availability_audit": {
-      "path": "external/research/master_thesis/docs/research_extraction/atlas50_fineweb2_top150_by_documents.csv",
+      "path": "configs/data_sources/atlas50_fineweb2_top150_by_documents.csv",
       "sha256": "fc5d8c9d6c7f72a3a7c8f2ad9a954561b5783e918033242fda447aaeb6d3c114",
       "added_languages": 150,
       "observed_minimum_train_documents": 9003
