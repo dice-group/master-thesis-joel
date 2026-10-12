@@ -1,0 +1,26 @@
+{
+  "source_commit": "2bda4c9140b251ffc2292b55426d192f534dc9c0",
+  "scope": "Four retired editorial and one-off export files; no scientific results removed",
+  "files": [
+    {
+      "original_path": "result_analysis/scaling_law_fit/claude_c4_tables.py",
+      "archive_path": "docs/archive/pre_submission_20261012/result_analysis/scaling_law_fit/claude_c4_tables.py",
+      "sha256": "3dd3273650f1dde6a813efbd3842ac54031f877801678c33d9934c4db27f81b4"
+    },
+    {
+      "original_path": "result_analysis/scaling_law_fit/export_claude_review_evidence.py",
+      "archive_path": "docs/archive/pre_submission_20261012/result_analysis/scaling_law_fit/export_claude_review_evidence.py",
+      "sha256": "464af606c3613f05e533e1a3f8f840ffa3316cfaba477022eba2e67c342faf43"
+    },
+    {
+      "original_path": "docs/stage1_discussion_literature_review_20260927.md",
+      "archive_path": "docs/archive/pre_submission_20261012/docs/stage1_discussion_literature_review_20260927.md",
+      "sha256": "83136fe73736c1c82f7a0fc42ca6959df71f57757bf6963991cdf3fd8cc7fe50"
+    },
+    {
+      "original_path": "docs/model_selection_100b_1t_20261002.md",
+      "archive_path": "docs/archive/pre_submission_20261012/docs/model_selection_100b_1t_20261002.md",
+      "sha256": "bdb8926a979a1ca70a07416e21bbc45d3ff6372c24f1310440a2e97846b12e14"
+    }
+  ]
+}

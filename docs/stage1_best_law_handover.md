@@ -2,6 +2,14 @@
 
 ## Current decision
 
+**Superseded on 11 October 2026:** the author selected RN12-stored-common-K,
+the stored-repetition law with tied phi/psi endpoints (12 shared coefficients).
+Its certified primary mean is 0.03319371 and developmental L26 RMSE 0.17297775.
+See `outputs/paper_refit/final_coverage_ablation_20261011/report` and the paper's
+`docs/paper_review_campaign/campaign.md` in the thesis subrepo. The RN14 equations
+and decision history below describe the prior unrestricted variant; do not use
+them as the current selected-law specification.
+
 Use **raw-E RN14-stored-reuse** as the main-paper law: 14 shared coefficients
 plus three per language (614 for the 200-language all-grid fit).
 RN13-psi-tied remains the original inner-selected model. RN14 was adopted
