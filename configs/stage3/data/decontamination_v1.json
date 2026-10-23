@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "index_dir": "outputs/stage3_data/decontamination_v1",
+  "window_chars": 50,
+  "dense_window_chars": 20,
+  "dense_min_fraction": 0.8,
+  "scan_stride": 5,
+  "min_matching_windows": 2,
+  "benchmarks": [
+    {
+      "name": "flores_plus",
+      "dataset": "openlanguagedata/flores_plus",
+      "revision": "e707e62e762a9e2faca3933aa315f4665cc3cd8f",
+      "path_prefixes": ["dev/", "devtest/"],
+      "text_fields": ["text"]
+    },
+    {
+      "name": "belebele",
+      "dataset": "facebook/belebele",
+      "revision": "7899cdfa4e1e0d733fd77c848e2c273cb1d32be2",
+      "path_prefixes": ["data/"],
+      "text_fields": ["flores_passage", "question", "mc_answer1", "mc_answer2", "mc_answer3", "mc_answer4"]
+    }
+  ]
+}

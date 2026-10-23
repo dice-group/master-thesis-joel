@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "selection_id": "stage3_fw2_k500_v1",
+  "source_lock": "configs/data_sources/fineweb2_v2_1_1_source_lock.json",
+  "source_inventory": "outputs/stage3_data/source_lock/fineweb2-language-distribution.csv",
+  "rehydration_weights": "outputs/stage3_data/source_lock/fineweb2-up-to-10-reps.json",
+  "base_language_map": "configs/language_groupings/thesis_fw2_v2_k200.json",
+  "base_language_map_sha256": "6bd0a8f007059dc8831183189b68c2f8fb2f76c94fdec014072080573bddf9b9",
+  "tail_source_sizes": "configs/data_sources/stage3_tail_source_sizes_v1.json",
+  "tail_source_sizes_sha256": "c5a7692e0b838695d93da06a6363767f004b7c149ca174bf9356cc90963df96b",
+  "target_language_count": 500,
+  "eligibility": {
+    "min_documents": 200,
+    "excluded_prefixes": ["und_"]
+  },
+  "resource_tier_min_utf8_bytes": {
+    "high": 10000000000,
+    "mid": 1000000000,
+    "low": 100000000
+  },
+  "bible_dominant_min_ratio": 0.5,
+  "output_language_map": "configs/language_groupings/stage3_fw2_k500.json",
+  "output_inventory": "configs/stage3/data/k500_inventory_v1.csv"
+}

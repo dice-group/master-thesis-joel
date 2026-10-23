@@ -1,0 +1,501 @@
+order,language,cohort,iso639_3,script,name,family,train_documents,train_words,train_utf8_bytes,bible_ratio,wiki_ratio,resource_tier,bible_dominant,rehydration_weights_present,glotcc_parquet_bytes,madlad_clean_gz_bytes
+0,afr_Latn,k200,afr,Latn,Afrikaans,Indo-European,1992040,1598352868,8254403024,,,mid,False,True,296875705,0
+1,arb_Arab,k200,arb,Arab,Standard Arabic,Afro-Asiatic,61977525,32812858120,315241517028,,,high,False,True,12750481028,0
+2,bak_Cyrl,k200,bak,Cyrl,Bashkir,Turkic,183068,79795527,885201808,0.001,0.056,low,False,True,109954890,0
+3,bam_Latn,k200,bam,Latn,Bambara,Niger-Congo,2573,901084,4614079,0.003,0.033,very_low,False,True,883746,0
+4,ben_Beng,k200,ben,Beng,Bengali,Indo-European,15185742,6153579265,93456224217,,,high,False,True,5003776173,0
+5,cat_Latn,k200,cat,Latn,Catalan,Indo-European,17136414,8348091726,43330701751,,,high,False,True,6971121693,0
+6,ckb_Arab,k200,ckb,Arab,Central Kurdish,Indo-European,554993,236342609,2562813224,0.004,0.014,mid,False,True,80832747,277836430
+7,cym_Latn,k200,cym,Latn,Welsh,Indo-European,831878,523226616,2680853098,0.004,0.014,mid,False,True,273666990,0
+8,deu_Latn,k200,deu,Latn,German,Indo-European,495964485,262271052199,1654784757688,,,high,False,True,144583691261,0
+9,ewe_Latn,k200,ewe,Latn,Ewe,Niger-Congo,6973,8152713,39559156,0.888,0.014,very_low,True,True,1059836,0
+10,ell_Grek,k200,ell,Grek,Modern Greek (1453-),Indo-European,47421073,22827957288,238423993714,,,high,False,True,18021485244,0
+11,eng_Latn,k200,eng,Latn,,,,,,,,unknown,False,False,742013651020,0
+12,spa_Latn,k200,spa,Latn,Spanish,Indo-European,441287261,261523749595,1447166708770,,,high,False,True,152157972629,0
+13,fas_Arab,k200,fas,Arab,Persian,Indo-European,58843652,39705799658,327079306116,,,high,False,True,30117295146,0
+14,fil_Latn,k200,fil,Latn,Filipino,Austronesian,2349050,1636238017,8728698096,,,mid,False,True,319094297,1638700761
+15,fra_Latn,k200,fra,Latn,French,Indo-European,360058973,220662584640,1220202265605,,,high,False,True,150107401735,0
+16,gug_Latn,k200,gug,Latn,Paraguayan Guaraní,Tupian,10551,6568686,41606719,0.163,0.138,very_low,False,True,3500841,0
+17,guj_Gujr,k200,guj,Gujr,Gujarati,Indo-European,2127094,934124052,12573380396,,,high,False,True,370547564,0
+18,hau_Latn,k200,hau,Latn,Hausa,Afro-Asiatic,570004,273435030,1388541923,,,mid,False,True,60070998,0
+19,heb_Hebr,k200,heb,Hebr,Hebrew,Afro-Asiatic,14491748,8462976117,73780962340,,,high,False,True,10591749329,0
+20,hin_Deva,k200,hin,Deva,Hindi,Indo-European,22095985,11173681651,129902413849,,,high,False,True,1418789558,0
+21,hrv_Latn,k200,hrv,Latn,Croatian,Indo-European,6195824,6609299440,38555062999,,,high,False,True,2999474223,0
+22,ind_Latn,k200,ind,Latn,Indonesian,Austronesian,100238529,60264322142,374364271538,,,high,False,True,31056620306,0
+23,ita_Latn,k200,ita,Latn,Italian,Indo-European,238984437,139116026491,793750885035,,,high,False,True,62235423886,0
+24,jpn_Jpan,k200,jpn,Jpan,Japanese,Japonic,400138563,331144301801,1650248456871,,,high,False,True,2632227798,0
+25,jav_Latn,k200,jav,Latn,Javanese,Austronesian,184561,139560458,821367191,0.009,0.073,low,False,True,31579183,0
+26,kaz_Cyrl,k200,kaz,Cyrl,Kazakh,Turkic,3344366,1876843453,22198217777,,,high,False,True,783468572,0
+27,kor_Hang,k200,kor,Hang,Korean,Koreanic,60874355,48613120582,229164863492,,,high,False,True,14931017754,0
+28,mar_Deva,k200,mar,Deva,Marathi,Indo-European,3912702,1541225070,24237886861,,,high,False,True,745529734,0
+29,zsm_Latn,k200,zsm,Latn,Standard Malay,Austronesian,9421248,5648387840,34291909291,,,high,False,True,1642720399,0
+30,mya_Mymr,k200,mya,Mymr,Burmese,Sino-Tibetan,1558304,854400671,13261245557,,,high,False,True,723523142,0
+31,nld_Latn,k200,nld,Latn,Dutch,Indo-European,147301270,74634633118,426818652448,,,high,False,True,57040291767,0
+32,nob_Latn,k200,nob,Latn,Norwegian Bokmål,Indo-European,38144343,32008904934,184736905731,,,high,False,True,8245601847,0
+33,gaz_Latn,k200,gaz,Latn,West Central Oromo,Afro-Asiatic,47883,19241747,134350699,0.0,0.01,low,False,True,10358688,0
+34,pol_Latn,k200,pol,Latn,Polish,Indo-European,151966724,73119437217,463862082709,,,high,False,True,72924332371,0
+35,pbt_Arab,k200,pbt,Arab,Southern Pashto,Indo-European,639983,337138269,2586053704,0.0,0.004,mid,False,True,174023463,0
+36,por_Latn,k200,por,Latn,Portuguese,Indo-European,199737979,109536087117,611213407211,,,high,False,True,57649578107,0
+37,ron_Latn,k200,ron,Latn,Romanian,Indo-European,58303671,35017893659,199920561455,,,high,False,True,17814376749,0
+38,rus_Cyrl,k200,rus,Cyrl,Russian,Indo-European,699083579,588579493780,6400108560340,,,high,False,True,276582963656,0
+39,smo_Latn,k200,smo,Latn,Samoan,Austronesian,110674,92230674,426106921,0.033,0.003,low,False,True,23623418,0
+40,swe_Latn,k200,swe,Latn,Swedish,Indo-European,59485306,35745969364,217929329252,,,high,False,True,19716163284,0
+41,swh_Latn,k200,swh,Latn,Swahili (individual language),Niger-Congo,1206300,569542024,3311669706,,,mid,False,True,231347336,0
+42,tel_Telu,k200,tel,Telu,Telugu,Dravidian,1964395,891002487,15478493847,,,high,False,True,613678185,0
+43,tha_Thai,k200,tha,Thai,Thai,Kra-Dai,35897202,24662748945,299226473998,,,high,False,True,24064541325,0
+44,tur_Latn,k200,tur,Latn,Turkish,Turkic,95129129,41933799420,305497429770,,,high,False,True,33075133327,0
+45,ukr_Cyrl,k200,ukr,Cyrl,Ukrainian,Indo-European,53101726,25586457655,273654962631,,,high,False,True,13246933170,0
+46,urd_Arab,k200,urd,Arab,Urdu,Indo-European,4809542,2733266493,21400072163,,,high,False,True,961555655,0
+47,vie_Latn,k200,vie,Latn,Vietnamese,Austro-Asiatic,61064248,50886874358,343416915256,,,high,False,True,55861684916,0
+48,yor_Latn,k200,yor,Latn,Yoruba,Niger-Congo,79999,58861990,306731770,0.045,0.008,low,False,True,23811534,0
+49,cmn_Hani,k200,cmn,Hani,Mandarin Chinese,Sino-Tibetan,636058984,543543038750,2665362545414,,,high,False,True,35616158907,0
+50,ces_Latn,k200,ces,Latn,Czech,Indo-European,66067904,35479428809,221544258565,,,high,False,True,35219722347,0
+51,hun_Latn,k200,hun,Latn,Hungarian,Uralic,49935986,30919839164,214420647030,,,high,False,True,25983204879,0
+52,dan_Latn,k200,dan,Latn,Danish,Indo-European,45391655,28055948840,161837584891,,,high,False,True,11637618553,0
+53,fin_Latn,k200,fin,Latn,Finnish,Uralic,36710816,20343096672,153578789445,,,high,False,True,13329314290,0
+54,slk_Latn,k200,slk,Latn,Slovak,Indo-European,29991521,14808010769,91733828860,,,high,False,True,12794787647,0
+55,bul_Cyrl,k200,bul,Cyrl,Bulgarian,Indo-European,25994731,16074326712,156496753428,,,high,False,True,11058326864,0
+56,bos_Latn,k200,bos,Latn,Bosnian,Indo-European,21243255,9086837979,52807573543,,,high,False,True,537399225,0
+57,lit_Latn,k200,lit,Latn,Lithuanian,Indo-European,13471965,9132828961,60666590655,,,high,False,True,6773924396,0
+58,slv_Latn,k200,slv,Latn,Slovenian,Indo-European,12059130,7688373264,44878788376,,,high,False,True,5361879537,0
+59,ekk_Latn,k200,ekk,Latn,Standard Estonian,Uralic,10218587,6564292000,43834195267,,,high,False,True,4135961220,0
+60,als_Latn,k200,als,Latn,Tosk Albanian,Indo-European,8597826,3454387059,19522049281,,,high,False,True,1533786228,0
+61,lvs_Latn,k200,lvs,Latn,Standard Latvian,Indo-European,8030316,5371151279,35823658462,,,high,False,True,3439113046,0
+62,azj_Latn,k200,azj,Latn,North Azerbaijani,Turkic,7291231,3894255826,28882728457,,,high,False,True,3921881506,0
+63,tam_Taml,k200,tam,Taml,Tamil,Dravidian,5528854,1937150898,39693515188,,,high,False,True,1785871783,0
+64,npi_Deva,k200,npi,Deva,Nepali (individual language),Indo-European,4888163,1642856349,26982905157,,,high,False,True,1755002120,0
+65,mkd_Cyrl,k200,mkd,Cyrl,Macedonian,Indo-European,4150902,1611392841,16096523670,,,high,False,True,1223098241,0
+66,srp_Cyrl,k200,srp,Cyrl,Serbian,Indo-European,4146124,2858500314,28846157665,,,high,False,True,2170581258,0
+67,kat_Geor,k200,kat,Geor,Georgian,Kartvelian,3706659,1439572993,27094494127,,,high,False,True,1496953783,0
+68,mal_Mlym,k200,mal,Mlym,Malayalam,Dravidian,3322526,1054187581,23909881915,,,high,False,True,893735476,0
+69,isl_Latn,k200,isl,Latn,Icelandic,Indo-European,3014429,1696354360,11028092809,,,high,False,True,1030107746,0
+70,glg_Latn,k200,glg,Latn,Galician,Indo-European,2522814,1236233473,6947044419,,,mid,False,True,1031165825,0
+71,kan_Knda,k200,kan,Knda,Kannada,Dravidian,2390982,748850327,13857353006,,,high,False,True,461358758,0
+72,ary_Arab,k200,ary,Arab,Moroccan Arabic,Afro-Asiatic,2365405,843523994,8311310671,,,mid,False,True,142055353,0
+73,bel_Cyrl,k200,bel,Cyrl,Belarusian,Indo-European,2100873,1166541148,12316859892,,,high,False,True,605362647,0
+74,hye_Armn,k200,hye,Armn,Armenian,Indo-European,1757415,634273060,7697017226,,,mid,False,True,1457864000,0
+75,khk_Cyrl,k200,khk,Cyrl,Halh Mongolian,Mongolic,1622882,824211882,9147689411,,,mid,False,True,601538538,0
+76,khm_Khmr,k200,khm,Khmr,Khmer,Austro-Asiatic,1586460,667495692,9341656291,,,mid,False,True,482453811,0
+77,eus_Latn,k200,eus,Latn,Basque,Language isolate,1569434,711939889,4616894404,,,mid,False,True,906938023,0
+78,lat_Latn,k200,lat,Latn,Latin,Indo-European,1473541,714764848,4145908647,,,mid,False,True,571060413,0
+79,ory_Orya,k200,ory,Orya,Odia,Indo-European,1298188,333760951,5286806083,,,mid,False,True,118605683,0
+80,uzn_Latn,k200,uzn,Latn,Northern Uzbek,Turkic,1233463,687002994,4780890804,,,mid,False,True,328711686,0
+81,nno_Latn,k200,nno,Latn,Norwegian Nynorsk,Indo-European,1214870,522740774,2882129938,,,mid,False,True,293150758,0
+82,sin_Sinh,k200,sin,Sinh,Sinhala,Indo-European,1185323,512453069,7567102011,,,mid,False,True,300093204,0
+83,som_Latn,k200,som,Latn,Somali,Afro-Asiatic,1070384,368770065,2204199720,,,mid,False,True,102585369,0
+84,kir_Cyrl,k200,kir,Cyrl,Kirghiz,Turkic,1069582,397449282,4682371376,,,mid,False,True,213840390,0
+85,pan_Guru,k200,pan,Guru,Panjabi,Indo-European,944160,522788467,6050581322,0.004,0.014,mid,False,True,238798983,0
+86,arz_Arab,k200,arz,Arab,Egyptian Arabic,Afro-Asiatic,853290,345040810,3136669067,0.0,0.007,mid,False,True,39855763,0
+87,nrm_Latn,k200,nrm,Latn,Narom,Austronesian,822502,296301638,1839492236,0.0,0.013,mid,False,True,6439269,0
+88,tgk_Cyrl,k200,tgk,Cyrl,Tajik,Indo-European,688384,396209383,4031127806,0.001,0.023,mid,False,True,209604913,0
+89,gle_Latn,k200,gle,Latn,Irish,Indo-European,646842,415191949,2330152361,0.001,0.038,mid,False,True,184879902,0
+90,mlt_Latn,k200,mlt,Latn,Maltese,Afro-Asiatic,489190,286548586,1642185804,0.002,0.003,mid,False,True,135799030,0
+91,kmr_Latn,k200,kmr,Latn,Northern Kurdish,Indo-European,444677,221161002,1250565913,0.001,0.02,mid,False,True,90182328,0
+92,bew_Latn,k200,bew,Latn,Betawi,Creole,442907,327075482,1743445787,0.0,0.0,mid,False,True,30300301,3297938
+93,amh_Ethi,k200,amh,Ethi,Amharic,Afro-Asiatic,428373,239936286,2675147230,0.01,0.005,mid,False,True,125947959,0
+94,lao_Laoo,k200,lao,Laoo,Lao,Kra-Dai,359623,189562362,2327641306,0.0,0.003,mid,False,True,103514198,0
+95,ltz_Latn,k200,ltz,Latn,Luxembourgish,Indo-European,354553,179951556,1051196381,0.0,0.063,mid,False,True,54237235,0
+96,fry_Latn,k200,fry,Latn,Western Frisian,Indo-European,349743,130312086,693772624,0.0,0.068,low,False,True,91127669,0
+97,div_Thaa,k200,div,Thaa,Dhivehi,Indo-European,348727,91079452,1495299270,0.0,0.003,mid,False,True,78745551,0
+98,epo_Latn,k200,epo,Latn,Esperanto,Constructed language,335993,239172962,1303689462,0.004,0.241,mid,False,True,237351541,0
+99,kin_Latn,k200,kin,Latn,Kinyarwanda,Niger-Congo,326120,127575978,831837331,0.008,0.001,low,False,True,31233023,0
+100,yue_Hani,k200,yue,Hani,Yue Chinese,Sino-Tibetan,314951,157119499,673769606,0.0,0.049,low,False,True,1240704,0
+101,ars_Arab,k200,ars,Arab,Najdi Arabic,Afro-Asiatic,298167,269942711,2376935495,0.0,0.0,mid,False,True,3382111,0
+102,fao_Latn,k200,fao,Latn,Faroese,Indo-European,291151,101180563,591504161,0.004,0.043,low,False,True,102553862,0
+103,plt_Latn,k200,plt,Latn,Plateau Malagasy,Austronesian,272871,164135353,963914602,0.025,0.052,low,False,True,53925569,0
+104,asm_Beng,k200,asm,Beng,Assamese,Indo-European,267371,98018336,1489680674,0.003,0.028,mid,False,True,93579237,0
+105,snd_Arab,k200,snd,Arab,Sindhi,Indo-European,257843,164645639,1274860486,0.001,0.012,mid,False,True,78957323,0
+106,xho_Latn,k200,xho,Latn,Xhosa,Niger-Congo,254164,115932287,796963469,0.011,0.001,low,False,True,26899576,0
+107,tuk_Latn,k200,tuk,Latn,Turkmen,Turkic,238155,97811483,737149133,0.001,0.02,low,False,True,52701096,0
+108,hat_Latn,k200,hat,Latn,Haitian,Creole,224472,135191283,657148963,0.015,0.016,low,False,True,35582415,0
+109,gla_Latn,k200,gla,Latn,Scottish Gaelic,Indo-European,222468,166633652,935026939,0.002,0.02,low,False,True,65787643,0
+110,ceb_Latn,k200,ceb,Latn,Cebuano,Austronesian,204636,132571464,692041428,0.043,0.091,low,False,True,24171741,121818755
+111,pap_Latn,k200,pap,Latn,Papiamento,Creole,181759,107697692,533119171,0.016,0.01,low,False,True,14492579,87604368
+112,mri_Latn,k200,mri,Latn,Maori,Austronesian,166938,121260744,539994062,0.006,0.004,low,False,True,26152622,0
+113,uig_Arab,k200,uig,Arab,Uighur,Turkic,165637,89713984,1116620907,0.001,0.011,mid,False,True,134142311,0
+114,tat_Cyrl,k200,tat,Cyrl,Tatar,Turkic,161354,152282780,1638926006,0.002,0.018,mid,False,True,181923415,0
+115,bod_Tibt,k200,bod,Tibt,Tibetan,Sino-Tibetan,161076,143822443,2067569611,0.0,0.005,mid,False,True,66649780,0
+116,mww_Latn,k200,mww,Latn,Hmong Daw,Hmong-Mien,158808,130993837,596736621,0.044,0.0,low,False,True,30620859,0
+117,hyw_Armn,k200,hyw,Armn,Western Armenian,Indo-European,151767,75954026,862788840,0.005,0.018,low,False,True,43721857,0
+118,ydd_Hebr,k200,ydd,Hebr,Eastern Yiddish,Indo-European,135116,93968521,936578790,0.0,0.058,low,False,True,79768638,0
+119,hif_Latn,k200,hif,Latn,Fiji Hindi,Indo-European,132560,211649862,1090912695,0.0,0.008,mid,False,True,459657,6156056
+120,zul_Latn,k200,zul,Latn,Zulu,Niger-Congo,127335,71666844,511054246,0.023,0.004,low,False,True,19484853,0
+121,sdh_Arab,k200,sdh,Arab,Southern Kurdish,Indo-European,113689,43133077,481544292,0.002,0.001,low,False,True,7301046,0
+122,cos_Latn,k200,cos,Latn,Corsican,Indo-European,111036,79070865,431709777,0.0,0.01,low,False,True,43422908,0
+123,sun_Latn,k200,sun,Latn,Sundanese,Austronesian,106542,73493619,448575600,0.004,0.023,low,False,True,31893289,0
+124,nya_Latn,k200,nya,Latn,Nyanja,Niger-Congo,103045,62633421,417963769,0.083,0.002,low,False,True,18803752,0
+125,ibo_Latn,k200,ibo,Latn,Igbo,Niger-Congo,98785,75573291,396446133,0.034,0.007,low,False,True,25321728,0
+126,haw_Latn,k200,haw,Latn,Hawaiian,Austronesian,95507,75251668,349447631,0.007,0.006,low,False,True,20150918,73290217
+127,sot_Latn,k200,sot,Latn,Southern Sotho,Niger-Congo,92492,79270815,385995324,0.058,0.001,low,False,True,20921526,0
+128,lus_Latn,k200,lus,Latn,Lushai,Sino-Tibetan,90564,48966586,232200665,0.005,0.002,low,False,True,8933595,63007793
+129,gmh_Latn,k200,gmh,Latn,Middle High German (ca. 1050-1500),Indo-European,84495,506396917,3662289285,0.0,0.002,mid,False,True,2143967,0
+130,sna_Latn,k200,sna,Latn,Shona,Niger-Congo,84381,51957005,360372257,0.049,0.017,low,False,True,22333887,0
+131,chv_Cyrl,k200,chv,Cyrl,Chuvash,Turkic,81380,39205795,419676103,0.005,0.1,low,False,True,8803508,0
+132,azb_Arab,k200,azb,Arab,South Azerbaijani,Turkic,79211,35478216,349654458,0.0,0.432,low,False,True,8459377,0
+133,roh_Latn,k200,roh,Latn,Romansh,Indo-European,77664,23138605,125686586,0.0,0.012,low,False,True,10752578,0
+134,run_Latn,k200,run,Latn,Rundi,Niger-Congo,74530,22367058,143865820,0.054,0.001,low,False,True,6176619,0
+135,sah_Cyrl,k200,sah,Cyrl,Yakut,Turkic,72847,43001210,512944243,0.0,0.069,low,False,True,9326634,71602321
+136,tir_Ethi,k200,tir,Ethi,Tigrinya,Afro-Asiatic,72033,35040995,376757819,0.027,0.004,low,False,True,23709639,0
+137,ast_Latn,k200,ast,Latn,Asturian,Indo-European,71329,47574503,274911002,0.0,0.228,low,False,True,73236702,0
+138,apc_Arab,k200,apc,Arab,Levantine Arabic,Afro-Asiatic,69740,19512279,173710729,0.0,0.0,low,False,True,411916,0
+139,oci_Latn,k200,oci,Latn,Occitan (post 1500),Indo-European,69376,36169698,197203492,0.0,0.185,low,False,True,65305069,0
+140,cnh_Latn,k200,cnh,Latn,Hakha Chin,Sino-Tibetan,65805,31319810,142699669,0.012,0.0,low,False,True,7553180,23217707
+141,sme_Latn,k200,sme,Latn,Northern Sami,Uralic,65661,25341152,186566551,0.0,0.143,low,False,True,15074177,0
+142,nds_Latn,k200,nds,Latn,Low German,Indo-European,64394,34122691,183995014,0.001,0.399,low,False,True,20523163,0
+143,oss_Cyrl,k200,oss,Cyrl,Ossetian,Indo-European,63690,27690962,288793635,0.014,0.293,low,False,True,455245,0
+144,bre_Latn,k200,bre,Latn,Breton,Indo-European,59875,28082040,136021651,0.001,0.566,low,False,True,25552984,0
+145,gsw_Latn,k200,gsw,Latn,Swiss German,Indo-European,58314,31979438,171807364,0.001,0.249,low,False,True,25594394,56418812
+146,anp_Deva,k200,anp,Deva,Angika,Indo-European,57997,27873797,329286779,0.0,0.003,low,False,True,100356,0
+147,nap_Latn,k200,nap,Latn,Neapolitan,Indo-European,45778,32210650,165860478,0.0,0.197,low,False,True,5281519,0
+148,hsb_Latn,k200,hsb,Latn,Upper Sorbian,Indo-European,44293,15291814,96608601,0.0,0.102,very_low,False,True,12003639,0
+149,hil_Latn,k200,hil,Latn,Hiligaynon,Austronesian,43810,24304680,128002678,0.326,0.001,low,False,True,664829,19426906
+150,kal_Latn,k200,kal,Latn,Kalaallisut,Eskimo-Aleut,40164,14916751,158054011,0.011,0.002,low,False,True,22880213,0
+151,rue_Cyrl,k200,rue,Cyrl,Rusyn,Indo-European,39923,21271349,207277368,0.0,0.139,low,False,True,5854441,0
+152,hbo_Hebr,k200,hbo,Hebr,Ancient Hebrew,Afro-Asiatic,39619,34616981,360917990,0.085,0.356,low,False,True,4104157,0
+153,lim_Latn,k200,lim,Latn,Limburgan,Indo-European,37165,16257384,90534671,0.0,0.241,very_low,False,True,23989787,0
+154,bar_Latn,k200,bar,Latn,Bavarian,Indo-European,37025,20917214,115496229,0.0,0.279,low,False,True,7386429,0
+155,lug_Latn,k200,lug,Latn,Ganda,Niger-Congo,35503,12318633,82898772,0.081,0.005,very_low,False,True,1580676,0
+156,crh_Latn,k200,crh,Latn,Crimean Tatar,Turkic,31873,14963410,102624218,0.0,0.027,low,False,True,21206922,3512840
+157,kha_Latn,k200,kha,Latn,Khasi,Austro-Asiatic,29993,13071578,61611510,0.0,0.0,very_low,False,True,2698616,10284553
+158,grc_Grek,k200,grc,Grek,Ancient Greek (to 1453),Indo-European,28539,33850484,357352609,0.029,0.046,low,False,True,36905704,228235796
+159,udm_Cyrl,k200,udm,Cyrl,Udmurt,Uralic,27979,15980185,161539054,0.003,0.052,low,False,True,2824784,27602170
+160,mhr_Cyrl,k200,mhr,Cyrl,Eastern Mari,Uralic,27830,14628260,148101836,0.0,0.06,low,False,True,11087136,0
+161,arg_Latn,k200,arg,Latn,Aragonese,Indo-European,26250,10175742,56552785,0.0,0.418,very_low,False,True,13248578,0
+162,srd_Latn,k200,srd,Latn,Sardinian,Indo-European,26072,12753682,69299310,0.0,0.11,very_low,False,True,16637607,0
+163,kiu_Latn,k200,kiu,Latn,Kirmanjki (individual language),Indo-European,25532,15002106,121592206,0.0,0.006,low,False,True,256891667,0
+164,fur_Latn,k200,fur,Latn,Friulian,Indo-European,22921,13349171,66155208,0.0,0.088,very_low,False,True,3387151,0
+165,mai_Deva,k200,mai,Deva,Maithili,Indo-European,22787,14026766,175515481,0.005,0.026,low,False,True,5908118,3743022
+166,nde_Latn,k200,nde,Latn,North Ndebele,Niger-Congo,22657,6503145,48295536,0.146,0.0,very_low,False,True,954200,0
+167,che_Cyrl,k200,che,Cyrl,Chechen,Nakh-Daghestanian,22345,12803288,126235719,0.015,0.05,low,False,True,8410084,0
+168,lin_Latn,k200,lin,Latn,Lingala,Niger-Congo,21473,11233848,60739787,0.169,0.034,very_low,False,True,894412,0
+169,san_Deva,k200,san,Deva,Sanskrit,Indo-European,21453,16945617,350803610,0.01,0.291,low,False,True,29963776,0
+170,ilo_Latn,k200,ilo,Latn,Iloko,Austronesian,21304,9434558,52500508,0.147,0.117,very_low,False,True,2756763,21639769
+171,pnb_Arab,k200,pnb,Arab,Western Panjabi,Indo-European,20767,13082148,103678126,0.004,0.221,low,False,True,18316320,0
+172,aeb_Arab,k200,aeb,Arab,Tunisian Arabic,Afro-Asiatic,19979,9889783,87991343,0.015,0.0,very_low,False,True,844016,0
+173,dzo_Tibt,k200,dzo,Tibt,Dzongkha,Sino-Tibetan,19239,9948273,144543424,0.001,0.01,low,False,True,740733,0
+174,shn_Mymr,k200,shn,Mymr,Shan,Kra-Dai,19218,3981060,126345158,0.013,0.494,low,False,True,2253566,2734043
+175,bho_Deva,k200,bho,Deva,Bhojpuri,Indo-European,18467,8036065,92372931,0.0,0.069,very_low,False,True,1280408,7733909
+176,pms_Latn,k200,pms,Latn,Piemontese,Indo-European,18338,7499528,33858096,0.0,0.853,very_low,False,True,1472013,0
+177,iba_Latn,k200,iba,Latn,Iban,Austronesian,17703,8845019,47199799,0.09,0.001,very_low,False,True,1007556,10476221
+178,new_Deva,k200,new,Deva,Newari,Sino-Tibetan,17464,9095000,118278603,0.001,0.031,low,False,True,2996256,4634083
+179,tyv_Cyrl,k200,tyv,Cyrl,Tuvinian,Turkic,16328,10017001,109715292,0.022,0.067,low,False,True,14202655,17475246
+180,hac_Arab,k200,hac,Arab,Gurani,Indo-European,16201,11183520,119509032,0.001,0.005,low,False,True,572766,0
+181,wln_Latn,k200,wln,Latn,Walloon,Indo-European,15586,7541374,33292468,0.0,0.859,very_low,False,True,7430911,0
+182,fij_Latn,k200,fij,Latn,Fijian,Austronesian,15331,10933833,50193257,0.434,0.033,very_low,False,True,1232320,0
+183,lmo_Latn,k200,lmo,Latn,Lombard,Indo-European,15040,11839181,56449402,0.0,0.573,very_low,False,True,2843474,0
+184,scn_Latn,k200,scn,Latn,Sicilian,Indo-European,13216,5733435,30611824,0.0,0.353,very_low,False,True,7363478,0
+185,uzs_Arab,k200,uzs,Arab,Southern Uzbek,Turkic,13061,4181446,39741578,0.0,0.0,very_low,False,True,781699,0
+186,hne_Deva,k200,hne,Deva,Chhattisgarhi,Indo-European,12826,7630943,78785061,0.093,0.0,very_low,False,True,598344,388353
+187,glk_Arab,k200,glk,Arab,Gilaki,Indo-European,12300,5693363,48184992,0.0,0.034,very_low,False,True,603342,0
+188,wuu_Hani,k200,wuu,Hani,Wu Chinese,Sino-Tibetan,11739,3441825,16807904,0.0,0.842,very_low,False,True,378086,0
+189,rmy_Latn,k200,rmy,Latn,Vlax Romani,Indo-European,11613,9083030,57106566,0.012,0.013,very_low,False,True,932346,0
+190,kab_Latn,k200,kab,Latn,Kabyle,Afro-Asiatic,11541,5946346,28729442,0.02,0.221,very_low,False,True,1678193,0
+191,bxr_Cyrl,k200,bxr,Cyrl,Russia Buriat,Mongolic,11441,6660099,75865449,0.03,0.064,very_low,False,True,4829179,0
+192,sco_Latn,k200,sco,Latn,Scots,Indo-European,11372,5811098,28979974,0.0,0.654,very_low,False,True,8474895,0
+193,cfm_Latn,k200,cfm,Latn,Falam Chin,Sino-Tibetan,11364,5422255,25126994,0.002,0.0,very_low,False,True,1460310,7753269
+194,rmn_Latn,k200,rmn,Latn,Balkan Romani,Indo-European,11022,7739484,43938835,0.03,0.001,very_low,False,True,336096,0
+195,kaa_Cyrl,k200,kaa,Cyrl,Kara-Kalpak,Turkic,10881,4195486,54336929,0.001,0.0,very_low,False,True,883050,1038314319
+196,ido_Latn,k200,ido,Latn,Ido,Artificial Language,10640,4326238,22501566,0.0,0.879,very_low,False,True,2137055,0
+197,ltg_Latn,k200,ltg,Latn,Latgalian,Indo-European,10010,5252618,32321727,0.0,0.023,very_low,False,True,1056735,5871461
+198,ban_Latn,k200,ban,Latn,Balinese,Austronesian,9233,9946735,57349495,0.032,0.143,very_low,False,True,1006368,1191862
+199,zea_Latn,k200,zea,Latn,Zeeuws,Indo-European,9003,12144517,62533076,0.0,0.297,very_low,False,True,2750120,0
+200,mfe_Latn,k500_addition,mfe,Latn,Morisyen,Creole,8899,6037499,28539312,0.153,0.002,very_low,False,True,272136,733587
+201,ndo_Latn,k500_addition,ndo,Latn,Ndonga,Niger-Congo,8837,4351102,26671236,0.11,0.001,very_low,False,True,315330,0
+202,bcl_Latn,k500_addition,bcl,Latn,Central Bikol,Austronesian,8822,4420231,23783193,0.116,0.197,very_low,False,True,3617682,0
+203,ava_Cyrl,k500_addition,ava,Cyrl,Avaric,Nakh-Daghestanian,8766,4576467,57776413,0.0,0.104,very_low,False,True,1710025,0
+204,vro_Latn,k500_addition,vro,Latn,Võro,Uralic,8200,4716657,28147517,0.0,0.12,very_low,False,True,4113046,0
+205,kpv_Cyrl,k500_addition,kpv,Cyrl,Komi-Zyrian,Uralic,7806,7413705,69794826,0.045,0.152,very_low,False,True,981949,0
+206,diq_Latn,k500_addition,diq,Latn,Dimli (individual language),Indo-European,7744,3630321,20012561,0.0,0.749,very_low,False,True,1837058,0
+207,kac_Latn,k500_addition,kac,Latn,Kachin,Sino-Tibetan,7493,5983052,26466558,0.094,0.0,very_low,False,True,248391,4502454
+208,ton_Latn,k500_addition,ton,Latn,Tonga (Tonga Islands),Austronesian,7447,5473192,26680737,0.277,0.066,very_low,False,True,371925,0
+209,acm_Arab,k500_addition,acm,Arab,Mesopotamian Arabic,Afro-Asiatic,7382,3239565,29073697,0.0,0.0,very_low,False,True,272678,0
+210,lez_Cyrl,k500_addition,lez,Cyrl,Lezghian,Nakh-Daghestanian,7305,4872744,53080591,0.0,0.136,very_low,False,True,1169125,0
+211,kik_Latn,k500_addition,kik,Latn,Kikuyu,Niger-Congo,7292,722464,4384691,0.0,0.002,very_low,False,True,88615,0
+212,vls_Latn,k500_addition,vls,Latn,Vlaams,Indo-European,7041,3242819,17160253,0.0,0.72,very_low,False,True,4045334,0
+213,kbd_Cyrl,k500_addition,kbd,Cyrl,Kabardian,Abkhaz-Adyghe,6937,4435271,51098197,0.003,0.131,very_low,False,True,2468259,17646066
+214,tso_Latn,k500_addition,tso,Latn,Tsonga,Niger-Congo,6906,6786420,34932753,0.74,0.014,very_low,True,True,1002053,0
+215,ady_Cyrl,k500_addition,ady,Cyrl,Adyghe,Abkhaz-Adyghe,6863,3135246,41918333,0.0,0.01,very_low,False,True,81800,6735147
+216,dsb_Latn,k500_addition,dsb,Latn,Lower Sorbian,Indo-European,6798,2214074,13655860,0.0,0.247,very_low,False,True,1297443,0
+217,brh_Arab,k500_addition,brh,Arab,Brahui,Dravidian,6795,3525701,25541907,0.0,0.002,very_low,False,True,124503,0
+218,inh_Cyrl,k500_addition,inh,Cyrl,Ingush,Nakh-Daghestanian,6635,4376121,42900420,0.0,0.168,very_low,False,True,565560,0
+219,wol_Latn,k500_addition,wol,Latn,Wolof,Niger-Congo,6621,3821770,19017020,0.062,0.144,very_low,False,True,794181,0
+220,myv_Cyrl,k500_addition,myv,Cyrl,Erzya,Uralic,6561,4513883,47468549,0.0,0.368,very_low,False,True,730591,6537178
+221,frr_Latn,k500_addition,frr,Latn,Northern Frisian,Indo-European,6455,1526486,8241874,0.001,0.682,very_low,False,True,1123331,0
+222,nso_Latn,k500_addition,nso,Latn,Pedi,Niger-Congo,6444,6428696,30270070,0.667,0.013,very_low,True,True,589672,9498535
+223,gag_Latn,k500_addition,gag,Latn,Gagauz,Turkic,6154,3704684,27359539,0.0,0.081,very_low,False,True,126899,2189879
+224,tsn_Latn,k500_addition,tsn,Latn,Tswana,Niger-Congo,6129,6164289,28692609,0.577,0.044,very_low,True,True,1207617,0
+225,twi_Latn,k500_addition,twi,Latn,Twi,Atlantic-Congo,6023,5881761,33003790,0.833,0.037,very_low,True,True,474749,0
+226,vep_Latn,k500_addition,vep,Latn,Veps,Uralic,5994,1925064,12293612,0.0,0.725,very_low,False,True,1445849,0
+227,swc_Latn,k500_addition,swc,Latn,Congo Swahili,Niger-Congo,5957,4717837,26534078,0.856,0.0,very_low,True,True,22707,0
+228,ike_Cans,k500_addition,ike,Cans,Eastern Canadian Inuktitut,Eskimo-Aleut,5915,2016621,42598737,0.0,0.003,very_low,False,True,2752520,0
+229,fit_Latn,k500_addition,fit,Latn,Tornedalen Finnish,Uralic,5904,2408425,16070178,0.0,0.05,very_low,False,True,820522,0
+230,vec_Latn,k500_addition,vec,Latn,Venetian,Indo-European,5774,2376573,12153631,0.0,0.547,very_low,False,True,9984129,18514399
+231,cak_Latn,k500_addition,cak,Latn,Kaqchikel,Mayan,5769,3215997,15324109,0.949,0.016,very_low,True,True,112268,1336857
+232,gom_Deva,k500_addition,gom,Deva,Goan Konkani,Indo-European,5764,2764476,42867054,0.0,0.253,very_low,False,True,4180618,5255127
+233,szl_Latn,k500_addition,szl,Latn,Silesian,Indo-European,5718,3744369,20830301,0.0,0.15,very_low,False,True,2054583,0
+234,lij_Latn,k500_addition,lij,Latn,Ligurian,Indo-European,5503,2492976,13925218,0.0,0.81,very_low,False,True,2737811,0
+235,eml_Latn,k500_addition,eml,Latn,Emilian-Romagnol,Indo-European,5501,3848940,18878482,0.0,0.686,very_low,False,True,3193219,0
+236,ksh_Latn,k500_addition,ksh,Latn,Kölsch,Indo-European,5458,2705769,14066884,0.0,0.283,very_low,False,True,1320108,0
+237,csb_Latn,k500_addition,csb,Latn,Kashubian,Indo-European,5284,3592764,21905917,0.0,0.231,very_low,False,True,1433004,0
+238,bis_Latn,k500_addition,bis,Latn,Bislama,Creole,5269,3112514,16128462,0.35,0.016,very_low,False,True,145077,0
+239,ctd_Latn,k500_addition,ctd,Latn,Tedim Chin,Sino-Tibetan,5236,6192388,28429449,0.008,0.0,very_low,False,True,2543795,0
+240,mwl_Latn,k500_addition,mwl,Latn,Mirandese,Indo-European,5086,5757029,30608352,0.0,0.304,very_low,False,True,1542703,0
+241,rcf_Latn,k500_addition,rcf,Latn,Réunion Creole French,Creole,5078,2093055,9650404,0.012,0.002,very_low,False,True,107706,2208130
+242,olo_Latn,k500_addition,olo,Latn,Livvi,Uralic,5066,2126232,14302579,0.0,0.154,very_low,False,True,887924,0
+243,bbc_Latn,k500_addition,bbc,Latn,Batak Toba,Austronesian,4981,7082279,35979761,0.19,0.016,very_low,False,True,2360007,3722726
+244,tah_Latn,k500_addition,tah,Latn,Tahitian,Austronesian,4966,6191826,25294187,0.599,0.006,very_low,True,True,1130023,0
+245,pfl_Latn,k500_addition,pfl,Latn,Pfaelzisch,Indo-European,4815,3760299,19643098,0.0,0.161,very_low,False,True,1057995,0
+246,mrj_Cyrl,k500_addition,mrj,Cyrl,Western Mari,Uralic,4798,3292736,33199864,0.0,0.202,very_low,False,True,436048,3761068
+247,lad_Latn,k500_addition,lad,Latn,Ladino,Indo-European,4783,3366658,17260841,0.0,0.263,very_low,False,True,1885111,0
+248,quc_Latn,k500_addition,quc,Latn,K'iche',Mayan,4772,2577804,13413764,0.141,0.009,very_low,False,True,440078,2322129
+249,tpi_Latn,k500_addition,tpi,Latn,Tok Pisin,Creole,4711,3020310,15675056,0.437,0.022,very_low,False,True,1217434,0
+250,kum_Cyrl,k500_addition,kum,Cyrl,Kumyk,Turkic,4614,3210842,37345499,0.002,0.03,very_low,False,True,1953635,5525813
+251,efi_Latn,k500_addition,efi,Latn,Efik,Niger-Congo,4579,3516470,20217654,0.967,0.024,very_low,True,True,113704,0
+252,sag_Latn,k500_addition,sag,Latn,Sango,Creole,4428,4816892,19959041,0.895,0.022,very_low,True,True,24095,0
+253,pon_Latn,k500_addition,pon,Latn,Pohnpeian,Austronesian,4369,2599793,12969304,0.919,0.0,very_low,True,True,426072,2235536
+254,frp_Latn,k500_addition,frp,Latn,Arpitan,Indo-European,4357,2823569,15225119,0.0,0.211,very_low,False,True,2688028,530698
+255,krc_Cyrl,k500_addition,krc,Cyrl,Karachay-Balkar,Turkic,4356,3116823,32885123,0.062,0.481,very_low,False,True,1705309,9584722
+256,gos_Latn,k500_addition,gos,Latn,Gronings,Indo-European,4269,3740723,17853476,0.0,0.059,very_low,False,True,1149573,0
+257,vol_Latn,k500_addition,vol,Latn,Volapük,Artificial Language,4136,1077214,5995586,0.0,0.922,very_low,False,True,341867,0
+258,abt_Latn,k500_addition,abt,Latn,Ambulas,Sepik,4098,1214742,7193487,1.0,0.0,very_low,True,True,39300,2295710
+259,xmf_Geor,k500_addition,xmf,Geor,Mingrelian,Kartvelian,4079,1222746,18772767,0.015,0.933,very_low,False,True,2345596,0
+260,fro_Latn,k500_addition,fro,Latn,Old French (842-ca. 1400),Indo-European,4072,9703178,46676318,0.0,0.286,very_low,False,True,12696206,0
+261,smn_Latn,k500_addition,smn,Latn,Inari Sami,Uralic,4034,1436543,11754623,0.0,0.209,very_low,False,True,1107624,0
+262,kua_Latn,k500_addition,kua,Latn,Kuanyama,Niger-Congo,4006,2639145,14918845,0.425,0.001,very_low,False,True,171238,0
+263,gaa_Latn,k500_addition,gaa,Latn,Ga,Niger-Congo,3965,3794834,18929734,0.985,0.005,very_low,True,True,130068,0
+264,yua_Latn,k500_addition,yua,Latn,Yucateco,Mayan,3937,3217442,18958447,0.156,0.015,very_low,False,True,2151488,6015237
+265,dtp_Latn,k500_addition,dtp,Latn,Kadazan Dusun,Austronesian,3931,805920,4730534,0.017,0.026,very_low,False,True,46192,1038226
+266,pcd_Latn,k500_addition,pcd,Latn,Picard,Indo-European,3922,2985795,13892676,0.0,0.074,very_low,False,True,392344,0
+267,lbe_Cyrl,k500_addition,lbe,Cyrl,Lak,Nakh-Daghestanian,3907,2269240,27622971,0.0,0.02,very_low,False,True,26509,0
+268,ven_Latn,k500_addition,ven,Latn,Venda,Niger-Congo,3836,3328826,16844849,0.521,0.025,very_low,True,True,465576,0
+269,cor_Latn,k500_addition,cor,Latn,Cornish,Indo-European,3796,2126196,10154132,0.012,0.513,very_low,False,True,1585860,0
+270,crs_Latn,k500_addition,crs,Latn,Seselwa Creole French,Creole,3787,18692343,89184075,0.379,0.0,very_low,False,True,228822,2310926
+271,loz_Latn,k500_addition,loz,Latn,Lozi,Niger-Congo,3699,3247891,16333607,0.694,0.001,very_low,True,True,108902,0
+272,avk_Latn,k500_addition,avk,Latn,Kotava,Artificial Language,3639,1183827,6528425,0.0,0.82,very_low,False,True,1023269,0
+273,tet_Latn,k500_addition,tet,Latn,Tetum,Austronesian,3613,1836745,9568366,0.038,0.013,very_low,False,True,7639091,53683825
+274,srn_Latn,k500_addition,srn,Latn,Sranan Tongo,Creole,3595,3856850,17888717,0.645,0.014,very_low,True,True,513059,5319592
+275,ina_Latn,k500_addition,ina,Latn,Interlingua (International Auxiliary Language Association),Artificial Language,3570,2434969,13935712,0.0,0.403,very_low,False,True,4473002,0
+276,krl_Latn,k500_addition,krl,Latn,Karelian,Uralic,3494,2252712,15305015,0.0,0.034,very_low,False,True,1030929,0
+277,lfn_Latn,k500_addition,lfn,Latn,Lingua Franca Nova,Artificial Language,3467,2106453,9825358,0.0,0.564,very_low,False,True,2371399,0
+278,mni_Beng,k500_addition,mni,Beng,Manipuri,Sino-Tibetan,3405,2688747,42344976,0.002,0.001,very_low,False,True,2617853,887351
+279,ayr_Latn,k500_addition,ayr,Latn,Central Aymara,Aymaran,3395,1705732,11492144,0.039,0.205,very_low,False,True,756894,0
+280,sma_Latn,k500_addition,sma,Latn,Southern Sami,Uralic,3372,1166219,9082817,0.0,0.002,very_low,False,True,631567,0
+281,nhe_Latn,k500_addition,nhe,Latn,Eastern Huasteca Nahuatl,Uto-Aztecan,3293,1359662,9366996,0.999,0.0,very_low,True,True,65497,2828034
+282,tzo_Latn,k500_addition,tzo,Latn,Tzotzil,Mayan,3292,2918396,15458143,0.948,0.0,very_low,True,True,79535,3405045
+283,brx_Deva,k500_addition,brx,Deva,Bodo (India),Sino-Tibetan,3262,806060,13464487,0.0,0.002,very_low,False,True,324358,150124
+284,gil_Latn,k500_addition,gil,Latn,Gilbertese,Austronesian,3241,2401342,10954597,0.661,0.004,very_low,True,True,501035,0
+285,hak_Latn,k500_addition,hak,Latn,Hakka Chinese,Sino-Tibetan,3145,797076,3356527,0.02,0.951,very_low,False,True,62919,0
+286,ace_Latn,k500_addition,ace,Latn,Achinese,Austronesian,2982,2454325,13810487,0.405,0.179,very_low,False,True,1297247,2287513
+287,tlh_Latn,k500_addition,tlh,Latn,Klingon,Artificial Language,2959,1352328,6416297,0.0,0.0,very_low,False,True,114512,2826013
+288,ext_Latn,k500_addition,ext,Latn,Extremaduran,Indo-European,2956,1556781,8190143,0.0,0.407,very_low,False,True,787604,0
+289,quy_Latn,k500_addition,quy,Latn,Ayacucho Quechua,Quechuan,2903,1280177,8685023,0.075,0.617,very_low,False,True,171359,117215
+290,lub_Latn,k500_addition,lub,Latn,Luba-Katanga,Niger-Congo,2891,2282490,13021503,0.999,0.0,very_low,True,True,69897,0
+291,kea_Latn,k500_addition,kea,Latn,Kabuverdianu,Creole,2880,2448309,11007256,0.175,0.001,very_low,False,True,95541,0
+292,tog_Latn,k500_addition,tog,Latn,Tonga (Nyasa),Niger-Congo,2829,2154751,13429190,0.999,0.0,very_low,True,True,332364,0
+293,tly_Latn,k500_addition,tly,Latn,Talysh,Indo-European,2821,1027458,6667147,0.001,0.201,very_low,False,True,222023,0
+294,aeu_Latn,k500_addition,aeu,Latn,Akeu,Sino-Tibetan,2793,622908,2690102,0.996,0.0,very_low,True,True,0,0
+295,bba_Latn,k500_addition,bba,Latn,Baatonum,Niger-Congo,2753,1516591,7067954,0.988,0.0,very_low,True,True,104392,0
+296,dyu_Latn,k500_addition,dyu,Latn,Dyula,Niger-Congo,2752,1364581,5989252,0.972,0.0,very_low,True,True,122274,681427
+297,tzm_Tfng,k500_addition,tzm,Tfng,Central Atlas Tamazight,Afro-Asiatic,2736,965408,12129981,0.0,0.194,very_low,False,True,48183,0
+298,bts_Latn,k500_addition,bts,Latn,Batak Simalungun,Austronesian,2733,1679568,8753430,0.268,0.001,very_low,False,True,754580,1435341
+299,pag_Latn,k500_addition,pag,Latn,Pangasinan,Austronesian,2712,1670804,8788780,0.698,0.058,very_low,True,True,72748,4129825
+300,luo_Latn,k500_addition,luo,Latn,Luo (Kenya and Tanzania),Nilo-Saharan,2698,1969599,9703111,0.49,0.005,very_low,False,True,283354,0
+301,mam_Latn,k500_addition,mam,Latn,Mam,Mayan,2670,2443668,12137528,0.969,0.0,very_low,True,True,81781,2718687
+302,abk_Cyrl,k500_addition,abk,Cyrl,Abkhazian,Abkhaz-Adyghe,2670,1873096,22996358,0.0,0.017,very_low,False,True,1896392,0
+303,acr_Latn,k500_addition,acr,Latn,Achi,Mayan,2635,923417,3996563,0.997,0.0,very_low,True,True,19461,0
+304,ksw_Mymr,k500_addition,ksw,Mymr,S'gaw Karen,Sino-Tibetan,2611,768396,21438913,0.067,0.008,very_low,False,True,256755,1415961
+305,wal_Latn,k500_addition,wal,Latn,Wolaytta,Afro-Asiatic,2590,1686197,11297077,0.99,0.008,very_low,True,True,34499,538314
+306,aaz_Latn,k500_addition,aaz,Latn,Amarasi,Austronesian,2559,644645,3056815,1.0,0.0,very_low,True,True,475176,0
+307,acd_Latn,k500_addition,acd,Latn,Gikyode,Niger-Congo,2546,661837,3102043,0.999,0.0,very_low,True,True,0,0
+308,ach_Latn,k500_addition,ach,Latn,Acoli,Nilo-Saharan,2522,1416393,6202296,0.958,0.0,very_low,True,True,41865,1685695
+309,nah_Latn,k500_addition,nah,Latn,Nahuatl languages,Uto-Aztecan,2522,761012,5311365,0.0,0.325,very_low,False,True,196903,0
+310,nbl_Latn,k500_addition,nbl,Latn,South Ndebele,Niger-Congo,2519,1683019,12044092,0.61,0.003,very_low,True,True,195078,0
+311,nzi_Latn,k500_addition,nzi,Latn,Nzima,Niger-Congo,2493,2072447,10897387,0.99,0.0,very_low,True,True,90302,3291767
+312,sms_Latn,k500_addition,sms,Latn,Skolt Sami,Uralic,2478,819789,7753991,0.0,0.004,very_low,False,True,675314,0
+313,glv_Latn,k500_addition,glv,Latn,Manx,Indo-European,2462,1401595,7217776,0.048,0.413,very_low,False,True,314754,0
+314,tcz_Latn,k500_addition,tcz,Latn,Thado Chin,Sino-Tibetan,2459,3865497,20002131,0.17,0.0,very_low,False,True,1677088,0
+315,gcf_Latn,k500_addition,gcf,Latn,Guadeloupean Creole French,Creole,2433,1339443,5996126,0.019,0.003,very_low,False,True,210560,0
+316,nak_Latn,k500_addition,nak,Latn,Nakanai,Austronesian,2433,629382,2963837,1.0,0.0,very_low,True,True,38448,0
+317,cmo_Latn,k500_addition,cmo,Latn,Central Mnong,Austro-Asiatic,2413,943465,4094129,0.862,0.002,very_low,True,True,288870,0
+318,sgs_Latn,k500_addition,sgs,Latn,Samogitian,Indo-European,2382,946282,5858113,0.0,0.821,very_low,False,True,1516028,0
+319,mnw_Mymr,k500_addition,mnw,Mymr,Mon,Austro-Asiatic,2340,1236228,27943423,0.0,0.232,very_low,False,True,375854,0
+320,lua_Latn,k500_addition,lua,Latn,Luba-Lulua,Niger-Congo,2332,2702483,14887137,0.835,0.0,very_low,True,True,33047,0
+321,non_Latn,k500_addition,non,Latn,Old Norse,Indo-European,2331,10189509,51588661,0.0,0.055,very_low,False,True,385462,0
+322,btx_Latn,k500_addition,btx,Latn,Batak Karo,Austronesian,2294,1657485,8824971,0.357,0.003,very_low,False,True,146335,2064210
+323,tok_Latn,k500_addition,tok,Latn,Toki Pona,Artificial Language,2282,683172,2811269,0.0,0.002,very_low,False,True,512010,0
+324,mos_Latn,k500_addition,mos,Latn,Mossi,Niger-Congo,2240,2708790,11474306,0.588,0.012,very_low,True,True,41439,0
+325,qug_Latn,k500_addition,qug,Latn,Chimborazo Highland Quichua,Quechuan,2231,2584903,18321524,0.996,0.0,very_low,True,True,21808,0
+326,war_Latn,k500_addition,war,Latn,Waray (Philippines),Austronesian,2223,749723,4037242,0.092,0.091,very_low,False,True,1248018,3864631
+327,kng_Latn,k500_addition,kng,Latn,Koongo,Niger-Congo,2198,2565524,12352507,0.944,0.006,very_low,True,True,389568,0
+328,iso_Latn,k500_addition,iso,Latn,Isoko,Niger-Congo,2186,2168000,10229880,0.992,0.0,very_low,True,True,828955,5165505
+329,poh_Latn,k500_addition,poh,Latn,Poqomchi',Mayan,2160,1563161,7059773,0.998,0.0,very_low,True,True,28951,0
+330,tiv_Latn,k500_addition,tiv,Latn,Tiv,Niger-Congo,2139,2431827,9945109,0.895,0.0,very_low,True,True,22798,3406947
+331,ssw_Latn,k500_addition,ssw,Latn,Swati,Niger-Congo,2115,1461112,10574317,0.384,0.077,very_low,False,True,129246,0
+332,hla_Latn,k500_addition,hla,Latn,Halia,Austronesian,2099,576791,2542680,1.0,0.0,very_low,True,True,36823,0
+333,smj_Latn,k500_addition,smj,Latn,Lule Sami,Uralic,2090,639319,4667281,0.0,0.001,very_low,False,True,642273,0
+334,mjw_Latn,k500_addition,mjw,Latn,Karbi,Sino-Tibetan,2084,574781,3256597,0.002,0.0,very_low,False,True,21889,0
+335,szy_Latn,k500_addition,szy,Latn,Sakizaya,Austronesian,2080,1316384,8957606,0.002,0.89,very_low,False,True,193846,0
+336,pam_Latn,k500_addition,pam,Latn,Pampanga,Austronesian,2005,1320276,6966306,0.164,0.256,very_low,False,True,400861,0
+337,ang_Latn,k500_addition,ang,Latn,Old English (ca. 450-1100),Indo-European,2001,1062583,5752004,0.0,0.784,very_low,False,True,206029,3588562
+338,aau_Latn,k500_addition,aau,Latn,Abau,Sepik,1992,734116,3011948,0.997,0.0,very_low,True,True,132506,0
+339,mui_Latn,k500_addition,mui,Latn,Musi,Austronesian,1968,1380563,7244449,0.0,0.004,very_low,False,True,67333,0
+340,srm_Latn,k500_addition,srm,Latn,Saramaccan,Creole,1936,1316980,6012356,0.997,0.0,very_low,True,True,22394,628171
+341,sat_Olck,k500_addition,sat,Olck,Santali,Austro-Asiatic,1928,830551,11302562,0.0,0.787,very_low,False,True,428182,0
+342,arn_Latn,k500_addition,arn,Latn,Mapudungun,Mapudungu,1927,1327974,7467324,0.631,0.08,very_low,True,True,71073,1253704
+343,ape_Latn,k500_addition,ape,Latn,Bukiyip,Torricelli,1924,872676,4999373,0.999,0.0,very_low,True,True,49038,1700675
+344,gym_Latn,k500_addition,gym,Latn,Ngäbere,Chibchan,1908,1226582,6722361,0.998,0.0,very_low,True,True,14144,2104084
+345,awa_Deva,k500_addition,awa,Deva,Awadhi,Indo-European,1902,1044440,11273704,0.102,0.06,very_low,False,True,362695,232008
+346,tlf_Latn,k500_addition,tlf,Latn,Telefol,Trans-New Guinea,1897,751849,3253057,0.999,0.0,very_low,True,True,16838,0
+347,alt_Cyrl,k500_addition,alt,Cyrl,Southern Altai,Turkic,1881,2905993,30626415,0.035,0.016,very_low,False,True,134552,3963549
+348,hus_Latn,k500_addition,hus,Latn,Huastec,Mayan,1875,722562,3844657,0.949,0.0,very_low,True,True,20961,990860
+349,cbk_Latn,k500_addition,cbk,Latn,Chavacano,Creole,1872,959473,4923486,0.053,0.067,very_low,False,True,287993,95613
+350,pck_Latn,k500_addition,pck,Latn,Paite Chin,Sino-Tibetan,1871,3113700,14774120,0.002,0.001,very_low,False,True,361584,4390661
+351,rar_Latn,k500_addition,rar,Latn,Rarotongan,Austronesian,1818,1831996,7803804,0.717,0.002,very_low,True,True,123548,0
+352,tzh_Latn,k500_addition,tzh,Latn,Tzeltal,Mayan,1814,1958240,10100701,0.838,0.0,very_low,True,True,35555,1672113
+353,maq_Latn,k500_addition,maq,Latn,Chiquihuitlán Mazatec,Otomanguean,1798,425338,2194855,0.991,0.0,very_low,True,True,0,0
+354,stq_Latn,k500_addition,stq,Latn,Saterfriesisch,Indo-European,1788,838788,4681580,0.0,0.765,very_low,False,True,953876,1539756
+355,bem_Latn,k500_addition,bem,Latn,Bemba (Zambia),Niger-Congo,1787,1484866,8577988,0.835,0.001,very_low,True,True,45872,0
+356,mdf_Cyrl,k500_addition,mdf,Cyrl,Moksha,Uralic,1783,1311882,14564539,0.0,0.367,very_low,False,True,195698,2644311
+357,guw_Latn,k500_addition,guw,Latn,Gun,Niger-Congo,1766,1095612,5979696,0.768,0.126,very_low,True,True,139152,0
+358,pdt_Latn,k500_addition,pdt,Latn,Plautdietsch,Indo-European,1763,1001349,4946288,0.796,0.006,very_low,True,True,91317,0
+359,hmo_Latn,k500_addition,hmo,Latn,Hiri Motu,Pidgin,1750,1518107,7518598,0.983,0.002,very_low,True,True,68115,0
+360,nyn_Latn,k500_addition,nyn,Latn,Nyankole,Niger-Congo,1744,649144,4284417,0.218,0.012,very_low,False,True,40520,0
+361,tvl_Latn,k500_addition,tvl,Latn,Tuvalu,Austronesian,1737,2334815,9860175,0.898,0.007,very_low,True,True,454266,2491446
+362,tpz_Latn,k500_addition,tpz,Latn,Tinputz,Austronesian,1721,847314,3637753,0.993,0.0,very_low,True,True,0,0
+363,zai_Latn,k500_addition,zai,Latn,Isthmus Zapotec,Otomanguean,1698,1207407,6510031,0.893,0.001,very_low,True,True,31920,0
+364,gur_Latn,k500_addition,gur,Latn,Farefare,Niger-Congo,1690,762457,3485433,0.979,0.009,very_low,True,True,25383,0
+365,chk_Latn,k500_addition,chk,Latn,Chuukese,Austronesian,1685,1579304,8143934,0.762,0.0,very_low,True,True,95170,1882881
+366,bjn_Arab,k500_addition,bjn,Arab,Banjar,Austronesian,1652,1201949,11621757,0.0,0.008,very_low,False,True,26789,0
+367,toi_Latn,k500_addition,toi,Latn,Tonga (Zambia),Niger-Congo,1649,1125316,7369312,0.919,0.0,very_low,True,True,202592,0
+368,mzn_Arab,k500_addition,mzn,Arab,Mazanderani,Indo-European,1649,603479,5032571,0.001,0.912,very_low,False,True,775023,0
+369,fon_Latn,k500_addition,fon,Latn,Fon,Niger-Congo,1639,1434180,6865317,0.673,0.081,very_low,True,True,111668,3240179
+370,kos_Latn,k500_addition,kos,Latn,Kosraean,Austronesian,1622,1239044,5706395,0.446,0.0,very_low,False,True,84458,1467081
+371,cac_Latn,k500_addition,cac,Latn,Chuj,Mayan,1613,1318928,5891338,0.994,0.001,very_low,True,True,45331,98135
+372,crn_Latn,k500_addition,crn,Latn,El Nayar Cora,Uto-Aztecan,1592,978586,6882676,1.0,0.0,very_low,True,True,58999,0
+373,bvr_Latn,k500_addition,bvr,Latn,Burarra,Australian,1586,527381,2264376,0.999,0.0,very_low,True,True,45432,0
+374,cop_Copt,k500_addition,cop,Copt,Coptic,Afro-Asiatic,1569,1125404,15254430,0.656,0.098,very_low,True,True,99270,0
+375,aak_Latn,k500_addition,aak,Latn,Ankave,Trans-New Guinea,1560,860882,7405380,0.999,0.0,very_low,True,True,0,0
+376,khs_Latn,k500_addition,khs,Latn,Kasua,Trans-New Guinea,1553,491911,2465608,1.0,0.0,very_low,True,True,0,0
+377,fuf_Latn,k500_addition,fuf,Latn,Pular,Niger-Congo,1541,991709,5289005,0.168,0.016,very_low,False,True,157244,0
+378,bpy_Beng,k500_addition,bpy,Beng,Bishnupriya,Indo-European,1531,277246,3566253,0.0,0.94,very_low,False,True,3195028,0
+379,quz_Latn,k500_addition,quz,Latn,Cusco Quechua,Quechuan,1528,928961,6441744,0.288,0.192,very_low,False,True,191541,0
+380,bci_Latn,k500_addition,bci,Latn,Baoulé,Niger-Congo,1503,1618821,7225131,0.989,0.001,very_low,True,True,116751,3214980
+381,sid_Latn,k500_addition,sid,Latn,Sidamo,Afro-Asiatic,1487,579906,4038371,0.325,0.0,very_low,False,True,35289,0
+382,bjv_Latn,k500_addition,bjv,Latn,Bedjond,Nilo-Saharan,1484,485834,2011145,1.0,0.0,very_low,True,True,0,0
+383,tbz_Latn,k500_addition,tbz,Latn,Ditammari,Niger-Congo,1461,886260,6145566,0.993,0.0,very_low,True,True,25329,1980547
+384,kam_Latn,k500_addition,kam,Latn,Kamba (Kenya),Niger-Congo,1438,695653,4086814,0.499,0.0,very_low,False,True,21890,0
+385,xal_Cyrl,k500_addition,xal,Cyrl,Kalmyk,Mongolic,1424,826978,7836641,0.24,0.062,very_low,False,True,98969,1550558
+386,jam_Latn,k500_addition,jam,Latn,Jamaican Creole English,Creole,1410,712029,3515192,0.389,0.27,very_low,False,True,508022,624081
+387,tcy_Knda,k500_addition,tcy,Knda,Tulu,Dravidian,1410,620166,10375531,0.003,0.369,very_low,False,True,2555561,1797325
+388,nog_Cyrl,k500_addition,nog,Cyrl,Nogai,Turkic,1393,748131,8659311,0.003,0.006,very_low,False,True,86174,731095
+389,kek_Latn,k500_addition,kek,Latn,Kekchí,Mayan,1391,1072668,5979192,0.809,0.014,very_low,True,True,28182,1498553
+390,rop_Latn,k500_addition,rop,Latn,Kriol,Creole,1384,1117189,6419319,0.949,0.001,very_low,True,True,120560,0
+391,amp_Latn,k500_addition,amp,Latn,Alamblak,Sepik,1375,681587,3766694,0.988,0.0,very_low,True,True,0,0
+392,orv_Cyrl,k500_addition,orv,Cyrl,Old Russian,Indo-European,1372,1718575,16677763,0.002,0.152,very_low,False,True,8662786,0
+393,ify_Latn,k500_addition,ify,Latn,Keley-I Kallahan,Austronesian,1364,1185186,5562745,0.996,0.0,very_low,True,True,122964,112145
+394,bqc_Latn,k500_addition,bqc,Latn,Boko (Benin),Niger-Congo,1363,753500,4067172,0.983,0.0,very_low,True,True,22436,324581
+395,tuc_Latn,k500_addition,tuc,Latn,Mutu,Austronesian,1362,1030513,4974429,0.998,0.0,very_low,True,True,484606,1261354
+396,hmr_Latn,k500_addition,hmr,Latn,Hmar,Sino-Tibetan,1352,1598185,7391337,0.052,0.0,very_low,False,True,123258,0
+397,kwn_Latn,k500_addition,kwn,Latn,Kwangali,Niger-Congo,1334,774301,4629860,0.449,0.0,very_low,False,True,46531,0
+398,agu_Latn,k500_addition,agu,Latn,Aguacateco,Mayan,1332,670374,3013391,0.999,0.0,very_low,True,True,25761,0
+399,umb_Latn,k500_addition,umb,Latn,Umbundu,Niger-Congo,1315,1090820,5608334,0.958,0.0,very_low,True,True,231153,0
+400,kbp_Latn,k500_addition,kbp,Latn,Kabiyè,Niger-Congo,1308,412455,2439980,0.164,0.799,very_low,False,True,1468182,5951235
+401,yre_Latn,k500_addition,yre,Latn,Yaouré,Niger-Congo,1308,394176,1336442,1.0,0.0,very_low,True,True,0,0
+402,syc_Syrc,k500_addition,syc,Syrc,Classical Syriac,Afro-Asiatic,1307,2880177,32472714,0.211,0.132,very_low,False,True,6572176,0
+403,lld_Latn,k500_addition,lld,Latn,Ladin,Indo-European,1307,659774,3361562,0.002,0.107,very_low,False,True,746473,0
+404,kmb_Latn,k500_addition,kmb,Latn,Kimbundu,Niger-Congo,1306,1234062,5662732,0.956,0.001,very_low,True,True,16805,1434031
+405,meu_Latn,k500_addition,meu,Latn,Motu,Austronesian,1294,1268613,6214120,0.986,0.002,very_low,True,True,81262,2759392
+406,cav_Latn,k500_addition,cav,Latn,Cavineña,Tacanan,1293,377229,2415476,1.0,0.0,very_low,True,True,0,0
+407,cab_Latn,k500_addition,cab,Latn,Garifuna,Maipurean,1268,939310,6005890,0.797,0.001,very_low,True,True,33216,1682983
+408,her_Latn,k500_addition,her,Latn,Herero,Niger-Congo,1268,773023,4590479,0.332,0.009,very_low,False,True,271710,0
+409,nyu_Latn,k500_addition,nyu,Latn,Nyungwe,Niger-Congo,1266,854585,5389254,0.998,0.0,very_low,True,True,24859,504388
+410,rmc_Latn,k500_addition,rmc,Latn,Carpathian Romani,Indo-European,1257,1064332,5524404,0.398,0.016,very_low,False,True,388490,1177844
+411,koi_Cyrl,k500_addition,koi,Cyrl,Komi-Permyak,Uralic,1248,505486,5006336,0.0,0.386,very_low,False,True,161404,330788
+412,ote_Latn,k500_addition,ote,Latn,Mezquital Otomi,Otomanguean,1221,642495,3202076,0.773,0.0,very_low,True,True,28219,0
+413,pcm_Latn,k500_addition,pcm,Latn,Nigerian Pidgin,Creole,1209,628561,3416999,0.011,0.077,very_low,False,True,3176754,0
+414,mbb_Latn,k500_addition,mbb,Latn,Western Bukidnon Manobo,Austronesian,1207,573579,2897331,1.0,0.0,very_low,True,True,40137,0
+415,sny_Latn,k500_addition,sny,Latn,Saniyo-Hiyewe,Sepik,1207,486375,2346915,1.0,0.0,very_low,True,True,157682,0
+416,yap_Latn,k500_addition,yap,Latn,Yapese,Austronesian,1193,1058794,4721920,0.854,0.0,very_low,True,True,263502,1098959
+417,cha_Latn,k500_addition,cha,Latn,Chamorro,Austronesian,1190,920742,4545824,0.097,0.035,very_low,False,True,16083,0
+418,otq_Latn,k500_addition,otq,Latn,Querétaro Otomi,Otomanguean,1187,447922,2288126,0.953,0.0,very_low,True,True,0,8111833
+419,aom_Latn,k500_addition,aom,Latn,Ömie,Trans-New Guinea,1176,521350,3399808,1.0,0.0,very_low,True,True,44536,0
+420,doi_Deva,k500_addition,doi,Deva,Dogri (macrolanguage),Indo-European,1174,617515,6983023,0.016,0.01,very_low,False,True,440259,68314
+421,bzj_Latn,k500_addition,bzj,Latn,Belize Kriol English,Creole,1166,831532,4073401,0.86,0.015,very_low,True,True,26433,1004771
+422,bsn_Latn,k500_addition,bsn,Latn,Barasana-Eduria,Tucanoan,1166,414146,2578102,1.0,0.0,very_low,True,True,0,0
+423,top_Latn,k500_addition,top,Latn,Papantla Totonac,Totonacan,1165,764454,5194064,0.891,0.0,very_low,True,True,39677,0
+424,ile_Latn,k500_addition,ile,Latn,Interlingue,Artificial Language,1160,374006,1937625,0.0,0.741,very_low,False,True,1470162,0
+425,fkv_Latn,k500_addition,fkv,Latn,Kven Finnish,Uralic,1155,562398,3661777,0.0,0.044,very_low,False,True,252746,0
+426,rup_Latn,k500_addition,rup,Latn,Macedo-Romanian,Indo-European,1154,793543,4394287,0.002,0.573,very_low,False,True,935740,0
+427,wrk_Latn,k500_addition,wrk,Latn,Garrwa,Australian,1147,360150,2428179,1.0,0.0,very_low,True,True,0,0
+428,zyb_Latn,k500_addition,zyb,Latn,Yongbei Zhuang,Kra-Dai,1133,585206,4201117,0.006,0.531,very_low,False,True,152072,0
+429,kwy_Latn,k500_addition,kwy,Latn,San Salvador Kongo,Niger-Congo,1129,804905,4116260,0.961,0.0,very_low,True,True,24365,0
+430,bon_Latn,k500_addition,bon,Latn,Bine,Eastern Trans-Fly,1125,434448,2442158,0.999,0.0,very_low,True,True,148552,0
+431,amu_Latn,k500_addition,amu,Latn,Guerrero Amuzgo,Otomanguean,1122,782789,5477937,0.993,0.0,very_low,True,True,20656,1062364
+432,nhw_Latn,k500_addition,nhw,Latn,Western Huasteca Nahuatl,Uto-Aztecan,1118,711337,4989547,1.0,0.0,very_low,True,True,34538,0
+433,mah_Latn,k500_addition,mah,Latn,Marshallese,Austronesian,1116,1042610,5455719,0.247,0.003,very_low,False,True,358211,0
+434,agd_Latn,k500_addition,agd,Latn,Agarabi,Trans-New Guinea,1111,377755,2075992,1.0,0.0,very_low,True,True,246429,0
+435,krj_Latn,k500_addition,krj,Latn,Kinaray-A,Austronesian,1098,1080528,5418809,0.308,0.006,very_low,False,True,0,0
+436,med_Latn,k500_addition,med,Latn,Melpa,Trans-New Guinea,1093,759887,3374491,0.999,0.0,very_low,True,True,41680,0
+437,aby_Latn,k500_addition,aby,Latn,Aneme Wake,Trans-New Guinea,1080,394073,2227052,1.0,0.0,very_low,True,True,13339,0
+438,chu_Cyrl,k500_addition,chu,Cyrl,Church Slavic,Indo-European,1047,522665,5140489,0.0,0.065,very_low,False,True,29122,0
+439,zom_Latn,k500_addition,zom,Latn,Zou,Sino-Tibetan,1039,1060495,4996952,0.372,0.0,very_low,False,True,93396,0
+440,ada_Latn,k500_addition,ada,Latn,Adangme,Niger-Congo,1037,1346038,5230006,0.987,0.0,very_low,True,True,30796,9041053
+441,dag_Latn,k500_addition,dag,Latn,Dagbani,Niger-Congo,1035,713710,4804020,0.007,0.868,very_low,False,True,177881,0
+442,tzj_Latn,k500_addition,tzj,Latn,Tz'utujil,Mayan,1031,771933,3640710,0.987,0.0,very_low,True,True,62763,278483
+443,rad_Latn,k500_addition,rad,Latn,Rade,Austronesian,1028,911034,4371628,0.822,0.0,very_low,True,True,204673,0
+444,aoj_Latn,k500_addition,aoj,Latn,Mufian,Torricelli,1026,903459,5542590,0.999,0.0,very_low,True,True,269447,0
+445,bru_Latn,k500_addition,bru,Latn,Eastern Bru,Austro-Asiatic,1021,1538608,7987618,0.74,0.008,very_low,True,True,308775,1622556
+446,cbs_Latn,k500_addition,cbs,Latn,Cashinahua,Panoan,1020,325599,2092044,0.996,0.0,very_low,True,True,27651,0
+447,ium_Latn,k500_addition,ium,Latn,Iu Mien,Hmong-Mien,1019,1149426,5638755,0.7,0.0,very_low,True,True,243428,2748802
+448,acf_Latn,k500_addition,acf,Latn,Saint Lucian Creole French,Creole,1013,445892,1904466,0.918,0.002,very_low,True,True,44368,1115378
+449,xsm_Latn,k500_addition,xsm,Latn,Kasem,Niger-Congo,1005,776032,3334146,0.974,0.0,very_low,True,True,13067,0
+450,zpa_Latn,k500_addition,zpa,Latn,Lachiguiri Zapotec,Otomanguean,1001,405368,2208952,1.0,0.0,very_low,True,True,0,0
+451,nch_Latn,k500_addition,nch,Latn,Central Huasteca Nahuatl,Uto-Aztecan,996,829630,5572458,0.839,0.034,very_low,True,True,177881,0
+452,jac_Latn,k500_addition,jac,Latn,Popti',Mayan,985,1028635,5509938,0.997,0.0,very_low,True,True,139734,542999
+453,niu_Latn,k500_addition,niu,Latn,Niuean,Austronesian,985,827433,3643306,0.72,0.037,very_low,True,True,79364,0
+454,ncj_Latn,k500_addition,ncj,Latn,Northern Puebla Nahuatl,Uto-Aztecan,969,539550,3309825,0.708,0.02,very_low,True,True,36779,0
+455,abq_Cyrl,k500_addition,abq,Cyrl,Abaza,Abkhaz-Adyghe,968,565809,7654014,0.001,0.0,very_low,False,True,169918,0
+456,mfq_Latn,k500_addition,mfq,Latn,Moba,Niger-Congo,966,635011,2698761,0.97,0.0,very_low,True,True,22383,0
+457,mps_Latn,k500_addition,mps,Latn,Dadibi,Trans-New Guinea,965,1473984,6944592,1.0,0.0,very_low,True,True,137074,2377035
+458,jbo_Latn,k500_addition,jbo,Latn,Lojban,Artificial Language,963,827990,3909272,0.0,0.504,very_low,False,True,532981,0
+459,sgc_Latn,k500_addition,sgc,Latn,Kipsigis,Nilo-Saharan,963,541536,3037856,0.026,0.0,very_low,False,True,24309,0
+460,gum_Latn,k500_addition,gum,Latn,Guambiano,Paezan,961,569341,3744725,0.997,0.0,very_low,True,True,33248,0
+461,ubu_Latn,k500_addition,ubu,Latn,Umbu-Ungu,Trans-New Guinea,960,1508874,8185084,1.0,0.0,very_low,True,True,626754,1973380
+462,yby_Latn,k500_addition,yby,Latn,Yaweyuha,Trans-New Guinea,958,592442,3503640,0.997,0.0,very_low,True,True,15368,0
+463,vmw_Latn,k500_addition,vmw,Latn,Makhuwa,Niger-Congo,956,631490,3876154,0.787,0.162,very_low,True,True,22618,0
+464,fuv_Latn,k500_addition,fuv,Latn,Nigerian Fulfulde,Niger-Congo,956,507948,2857811,0.007,0.054,very_low,False,True,73082,0
+465,seh_Latn,k500_addition,seh,Latn,Sena,Niger-Congo,955,755388,4582714,0.972,0.0,very_low,True,True,299905,1548519
+466,nia_Latn,k500_addition,nia,Latn,Nias,Austronesian,955,573286,3144476,0.443,0.482,very_low,False,True,300000,1069865
+467,tab_Cyrl,k500_addition,tab,Cyrl,Tabassaran,Nakh-Daghestanian,951,632305,7619160,0.003,0.001,very_low,False,True,36372,2012802
+468,mgr_Latn,k500_addition,mgr,Latn,Mambwe-Lungu,Niger-Congo,950,722648,4187275,0.998,0.0,very_low,True,True,0,0
+469,maz_Latn,k500_addition,maz,Latn,Central Mazahua,Otomanguean,950,480326,2274617,0.988,0.003,very_low,True,True,23608,312040
+470,mxb_Latn,k500_addition,mxb,Latn,Tezoatlán Mixtec,Otomanguean,948,323344,1951648,1.0,0.0,very_low,True,True,37464,0
+471,hnj_Latn,k500_addition,hnj,Latn,Hmong Njua,Hmong-Mien,947,866446,3958336,0.713,0.001,very_low,True,True,257287,0
+472,cok_Latn,k500_addition,cok,Latn,Santa Teresa Cora,Uto-Aztecan,938,343387,2754787,1.0,0.0,very_low,True,True,0,0
+473,bum_Latn,k500_addition,bum,Latn,Bulu (Cameroon),Niger-Congo,937,745813,3246471,0.945,0.0,very_low,True,True,32473,1401243
+474,agg_Latn,k500_addition,agg,Latn,Angor,Senagi,934,537594,3757897,1.0,0.0,very_low,True,True,0,0
+475,cui_Latn,k500_addition,cui,Latn,Cuiba,Guajiboan,934,259822,1701701,0.999,0.0,very_low,True,True,0,0
+476,dop_Latn,k500_addition,dop,Latn,Lukpa,Niger-Congo,924,594988,3300106,0.998,0.0,very_low,True,True,39477,0
+477,ncx_Latn,k500_addition,ncx,Latn,Central Puebla Nahuatl,Uto-Aztecan,919,616852,3910126,0.909,0.001,very_low,True,True,33317,0
+478,kpg_Latn,k500_addition,kpg,Latn,Kapingamarangi,Austronesian,913,1018561,4617165,0.98,0.0,very_low,True,True,356890,0
+479,mbt_Latn,k500_addition,mbt,Latn,Matigsalug Manobo,Austronesian,911,747042,3594152,0.937,0.0,very_low,True,True,29590,2337592
+480,abx_Latn,k500_addition,abx,Latn,Inabaknon,Austronesian,909,400869,1920682,1.0,0.0,very_low,True,True,19935,0
+481,ksd_Latn,k500_addition,ksd,Latn,Kuanua,Austronesian,906,1041343,4339319,0.999,0.0,very_low,True,True,50027,3073186
+482,gcr_Latn,k500_addition,gcr,Latn,Guianese Creole French,Creole,897,182590,883899,0.037,0.93,very_low,False,True,1213826,0
+483,qwh_Latn,k500_addition,qwh,Latn,Huaylas Ancash Quechua,Quechuan,894,516899,3809221,0.996,0.0,very_low,True,True,0,0
+484,pnt_Grek,k500_addition,pnt,Grek,Pontic,Indo-European,885,373300,3162779,0.0,0.108,very_low,False,True,34627,0
+485,dar_Cyrl,k500_addition,dar,Cyrl,Dargwa,Nakh-Daghestanian,872,529118,6740852,0.001,0.017,very_low,False,True,109511,0
+486,imo_Latn,k500_addition,imo,Latn,Imbongu,Trans-New Guinea,871,456362,2585501,0.999,0.0,very_low,True,True,0,0
+487,zty_Latn,k500_addition,zty,Latn,Yatee Zapotec,Otomanguean,864,507350,2011864,1.0,0.0,very_low,True,True,0,0
+488,koo_Latn,k500_addition,koo,Latn,Konzo,Niger-Congo,862,642903,4370990,0.972,0.0,very_low,True,True,0,0
+489,alp_Latn,k500_addition,alp,Latn,Alune,Austronesian,862,268848,1357689,0.998,0.0,very_low,True,True,30967,0
+490,des_Latn,k500_addition,des,Latn,Desano,Tucanoan,857,364876,2371041,1.0,0.0,very_low,True,True,0,0
+491,gdr_Latn,k500_addition,gdr,Latn,Wipi,Eastern Trans-Fly,845,362479,2008397,0.999,0.0,very_low,True,True,0,0
+492,cuk_Latn,k500_addition,cuk,Latn,San Blas Kuna,Chibchan,844,894342,4223074,0.911,0.0,very_low,True,True,1412600,1543172
+493,adj_Latn,k500_addition,adj,Latn,Adioukrou,Niger-Congo,837,404997,1842825,1.0,0.0,very_low,True,True,33479,0
+494,ata_Latn,k500_addition,ata,Latn,Pele-Ata,Yele-West New Britain,834,646787,3413284,0.999,0.0,very_low,True,True,79119,0
+495,nas_Latn,k500_addition,nas,Latn,Naasioi,South Bougainville,832,570699,3601702,1.0,0.0,very_low,True,True,68868,0
+496,jra_Latn,k500_addition,jra,Latn,Jarai,Austronesian,822,897412,4770607,0.68,0.0,very_low,True,True,375463,0
+497,dik_Latn,k500_addition,dik,Latn,Southwestern Dinka,Nilo-Saharan,821,465207,2391536,0.295,0.189,very_low,False,True,66329,0
+498,shi_Latn,k500_addition,shi,Latn,Tachelhit,Afro-Asiatic,817,410140,2034640,0.0,0.509,very_low,False,True,86420,0
+499,skg_Latn,k500_addition,skg,Latn,Sakalava Malagasy,Austronesian,810,397934,2000912,0.977,0.0,very_low,True,True,15868,0

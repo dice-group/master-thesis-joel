@@ -1,0 +1,4 @@
+# Stage 3 stored-capacity data and experiment contracts.
+tests.test_stage3_language_selection
+tests.test_stage3_decontamination
+tests.test_stage3_data_bootstrap

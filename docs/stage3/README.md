@@ -8,6 +8,7 @@ from `main` at `2bda4c9`.
 |---|---|
 | [plan.md](plan.md) | Objective, hypotheses, evaluation, ablation phases, budget, comparisons |
 | [context.md](context.md) | Stage 1/2 results and data state that this plan builds on |
+| [data.md](data.md) | K500 selection, long-tail source decision, acquisition and decontamination |
 | [research/architecture_gap_report.md](research/architecture_gap_report.md) | Research gap, baselines, ingredient ranking, combined hypothesis |
 | [research/training_efficiency_report.md](research/training_efficiency_report.md) | Throughput, FP8 verdict, n-gram table systems, ablation methodology |
 | [research/notes/](research/notes/) | Source notes behind both reports (`arch_*`, `efficiency_*`) |
