@@ -15,7 +15,7 @@
 """Stage 3 stored-capacity proxy recipes: dense, Stage 2-style MoE, fine-grained and latent MoE.
 
 Every family shares one backbone per rung (GQA, QK-norm, RMSNorm, SwiGLU,
-tied 131k embeddings, context 4096) and one training setup (BF16, Muon on
+tied 131k embeddings, context 4096) and one training setup (BF16, Muon (unit-RMS scaling) on
 2-D weights with Adam on embeddings/norms/router, width-muP, WSD with a
 1-sqrt cooldown). FFN widths are derived so that every family has the same
 active non-embedding parameters as the dense model of its rung.
@@ -203,13 +203,17 @@ def stage3_config(rung_name: str, family: str) -> ConfigContainer:
     )
     opt = cfg.optimizer
     opt.optimizer = "dist_muon"
-    opt.lr = 2e-2  # base LR at the muP base width; bracketed in P1
+    opt.lr = 2e-2  # Muon matrices and Adam norms/router; bracketed in P1
     opt.min_lr = 2e-4
+    opt.decoupled_lr = 3e-3  # Adam on the tied embedding/output
+    opt.decoupled_min_lr = 3e-5
     opt.weight_decay = 0.1
     opt.clip_grad = 1.0
     opt.bf16 = True
     opt.muon_momentum = 0.95
-    opt.muon_scale_mode = "spectral"
+    # unit_rms_norm keeps Muon's per-step change width-independent (muP-correct);
+    # "spectral" with lr 2e-2 would move every weight by about lr per step.
+    opt.muon_scale_mode = "unit_rms_norm"
     opt.muon_scalar_optimizer = "adam"
     opt.adam_beta1, opt.adam_beta2, opt.adam_eps = 0.9, 0.95, 1e-8
     opt.use_distributed_optimizer = False

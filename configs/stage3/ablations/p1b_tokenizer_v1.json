@@ -11,6 +11,7 @@
   "cooldown_fraction": 0.2,
   "warmup_steps": 200,
   "min_lr_ratio": 0.01,
+  "embedding_lr_ratio": 0.15,
   "base_lr": null,
   "validation": {
     "interval": 500,

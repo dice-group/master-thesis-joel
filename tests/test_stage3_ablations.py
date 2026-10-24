@@ -28,6 +28,7 @@ def _config(tmp: Path) -> dict:
         "branches": [0.5, 1.0],
         "warmup_steps": 200,
         "min_lr_ratio": 0.01,
+        "embedding_lr_ratio": 0.15,
         "base_lr": 0.02,
         "validation": {"interval": 500, "iters": 10},
         "grid": {"arms": ["a"], "lr_multipliers": [0.5, 1], "seeds": [1]},
@@ -47,6 +48,7 @@ class AblationsTest(unittest.TestCase):
                 self.assertAlmostEqual((b["end"] - b["start"]) / b["end"], 0.2, places=3)
             trunk = ab.stage_overrides(config, "a_lr0.5_s1", "trunk")
             self.assertEqual(trunk["optimizer.lr"], 0.01)
+            self.assertAlmostEqual(trunk["optimizer.decoupled_lr"], 0.0015)
             self.assertGreaterEqual(trunk["scheduler.lr_decay_iters"] - trunk["scheduler.lr_wsd_decay_iters"], trunk["train.train_iters"])
             branch = ab.stage_overrides(config, "a_lr0.5_s1", "branch:0.5")
             self.assertEqual(branch["checkpoint.ckpt_step"], s["branches"]["0.5"]["start"])

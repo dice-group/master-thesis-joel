@@ -125,6 +125,8 @@ def stage_overrides(config: dict, run_name: str, stage: str) -> dict:
         "dataset.num_workers": 2,
         "optimizer.lr": lr,
         "optimizer.min_lr": lr * config["min_lr_ratio"],
+        "optimizer.decoupled_lr": lr * config["embedding_lr_ratio"],
+        "optimizer.decoupled_min_lr": lr * config["embedding_lr_ratio"] * config["min_lr_ratio"],
         "scheduler.lr_warmup_iters": config["warmup_steps"],
         "scheduler.lr_decay_style": "WSD",
         "scheduler.lr_wsd_decay_style": "minus_sqrt",
