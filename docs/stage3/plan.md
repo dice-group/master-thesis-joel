@@ -116,7 +116,7 @@ law and the ablation evidence behind it.
 ## 7. Open items before P1
 
 - ~~Build the K500 corpus manifest and decontaminated held-out sets.~~ Done, see [data.md](data.md).
-- P1 tokenizer intrinsic stage done ([tokenizer.md](tokenizer.md)); LM A/B `classical` vs `parity_hybrid` pending.
+- P1 tokenizer intrinsic stage done ([tokenizer.md](tokenizer.md)); LM A/B `classical` vs `parity_hybrid` vs `sp_unigram` pending (pretokenized, launcher ready).
 - Port the RN12 law decision from `develop` if Stage 3 fits reuse it.
 - Diagnose the rank-0 idle time and the `overlap_grad_reduce` None-gradient
   failure seen in Stage 2 profiling.
