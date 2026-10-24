@@ -1,4 +1,5 @@
-# Stage 3 stored-capacity data and experiment contracts.
+# Stage 3 stored-capacity data, tokenizer and experiment contracts.
 tests.test_stage3_language_selection
 tests.test_stage3_decontamination
 tests.test_stage3_data_bootstrap
+tests.test_stage3_parity_bpe

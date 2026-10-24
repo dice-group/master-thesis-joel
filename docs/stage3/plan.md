@@ -29,7 +29,7 @@ law and the ablation evidence behind it.
 
 ## 2. Fixed before any ablation (identical in every arm)
 
-- **Corpus:** K500 from FineWeb2 plus GlotCC for the tail, with K200 as a
+- **Corpus:** K500 from FineWeb2 only (tail sources rejected, see data.md), with K200 as a
   nested subset. Decontaminated held-out sets. No parallel data in ablations;
   it is tested separately in P8.
 - **Tokenizer:** parity-aware BPE, chosen in P1 and then frozen.
@@ -115,7 +115,8 @@ law and the ablation evidence behind it.
 
 ## 7. Open items before P1
 
-- Build the K500 corpus manifest and decontaminated held-out sets.
+- ~~Build the K500 corpus manifest and decontaminated held-out sets.~~ Done, see [data.md](data.md).
+- P1 tokenizer intrinsic stage done ([tokenizer.md](tokenizer.md)); LM A/B `classical` vs `parity_hybrid` pending.
 - Port the RN12 law decision from `develop` if Stage 3 fits reuse it.
 - Diagnose the rank-0 idle time and the `overlap_grad_reduce` None-gradient
   failure seen in Stage 2 profiling.
