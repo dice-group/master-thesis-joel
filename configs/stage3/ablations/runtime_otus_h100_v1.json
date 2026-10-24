@@ -1,0 +1,21 @@
+{
+  "schema": "stage3_runtime/v1",
+  "module_init": "/etc/profile.d/z00_lmod.sh",
+  "modules": [
+    "toolchain/foss/2024a",
+    "system/CUDA/12.6.0",
+    "lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0"
+  ],
+  "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train",
+  "slurm": {
+    "account": "hpc-prf-merlin",
+    "partition": "gpu_h100",
+    "gpu_type": "h100",
+    "cpus_per_gpu": 16,
+    "mem_per_gpu_gb": 120
+  },
+  "environment": {
+    "PYTHONUNBUFFERED": "1",
+    "PROOF_DATASET_BUILDER_THREADS": "16"
+  }
+}

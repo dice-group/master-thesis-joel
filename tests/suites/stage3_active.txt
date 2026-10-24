@@ -5,3 +5,4 @@ tests.test_stage3_data_bootstrap
 tests.test_stage3_parity_bpe
 tests.test_stage3_pretokenize
 tests.test_stage3_evaluation
+tests.test_stage3_ablations

@@ -1,0 +1,84 @@
+{
+  "schema": "stage3_ablation/v1",
+  "runtime": "configs/stage3/ablations/runtime_otus_h100_v1.json",
+  "recipe": "stage3_moe_r1_pretrain_config",
+  "vocab_size": 131072,
+  "seq_length": 4096,
+  "global_batch_size": 256,
+  "micro_batch_size": 4,
+  "gpus": 4,
+  "train_tokens": 4000000000,
+  "cooldown_fraction": 0.2,
+  "warmup_steps": 200,
+  "min_lr_ratio": 0.01,
+  "base_lr": 0.02,
+  "validation": {
+    "interval": 500,
+    "iters": 10
+  },
+  "evaluation": {
+    "sets": [
+      "web",
+      "flores"
+    ],
+    "micro_batch_size": 4
+  },
+  "slurm_hours": {
+    "trunk": 24,
+    "branch": 8,
+    "eval": 2
+  },
+  "arms": {
+    "classical": {
+      "data_manifest": "outputs/stage3_corpus/k500_bootstrap_v1/classical/megatron_data_manifest.json",
+      "special_token_ids": [
+        131068,
+        131069,
+        131070,
+        131071
+      ]
+    },
+    "parity_hybrid": {
+      "data_manifest": "outputs/stage3_corpus/k500_bootstrap_v1/parity_hybrid/megatron_data_manifest.json",
+      "special_token_ids": [
+        131068,
+        131069,
+        131070,
+        131071
+      ]
+    },
+    "sp_unigram": {
+      "data_manifest": "outputs/stage3_corpus/k500_bootstrap_v1/sp_unigram/megatron_data_manifest.json",
+      "special_token_ids": [
+        1,
+        2,
+        3,
+        4,
+        0
+      ]
+    }
+  },
+  "report": {
+    "baseline": "classical_lr1",
+    "gain_threshold": 0.0,
+    "high_tier_tolerance": 0.01
+  },
+  "output_root": "outputs/stage3_runs/p1a_lr_v1",
+  "branches": [
+    0.5
+  ],
+  "grid": {
+    "arms": [
+      "classical"
+    ],
+    "lr_multipliers": [
+      0.5,
+      1,
+      2
+    ],
+    "seeds": [
+      1234
+    ]
+  },
+  "note": "P1a: LR bracket on the classical arm, scored at the 50% cooled branch (2B tokens)."
+}

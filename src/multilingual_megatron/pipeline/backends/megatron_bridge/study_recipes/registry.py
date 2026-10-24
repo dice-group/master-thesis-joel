@@ -42,6 +42,7 @@ from .qwen import (
 )
 from .registration import _make_fair_recipe, _make_scaling_recipe
 from .specs import FAIR_TIER_SPECS
+from .stage3 import STAGE3_RECIPES
 
 
 RECIPE_EXPORTS: dict[str, object] = {}
@@ -128,6 +129,10 @@ for _scale_label in SCALE_SPECS:
                 _SCALING_BUILDERS[_builder_name],
             ),
         )
+
+
+for _recipe_name, _recipe in STAGE3_RECIPES.items():
+    _export(_recipe_name, _recipe)
 
 
 __all__ = tuple(sorted(RECIPE_EXPORTS))
