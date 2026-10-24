@@ -16,3 +16,17 @@ from `main` at `2bda4c9`.
 
 Research snapshot date: 2026-10-23. Claims marked unverified or estimate in
 the reports must be checked before they are used in decisions or writing.
+
+## Environment
+
+Stage 3 GPU runs use the conda env `stage3-train`: a clone of `bridge-train`
+plus `emerging-optimizers==0.2.0` (needed by Megatron's `dist_muon`):
+
+```bash
+conda create -p <envs>/stage3-train --clone bridge-train
+conda run -n stage3-train pip install --no-deps \
+  "git+https://github.com/NVIDIA-NeMo/Emerging-Optimizers.git@v0.2.0"
+```
+
+The env path lives in `configs/stage3/ablations/runtime_otus_h100_v1.json`.
+CPU-only steps (tokenizer, pretokenize, tests) also run in `bridge-train`.

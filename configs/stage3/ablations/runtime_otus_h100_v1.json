@@ -6,7 +6,7 @@
     "system/CUDA/12.6.0",
     "lib/NCCL/2.22.3-GCCcore-13.3.0-CUDA-12.6.0"
   ],
-  "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train",
+  "conda_env": "/scratch/hpc-prf-merlin/joel/conda/envs/stage3-train",
   "slurm": {
     "account": "hpc-prf-merlin",
     "partition": "gpu_h100",
