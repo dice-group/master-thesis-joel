@@ -100,6 +100,43 @@ class TokenizerP1Test(unittest.TestCase):
         with mock.patch.object(tp, "_bible_pairs", return_value=aligned[:10]):
             self.assertIsNone(tp._bible_premium(spec, "deu_Latn"))
 
+    def test_sentencepiece_arm_round_trips_with_byte_fallback(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sample = root / "out" / "sp_sample"
+            sample.mkdir(parents=True)
+            (sample / "x.txt").write_text((EN.strip() + "\n" + FI.strip() + "\n") * 50, encoding="utf-8")
+            n_bytes = (sample / "x.txt").stat().st_size
+            (sample / "manifest.json").write_text(
+                '{"lines": 100, "utf8_bytes": %d, "languages": {"x": {"path": "%s"}}}' % (n_bytes, sample / "x.txt")
+            )
+            config = {
+                "_repo_root": tmp,
+                "output_root": "out",
+                "tokenizer": {"vocab_size": 290, "special_tokens": ["<|endoftext|>", "<|pad|>", "<|bos|>", "<|eos|>"]},
+                "arms": {
+                    "sp": {
+                        "type": "sentencepiece_unigram",
+                        "character_coverage": 1.0,
+                        "max_sentence_length": 4096,
+                        "seed_sentencepiece_size": 10000,
+                        "max_train_utf8_bytes": 10**9,
+                    }
+                },
+            }
+            with mock.patch.dict("os.environ", {"SLURM_CPUS_PER_TASK": "1"}):
+                report = tp.train_arm(config, "sp")
+            self.assertEqual(report["vocab_size"], 290)
+            import sentencepiece as spm
+
+            sp = spm.SentencePieceProcessor(model_file=str(root / "out" / "tokenizers" / "sp" / "tokenizer.model"))
+            for text in ("kissa istui\nthe dog", "ዓለም नमस्ते 42"):
+                self.assertEqual(sp.decode(sp.encode(text)), text)
+            self.assertEqual(sp.id_to_piece(sp.eos_id()), "<|endoftext|>")
+
     def test_sample_budgets_water_fill(self):
         budgets = tp.sample_budgets({"a": 10**8, "b": 10**6, "c": 10**4}, {"a": 10**9, "b": 10**9, "c": 5}, 1000, 0.5)
         self.assertEqual(budgets["c"], 5)

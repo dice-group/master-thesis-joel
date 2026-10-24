@@ -7,8 +7,9 @@ Steps (each writes under ``output_root`` and records input hashes):
   to the FLORES scale, then the same-script median.
 - ``count``: alpha-sampled, decontaminated K500 train documents, pre-tokenized
   and counted per language.
+- ``sample-text``: the same sample as text lines, for the SentencePiece arm.
 - ``train --arm``: learn merges with :mod:`.parity_bpe` and export a Hugging
-  Face ``tokenizer.json``.
+  Face ``tokenizer.json``, or train a SentencePiece Unigram model.
 - ``evaluate``: intrinsic metrics for the arms and reference tokenizers on
   FLORES+ devtest (parallel) and held-out validation documents.
 """
@@ -298,14 +299,11 @@ def _iter_train_documents(config: dict, language: str) -> Iterator[dict]:
             yield row
 
 
-def count_language(config: dict, language: str, budget: int) -> dict:
-    out_path = _output_root(config) / "counts" / f"{language}.json.gz"
+def _sample_documents(config: dict, language: str, budget: int, stats: dict) -> Iterator[str]:
+    """NFC texts of the language's tokenizer sample; shared by every arm."""
     flagged = _flagged_ids(config, language)
-    pre = pre_tokenizer()
-    words: dict[str, int] = {}
-    used = 0
     ids = hashlib.sha256()
-    documents = dropped = 0
+    used = documents = dropped = 0
     for row in _iter_train_documents(config, language):
         if used >= budget:
             break
@@ -316,17 +314,21 @@ def count_language(config: dict, language: str, budget: int) -> dict:
         used += len(text.encode())
         documents += 1
         ids.update(row["document_id"].encode() + b"\n")
+        yield text
+    stats.update(
+        utf8_bytes=used, documents=documents, decontamination_dropped=dropped, document_ids_sha256=ids.hexdigest()
+    )
+
+
+def count_language(config: dict, language: str, budget: int) -> dict:
+    out_path = _output_root(config) / "counts" / f"{language}.json.gz"
+    pre = pre_tokenizer()
+    words: dict[str, int] = {}
+    stats: dict = {}
+    for text in _sample_documents(config, language, budget, stats):
         for piece, _ in pre.pre_tokenize_str(text):
             words[piece] = words.get(piece, 0) + 1
-    meta = {
-        "language": language,
-        "budget_utf8_bytes": budget,
-        "utf8_bytes": used,
-        "documents": documents,
-        "decontamination_dropped": dropped,
-        "document_ids_sha256": ids.hexdigest(),
-        "word_types": len(words),
-    }
+    meta = {"language": language, "budget_utf8_bytes": budget, **stats, "word_types": len(words)}
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_path.with_suffix(".tmp")
     with gzip.open(tmp, "wt", encoding="utf-8") as f:
@@ -404,8 +406,115 @@ def build_tokenizer(merges: list[tuple[str, str]], special_tokens: list[str]) ->
     return tokenizer
 
 
+def _dump_language_text(args: tuple[dict, str, dict]) -> dict:
+    config, language, meta = args
+    path = _output_root(config) / "sp_sample" / f"{language}.txt"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    stats: dict = {}
+    lines = 0
+    tmp = path.with_suffix(".tmp")
+    with tmp.open("w", encoding="utf-8") as f:
+        for text in _sample_documents(config, language, meta["budget_utf8_bytes"], stats):
+            for line in text.split("\n"):
+                if line.strip():
+                    f.write(line + "\n")
+                    lines += 1
+    if stats["document_ids_sha256"] != meta["document_ids_sha256"]:
+        raise ValueError(f"{language}: SentencePiece sample differs from the counted sample")
+    tmp.replace(path)
+    return {"language": language, "lines": lines, "utf8_bytes": stats["utf8_bytes"], "path": str(path)}
+
+
+def dump_sample_text(config: dict, workers: int) -> dict:
+    """Write the counted sample as text lines, verified against the counts manifest."""
+    manifest = json.loads((_output_root(config) / "counts" / "manifest.json").read_text(encoding="utf-8"))
+    jobs = [(config, l, manifest["languages"][l]) for l in _languages(config)]
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(_dump_language_text, jobs, chunksize=1))
+    out = {
+        "counts_manifest_sha256": _sha256_file(_output_root(config) / "counts" / "manifest.json"),
+        "lines": sum(r["lines"] for r in results),
+        "utf8_bytes": sum(r["utf8_bytes"] for r in results),
+        "languages": {r["language"]: r for r in results},
+    }
+    _write_json(_output_root(config) / "sp_sample" / "manifest.json", out)
+    return out
+
+
+def train_sentencepiece_arm(config: dict, arm_name: str) -> dict:
+    """Unigram LM tokenizer on the same sample (one line per paragraph), with byte fallback.
+
+    Text is NFC-normalized at sampling time and SentencePiece normalization is
+    off (``identity``, whitespace kept), so all arms see identical input. A
+    uniform line subsample bounds trainer memory.
+    """
+    import sentencepiece as spm
+
+    arm = config["arms"][arm_name]
+    tok = config["tokenizer"]
+    sample = json.loads((_output_root(config) / "sp_sample" / "manifest.json").read_text(encoding="utf-8"))
+    fraction = min(1.0, arm["max_train_utf8_bytes"] / sample["utf8_bytes"])
+    input_sentence_size = int(sample["lines"] * fraction) if fraction < 1.0 else 0
+    out_dir = _output_root(config) / "tokenizers" / arm_name
+    out_dir.mkdir(parents=True, exist_ok=True)
+    start = time.time()
+    options = {
+        "model_type": "unigram",
+        "vocab_size": tok["vocab_size"],
+        "character_coverage": arm["character_coverage"],
+        "byte_fallback": True,
+        "split_digits": True,
+        "normalization_rule_name": "identity",
+        "remove_extra_whitespaces": False,
+        "allow_whitespace_only_pieces": True,
+        "max_sentence_length": arm["max_sentence_length"],
+        "input_sentence_size": input_sentence_size,
+        "shuffle_input_sentence": True,
+        "train_extremely_large_corpus": True,
+        "seed_sentencepiece_size": arm["seed_sentencepiece_size"],
+        # Megatron's SentencePiece wrapper uses eos_id as the end-of-document
+        # token, so <|endoftext|> (the HF arms' EOD) is the SentencePiece EOS.
+        "unk_id": 0,
+        "eos_id": 1,
+        "eos_piece": "<|endoftext|>",
+        "pad_id": 2,
+        "pad_piece": "<|pad|>",
+        "bos_id": 3,
+        "bos_piece": "<|bos|>",
+        "user_defined_symbols": [
+            *(t for t in tok["special_tokens"] if t not in ("<|endoftext|>", "<|pad|>", "<|bos|>")),
+            "\n",
+        ],
+        "num_threads": int(os.environ.get("SLURM_CPUS_PER_TASK", "32")),
+    }
+    spm.SentencePieceTrainer.train(
+        input=[r["path"] for r in sample["languages"].values()],
+        model_prefix=str(out_dir / "tokenizer"),
+        **options,
+    )
+    path = out_dir / "tokenizer.model"
+    report = {
+        "schema_version": 1,
+        "arm": arm_name,
+        "arm_config": arm,
+        "tokenizer_config": tok,
+        "sentencepiece_options": options,
+        "sample_manifest_sha256": _sha256_file(_output_root(config) / "sp_sample" / "manifest.json"),
+        "sample_lines": sample["lines"],
+        "sample_utf8_bytes": sample["utf8_bytes"],
+        "train_line_fraction": fraction,
+        "vocab_size": spm.SentencePieceProcessor(model_file=str(path)).get_piece_size(),
+        "seconds": round(time.time() - start, 1),
+        "tokenizer_sha256": _sha256_file(path),
+    }
+    _write_json(out_dir / "training_report.json", report)
+    return report
+
+
 def train_arm(config: dict, arm_name: str) -> dict:
     arm = config["arms"][arm_name]
+    if arm.get("type") == "sentencepiece_unigram":
+        return train_sentencepiece_arm(config, arm_name)
     tok = config["tokenizer"]
     num_merges = tok["vocab_size"] - 256 - len(tok["special_tokens"])
     num_global = int(round(arm["global_fraction"] * num_merges))
@@ -465,7 +574,7 @@ class _Encoder:
 
     def count(self, texts: list[str]) -> int:
         if self._sp is not None:
-            return sum(len(ids) for ids in self._sp.encode(texts))
+            return sum(len(ids) for ids in self._sp.encode([unicodedata.normalize("NFC", t) for t in texts]))
         return sum(len(e.ids) for e in self._hf.encode_batch(texts, add_special_tokens=False))
 
     def vocab_size(self) -> int:
@@ -484,7 +593,10 @@ def _heldout_texts(config: dict, language: str, max_bytes: int) -> list[str]:
 
 def _tokenizer_paths(config: dict) -> dict[str, Path]:
     root = _output_root(config) / "tokenizers"
-    paths = {arm: root / arm / "tokenizer.json" for arm in config["arms"]}
+    paths = {
+        arm: root / arm / ("tokenizer.model" if spec.get("type") == "sentencepiece_unigram" else "tokenizer.json")
+        for arm, spec in config["arms"].items()
+    }
     for name, ref in config["evaluation"]["reference_tokenizers"].items():
         path = _resolve(config, ref["path"])
         if path.exists() and _sha256_file(path) == ref["sha256"]:
@@ -595,6 +707,8 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("premiums")
     count = sub.add_parser("count")
     count.add_argument("--workers", type=int, default=int(os.environ.get("SLURM_CPUS_PER_TASK", "8")))
+    sample = sub.add_parser("sample-text")
+    sample.add_argument("--workers", type=int, default=int(os.environ.get("SLURM_CPUS_PER_TASK", "8")))
     train = sub.add_parser("train")
     train.add_argument("--arm", required=True)
     sub.add_parser("evaluate")
@@ -606,9 +720,12 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "count":
         m = count_all(config, args.workers)
         print(json.dumps({k: m[k] for k in ("total_utf8_bytes", "total_word_types")}))
+    elif args.command == "sample-text":
+        m = dump_sample_text(config, args.workers)
+        print(json.dumps({k: m[k] for k in ("lines", "utf8_bytes")}))
     elif args.command == "train":
         r = train_arm(config, args.arm)
-        print(json.dumps({k: r[k] for k in ("arm", "num_merges_learned", "stop_reason", "vocab_size", "seconds")}))
+        print(json.dumps({k: r.get(k) for k in ("arm", "num_merges_learned", "stop_reason", "vocab_size", "seconds")}))
     elif args.command == "evaluate":
         evaluate(config)
 

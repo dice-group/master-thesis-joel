@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "tokenizer_config": "configs/stage3/tokenizer/p1_tokenizers_v1.json",
+  "output_root": "outputs/stage3_corpus/k500_bootstrap_v1",
+  "bridge_root": "external/Megatron-Bridge",
+  "arms": ["classical", "parity_hybrid", "sp_unigram"],
+  "sampling": {
+    "alpha": 0.3,
+    "target_train_tokens": 4000000000,
+    "max_epochs_by_tier": {"high": 4, "mid": 4, "low": 8, "very_low": 8}
+  },
+  "evaluation": {
+    "web_utf8_bytes_per_language": 1000000,
+    "flores_split": "devtest"
+  },
+  "preprocess": {
+    "array_ranks": 48,
+    "workers": 8
+  }
+}

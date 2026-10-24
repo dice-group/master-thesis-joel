@@ -42,12 +42,30 @@
   "tokenizer": {
     "vocab_size": 131072,
     "min_frequency": 2,
-    "special_tokens": ["<|endoftext|>", "<|pad|>", "<|bos|>", "<|eos|>"]
+    "special_tokens": [
+      "<|endoftext|>",
+      "<|pad|>",
+      "<|bos|>",
+      "<|eos|>"
+    ]
   },
   "arms": {
-    "classical": {"global_fraction": 1.0},
-    "parity_hybrid": {"global_fraction": 0.5},
-    "parity": {"global_fraction": 0.0}
+    "classical": {
+      "global_fraction": 1.0
+    },
+    "parity_hybrid": {
+      "global_fraction": 0.5
+    },
+    "parity": {
+      "global_fraction": 0.0
+    },
+    "sp_unigram": {
+      "type": "sentencepiece_unigram",
+      "character_coverage": 0.9999,
+      "max_sentence_length": 16384,
+      "seed_sentencepiece_size": 2000000,
+      "max_train_utf8_bytes": 2000000000
+    }
   },
   "evaluation": {
     "heldout_utf8_bytes_per_language": 1000000,

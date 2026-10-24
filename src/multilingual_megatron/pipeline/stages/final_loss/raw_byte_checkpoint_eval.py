@@ -150,12 +150,14 @@ def load_raw_byte_evaluation_spec(path: Path) -> RawByteEvaluationSpec:
     if not isinstance(tokenizer, dict):
         raise ValueError("tokenizer must be an object")
     tokenizer_type = tokenizer.get("type")
-    if tokenizer_type != "HuggingFaceTokenizer":
-        raise ValueError("raw-byte evaluator requires HuggingFaceTokenizer")
+    if tokenizer_type not in ("HuggingFaceTokenizer", "SentencePieceTokenizer"):
+        raise ValueError("raw-byte evaluator requires HuggingFaceTokenizer or SentencePieceTokenizer")
     tokenizer_model = _resolve(base, tokenizer.get("model"), field="tokenizer.model")
     tokenizer_hash = _sha(tokenizer.get("model_sha256"), field="tokenizer.model_sha256")
-    if not tokenizer_model.is_dir() or _sha256_file(tokenizer_model / "tokenizer.json") != tokenizer_hash:
-        raise ValueError("tokenizer model directory or tokenizer.json hash drift")
+    # HF tokenizers are directories hashed by tokenizer.json; SentencePiece is one model file.
+    model_file = tokenizer_model / "tokenizer.json" if tokenizer_type == "HuggingFaceTokenizer" else tokenizer_model
+    if not model_file.is_file() or _sha256_file(model_file) != tokenizer_hash:
+        raise ValueError("tokenizer model or model-file hash drift")
     vocab_size = tokenizer.get("vocab_size")
     context_token_id = tokenizer.get("context_token_id")
     special = tokenizer.get("special_token_ids")
@@ -195,8 +197,9 @@ def load_raw_byte_evaluation_spec(path: Path) -> RawByteEvaluationSpec:
         raise ValueError("raw byte-validation manifest SHA-256 drift")
     raw_manifest = _load_object(raw_path, label="raw byte-validation manifest")
     language_bytes = raw_manifest.get("languages")
-    if not isinstance(language_bytes, dict) or len(language_bytes) != 200:
-        raise ValueError("raw byte-validation manifest must contain exactly 200 languages")
+    expected_languages = raw_manifest.get("expected_language_count", 200)
+    if not isinstance(language_bytes, dict) or len(language_bytes) != expected_languages:
+        raise ValueError(f"raw byte-validation manifest must contain exactly {expected_languages} languages")
     if set(prefixes) != set(language_bytes) or set(artifacts) != set(language_bytes):
         raise ValueError("raw and tokenized byte-validation language coverage differs")
     normalized_prefixes: dict[str, tuple[str, ...]] = {}
