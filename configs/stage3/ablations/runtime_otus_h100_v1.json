@@ -16,6 +16,26 @@
   },
   "environment": {
     "PYTHONUNBUFFERED": "1",
-    "PROOF_DATASET_BUILDER_THREADS": "16"
-  }
+    "PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS": "1",
+    "PROOF_DATASET_BUILDER_THREADS": "16",
+    "PROOF_BIND_LOCAL_RANK_CPUS": "socket",
+    "PROOF_ENABLE_MOE_A2A_CPU_SPLIT_LISTS": "1",
+    "PROOF_APPEND_LD_LIBRARY_PATH": "0",
+    "BRIDGE_PREFER_VENV_CUDA_LIBS": "0",
+    "BRIDGE_LOG_THROUGHPUT": "1",
+    "BRIDGE_THROUGHPUT_WINDOW_SIZE": "32",
+    "BRIDGE_SKIP_JIT_WARMUP": "1",
+    "OMP_NUM_THREADS": "1",
+    "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
+    "CUDA_DEVICE_MAX_CONNECTIONS": "8",
+    "NCCL_GRAPH_REGISTER": "0",
+    "NVTE_FLASH_ATTN": "0",
+    "NVTE_FUSED_ATTN": "1",
+    "NVTE_UNFUSED_ATTN": "0",
+    "WANDB_MODE": "offline",
+    "WANDB_DISABLE_GIT": "true",
+    "TRANSFORMERS_OFFLINE": "1",
+    "HF_HUB_OFFLINE": "1"
+  },
+  "note": "Environment copied from the Stage 2 production runtime_env (baseline_l26_500h_cooled_v1) minus Stage 2-only requirements; W5 replaces this with measured settings."
 }

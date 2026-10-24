@@ -28,5 +28,16 @@ conda run -n stage3-train pip install --no-deps \
   "git+https://github.com/NVIDIA-NeMo/Emerging-Optimizers.git@v0.2.0"
 ```
 
-The env path lives in `configs/stage3/ablations/runtime_otus_h100_v1.json`.
-CPU-only steps (tokenizer, pretokenize, tests) also run in `bridge-train`.
+Also installed from PyPI: `nvtx==0.2.13` (NVTX ranges for nsys) and
+`nvidia-ml-py==13.580.82`. `nsys` comes from the `CUDA/12.6.0` module
+(Nsight Systems 2024.4.2). MoE uses Transformer Engine grouped GEMM and fused
+attention, so `grouped_gemm` and `flash_attn` are not needed. HybridEP is
+measured in W5 with the existing `bridge-train-h100-hybridep-cu126` env (same
+torch 2.11+cu126 build).
+
+The env path and the runtime environment variables live in
+`configs/stage3/ablations/runtime_otus_h100_v1.json`. The training entrypoint
+needs `PROOF_ENABLE_BRIDGE_OPTIONAL_DEP_SHIMS=1`: the env carries NVRx 0.4.1,
+and the shim disables only its async-checkpoint modules (saves are
+synchronous). CPU-only steps (tokenizer, pretokenize, tests) also run in
+`bridge-train`.
