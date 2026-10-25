@@ -34,7 +34,7 @@ def load_variant_evidence(task, entry, *, baseline=False):
     if manifest['status'] != 'complete' or manifest['spec']['sha256'] != entry['sha256']:
         raise ValueError('evaluation did not complete the frozen spec')
     if manifest['checkpoint']['step'] != task['model']['checkpoint_step']:
-        raise ValueError('loaded checkpoint step differs from selected final checkpoint')
+        raise ValueError('loaded checkpoint step differs from selected checkpoint')
     if set(manifest['languages']) != set(task['languages']):
         raise ValueError('language coverage differs from frozen task')
     rows = {}
@@ -137,6 +137,8 @@ def retry_allowed(campaign, task_id, attempt):
 def run_task(campaign, task_id, attempt):
     root = Path(campaign['root'])
     task = next(t for t in campaign['tasks'] if t['id']==task_id)
+    if 'reused_from' in task:
+        raise ValueError('corrected reuse is a CPU action; refusing a duplicate model evaluation')
     receipt_path = root / 'attempts' / task_id / str(attempt) / 'receipt.json'
     if receipt_path.exists():
         raise ValueError('attempt already has a receipt; refusing to overwrite')

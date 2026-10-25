@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from multilingual_megatron.pipeline.executor import SlurmExecutor
-from .campaign import identity, read, sha, verify, write
+from .campaign import MATCHED_SCHEMA, identity, read, sha, verify, write
 
 MODULE = 'multilingual_megatron.experiments.thesis.stage1_routing_repair'
 
@@ -22,12 +22,17 @@ def build_graph(campaign):
     if campaign['runtime'].get('gate_policy') == 'fixed_execution_v3':
         prerequisite = 'controls'
         jobs = campaign['runtime']['recovery']['wait_for_jobs']
-        if not jobs or any(not str(job).isdigit() for job in jobs):
+        if (not jobs and campaign.get('schema') != MATCHED_SCHEMA) or any(not str(job).isdigit() for job in jobs):
             raise ValueError('recovery requires explicit external control job IDs')
         nodes.append({'id':'controls','action':'controls','task':None,'attempt':None,
             'dependencies':[('afterok','seal')],
             'external_dependencies':[('afterany',str(job)) for job in jobs]})
     def task_nodes(task, prerequisite):
+        if 'reused_from' in task:
+            key = f"{task['id']}.reuse"
+            nodes.append({'id':key,'action':'reuse','task':task['id'],'attempt':None,
+                'dependencies':[('afterok',prerequisite)]})
+            return key
         attempts = []
         for attempt in range(1,campaign['runtime'].get('retries',{}).get('maximum_attempts',3)+1):
             key = f"{task['id']}.a{attempt}"
@@ -82,8 +87,9 @@ def executor_for(campaign,node):
         settings['time_limit'] = f'{minutes//60:02d}:{minutes%60:02d}:00'
     else:
         settings['time_limit'] = runtime.get('cpu_time_limits',{}).get(node['action'],settings['time_limit'])
-    flags += [f"--account={runtime['account']}",f"--qos={runtime['qos']}",
-        '--no-requeue','--kill-on-invalid-dep=yes']
+    flags += [f"--account={runtime['account']}",'--no-requeue','--kill-on-invalid-dep=yes']
+    if runtime.get('qos'):
+        flags.append(f"--qos={runtime['qos']}")
     if node['id']=='seal':
         flags.append('--hold')
     return SlurmExecutor(**settings,extra_sbatch_flags=flags)

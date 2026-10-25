@@ -32,7 +32,9 @@ def freeze_recovery_sources(repo, destination, recovery):
         path = Path(name)
         allowed = (path.parent == package and path.suffix == '.py') or name in (
             'src/multilingual_megatron/pipeline/executor.py',
-            'configs/benchmarks/stage1_routing_repair_final_v3.json')
+            'configs/benchmarks/stage1_routing_repair_final_v3.json',
+            'configs/benchmarks/stage1_routing_repair_8b_v1.json',
+            'configs/benchmarks/stage1_routing_repair_8b_v2.json')
         if not allowed:
             raise ValueError(f'recovery overlay cannot change evaluation code: {name}')
         entry = identity(repo/path)

@@ -10,7 +10,10 @@ from unittest.mock import patch
 import numpy as np
 
 from multilingual_megatron.experiments.thesis.stage1_routing_repair.campaign import (
-    identity, load_campaign, validate_panel, verify, write,
+    MATCHED_SCHEMA, RECOVERY_SCHEMA, identity, load_campaign, production_time_minutes, read, validate_panel, verify, write,
+)
+from multilingual_megatron.experiments.thesis.stage1_routing_repair.matched import (
+    select_horizon_models, reuse_task, verify_reused_task, materialize_reuse,
 )
 from multilingual_megatron.experiments.thesis.stage1_routing_repair.scheduler import build_graph, submit, dependency_text, executor_for, status, definite_rejection
 from multilingual_megatron.experiments.thesis.stage1_routing_repair.execution import loss_parity, retry_allowed, validate_attempt
@@ -76,6 +79,117 @@ def control_fixture(root):
 
 
 class RoutingCampaignTests(unittest.TestCase):
+    def test_production_walltime_preserves_legacy_and_honors_larger_margin(self):
+        self.assertEqual(production_time_minutes(1800),75)
+        policy = dict(runtime_multiplier=4,overhead_minutes=60,minimum_minutes=120,rounding_minutes=15)
+        for seconds in (0,120,1800,3600,20000):
+            minutes = production_time_minutes(seconds,policy)
+            self.assertGreaterEqual(minutes,120)
+            self.assertGreaterEqual(minutes,4*seconds/60+60)
+            self.assertEqual(minutes % 15,0)
+        for change in ({'runtime_multiplier':float('nan')},{'rounding_minutes':0},
+                       {'rounding_minutes':True},{'overhead_minutes':-1}):
+            with self.assertRaisesRegex(ValueError,'walltime policy'):
+                production_time_minutes(1800,{**policy,**change})
+
+    def test_scheduler_allows_site_qos_assignment_without_changing_legacy(self):
+        c = campaign(Path('/tmp/example'))
+        node = {'action':'seal','task':None,'id':'seal'}
+        self.assertIn('--qos=test',executor_for(c,node).extra_sbatch_flags)
+        c['runtime']['qos'] = None
+        self.assertFalse(any(f.startswith('--qos') for f in executor_for(c,node).extra_sbatch_flags))
+
+    def test_matched_panel_rejects_final_b_horizon_and_accepts_cooled_readout(self):
+        horizon = {'nominal_tokens':8000000000,'actual_tokens':8000372736,'checkpoint_step':38149}
+        panel = models()
+        for model in panel:
+            model.update(nominal_tokens=horizon['nominal_tokens'],tokens_seen=horizon['actual_tokens'],
+                         checkpoint_step=horizon['checkpoint_step'],is_final_readout=model['ladder']=='A')
+        validate_panel(panel,horizon)
+        panel[12]['tokens_seen'] = 16000483328
+        with self.assertRaisesRegex(ValueError,'horizon drift'):
+            validate_panel(panel,horizon)
+
+    def test_matched_selection_requires_cooled_branches_and_dense_controls(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)/'train.json'
+            horizon = dict(nominal_tokens=8000000000,actual_tokens=8000372736,
+                           checkpoint_step=38149,cooldown_start_tokens=6400245760)
+            metadata = dict(plan_role='branch',branch_target_tokens=horizon['nominal_tokens'],
+                expected_tokens=horizon['actual_tokens'],final_checkpoint_step=horizon['checkpoint_step'],
+                seq_length=2048,global_batch_size=128,
+                segments=[dict(actual_start_tokens=horizon['cooldown_start_tokens'],actual_end_tokens=horizon['actual_tokens'])])
+            write(path,{'metadata':metadata})
+            panel = [dict(id=str(i),experts=1 if i<22 else 4,nominal_tokens=horizon['nominal_tokens'],
+                          tokens_seen=horizon['actual_tokens'],checkpoint_step=horizon['checkpoint_step'],
+                          training_manifest=str(path),training_manifest_sha256=identity(path)['sha256']) for i in range(82)]
+            self.assertEqual(len(select_horizon_models(panel,horizon)),82)
+            with self.assertRaisesRegex(ValueError,'dense controls'):
+                select_horizon_models(panel[1:],horizon)
+            metadata['segments'][0]['actual_start_tokens'] = 0
+            write(path,{'metadata':metadata})
+            for model in panel:
+                model['training_manifest_sha256'] = identity(path)['sha256']
+            with self.assertRaisesRegex(ValueError,'cooled endpoint'):
+                select_horizon_models(panel,horizon)
+
+    def test_matched_dag_uses_cpu_reuse_and_no_expired_control_dependencies(self):
+        c = campaign(Path('/tmp/example'))
+        c['schema'] = MATCHED_SCHEMA
+        c['runtime'].update(gate_policy='fixed_execution_v3',recovery={'wait_for_jobs':[]})
+        for task in c['tasks']:
+            if task['kind']=='production' and task['model']['ladder']=='A':
+                task['reused_from'] = {}
+        nodes = {n['id']:n for n in build_graph(c)}
+        self.assertEqual(len(nodes),220)
+        self.assertEqual(sum(n['action']=='run' for n in nodes.values()),153)
+        self.assertEqual(sum(n['action']=='reuse' for n in nodes.values()),12)
+        self.assertEqual(nodes['controls']['external_dependencies'],[])
+        reused = next(n for n in nodes.values() if n['action']=='reuse')
+        self.assertEqual(reused['dependencies'],[('afterok','pilots')])
+        self.assertEqual(executor_for(c,reused).gres,'none')
+        c['schema'] = RECOVERY_SCHEMA
+        with self.assertRaisesRegex(ValueError,'external control job'):
+            build_graph(c)
+
+    def test_reuse_verifies_original_receipt_and_keeps_old_outputs_immutable(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            c,_,old,_,artifact = control_fixture(root)
+            old.update(id='old',kind='production')
+            old['model'].update(id='old',ladder='A',languages=1,seed=1234,trajectory_id='A:E2:K1',
+                readout_id='a8b',nominal_tokens=8000000000,tokens_seen=8000372736,
+                training_manifest='train',training_manifest_sha256='train-hash',
+                evaluation_manifest_sha256=identity(old['model']['evaluation_manifest'])['sha256'])
+            entry = artifact('corrected',read(Path(root/'specs/alternate.json')),20.)
+            old['model'].update(evaluation_spec=entry['path'],evaluation_spec_sha256=entry['sha256'])
+            old['specs'] = {'1':{'corrected':entry}}
+            c.update(root=str(root),schema=RECOVERY_SCHEMA,tasks=[old])
+            write(root/'campaign.json',c)
+            (root/'campaign.sha256').write_text(identity(root/'campaign.json')['sha256'])
+            receipt = validate_attempt(c,old,1)
+            write(root/'attempts/old/1/receipt.json',receipt)
+            write(root/'results/old.json',{**receipt,'receipt':identity(root/'attempts/old/1/receipt.json')})
+            task = {**old,'id':'new','model':{**old['model'],'id':'new'},'source_spec':read(entry['path'])}
+            before = {str(p):p.read_bytes() for p in root.rglob('*') if p.is_file()}
+            reuse_task(task,c)
+            self.assertIn('reused_from',task)
+            self.assertEqual(verify_reused_task(task,c)['task_id'],'new')
+            self.assertEqual(before,{str(p):p.read_bytes() for p in root.rglob('*') if p.is_file()})
+            new = {**c,'root':str(root/'new'),'tasks':[task]}
+            with patch('multilingual_megatron.experiments.thesis.stage1_routing_repair.recovery.require_controls'), patch('subprocess.run') as gpu:
+                materialize_reuse(new,'new')
+                materialize_reuse(new,'new')
+                gpu.assert_not_called()
+            self.assertFalse(read(root/'new/attempts/new/1/receipt.json')['model_evaluation_performed'])
+            changed = copy.deepcopy(task)
+            changed['model']['checkpoint_step'] += 1
+            with self.assertRaisesRegex(ValueError,'identical checkpoint'):
+                verify_reused_task(changed,c)
+            write(root/'results/old.json',{'status':'complete'})
+            with self.assertRaisesRegex(ValueError,'sealed artifact changed'):
+                verify_reused_task(task,c)
+
     def test_recovery_controls_precede_parallel_pilots_and_respect_retry_count(self):
         c = campaign(Path('/tmp/example'))
         c['runtime'].update(gate_policy='fixed_execution_v3',recovery={'wait_for_jobs':['99']})

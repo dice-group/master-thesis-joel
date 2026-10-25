@@ -133,7 +133,7 @@ def analyze(campaign):
     root = Path(campaign['root'])
     completion = read(root/'completeness.json')
     if completion['status']!='complete' or len(completion['results'])!=60:
-        raise ValueError('analysis requires all 60 verified final checkpoints')
+        raise ValueError('analysis requires all 60 verified checkpoints')
     out = root/'analysis'
     out.mkdir(exist_ok=True)
     layer_rows = []
@@ -250,11 +250,12 @@ def analyze(campaign):
         path = out/f'{name}.parquet'
         pq.write_table(pa.Table.from_pylist(rows),path,compression='zstd')
         inventory[name] = {**identity(path),'rows':len(rows)}
-    _plot(summary_rows,out)
+    horizon = 'matched 8B cooled endpoints' if 'matched_horizon' in campaign['runtime'] else 'final checkpoints'
+    _plot(summary_rows,out,horizon=horizon)
     report = (
-        f"Corrected final routing release: 60 sparse checkpoints, 4,008 trained-language streams.\n\n"
+        f"Corrected routing release ({horizon}): 60 sparse checkpoints, 4,008 trained-language streams.\n\n"
         f"Valid input positions: {valid_total:,}; scored targets: {scored_total:,}. All checkpoint and loss-parity gates passed.\n\n"
-        "Compare common12 across K=12/50/200 and common50 across K=50/200, within a ladder, E, seed and final token horizon. "
+        "Compare common12 across K=12/50/200 and common50 across K=50/200, within a ladder, E, seed and token horizon. "
         "The own-training-set summaries are descriptive. Languages have equal weight. Expert identities are layer-local. "
         "K=1 has no language-expert mutual information.\n\n"
         "Tables preserve historical v1, corrected all-position, and corrected valid-position MI on identical cohorts. "
@@ -271,7 +272,7 @@ def analyze(campaign):
     return release
 
 
-def _plot(rows,out):
+def _plot(rows,out,*,horizon='final checkpoints'):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -282,7 +283,7 @@ def _plot(rows,out):
             for k in (12,50,200):
                 subset = sorted((r for r in rows if r['ladder']==ladder and r['experts']==e and r['languages']==k and r['seed']==1234 and r['cohort']=='common12'),key=lambda r:r['layer_index'])
                 ax.plot([r['layer_index']+1 for r in subset],[r['language_expert_mi_nats'] for r in subset],label=f'K={k}')
-            ax.set_title(f'{ladder}, E={e} (final horizon)')
+            ax.set_title(f'{ladder}, E={e} ({horizon})')
             ax.set_xlabel('Layer')
             ax.set_ylabel('I(language; expert), nats')
     axes[0,0].legend()

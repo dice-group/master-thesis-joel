@@ -1,5 +1,13 @@
 # Stage 1 final-checkpoint routing repair
 
+For the separately submitted common-8B panel, see
+[matched-horizon preparation, 24 October 2026](stage1_routing_8b_preparation_20261024.md).
+It reuses the 12 corrected A checkpoints and submits the 48 missing B/C/D
+and B-seed evaluations with larger walltime margins. The runbook below
+describes the historical final-only campaign. In the current common-8B
+campaign, production runs concurrently with pilots; passing pilots remain
+mandatory before final scientific acceptance.
+
 Status is recorded in the campaign artifacts, not inferred from a successful
 preparation or submission. The original loss and routing releases are immutable
 inputs. Recovery output lives in

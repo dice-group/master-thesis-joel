@@ -8,7 +8,7 @@ from .campaign import load_campaign, prepare, seal
 
 def main():
     parser = argparse.ArgumentParser(__doc__)
-    parser.add_argument('action',choices=('prepare','validate','submit','status','seal','controls','run','complete','pilots','collect','analyze','report'))
+    parser.add_argument('action',choices=('prepare','validate','submit','status','seal','controls','reuse','run','complete','pilots','collect','analyze','report'))
     parser.add_argument('--profile',type=Path)
     parser.add_argument('--campaign',type=Path)
     parser.add_argument('--task')
@@ -28,11 +28,16 @@ def main():
         campaign = prepare(args.profile)
         result = {'campaign':campaign['root'],'checkpoints':campaign['checkpoint_count'],
             'language_streams':campaign['language_stream_count'],'historical_gpu_hours':campaign['historical_gpu_hours']}
+        if 'reused_checkpoint_count' in campaign:
+            result.update(reused_checkpoints=campaign['reused_checkpoint_count'],
+                          new_gpu_checkpoints=campaign['gpu_checkpoint_count'])
     else:
         if not args.campaign:
             parser.error('--campaign is required')
         campaign = load_campaign(args.campaign)
         if args.action == 'report':
+            if 'matched_horizon' in campaign['runtime']:
+                parser.error('the final-horizon report renderer is not valid for matched-token campaigns; use the collected analysis tables')
             from .reporting import report
             result = report(campaign,args.output,verify_only=args.verify,replay=args.replay)
         elif args.action in ('submit','status','validate'):
@@ -47,6 +52,11 @@ def main():
         elif args.action=='controls':
             from .recovery import controls_gate
             result = controls_gate(campaign)
+        elif args.action=='reuse':
+            if not args.task:
+                parser.error('--task is required')
+            from .matched import materialize_reuse
+            result = materialize_reuse(campaign,args.task)
         elif args.action in ('run','complete','pilots'):
             from .execution import run_task, complete_task, pilot_gate
             if args.action!='pilots' and not args.task:

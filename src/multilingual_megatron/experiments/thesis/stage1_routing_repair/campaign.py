@@ -12,6 +12,7 @@ from pathlib import Path
 
 SCHEMA = "stage1_routing_repair_campaign/v2"
 RECOVERY_SCHEMA = "stage1_routing_repair_campaign/v3"
+MATCHED_SCHEMA = "stage1_routing_repair_campaign/v4"
 
 
 def read(path):
@@ -48,7 +49,7 @@ def load_campaign(root):
     if sha(manifest) != expected:
         raise ValueError('campaign manifest hash drift')
     result = read(manifest)
-    if result['schema'] not in (SCHEMA, RECOVERY_SCHEMA):
+    if result['schema'] not in (SCHEMA, RECOVERY_SCHEMA, MATCHED_SCHEMA):
         raise ValueError('unsupported campaign version')
     return result
 
@@ -69,14 +70,18 @@ def checkpoint_inventory(spec):
         {'path': str(p), 'size_bytes': p.stat().st_size, 'mtime_ns': p.stat().st_mtime_ns} for p in files]
 
 
-def validate_panel(models):
+def validate_panel(models, horizon=None):
     expected = {(l,e,k,1234) for l in 'ABCD' for e in (4,16,32) for k in (1,12,50,200)}
     expected |= {('B',e,k,s) for e in (16,32) for k in (1,12,200) for s in (5678,91011)}
     cells = {(m['ladder'],m['experts'],m['languages'],m['seed']) for m in models}
     if len(models) != 60 or cells != expected or sum(m['languages'] for m in models) != 4008:
         raise ValueError('final sparse panel is not the declared 60-checkpoint / 4008-stream design')
     tokens = {'A':8000372736,'B':16000483328,'C':32000442368,'D':32000442368}
-    if any(m['tokens_seen'] != tokens[m['ladder']] or not m['is_final_readout'] for m in models):
+    if horizon is not None:
+        from .matched import validate_horizon
+        for model in models:
+            validate_horizon(model, horizon)
+    elif any(m['tokens_seen'] != tokens[m['ladder']] or not m['is_final_readout'] for m in models):
         raise ValueError('final training horizon drift')
 
 
@@ -96,15 +101,29 @@ def freeze_sources(repo, destination):
     return [identity(p) for p in sorted(destination.rglob('*')) if p.is_file()]
 
 
+def production_time_minutes(estimated_seconds, policy=None):
+    """Round an explicit runtime margin up to the requested scheduler quantum."""
+    policy = policy or {}
+    multiplier = float(policy.get('runtime_multiplier', 2))
+    overhead = float(policy.get('overhead_minutes', 15))
+    minimum = float(policy.get('minimum_minutes', 30))
+    quantum = policy.get('rounding_minutes', 15)
+    if (not all(math.isfinite(x) and x >= 0 for x in (estimated_seconds, multiplier, overhead, minimum))
+            or multiplier < 1 or not isinstance(quantum, int) or isinstance(quantum, bool) or quantum <= 0):
+        raise ValueError('invalid production walltime policy or runtime estimate')
+    return quantum * math.ceil(max(minimum, multiplier*estimated_seconds/60 + overhead)/quantum)
+
+
 def prepare(profile_path):
     # Checkpoint resolution needs the training runtime; summary replay does not.
     from multilingual_megatron.experiments.thesis.stage1_benchmarking.campaign_models import resolve_checkpoint_models
 
     profile_path = Path(profile_path).resolve()
     profile = read(profile_path)
-    if profile['schema'] not in ('stage1_routing_repair_profile/v2', 'stage1_routing_repair_profile/v3'):
+    if profile['schema'] not in ('stage1_routing_repair_profile/v2', 'stage1_routing_repair_profile/v3', 'stage1_routing_repair_profile/v4'):
         raise ValueError('invalid profile')
-    recovery = profile['schema'].endswith('/v3')
+    matched = profile['schema'].endswith('/v4')
+    recovery = matched or profile['schema'].endswith('/v3')
     if recovery != (profile.get('gate_policy') == 'fixed_execution_v3'):
         raise ValueError('profile version and pilot gate policy disagree')
     attempts = profile.get('retries', {}).get('maximum_attempts', 3)
@@ -115,6 +134,14 @@ def prepare(profile_path):
             entry = profile['recovery'][key]
             entry['path'] = str((profile_path.parent / entry['path']).resolve())
             verify(entry)
+    if matched:
+        from .matched import select_horizon_models, reuse_task, verify_matched_execution
+        entry = profile['matched_horizon']['reuse_campaign']
+        entry['path'] = str((profile_path.parent / entry['path']).resolve())
+        verify(entry)
+        reuse_campaign = load_campaign(Path(entry['path']).parent)
+        if reuse_campaign['schema'] != RECOVERY_SCHEMA:
+            raise ValueError('matched-horizon reuse requires the corrected V3 campaign')
     repo = (profile_path.parent / profile['repo_root']).resolve()
     root = (profile_path.parent / profile['output_root']).resolve()
     if root.exists():
@@ -126,9 +153,13 @@ def prepare(profile_path):
         raise ValueError(f'incomplete preparation exists; retain it and use a new output root: {root}')
     release_path = (profile_path.parent / profile['source']['release_manifest']).resolve()
     verify({'path':str(release_path),'sha256':profile['source']['release_manifest_sha256']})
-    models, _ = resolve_checkpoint_models(profile, read(release_path), release_path)
+    models, source_artifacts = resolve_checkpoint_models(profile, read(release_path), release_path)
+    dense_controls = []
+    if matched:
+        models = select_horizon_models(models, profile['matched_horizon'])
+        dense_controls = [m for m in models if m['experts'] == 1]
     models = [m for m in models if m['experts'] > 1]
-    validate_panel(models)
+    validate_panel(models, profile.get('matched_horizon'))
     bridge = (profile_path.parent / profile['bridge_root']).resolve()
     commit = subprocess.check_output(['git','-C',str(bridge),'rev-parse','HEAD'], text=True).strip()
     if commit != profile['bridge_commit']:
@@ -157,7 +188,6 @@ def prepare(profile_path):
         total_seconds = sum(x['forward_seconds'] for x in manifest['languages'].values())
         estimated_seconds = selected_seconds + max(0., timing['runtime_seconds'] - total_seconds)
         gpus = invocation['nproc_per_node'] * invocation['nnodes']
-        historical += estimated_seconds * gpus / 3600
         cohorts = source['cohorts'] if cohorts is None else cohorts
         if cohorts != source['cohorts']:
             raise ValueError('cohort identity drift')
@@ -166,7 +196,11 @@ def prepare(profile_path):
         source['require_moe_routing_diagnostics'] = True
         tasks.append({'id':model['id'], 'kind':'production', 'model':model, 'source_spec':source,
             'languages':languages, 'gpus':gpus, 'estimated_seconds':estimated_seconds,
-            'time_minutes':15 * math.ceil(max(30., (2*estimated_seconds + 900)/60)/15)})
+            'time_minutes':production_time_minutes(estimated_seconds, profile.get('production_time_limits'))})
+        if matched:
+            reuse_task(tasks[-1], reuse_campaign)
+        if 'reused_from' not in tasks[-1]:
+            historical += estimated_seconds * gpus / 3600
     for ladder in 'BCD':
         base = next(t for t in tasks if t['model']['ladder']==ladder and t['model']['experts']==32 and t['model']['languages']==200 and t['model']['seed']==1234)
         pilot = copy.deepcopy(base)
@@ -176,6 +210,9 @@ def prepare(profile_path):
         pilot['time_minutes'] = profile.get('pilot_time_minutes', {}).get(ladder, 120)
         tasks.append(pilot)
     for task in tasks:
+        if 'reused_from' in task:
+            del task['source_spec']
+            continue
         task['specs'] = {}
         variants = ('baseline','corrected','extra_padding') if task['kind']=='pilot' else ('corrected',)
         if task['kind']=='pilot' and not recovery:
@@ -201,7 +238,10 @@ def prepare(profile_path):
     if recovery:
         from .recovery import freeze_recovery_sources, verify_panel_execution
         source_inventory = freeze_recovery_sources(repo, root/'source', profile['recovery'])
-        verify_panel_execution(tasks, read(profile['recovery']['base_campaign']['path']))
+        if matched:
+            verify_matched_execution(tasks)
+        else:
+            verify_panel_execution(tasks, read(profile['recovery']['base_campaign']['path']))
     else:
         source_inventory = freeze_sources(repo, root / 'source')
     source_info = {'superproject_commit':subprocess.check_output(['git','-C',str(repo),'rev-parse','HEAD'],text=True).strip(),
@@ -210,10 +250,14 @@ def prepare(profile_path):
     if recovery:
         source_info.update(base_campaign=profile['recovery']['base_campaign'],
             overlays=[identity(root/'source'/name) for name in profile['recovery']['source_overlays']])
-    campaign = {'schema':RECOVERY_SCHEMA if recovery else SCHEMA,'id':profile['campaign_id'],'root':str(root),'profile':identity(profile_path),
+    campaign = {'schema':MATCHED_SCHEMA if matched else RECOVERY_SCHEMA if recovery else SCHEMA,'id':profile['campaign_id'],'root':str(root),'profile':identity(profile_path),
         'runtime':profile,'release':identity(release_path),'source':source_info,'tasks':tasks,'cohorts':cohorts,
         'checkpoint_files':list(checkpoint_files.values()),'checkpoint_count':60,'language_stream_count':4008,
         'historical_gpu_hours':historical,'claim_boundary':profile['claim_boundary']}
+    if matched:
+        campaign.update(dense_controls=dense_controls, source_artifacts=source_artifacts,
+            reused_checkpoint_count=sum('reused_from' in t for t in tasks),
+            gpu_checkpoint_count=sum(t['kind']=='production' and 'reused_from' not in t for t in tasks))
     write(root / 'campaign.json',campaign)
     (root / 'campaign.sha256').write_text(sha(root / 'campaign.json')+'\n')
     return campaign
@@ -228,10 +272,23 @@ def seal(campaign):
     for entry in campaign['source']['files']:
         verify(entry)
     for task in campaign['tasks']:
+        for name in ('training_manifest', 'evaluation_manifest'):
+            verify({'path':task['model'][name], 'sha256':task['model'][name+'_sha256']})
         verify({'path':task['model']['evaluation_spec'],'sha256':task['model']['evaluation_spec_sha256']})
         for variants in task['specs'].values():
             for entry in variants.values():
                 verify(entry)
+    if campaign['schema'] == MATCHED_SCHEMA:
+        from .matched import verify_reused_task
+        verify(campaign['runtime']['matched_horizon']['reuse_campaign'])
+        for entry in campaign['source_artifacts'].values():
+            verify(entry)
+        for task in campaign['tasks']:
+            if 'reused_from' in task:
+                verify_reused_task(task, campaign)
+        for model in campaign['dense_controls']:
+            for name in ('training_manifest', 'evaluation_manifest', 'evaluation_spec'):
+                verify({'path':model[name], 'sha256':model[name+'_sha256']})
     # One K200 spec covers every shared validation prefix, unigram and tokenizer.
     full = next(t for t in campaign['tasks'] if t['kind']=='production' and t['model']['languages']==200)
     load_evaluation_spec(Path(full['specs']['1']['corrected']['path']))
