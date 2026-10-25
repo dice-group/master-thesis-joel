@@ -92,6 +92,8 @@ from .runtime_patches import (
     install_moe_alltoall_sync_profiler,
     install_p2p_batch_sync_disabled_guard,
     install_te_grouped_mlp_inspector,
+    install_decoupled_lr_group_flag_patch,
+    install_muon_batched_newton_schulz_patch,
 )
 
 if not hasattr(typing, "override"):
@@ -740,6 +742,8 @@ def main() -> None:
     install_fused_te_moe_act_checkpoint_patch()
     install_p2p_batch_sync_disabled_guard()
     install_te_grouped_mlp_inspector()
+    install_decoupled_lr_group_flag_patch()
+    install_muon_batched_newton_schulz_patch()
     if args.per_language_validation_spec:
         from multilingual_megatron.pipeline.stages.final_loss.per_language_checkpoint_eval import (
             run_per_language_checkpoint_evaluation,

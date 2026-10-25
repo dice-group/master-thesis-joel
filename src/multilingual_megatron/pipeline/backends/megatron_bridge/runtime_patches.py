@@ -1232,3 +1232,189 @@ def install_p2p_batch_sync_disabled_guard() -> bool:
     P2PCommunicator._communicate = _communicate_with_guard
     print("[study_p2p_runtime] installed P2P batch-sync-disabled guard", flush=True)
     return True
+
+
+def install_decoupled_lr_group_flag_patch() -> bool:
+    """Flag decoupled-LR param groups again and log the optimizer group layout.
+
+    Megatron-Core now applies ``decoupled_lr`` through per-group ``max_lr``
+    overrides and leaves ``is_decoupled_lr`` False everywhere, but Bridge's
+    training loop still reads that flag to log the decoupled LR, passes None
+    to TensorBoard and crashes. This marks groups whose ``max_lr`` equals
+    ``decoupled_lr`` and prints, on rank 0, one line per group (optimizer,
+    max/min LR, weight decay, size, sample parameter names).
+    """
+
+    if str(os.environ.get("PROOF_FIX_DECOUPLED_LR_GROUP_FLAG", "")).strip() != "1":
+        return False
+
+    try:
+        import megatron.bridge.training.setup as bridge_setup
+        import torch.distributed as dist
+    except Exception as exc:  # pragma: no cover - depends on Bridge runtime.
+        print(f"[study_decoupled_lr] could not import Bridge setup: {exc}", flush=True)
+        return False
+
+    current = bridge_setup.setup_optimizer
+    if getattr(current, "_study_decoupled_lr_flag", False):
+        return True
+
+    def _setup_optimizer(optimizer_config: Any, scheduler_config: Any, model: Any, *args: Any, **kwargs: Any):
+        optimizer, scheduler = current(optimizer_config, scheduler_config, model, *args, **kwargs)
+        decoupled = optimizer_config.decoupled_lr
+        for group in optimizer.param_groups:
+            group["is_decoupled_lr"] = decoupled is not None and group.get("max_lr") == decoupled
+        if not dist.is_initialized() or dist.get_rank() == 0:
+            names = {id(p): n for chunk in (model if isinstance(model, list) else [model]) for n, p in chunk.named_parameters()}
+            for sub in getattr(optimizer, "chained_optimizers", [optimizer]):
+                # Mixed-precision wrappers hold FP32 copies; their model params are in float16_groups.
+                model_groups = getattr(sub, "float16_groups", None)
+                inner = type(getattr(sub, "optimizer", sub)).__name__
+                for i, group in enumerate(sub.param_groups):
+                    params = group["params"]
+                    owners = model_groups[i] if model_groups else params
+                    kinds = sorted({names.get(id(p), "?").split("layers.")[-1].lstrip("0123456789.") for p in owners})
+                    sample = sorted({k.split("weight")[0] for k in kinds})[:12]
+                    print(
+                        f"[study_optimizer_groups] {inner} max_lr={group.get('max_lr')} min_lr={group.get('min_lr')} "
+                        f"wd={group.get('weight_decay')} decoupled={group['is_decoupled_lr']} tensors={len(params)} "
+                        f"numel={sum(p.numel() for p in params)} sample={sample}",
+                        flush=True,
+                    )
+        return optimizer, scheduler
+
+    _setup_optimizer._study_decoupled_lr_flag = True  # type: ignore[attr-defined]
+    bridge_setup.setup_optimizer = _setup_optimizer
+    print("[study_decoupled_lr] installed decoupled-LR group flag patch", flush=True)
+    return True
+
+
+def install_muon_batched_newton_schulz_patch() -> bool:
+    """Run Muon's Newton-Schulz once per shape bucket instead of once per tensor.
+
+    Megatron's ``TensorParallelMuon.step`` orthogonalises parameters one by one;
+    with fine-grained or latent MoE that is 3k-12k small matrices per step,
+    each also paying a size-1 TP all-gather on TE weights. This step computes
+    the same update (same momentum, Nesterov, weight decay, coefficients,
+    BF16 iteration under ``fp32_matmul_prec="medium"`` and scale factor), but
+    applies the elementwise parts with ``torch._foreach_*`` and runs
+    Newton-Schulz with batched matmuls over same-shape matrices whose TP
+    group has one rank. QKV-split and truly tensor-parallel parameters keep
+    the original per-tensor path. The weight-update hooks are base no-ops for
+    this class (checked at install).
+    """
+
+    if str(os.environ.get("PROOF_MUON_BATCHED_NS", "")).strip() != "1":
+        return False
+
+    try:
+        import functools
+        import inspect
+
+        import torch
+        from emerging_optimizers import utils as eopt_utils
+        from emerging_optimizers.orthogonalized_optimizers import muon_utils
+        from emerging_optimizers.orthogonalized_optimizers.muon import get_muon_scale_factor
+        from megatron.core.optimizer import emerging_optimizers as mcore_eopt
+    except Exception as exc:  # pragma: no cover - depends on the training env.
+        print(f"[study_muon_batched_ns] unavailable: {exc}", flush=True)
+        return False
+
+    cls = mcore_eopt.TensorParallelMuon
+    if getattr(cls.step, "_study_batched_ns", False):
+        return True
+    base = cls.__mro__[1]
+    if cls.pre_weight_update_fn_inplace is not base.pre_weight_update_fn_inplace or cls.post_weight_update_fn_inplace is not base.post_weight_update_fn_inplace:
+        print("[study_muon_batched_ns] TensorParallelMuon overrides weight-update hooks; not patching", flush=True)
+        return False
+    original_init, original_step = cls.__init__, cls.step
+
+    signature = inspect.signature(original_init)
+
+    # functools.wraps keeps the signature visible: Megatron builds the constructor
+    # kwargs by inspecting TensorParallelMuon.__init__.
+    @functools.wraps(original_init)
+    def _init(self, *args: Any, **kwargs: Any) -> None:
+        bound = signature.bind(self, *args, **kwargs)
+        bound.apply_defaults()
+        self._study_ns = {k: bound.arguments[k] for k in ("num_ns_steps", "coefficient_type", "scale_mode", "extra_scale_factor")}
+        original_init(self, *args, **kwargs)
+
+    def _batched_newton_schulz(x: "torch.Tensor", steps: int, coefficient_type: str) -> "torch.Tensor":
+        # Mirrors muon_utils.newton_schulz for a [N, m, n] stack.
+        transpose = x.size(-2) > x.size(-1)
+        if transpose:
+            x = x.mT
+        X = torch.nn.functional.normalize(x, p=2, dim=(-2, -1), eps=1e-7)
+        mode = "cycle" if coefficient_type != "polar_express" else "repeat_last"
+        coefficients = muon_utils.get_coefficient_iterator(steps, muon_utils._COEFFICIENT_SETS[coefficient_type], mode=mode)
+        if torch.get_float32_matmul_precision() == "medium":
+            X = X.to(torch.bfloat16)
+        for a, b, c in coefficients:
+            A = X @ X.mT
+            B = torch.baddbmm(A, A, A, alpha=c, beta=b)
+            X = torch.baddbmm(X, B, X, alpha=1.0, beta=a)
+        X = X.to(torch.float32)
+        return X.mT if transpose else X
+
+    def _tp_size(self, p) -> int:
+        if not self.pg_collection:
+            return 1
+        group = self.pg_collection.expt_tp if getattr(p, "expert_tp", False) else self.pg_collection.tp
+        return 1 if group is None else group.size()
+
+    @torch.no_grad()
+    def _step(self, closure=None):
+        if type(self) is not cls or not hasattr(self, "_study_ns"):
+            return original_step(self, closure)
+        loss = closure() if closure is not None else None
+        ns = self._study_ns
+        for group in self.param_groups:
+            self._init_group(group)
+            lr, wd, momentum = group["lr"], group["weight_decay"], group["momentum"]
+            batched = []
+            for p in group["params"]:
+                if p.grad is None:
+                    continue
+                if p.ndim == 2 and not (self.split_qkv and self.is_qkv_fn(p)) and _tp_size(self, p) == 1:
+                    batched.append(p)
+                    continue
+                # Original per-tensor path (QKV split, real TP).
+                grad, state = p.grad, self.state[p]
+                self._apply_weight_decay_inplace(p, grad, lr, wd)
+                state["momentum_buffer"].lerp_(grad, 1 - momentum)
+                grad = grad.lerp(state["momentum_buffer"], momentum) if self.nesterov else state["momentum_buffer"]
+                with eopt_utils.fp32_matmul_precision(self.fp32_matmul_prec):
+                    orth = self.orthogonalize(p, grad, **{k: v for k, v in group.items() if k != "params"})
+                self.pre_weight_update_fn_inplace(p, orth)
+                p.add_(orth, alpha=-lr)
+                self.post_weight_update_fn_inplace(p)
+            if not batched:
+                continue
+            grads = [p.grad for p in batched]
+            buffers = [self.state[p]["momentum_buffer"] for p in batched]
+            if wd != 0.0:
+                method = getattr(self, "weight_decay_method", "l2")
+                if method == "decoupled":
+                    torch._foreach_add_(batched, batched, alpha=-wd * lr)
+                elif method == "independent":
+                    torch._foreach_add_(batched, batched, alpha=-wd)
+                else:
+                    torch._foreach_add_(grads, batched, alpha=wd)
+            torch._foreach_lerp_(buffers, grads, 1 - momentum)
+            updates = torch._foreach_lerp(grads, buffers, momentum) if self.nesterov else buffers
+            buckets: dict[tuple, list] = {}
+            for p, u in zip(batched, updates):
+                buckets.setdefault((tuple(u.shape), u.dtype), []).append((p, u))
+            for (shape, _), items in buckets.items():
+                with eopt_utils.fp32_matmul_precision(self.fp32_matmul_prec):
+                    orth = _batched_newton_schulz(torch.stack([u.float() for _, u in items]), ns["num_ns_steps"], ns["coefficient_type"])
+                scale = get_muon_scale_factor(shape[0], shape[1], mode=ns["scale_mode"]) * ns["extra_scale_factor"]
+                torch._foreach_add_([p for p, _ in items], list(orth.unbind(0)), alpha=-lr * scale)
+        return loss
+
+    _step._study_batched_ns = True  # type: ignore[attr-defined]
+    cls.__init__ = _init
+    cls.step = _step
+    print("[study_muon_batched_ns] installed batched Newton-Schulz for TensorParallelMuon", flush=True)
+    return True

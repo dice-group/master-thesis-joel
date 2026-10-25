@@ -7,3 +7,4 @@ tests.test_stage3_pretokenize
 tests.test_stage3_evaluation
 tests.test_stage3_ablations
 tests.test_stage3_engram_hashing
+tests.test_stage3_recipes

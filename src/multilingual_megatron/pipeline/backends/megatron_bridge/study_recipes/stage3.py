@@ -30,7 +30,10 @@ import torch
 import torch.nn.functional as F
 from megatron.bridge.models.gpt_provider import GPTModelProvider
 from megatron.bridge.recipes.gpt.vanilla_gpt import vanilla_gpt_pretrain_config
-from megatron.bridge.training.config import ConfigContainer
+from dataclasses import dataclass
+
+from megatron.bridge.training.config import ConfigContainer, OptimizerConfigOverrideProvider, OptimizerConfigOverrideProviderContext
+from megatron.core.optimizer.optimizer_config import ParamKey
 from megatron.bridge.training.mixed_precision import MixedPrecisionConfig
 
 VOCAB_SIZE = 131072
@@ -107,7 +110,7 @@ def parameter_ledger(rung_name: str, family: str, *, num_moe_experts: int | None
         per_expert = 3 * width * s["moe_ffn_hidden_size"]
         shared = s["shared"] * 3 * d * s["moe_ffn_hidden_size"]
         proj = 2 * d * s["moe_latent_size"] if s["moe_latent_size"] else 0
-        router = d * experts + experts  # weights + expert bias
+        router = d * experts  # the expert bias is a buffer, not a parameter
         ffn_total = experts * per_expert + shared + proj + router
         ffn_active = s["moe_router_topk"] * per_expert + shared + proj + router
     return {
@@ -149,7 +152,7 @@ def _model(s: dict[str, int]) -> GPTModelProvider:
         else:
             # Stage 2 Qwen3 recipe: softmax router with a global auxiliary loss.
             moe.update(moe_router_score_function="softmax", moe_router_load_balancing_type="global_aux_loss", moe_aux_loss_coeff=1e-3)
-    return GPTModelProvider(
+    provider = GPTModelProvider(
         num_layers=s["num_layers"],
         hidden_size=s["hidden_size"],
         ffn_hidden_size=s["ffn_hidden_size"],
@@ -181,12 +184,42 @@ def _model(s: dict[str, int]) -> GPTModelProvider:
         expert_tensor_parallel_size=1,
         sequence_parallel=False,
         transformer_impl="transformer_engine",
+        attention_backend="fused",  # must agree with the runtime NVTE_*_ATTN variables
         cuda_graph_impl="none",
         cross_entropy_loss_fusion=True,
         bf16=True,
         params_dtype=torch.bfloat16,
         **moe,
     )
+    if s["experts"]:
+        provider.register_pre_wrap_hook(_router_on_adam)
+    return provider
+
+
+def _router_on_adam(model: list) -> list:
+    """Pre-wrap hook: tag router weights so Muon leaves them to Adam at the decoupled LR.
+
+    Megatron's Muon sends every 2-D non-embedding weight to Muon, routers
+    included, and forbids an ``optimizer`` key in param overrides. Its Adam
+    predicate, the decoupled-LR key, the muP exclusions and the layer-wise
+    buffer split all read ``is_embedding_or_output_parameter``, so the tag
+    gives the router exactly the embedding's treatment.
+    """
+    for chunk in model:
+        for name, param in chunk.named_parameters():
+            if name.endswith("router.weight"):
+                param.is_embedding_or_output_parameter = True
+    return model
+
+
+@dataclass
+class Stage3OptimizerOverrides(OptimizerConfigOverrideProvider):
+    """Bridge defaults plus no weight decay on the router."""
+
+    def build_config_overrides(self, context: OptimizerConfigOverrideProviderContext):
+        overrides = super().build_config_overrides(context) or {}
+        overrides[ParamKey(name="*router.weight")] = {"wd_mult": 0.0}
+        return overrides
 
 
 def stage3_config(rung_name: str, family: str) -> ConfigContainer:
@@ -203,9 +236,9 @@ def stage3_config(rung_name: str, family: str) -> ConfigContainer:
     )
     opt = cfg.optimizer
     opt.optimizer = "dist_muon"
-    opt.lr = 2e-2  # Muon matrices and Adam norms/router; bracketed in P1
+    opt.lr = 2e-2  # Muon matrices and Adam norms; bracketed in P1
     opt.min_lr = 2e-4
-    opt.decoupled_lr = 3e-3  # Adam on the tied embedding/output
+    opt.decoupled_lr = 3e-3  # Adam on the tied embedding/output and the router
     opt.decoupled_min_lr = 3e-5
     opt.weight_decay = 0.1
     opt.clip_grad = 1.0
@@ -228,6 +261,7 @@ def stage3_config(rung_name: str, family: str) -> ConfigContainer:
     cfg.ddp.overlap_grad_reduce = False
     cfg.ddp.grad_reduce_in_fp32 = True
     cfg.ddp.check_for_nan_in_grad = True
+    cfg.optimizer_config_override_provider = Stage3OptimizerOverrides()
     sch = cfg.scheduler
     sch.lr_decay_style = "WSD"
     sch.lr_wsd_decay_style = "minus_sqrt"
