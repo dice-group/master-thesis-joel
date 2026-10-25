@@ -28,12 +28,14 @@ from __future__ import annotations
 
 import torch
 import torch.nn.functional as F
-from megatron.bridge.models.gpt_provider import GPTModelProvider
+from megatron.bridge.models.gpt_provider import GPTModelProvider, default_layer_spec
 from megatron.bridge.recipes.gpt.vanilla_gpt import vanilla_gpt_pretrain_config
 from dataclasses import dataclass
 
 from megatron.bridge.training.config import ConfigContainer, OptimizerConfigOverrideProvider, OptimizerConfigOverrideProviderContext
 from megatron.core.optimizer.optimizer_config import ParamKey
+
+from multilingual_megatron.models.moe.grouped_experts import with_torch_grouped_experts
 from megatron.bridge.training.mixed_precision import MixedPrecisionConfig
 
 VOCAB_SIZE = 131072
@@ -121,6 +123,23 @@ def parameter_ledger(rung_name: str, family: str, *, num_moe_experts: int | None
     }
 
 
+def _stage3_layer_spec(config: "Stage3GPTModelProvider"):
+    if config.num_moe_experts and config.expert_backend == "torch":
+        return with_torch_grouped_experts(default_layer_spec)(config)
+    return default_layer_spec(config)
+
+
+@dataclass
+class Stage3GPTModelProvider(GPTModelProvider):
+    """GPT provider with a switch for the expert linears.
+
+    ``expert_backend="torch"`` runs each expert linear as one ``torch._grouped_mm``
+    over a stacked weight (no per-expert host work); ``"te"`` keeps TE's GroupedLinear.
+    """
+
+    expert_backend: str = "torch"
+
+
 def _model(s: dict[str, int]) -> GPTModelProvider:
     moe = {}
     if s["experts"]:
@@ -133,6 +152,7 @@ def _model(s: dict[str, int]) -> GPTModelProvider:
             moe_grouped_gemm=True,
             moe_permute_fusion=True,
             moe_router_dtype="fp32",
+            moe_router_fusion=True,
             moe_aux_loss_coeff=0.0,
             moe_z_loss_coeff=0.0,
         )
@@ -152,7 +172,8 @@ def _model(s: dict[str, int]) -> GPTModelProvider:
         else:
             # Stage 2 Qwen3 recipe: softmax router with a global auxiliary loss.
             moe.update(moe_router_score_function="softmax", moe_router_load_balancing_type="global_aux_loss", moe_aux_loss_coeff=1e-3)
-    provider = GPTModelProvider(
+    provider = Stage3GPTModelProvider(
+        transformer_layer_spec=_stage3_layer_spec,
         num_layers=s["num_layers"],
         hidden_size=s["hidden_size"],
         ffn_hidden_size=s["ffn_hidden_size"],
@@ -187,6 +208,11 @@ def _model(s: dict[str, int]) -> GPTModelProvider:
         attention_backend="fused",  # must agree with the runtime NVTE_*_ATTN variables
         cuda_graph_impl="none",
         cross_entropy_loss_fusion=True,
+        # Measured on 1 H100 at R1 (docs/stage3/readiness.md), loss unchanged: TE's in-place
+        # parallel CE avoids the FP32 logits copy (79 -> 45 GB at MBS 8); SwiGLU/RoPE/router fusions.
+        cross_entropy_fusion_impl="te",
+        bias_activation_fusion=True,
+        apply_rope_fusion=True,
         bf16=True,
         params_dtype=torch.bfloat16,
         **moe,
@@ -229,7 +255,7 @@ def stage3_config(rung_name: str, family: str) -> ConfigContainer:
     cfg.tokenizer.tokenizer_type = "HuggingFaceTokenizer"  # set per arm by the data manifest
     cfg.tokenizer.vocab_size = VOCAB_SIZE
     cfg.dataset.seq_length = SEQ_LENGTH
-    cfg.train.micro_batch_size = 4
+    cfg.train.micro_batch_size = 8  # fastest at R1 for moe/qwen3moe/dense; latent_moe is within 4% at 4
     cfg.train.global_batch_size = 256  # about 1M tokens per step
     cfg.mixed_precision = MixedPrecisionConfig(
         bf16=True, params_dtype=torch.bfloat16, pipeline_dtype=torch.bfloat16, autocast_enabled=False, grad_reduce_in_fp32=True

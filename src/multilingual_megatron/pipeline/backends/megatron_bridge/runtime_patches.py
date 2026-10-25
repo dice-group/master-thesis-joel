@@ -1376,7 +1376,10 @@ def install_muon_batched_newton_schulz_patch() -> bool:
             for p in group["params"]:
                 if p.grad is None:
                     continue
-                if p.ndim == 2 and not (self.split_qkv and self.is_qkv_fn(p)) and _tp_size(self, p) == 1:
+                # 3-D tensors reach Muon only as stacked expert matrices [experts, out, in]
+                # (routing predicate in models/moe/grouped_experts.py); the FP32 main copies
+                # stepped here do not carry the model param's tag.
+                if p.ndim in (2, 3) and not (self.split_qkv and self.is_qkv_fn(p)) and _tp_size(self, p) == 1:
                     batched.append(p)
                     continue
                 # Original per-tensor path (QKV split, real TP).
@@ -1405,12 +1408,14 @@ def install_muon_batched_newton_schulz_patch() -> bool:
             updates = torch._foreach_lerp(grads, buffers, momentum) if self.nesterov else buffers
             buckets: dict[tuple, list] = {}
             for p, u in zip(batched, updates):
-                buckets.setdefault((tuple(u.shape), u.dtype), []).append((p, u))
+                buckets.setdefault((tuple(u.shape[-2:]), u.dtype), []).append((p, u))
             for (shape, _), items in buckets.items():
+                # 2-D matrices and 3-D stacks of matrices share a bucket by matrix shape.
                 with eopt_utils.fp32_matmul_precision(self.fp32_matmul_prec):
-                    orth = _batched_newton_schulz(torch.stack([u.float() for _, u in items]), ns["num_ns_steps"], ns["coefficient_type"])
+                    orth = _batched_newton_schulz(torch.cat([u.float().reshape(-1, *shape) for _, u in items]), ns["num_ns_steps"], ns["coefficient_type"])
                 scale = get_muon_scale_factor(shape[0], shape[1], mode=ns["scale_mode"]) * ns["extra_scale_factor"]
-                torch._foreach_add_([p for p, _ in items], list(orth.unbind(0)), alpha=-lr * scale)
+                pieces = orth.split([u.numel() // (shape[0] * shape[1]) for _, u in items])
+                torch._foreach_add_([p for p, _ in items], [o.view(p.shape) for (p, _), o in zip(items, pieces)], alpha=-lr * scale)
         return loss
 
     _step._study_batched_ns = True  # type: ignore[attr-defined]

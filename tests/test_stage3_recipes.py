@@ -65,6 +65,21 @@ def run(step):
     return params
 ref, new = run(original_step), run(E.TensorParallelMuon.step)
 out["muon_max_rel_diff"] = max(((a - b).norm() / a.norm()).item() for a, b in zip(ref, new))
+
+# A stacked [experts, out, in] weight is updated like its experts as separate matrices.
+def run_stacked(stacked):
+    g = torch.Generator().manual_seed(1)
+    w = torch.randn(4, 12, 8, generator=g)
+    grads = [torch.randn(4, 12, 8, generator=g) for _ in range(2)]
+    params = [torch.nn.Parameter(w.clone())] if stacked else [torch.nn.Parameter(w[i].clone()) for i in range(4)]
+    opt = E.TensorParallelMuon(params, **kw)
+    for grad in grads:
+        for i, p in enumerate(params):
+            p.grad = grad.clone() if stacked else grad[i].clone()
+        opt.step()
+    return params[0].detach() if stacked else torch.stack([p.detach() for p in params])
+a, b = run_stacked(True), run_stacked(False)
+out["muon_stacked_rel_diff"] = ((a - b).norm() / b.norm()).item()
 print("PROBE" + json.dumps(out))
 """
 
@@ -102,6 +117,9 @@ class Stage3RecipeTest(unittest.TestCase):
 
     def test_batched_muon_matches_original_in_fp32(self) -> None:
         self.assertLess(self.out["muon_max_rel_diff"], 1e-5)
+
+    def test_batched_muon_orthogonalises_stacked_experts_per_matrix(self) -> None:
+        self.assertLess(self.out["muon_stacked_rel_diff"], 1e-5)
 
 
 if __name__ == "__main__":

@@ -34,11 +34,13 @@ definition (`research/training_efficiency_report.md`).
 
 | Lever | Status |
 |---|---|
-| Profile step breakdown (fwd/bwd, optimizer incl. Muon Newton–Schulz, dispatch, idle) | pending |
-| Micro-batch size, recompute off, fused kernels (permute, router, CE, RoPE, SwiGLU) | pending |
+| Profile step breakdown (fwd/bwd, optimizer incl. Muon Newton–Schulz, dispatch, idle) | done on 1 GPU (nsys): latent was GPU-busy 22% (host-bound on TE's per-expert Python), moe 62% with ~26% of GPU time in the FP32 131k-vocab CE |
+| Micro-batch size, recompute off, fused kernels (permute, router, CE, RoPE, SwiGLU) | done: recipe defaults `cross_entropy_fusion_impl="te"`, SwiGLU/RoPE/router fusion, MBS 8 (latent 4 is within 4%); losses match to 4-5 digits |
 | Distributed optimizer and comm overlap (grad reduce, param gather, MoE a2a overlap) | pending |
 | Expert parallel / dispatcher choice (alltoall, DeepEP, HybridEP) per rung | pending |
 | Muon cost: batched Newton–Schulz over expert matrices | done: `PROOF_MUON_BATCHED_NS=1`, optimizer 569 → 130 ms (moe R1), loss identical to the original |
+| Expert linears without per-expert host work | done: `models/moe/grouped_experts.py` (`model.expert_backend="torch"`, default): one stacked weight + `torch._grouped_mm`; moe 1.83 → 1.00 s, latent 10.3 → 1.98 s, loss equal to TE |
+| TE CUTLASS grouped GEMM (`NVTE_USE_CUTLASS_GROUPED_GEMM=1`) | measured for the TE backend: moe 3.16 → 2.36 s; superseded by the torch backend |
 | CUDA graphs for the dense parts where supported | pending |
 | Custom configs or runtime patches in `runtime_patches.py` where Bridge defaults are insufficient (no Megatron-LM edits) | as needed |
 
@@ -55,5 +57,12 @@ per-rung runtime profile) with the receipt, so all comparison runs share it.
 | 2026-10-25 | moe R1, MBS 8, batched Muon | 1 | 66 | 6.7% | ~46k |
 | 2026-10-25 | latent_moe R1, MBS 4, batched Muon | 1 | 18 | 1.8% | ~13k |
 
-With the optimizer fixed, the MoE gap is in forward/backward (moe 3.0 s vs
-dense 0.96 s per 131k tokens; latent 10 s): 128-512 small experts per layer.
+| 2026-10-25 | dense R1, MBS 8, fusions + TE CE | 1 | 351 | 35.4% | ~245k |
+| 2026-10-25 | moe R1, MBS 8, fusions + TE CE, TE experts | 1 | 102 | 10.3% | ~72k |
+| 2026-10-25 | moe R1, MBS 8, fusions + TE CE, torch experts | 1 | 186 | 18.8% | ~131k |
+| 2026-10-25 | qwen3moe R1, MBS 8, fusions + TE CE, torch experts | 1 | 185 | 18.7% | ~129k |
+| 2026-10-25 | latent_moe R1, MBS 4, fusions + TE CE, torch experts | 1 | 92 | 9.3% | ~66k |
+
+All R1 timings use GBS 32 on one GPU (20 steps, step-20 window). R1 has d=768
+and 131k vocab, so the output layer and attention are a large FLOP share; the
+22% gate is judged on the node at the rungs we compare (R1-R3).
