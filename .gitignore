@@ -124,6 +124,8 @@ result_analysis/capacity_response/outputs/
 result_analysis/compute_allocation/outputs/
 result_analysis/language_preservation/outputs/
 result_analysis/routing_analysis/outputs/
+# Reproducible common-8B routing reports and verified computation caches.
+/result_analysis/stage1_routing_matched_8b_*/
 result_analysis/scaling_law_fit/outputs/
 result_analysis/downstream_evaluations/outputs/
 

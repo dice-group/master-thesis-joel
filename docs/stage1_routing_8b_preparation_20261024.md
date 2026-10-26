@@ -1,5 +1,11 @@
 # Padding-corrected routing at a common 8B horizon
 
+**Completed on 26 October 2026:** all 48 new GPU evaluations, 12 reused A
+results and all three pilots passed; final collection completed at 00:51 CET.
+The CPU-only matched-size, within-size, seed, depth and horizon analysis is
+documented in [the matched-8B results report](stage1_routing_matched_8b_analysis_20261026.md).
+Its generated tables and figures are separate from the sealed campaign.
+
 **V2 submitted on 24 October 2026**, with the author's requested larger
 walltime margins. All 220 scheduler jobs were registered before releasing the
 input-seal job. The initial V1 preparation remains unsubmitted.

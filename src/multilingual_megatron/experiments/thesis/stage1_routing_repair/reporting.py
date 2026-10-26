@@ -160,7 +160,6 @@ def _require_unique(frame, keys, label):
 
 def _load_inputs(campaign, inputs):
     import pyarrow.parquet as pq
-    from ..stage1_benchmarking.campaign_models import resolve_checkpoint_models
 
     root = Path(campaign["root"])
     inputs.add(root / "campaign.sha256")
@@ -204,12 +203,17 @@ def _load_inputs(campaign, inputs):
         for evidence in pilot["manifests"].values():
             inputs.add(evidence)
     source_release = inputs.json(campaign["release"])
-    models, sources = resolve_checkpoint_models(campaign["runtime"], source_release, Path(campaign["release"]["path"]))
+    horizon = campaign["runtime"].get("matched_horizon")
+    if horizon:
+        models, sources = campaign["dense_controls"], campaign["source_artifacts"]
+    else:
+        from ..stage1_benchmarking.campaign_models import resolve_checkpoint_models
+        models, sources = resolve_checkpoint_models(campaign["runtime"], source_release, Path(campaign["release"]["path"]))
     for entry in sources.values():
         if "path" in entry and "sha256" in entry:
             inputs.add(entry)
     tasks = [t for t in campaign["tasks"] if t["kind"] == "production"]
-    validate_panel([t["model"] for t in tasks])
+    validate_panel([t["model"] for t in tasks], horizon)
     if {t["id"] for t in tasks} != set(selected):
         raise ValueError("completion does not select the declared panel")
     dense = {}
@@ -260,7 +264,7 @@ def _validate_language(row, old, model, spec, expected_layers):
     return layouts[0]
 
 
-def compute_report(campaign):
+def compute_report(campaign, *, return_draws=False):
     """Return tables, audit and verified input inventory; never write evaluation data."""
     inputs = InputFiles()
     release, original, tasks, selected, dense = _load_inputs(campaign, inputs)
@@ -430,6 +434,10 @@ def compute_report(campaign):
              "language_layers": observed_layers, "max_historical_nll_sum_difference": 0.0,
              "stream_and_block_alignment": "verified", "fixed_execution_within_ladder_experts": "verified"}
     _validate_tables(tables)
+    if return_draws:
+        draws = {(*key, k): value[1] for key, by_k in draws_by_group.items()
+                 for k, value in by_k.items()}
+        return tables, audit, inputs, draws
     return tables, audit, inputs
 
 
@@ -486,6 +494,8 @@ def verify_report(campaign, output, *, replay=False):
 def report(campaign, output, *, verify_only=False, replay=False):
     from .report_figures import render_figures, write_findings
 
+    if campaign.get("runtime", {}).get("matched_horizon"):
+        raise ValueError("use matched_reporting for matched-token campaigns; final-horizon figures are not valid")
     output = Path(output).resolve()
     if verify_only:
         return verify_report(campaign, output, replay=replay)
