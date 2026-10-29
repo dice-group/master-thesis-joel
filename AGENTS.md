@@ -140,10 +140,6 @@ Megatron GPT `bin/idx` prefixes, and launches a tiny
 
 ## Agent Environment and Paper Sources
 
-- Before working on the Stage 1 NAACL paper, read
-  `external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/AGENTS.md`.
-  It contains the author's standing scientific writing and refinement rules
-  for all agents editing that manuscript or its presentation.
 - For a fresh machine, follow `docs/onboarding.md`; let the superproject
   gitlinks select submodule commits and never use `submodule update --remote`
   during onboarding.

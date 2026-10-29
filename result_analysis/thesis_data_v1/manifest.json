@@ -1,0 +1,50 @@
+[
+ {
+  "file": "stage1_benchmark_cohorts.parquet",
+  "rows": 2340,
+  "bytes": 103185,
+  "sha256": "89e875c55776f8a12734f1f6af8402b8d4e411551eaf2846e710192d4d4f3ad5"
+ },
+ {
+  "file": "stage1_benchmark_languages.parquet",
+  "rows": 143828,
+  "bytes": 1158214,
+  "sha256": "264de3b0f452e0af517f93e9d8d2d6290f3019009d0093181c292d241c1c1558"
+ },
+ {
+  "file": "stage1_routing_8b_checkpoints.parquet",
+  "rows": 72,
+  "bytes": 30713,
+  "sha256": "ce93f764fdf41dd4b7c91ed2e002776ab4f0dce628a190f540be0aa1e5b5f83f"
+ },
+ {
+  "file": "stage1_routing_8b_interactions.parquet",
+  "rows": 10,
+  "bytes": 15189,
+  "sha256": "aecc64bc5d5bc8b4122d32bf53c118082ffbf123159af9ba7c41799c7b7fb3b9"
+ },
+ {
+  "file": "stage2_benchmarks.parquet",
+  "rows": 120,
+  "bytes": 8251,
+  "sha256": "e43df4a8a4d75e8cba592370d503d397ad86672c5f6da7f4fa7d4250df420091"
+ },
+ {
+  "file": "stage2_efficiency.parquet",
+  "rows": 8,
+  "bytes": 9541,
+  "sha256": "8cfdc649819b333307ef404ee46ab4f37e2c7d88ff12f1bdb66a9169591570a6"
+ },
+ {
+  "file": "stage2_significance.parquet",
+  "rows": 864,
+  "bytes": 49350,
+  "sha256": "bbed96a8f0c041ffd65d8a7a9a64a00d8c1e4fe981e6229b6a96c87b34645f32"
+ },
+ {
+  "file": "stage2_training_curves.parquet",
+  "rows": 1106,
+  "bytes": 30224,
+  "sha256": "44e95c7194d5d568d8dd333976cff697995925ff6bab8e7db575dcbbba6c1123"
+ }
+]
