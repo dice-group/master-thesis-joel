@@ -20,7 +20,6 @@ items are not included.
 | `language_composition_selection_v2/` | Sealed selection of the compact and diverse 12-language sets |
 | `stage1_lr_confirmation_h100_v1/` | Learning-rate confirmation across clusters |
 | `stage1_abcd_v1/` | Metadata of the full Stage 1 release (bulk data kept outside Git) |
-| `stage1_joint_capacity_response_20260912/` | Audit protocol and notes of the capacity-response analysis |
 | `stage1_l26_e32_prediction_comparison_v2/`, `stage1_rn14_dependency_replay_20260921/`, `stage1_reviewer_revision_v1/` | Inputs of the paper's review analyses |
 
 Files under this folder are immutable: manifests record their SHA-256 hashes.

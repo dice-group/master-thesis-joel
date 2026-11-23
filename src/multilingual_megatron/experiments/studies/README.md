@@ -1,4 +1,4 @@
-# Thesis experiment ownership
+# Study experiments
 
 This directory owns experiment configuration, execution and observation
 collection. Statistical analysis and figures belong in `analysis/`.

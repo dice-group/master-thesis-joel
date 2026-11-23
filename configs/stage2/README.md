@@ -1,7 +1,6 @@
 # Stage 2 configuration guide
 
-The final benchmark profiles in `configs/benchmarks/` define the accepted inference settings;
-compute-budget evaluation is separate.
+Stage 2 benchmark profiles are in `configs/benchmarks/`; compute-budget evaluation uses separate profiles.
 
 Qwen and DeepSeek use their `final_training_20260911.json` configurations.
 Earlier two-node Qwen profiles and optimization ledgers describe historical

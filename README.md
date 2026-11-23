@@ -53,7 +53,7 @@ for the modules and the mapping to the thesis chapters, and
 | [`scripts/`](scripts/README.md) | Environment setup, GPU preflight checks and SLURM launchers |
 | [`tests/`](tests/) | Unit and contract tests, grouped into maintained suites |
 | [`envs/`](envs/) | Pinned environments for analysis and training |
-| `external/` | Submodules: Megatron Bridge (training engine), LM Evaluation Harness, thesis sources |
+| `external/` | Submodules: Megatron Bridge (training engine) and LM Evaluation Harness |
 
 ## Training pipeline
 

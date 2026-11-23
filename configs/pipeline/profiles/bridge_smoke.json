@@ -23,7 +23,7 @@
       "enabled": true,
       "output_dir": "outputs/pipeline_runs/bridge_smoke_local/sampled",
       "source_type": "json",
-      "data_files": "outputs/sample_data/fixtures/multilingual_4lang/arb_Arab.jsonl,outputs/sample_data/fixtures/multilingual_4lang/hun_Latn.jsonl,outputs/sample_data/fixtures/multilingual_4lang/xho_Latn.jsonl,outputs/sample_data/fixtures/multilingual_4lang/zul_Latn.jsonl",
+      "data_files": "data/fixtures/multilingual_4lang/arb_Arab.jsonl,data/fixtures/multilingual_4lang/hun_Latn.jsonl,data/fixtures/multilingual_4lang/xho_Latn.jsonl,data/fixtures/multilingual_4lang/zul_Latn.jsonl",
       "languages": [
         "arb_Arab",
         "hun_Latn",
@@ -180,7 +180,7 @@
       "enabled": true,
       "output_dir": "outputs/pipeline_runs/bridge_arch_smoke_local/sampled",
       "source_type": "json",
-      "data_files": "outputs/sample_data/fixtures/multilingual_4lang/arb_Arab.jsonl,outputs/sample_data/fixtures/multilingual_4lang/hun_Latn.jsonl,outputs/sample_data/fixtures/multilingual_4lang/xho_Latn.jsonl,outputs/sample_data/fixtures/multilingual_4lang/zul_Latn.jsonl",
+      "data_files": "data/fixtures/multilingual_4lang/arb_Arab.jsonl,data/fixtures/multilingual_4lang/hun_Latn.jsonl,data/fixtures/multilingual_4lang/xho_Latn.jsonl,data/fixtures/multilingual_4lang/zul_Latn.jsonl",
       "languages": [
         "arb_Arab",
         "hun_Latn",

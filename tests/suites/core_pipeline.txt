@@ -1,6 +1,6 @@
 # Portable repository, configuration, state, and fixture-pipeline contracts.
 tests.test_repo_maintenance
-tests.test_publication_tools
+tests.test_repo_validation
 tests.test_contract_boundaries
 tests.test_pipeline_registry
 tests.test_pipeline_logging_layout

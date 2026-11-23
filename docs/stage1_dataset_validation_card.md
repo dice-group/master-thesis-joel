@@ -1,71 +1,37 @@
-# Stage 1 dataset and validation card
+# Stage 1 dataset card
 
-## Scope and authority
+## Construction
 
-Stage 1 uses the FineWeb2-based, 200-language corpus release referenced by the
-frozen A/B-v2 study contract. The sealed release tables and manifests are the
-authority for realized documents, tokens, language membership, and hashes;
-configuration values describe the intended policy and are not substitutes for
-observed release records.
+- Corpus: FineWeb2 (FineWeb for English), 200 languages, defined by
+  `configs/scaling_law/multilingual_moe_ab_v2/study_spec.json`.
+- Sampling at document level, seed 42, with language probabilities proportional to the available
+  data raised to τ = 0.3.
+- The validation split is assigned before tokenizer training and training sampling. The
+  tokenizer sees training documents only.
+- Analyses use the realized training tokens of each language, not the nominal equal share D/K.
+- The language sets with 1, 12, 50 and 200 languages are nested. Validation covers the trained
+  languages of each set; the 1-language models are also validated on all 200 languages.
 
-## Construction contract
+## Units of analysis
 
-- Sampling is at document level with seed 42 and language probabilities
-  proportional to available language mass raised to `alpha = 0.3`.
-- The validation split is assigned before tokenizer and training sampling.
-- Tokenizer training is restricted to the training split.
-- Actual optimizer-step token horizons and realized per-language exposure are
-  authoritative for analysis; nominal equal-share `D/K` values are not.
-- K1, K12, K50, and K200 are fixed nested study cohorts. K1 validation covers
-  all 200 languages, while K12/K50/K200 validation covers only their trained
-  cohort. Cross-tier zero-shot comparisons therefore are not available.
+- Languages and endpoints of the same run are repeated measurements, not independent runs.
+- The main grid has one seed per configuration. The three-seed panel at 190M active parameters
+  is a separate robustness check and is not pooled into the fits.
+- Exact unique-token counts are known for 74 languages. For the other 126 they are lower bounds.
 
-The frozen policy is defined by
-`configs/scaling_law/multilingual_moe_ab_v2/study_spec.json` and its registered
-JointMoE-x1 overlay. Release-level evidence is documented under
-`data/stage1_abcd_jointmoe_x1_v1/`.
+## Filtering and contamination
 
-## Independence and reuse boundaries
+Filtering and deduplication come from FineWeb2 and were not repeated here. No separate
+benchmark-contamination check was done, so no decontamination is claimed. No run, failed attempt
+or evaluation was excluded based on its outcome.
 
-- Training and validation documents are required to be disjoint by the frozen
-  split contract; tokenizer fitting must not consume validation documents.
-- Languages and checkpoint readouts are nested observations. They are not
-  independent training replicates.
-- The primary A-D grid has one configured training seed per trajectory. The
-  separate B-ladder seed panel is bounded robustness evidence and is not pooled
-  into the 64-trajectory fit.
-- Exact unique-token inventories are available for 74 languages. The remaining
-  126 inventories are censored and must not enter exact repetition or
-  effective-epoch fits.
+## Access
 
-## Filtering, deduplication, and contamination
+Raw documents and checkpoints are not distributed in Git. Use of the corpus follows the FineWeb
+and FineWeb2 terms.
 
-The upstream FineWeb2 release reports language-adaptive filtering and
-deduplication; this local study does not independently re-prove those upstream
-operations. The Stage 1 artifact must preserve the exact source lock and
-release manifests used to select documents. The current publication artifact
-does **not** establish a separate local, benchmark-specific contamination
-exclusion audit, so the paper must not claim benchmark decontamination beyond
-what an explicitly released manifest proves.
+## Scope of the results
 
-No unfavorable trajectory, failed attempt, duplicate evaluation candidate, or
-recovery copy may be removed based on its outcome. The release distinguishes
-canonical evaluation artifacts from recovery copies so they are not counted as
-replicates.
-
-## Access and licensing
-
-Raw corpus documents and checkpoints are not distributed through ordinary Git
-or the reviewer bundle. Access must follow the upstream source and
-institutional terms. Before public artifact release, provide source/version
-identifiers, access instructions, a use-rights review, and an explicit license
-statement for every distributed derived artifact. Repository access itself is
-not a license grant.
-
-## Claims supported and not supported
-
-The release supports conditional comparisons of multilingual validation loss
-within the fixed decoder, tokenizer, corpus policy, sampler, routing, and
-training recipe. It does not by itself establish universal language sampling,
-downstream capability, fully seed-general architecture effects, universal
-repetition laws, or benchmark decontamination.
+The data supports comparisons of per-language validation loss within the fixed architecture,
+tokenizer, corpus, sampler, routing and training recipe. On its own it does not establish
+downstream capability, effects that hold across seeds in general, or benchmark decontamination.

@@ -233,8 +233,7 @@ data, final validation LM loss 7.722143 / 7.463565 / 7.296194 (one 32-sequence
 validation batch). The winner is the upper grid edge and was not extended
 because the run had to start at the opening of the compute reservation.
 Evidence was recovered on 2026-11-19 from cluster logs (jobs 2417669-2417671,
-production launch 2417789); see the research-vault note
-`000 Inbox/Agent Sessions/2026-11-19-stage2-nemotron-learning-rate-calibration.md`.
+production launch 2417789).
 
 ## Systems checks and endpoint
 

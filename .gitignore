@@ -9,7 +9,6 @@ __pycache__/
 
 # Generated results, logs and packages (every analysis writes to outputs/)
 outputs/*
-!outputs/sample_data/
 logs/
 *.log
 dist/
@@ -39,13 +38,16 @@ data/stage1_m5_m6_v1/
 data/stage1_multilingual_pressure/
 data/stage1_abcd_analysis_outputs/
 data/stage1_abcd_deep_analysis_outputs/
-data/stage1_joint_capacity_response_20260912/*.csv
-data/stage1_joint_capacity_response_20260912/*.parquet
-data/stage1_joint_capacity_response_20260912/*.pdf
-data/stage1_joint_capacity_response_20260912/*.png
 data/stage1_l26_e32_prediction_comparison_v2/*.csv
 data/stage1_l26_e32_prediction_comparison_v2/*.parquet
 
 # Local runs of historical fitting workflows (code lives in analysis/ and src/)
 analysis/stage1_*/
 !analysis/stage1_l26_e32/
+
+# Local agent skills
+.claude/skills/
+/AGENTS.md
+
+# Private research repositories (checked out locally, not part of this repository)
+/external/research/

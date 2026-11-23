@@ -5,8 +5,8 @@ The pipeline is organized around stage packages under
 
 Each stage package owns its implementation, helpers, CLI, artifact contract, and
 tests. Implementation modules use stage-specific filenames such as
-`train_stage.py`, `tokenize_stage.py`, and `summary_stage.py` so editor tabs,
-stack traces, and agent handoffs stay self-describing. Generic `stage.py`
+`train_stage.py`, `tokenize_stage.py`, and `summary_stage.py` so editor tabs
+and stack traces stay self-describing. Generic `stage.py`
 compatibility wrappers are not kept in the stage packages. The top-level pipeline
 only resolves config/context, selects stages, and executes them through the
 registry.

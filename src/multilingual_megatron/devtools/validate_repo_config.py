@@ -69,12 +69,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     errors: list[str] = []
 
     portable_paths = [
-        repo_root / "AGENTS.md",
         repo_root / "README.md",
         repo_root / "docs" / "engineering_contract.md",
         repo_root / "docs" / "multilingual_corpus_strategy.md",
         repo_root / "docs" / "pipeline_smoke_runbook.md",
-        repo_root / "docs" / "publication_readiness.md",
         repo_root / "docs" / "experiment_lifecycle.md",
         repo_root / "configs" / "experiments" / "registry.json",
         repo_root / "configs" / "pipeline",
@@ -82,7 +80,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         repo_root / "configs" / "language_groupings" / "bridge_smoke_4lang.json",
         repo_root / "configs" / "data_sources" / "fineweb2-language-distribution.csv",
         repo_root / "configs" / "lm_eval" / "lm_eval_tasks_10_langs_smoke.txt",
-        repo_root / "outputs" / "sample_data" / "fixtures" / "multilingual_4lang",
+        repo_root / "data" / "fixtures" / "multilingual_4lang",
         repo_root / "src" / "multilingual_megatron" / "pipeline",
         repo_root / "src" / "multilingual_megatron" / "pipeline" / "stages",
         repo_root / "src" / "multilingual_megatron" / "pipeline" / "backends" / "megatron_bridge",
@@ -90,7 +88,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     full_paths = [
         repo_root / "external" / "Megatron-Bridge",
         repo_root / "external" / "lm-evaluation-harness",
-        repo_root / "external" / "research" / "research-vault",
     ]
 
     for path in [*portable_paths, *(full_paths if args.scope == "full" else [])]:

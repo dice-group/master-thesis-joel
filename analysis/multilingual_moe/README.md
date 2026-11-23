@@ -30,7 +30,7 @@ files carry the names used in the document, so they can replace the files in
 | `data/stage1_data_v1/` | Stage 1 grid: losses, fits, benchmarks, routing counts, training jobs |
 | `data/study_summaries_v1/` | Stage 2 results, Stage 1 routing at 8B tokens |
 | `data/stage1_jointmoe_token_contrast_v1/` | JointMoE refit with tokens per language |
-| `external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/supplement/` | coefficients and held-out predictions of the selected law |
+| `data/selected_law_v1/` | coefficients and held-out predictions of the selected law |
 
 ## Layout
 

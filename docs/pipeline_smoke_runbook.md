@@ -1,12 +1,11 @@
 # Pipeline Smoke Runbook
 
-This runbook is the merge-readiness checklist for the modular pipeline refactor.
-It keeps the cheap local checks separate from the real H100 train/export/eval
-smoke.
+Checks for pipeline changes: cheap local checks first, then a real H100
+train/export/eval smoke run.
 
-## Cheap Acceptance Checks
+## Local checks
 
-Run these before review or merge:
+Run these before merging a pipeline change:
 
 ```bash
 PYTHONPATH=src:. python -m unittest discover -s tests

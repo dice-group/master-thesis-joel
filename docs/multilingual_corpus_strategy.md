@@ -1,78 +1,36 @@
-# Multilingual corpus: study scope and reproduction
+# Training corpus
 
-## Scope
-
-The completed study uses FineWeb for English and FineWeb2 for the other
-languages. It does not include an additional HQ/STEM corpus, a quality-based
-curriculum, or a separate high-quality data arm. Earlier plans for these
-extensions were not implemented in the reported experiments.
-
-This document describes the corpus contract to preserve during repository
-cleanup. The [Stage 1 dataset and validation card](stage1_dataset_validation_card.md)
-and [Stage 2 experimental design](stage2_final_experimental_design.md) provide
-stage-specific details. Configuration proposals are not evidence of data
-actually consumed by a training run.
+The study trains on FineWeb (English) and FineWeb2 (all other languages). It uses no additional
+high-quality or STEM data and no quality-based curriculum.
 
 ## Stage 1
 
-The final grid uses nested K1, K12, K50, and K200 language sets, a shared 64k
-SentencePiece Unigram tokenizer, and language sampling with exponent 0.3.
-The study definitions are in
-`configs/scaling_law/multilingual_moe_ab_v2/study_spec.json` and its production
-overlays; the language sets are in
-`configs/language_groupings/thesis_fw2_v2_k*.json`.
+- Nested language sets with 1, 12, 50 and 200 languages
+  (`configs/language_groupings/thesis_fw2_v2_k*.json`).
+- One shared SentencePiece Unigram tokenizer with 64,000 tokens, trained on the training split only.
+- Document-level sampling with probabilities proportional to the language's data raised to
+  τ = 0.3, seed 42. The train/validation split is made before tokenizer training.
+- Study definition: `configs/scaling_law/multilingual_moe_ab_v2/study_spec.json` and its
+  production overlays.
 
-Preserve document-level sampling manifests, the training/validation split,
-and the tokenizer's training-only inputs. Realized target-language exposure
-is reconstructed from training-mixture indices; total tokens divided by
-language count is not an adequate substitute for this nonuniform sampler.
-The release evidence is recorded under
-`data/stage1_abcd_jointmoe_x1_v1/`.
-
-K16 was a predecessor corpus tier, not a tier in the final paper grid.
-Retiring its launch profiles does not remove the need to retain K16-to-K12
-migration records and validation logic used to establish corpus lineage.
+Because the sampler is not uniform, the training tokens of each language are reconstructed from
+the training mixture indices, not computed as total tokens divided by the number of languages.
 
 ## Stage 2
 
-Qwen, Nemotron, and DeepSeek use the retained K200 corpus with family-specific
-trained tokenizers. Preserve each family's document manifest, tokenizer,
-tokenized-data manifest, and checkpoint exposure accounting. Equal native
-token budgets do not imply identical text exposure across tokenizers.
+Qwen, Nemotron and DeepSeek use the same 200-language corpus with their own trained tokenizers
+(`configs/stage2/tokenization/`). Equal token budgets therefore do not mean equal amounts of text.
+The baseline keeps the Stage 1 tokenizer and data.
 
-The original-data baseline has a separate data history. Do not describe it
-as a perfectly matched data control for the other families; consult the
-Stage 2 design and source manifests for the comparison boundaries.
-Native tokenizer preparation is configured under `configs/stage2/tokenization/`.
-The historical `configs/language_groupings/200_languages_grouping.json` is
-also referenced by baseline production and pinned cooldown provenance;
-it must not be replaced with a different inventory under the same path.
+## What is kept with each run
 
-## Preservation rules
+- Source revisions (`configs/data_sources/fineweb2_v2_1_1_source_lock.json`), language sets,
+  sampling seeds, the train/validation split, tokenizer hashes and per-language manifests.
+- Training and validation documents stay disjoint, and validation data is never used for the
+  tokenizer.
+- Filtering and deduplication are those of FineWeb2. The study adds no separate contamination,
+  privacy or toxicity audit.
+- Raw documents are not distributed. Their use follows the FineWeb and FineWeb2 terms.
 
-- Keep exact source revisions, language memberships, sampling seeds, split
-  assignments, tokenizer hashes, and per-language manifests with each release.
-  `configs/data_sources/fineweb2_v2_1_1_source_lock.json` records a source lock;
-  use the release-specific evidence when reconstructing a particular run.
-- Keep training and validation documents separate and exclude validation data
-  from tokenizer fitting. Preserve the corresponding audit records.
-- Keep sampled documents, tokenized data, checkpoints, and result artifacts
-  unchanged during code cleanup. Do not regenerate historical evidence merely
-  to update paths or naming.
-- Upstream filtering and deduplication do not establish a separate local
-  benchmark-contamination, privacy, or toxicity audit. Report only checks
-  supported by the released evidence.
-- Raw documents are not distributed in ordinary Git or the reviewer package.
-  Follow upstream access and licensing terms for corpus reproduction.
-
-## Reproduction paths
-
-For inexpensive reproduction of reported findings, follow
-[paper reproduction](paper_reproduction.md), using the released observations
-and fitted artifacts. Retraining requires the original corpus and tokenizer
-manifests, stage-specific preparation configurations, and training recipes;
-see [onboarding](onboarding.md) and the Stage 2 design linked above.
-
-Unused HQ planning tools and configurations can be retired together with
-their callers and dedicated tests. Their removal must not alter FineWeb
-sampling, split construction, exposure reconstruction, or existing artifacts.
+See the [Stage 1 dataset card](stage1_dataset_validation_card.md) and the
+[Stage 2 design](stage2_final_experimental_design.md) for details.

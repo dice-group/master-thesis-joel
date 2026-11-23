@@ -1,6 +1,6 @@
 # Stage 1 numerical data package
 
-The collaborator package is `data/stage1_data_v1/` (about 46 MiB).
+The Stage 1 data package is `data/stage1_data_v1/` (about 46 MiB).
 The largest parquet is about 17 MiB. It contains ordinary
 Parquet files, a short README, and a checksum/schema manifest. Load files with
 `pandas.read_parquet`; the original experiment directories are not required.
@@ -140,7 +140,7 @@ added to the numerical package.
 from pathlib import Path
 import pandas as pd
 
-data = Path("data/stage1_data_v1")  # Or the directory copied by a collaborator.
+data = Path("data/stage1_data_v1")
 grid = pd.read_parquet(data / "main_grid.parquet")
 trained = grid.query("metric_role == 'trained'")
 ```

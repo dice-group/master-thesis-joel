@@ -35,9 +35,7 @@ All input/output hashes and actual runtime checks are in `receipt.json` and
 | Evaluation uncertainty | downstream_evaluations | `retained_conditional_intervals.csv`; intervals retained, point estimates independently checked |
 | Classification/coverage inventory | downstream_evaluations | `retained_classification_overview.csv`, `retained_coverage_inventory.csv`; upstream summaries retained |
 
-Size/data doubling is rerunnable separately through `compute_allocation.doubling`;
-its four fixed fits, support labels and neighboring-architecture check are
-specified in its profile and source.
+Size/data doubling is rerunnable separately through `compute_allocation.doubling`.
 The `routing_analysis` module recomputes fixed-cohort contrasts and associations
 from saved routing summaries; it does not replay raw counts or bootstrap draws.
 
@@ -55,8 +53,7 @@ The following remain bound historical inputs or experiment-owned workflows:
 - conditional benchmark bootstrap draws and raw example-score reduction;
 - optimizer refits, numerical certification/direct-optimization reruns and
   historical fit cells that were never certified. Plans, source snapshots and
-  missing-status records remain intact; retired live launchers are
-  removed from the current code.
+  missing-status records remain intact.
 
 Reader figures are deliberately separate review renders. The commands do not
 overwrite manuscript PDFs/TeX or imply pixel-identical paper reproduction.
