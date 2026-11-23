@@ -72,3 +72,4 @@ tests.test_stage1_routing_report
 tests.test_stage1_endpoint_analysis
 tests.test_stage1_allocation_doubling
 tests.test_stage1_exposure
+tests.test_multilingual_moe_analyses

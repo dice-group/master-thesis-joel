@@ -228,8 +228,15 @@ search stage, and [status](stage2_status.md) links the completed receipts.
 This selects a short-horizon development LR, not a full-training optimum.
 Historical Qwen eight-GPU calibration (37.2933 GPU-hours) is separate from
 the new native calibration/debug cost (approximately 66.7141 GPU-hours).
-No completed Nemotron LR-selection receipt has been verified; report its
-inherited 6e-4 accordingly.
+Nemotron's 6e-4 was selected on 2026-08-12 from a three-rate sweep
+(3e-4 / 4.5e-4 / 6e-4) bracketing the 4.5e-4 Nemotron 3 Super Bridge recipe
+peak: 256 updates (67,108,864 positions, 32 warmup), seed fixed, native K200
+data, final validation LM loss 7.722143 / 7.463565 / 7.296194 (one 32-sequence
+validation batch). The winner is the upper grid edge and was not extended
+because the run had to start at the opening of the compute reservation.
+Evidence was recovered on 2026-11-19 from cluster logs (jobs 2417669-2417671,
+production launch 2417789); see the research-vault note
+`000 Inbox/Agent Sessions/2026-11-19-stage2-nemotron-learning-rate-calibration.md`.
 
 ## Systems checks and endpoint
 

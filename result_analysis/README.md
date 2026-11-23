@@ -1,5 +1,8 @@
 # Result analysis
 
+To reproduce every figure, table and number of the thesis, use
+[`multilingual_moe/`](multilingual_moe/README.md) (one command, CPU only, about one minute).
+
 For a compact numerical handoff, use `result_analysis/stage1_data_v1/` and the
 [parquet package guide](../docs/stage1_data_package.md). All six topic notebooks
 load this directory with ordinary `pandas.read_parquet`. The commands below
