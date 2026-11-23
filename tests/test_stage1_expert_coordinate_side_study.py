@@ -9,9 +9,9 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_fit import expert_coordinate_side_study as s
-from multilingual_megatron.experiments.thesis.stage1_fit import fit
-from multilingual_megatron.experiments.thesis.stage1_fit.m6_size_duration_workflow import model as m
+from multilingual_megatron.experiments.studies.stage1_fit import expert_coordinate_side_study as s
+from multilingual_megatron.experiments.studies.stage1_fit import fit
+from multilingual_megatron.experiments.studies.stage1_fit.m6_size_duration_workflow import model as m
 from tests.test_stage1_m6_size_duration import fixture
 
 
@@ -60,20 +60,20 @@ class ExpertCoordinateTest(unittest.TestCase):
                     cells.append(dict(cell_id=len(cells), model=name, fold=fold, coordinate=coordinate,
                         starts=[{"start_id": str(i)} for i in range(48)], bounds=[]))
         plan = dict(schema_version=s.SCHEMA, protocol=s.PROTOCOL, cells=cells, repository_root="/repo",
-            output_root="/repo/result_analysis/stage1_expert_coordinate_side_study_v1", protected=[{"path": "/repo/result_analysis/main/report.json"}])
+            output_root="/repo/analysis/stage1_expert_coordinate_side_study_v1", protected=[{"path": "/repo/analysis/main/report.json"}])
         s.validate_plan(plan)
         broken = copy.deepcopy(plan)
         broken["cells"][1]["starts"][0]["coordinates"] = [0]
         with self.assertRaises(ValueError):
             s.validate_plan(broken)
         broken = copy.deepcopy(plan)
-        broken["output_root"] = "/repo/result_analysis/main"
+        broken["output_root"] = "/repo/analysis/main"
         with self.assertRaises(ValueError):
             s.validate_plan(broken)
 
     def test_policy_raw_parity_and_physical_accounting(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit import expert_coordinate_reporting as reporting
-        from result_analysis.compute_allocation import policy_validation as story
+        from multilingual_megatron.experiments.studies.stage1_fit import expert_coordinate_reporting as reporting
+        from analysis.compute_allocation import policy_validation as story
         problem, x, _ = fixture()
         selected = m.Profile(problem, .05).evaluate(x)[0]
         records = []

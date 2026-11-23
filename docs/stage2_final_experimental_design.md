@@ -12,9 +12,7 @@ time. The first completes the shared prefix and compute endpoint; the second
 resumes the shared checkpoint and finishes the token path. Internal recovery
 segments do not release the allocation. The September 11 configs under
 `configs/stage2/qwen3_l33/` and `configs/stage2/deepseek_v3_mla_moe/` are the
-canonical production definitions. See [execution status](stage2_status.md)
-for observed progress, immutable evidence packages and the compact history,
-and [the Qwen guide](stage2_qwen_final_training.md) for maintained commands.
+canonical production definitions. See the Qwen guide for maintained commands.
 
 ## Scientific comparison
 
@@ -158,7 +156,7 @@ The BPE training settings are minimum frequency 2, full byte alphabet, no BPE
 dropout, fixed corpus order and 64 CPU threads. Native normalization and special
 tokens remain family-specific; no chat template or new FIM/data curriculum.
 Exact corpus/tokenizer hashes, ID maps and commands are in
-[stage2_native_tokenizers.md](stage2_native_tokenizers.md).
+stage2_native_tokenizers.md.
 
 Reuse the retained corpus release and physical train/validation splits:
 Qwen and Nemotron manifests contain 90,414,024 training and 2,777,301 validation
@@ -223,7 +221,7 @@ adjacent candidates. **Qwen also selects 4.5e-4**: its 1.500175512 score is
 0.099726% above the raw best 1.498680935 at 6.75e-4, inside the tie band.
 Only Qwen's timed-out 6.75e-4 trial was repeated; all other completed scores
 were retained. The configs under `configs/stage2/calibration/` record each
-search stage, and [status](stage2_status.md) links the completed receipts.
+search stage.
 
 This selects a short-horizon development LR, not a full-training optimum.
 Historical Qwen eight-GPU calibration (37.2933 GPU-hours) is separate from
@@ -344,8 +342,6 @@ campaigns and retain every scientific checkpoint.
 Next, score the retained endpoints on common documents, adapt and verify the
 native benchmark forward path and checkpoint mappings, and reconcile actual
 allocated costs, raw-byte exposure and the older Nemotron/baseline milestones.
-Current progress and complete execution-package locations are in
-[Stage 2 status](stage2_status.md).
 
 ## Evaluation
 
@@ -413,9 +409,7 @@ MCore `transformer/moe/router.py` and `distributed/finalize_model_grads.py`,
 `optimizer_param_scheduler.py`, `datasets/blended_dataset.py`, Bridge
 `training/mixed_precision.py`, and `stages/tokenization/fineweb_v2_presplit.py`.
 The exact optimized Qwen/DeepSeek `runtime_patches.py` files are in the preserved
-source snapshots above. Live execution status belongs in
-[stage2_status.md](stage2_status.md); tokenizer commands in
-[stage2_native_tokenizers.md](stage2_native_tokenizers.md).
+source snapshots above. Tokenizer commands are in stage2_native_tokenizers.md.
 
 [qwen-report]: https://arxiv.org/html/2505.09388v1
 [qwen-config]: https://huggingface.co/Qwen/Qwen3-30B-A3B-Base/raw/main/config.json

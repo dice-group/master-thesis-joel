@@ -5,14 +5,14 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_fit.fit import SharedParameters
-from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow.model import Spec, predict
-from result_analysis.stage1_l26_e32.diagnosis import error_decomposition
-from result_analysis.stage1_l26_e32.diagnosis import matched_experts
-from result_analysis.stage1_l26_e32.diagnosis import native_terms
-from result_analysis.stage1_l26_e32.diagnosis import shared_terms
-from result_analysis.stage1_l26_e32.evidence import audit_resume
-from result_analysis.stage1_l26_e32.evidence import require_equal_stream
+from multilingual_megatron.experiments.studies.stage1_fit.fit import SharedParameters
+from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow.model import Spec, predict
+from analysis.stage1_l26_e32.diagnosis import error_decomposition
+from analysis.stage1_l26_e32.diagnosis import matched_experts
+from analysis.stage1_l26_e32.diagnosis import native_terms
+from analysis.stage1_l26_e32.diagnosis import shared_terms
+from analysis.stage1_l26_e32.evidence import audit_resume
+from analysis.stage1_l26_e32.evidence import require_equal_stream
 
 
 class DiagnosisTest(unittest.TestCase):

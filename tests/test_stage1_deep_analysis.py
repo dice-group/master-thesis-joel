@@ -18,8 +18,8 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from result_analysis.study_setup import deep_analysis as analysis  # noqa: E402
-from result_analysis.study_setup import (  # noqa: E402
+from analysis.study_setup import deep_analysis as analysis  # noqa: E402
+from analysis.study_setup import (  # noqa: E402
     release_common as analysis_common,
 )
 
@@ -571,12 +571,12 @@ class Stage1DeepAnalysisTest(unittest.TestCase):
                 path = root / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("VALUE = 1\n", encoding="utf-8")
-            helper = root / "result_analysis/capacity_response/release_contrasts.py"
+            helper = root / "analysis/capacity_response/release_contrasts.py"
             helper.write_text("VALUE = 1\n", encoding="utf-8")
 
             before = analysis._implementation_sha256(root)
             inventory = analysis._implementation_file_sha256(root)
-            self.assertIn("result_analysis/capacity_response/release_contrasts.py", inventory)
+            self.assertIn("analysis/capacity_response/release_contrasts.py", inventory)
 
             helper.write_text("VALUE = 2\n", encoding="utf-8")
             after = analysis._implementation_sha256(root)
@@ -594,7 +594,7 @@ class Stage1DeepAnalysisTest(unittest.TestCase):
                 path = implementation / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("VALUE = 1\n", encoding="utf-8")
-            helper = implementation / "result_analysis/capacity_response/release_contrasts.py"
+            helper = implementation / "analysis/capacity_response/release_contrasts.py"
             helper.write_text("VALUE = 1\n", encoding="utf-8")
             manifest = {
                 "schema_version": analysis.SCHEMA_VERSION,

@@ -8,8 +8,8 @@ import unittest
 
 import numpy as np
 
-from result_analysis.checks import Checks
-from result_analysis.evidence import (Evidence, finish, inside, output_directory, prepare, read_result, sha256)
+from analysis.checks import Checks
+from analysis.evidence import (Evidence, finish, inside, output_directory, prepare, read_result, sha256)
 
 
 class EvidenceTests(unittest.TestCase):
@@ -57,7 +57,7 @@ class EvidenceTests(unittest.TestCase):
             self.assertFalse((root / "output").exists())
 
     def test_evidence_cli_has_no_combined_analysis_runner(self):
-        result = subprocess.run([sys.executable, "-m", "result_analysis.evidence", "--help"],
+        result = subprocess.run([sys.executable, "-m", "analysis.evidence", "--help"],
                                 check=True, text=True, capture_output=True)
         self.assertIn("{prepare,verify}", result.stdout)
         self.assertNotIn("run}", result.stdout)

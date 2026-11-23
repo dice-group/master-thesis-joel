@@ -9,9 +9,9 @@ import unittest
 from unittest.mock import patch
 
 from multilingual_megatron.contracts.hashing import canonical_json_sha256, sha256_file
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.full_suite_data import aggregate_metrics, render_document, freeze_language
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.full_suite_campaign import validate_matrix, submit
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.full_suite_monitor import collection_has_coverage, inspect
+from multilingual_megatron.experiments.studies.stage1_benchmarking.full_suite_data import aggregate_metrics, render_document, freeze_language
+from multilingual_megatron.experiments.studies.stage1_benchmarking.full_suite_campaign import validate_matrix, submit
+from multilingual_megatron.experiments.studies.stage1_benchmarking.full_suite_monitor import collection_has_coverage, inspect
 from multilingual_megatron.pipeline.stages.benchmarking.native_megatron_scoring import prepare_scored_sequence, build_score_batch
 from multilingual_megatron.pipeline.stages.benchmarking.native_token_cache import TokenCacheWriter, combine_token_caches, load_cached_sequences
 
@@ -54,7 +54,7 @@ class FullSuiteTest(unittest.TestCase):
             metrics['manifest_sha256'] = canonical_json_sha256(metrics)
             (root / 'metrics.json').write_text(json.dumps(metrics))
             accounting = '\n'.join(f'{i}|COMPLETED|60|cpu=1|0:0' for i in range(1, 4))
-            with patch('multilingual_megatron.experiments.thesis.stage1_benchmarking.full_suite_monitor.subprocess.check_output',
+            with patch('multilingual_megatron.experiments.studies.stage1_benchmarking.full_suite_monitor.subprocess.check_output',
                        side_effect=[accounting, '']):
                 self.assertTrue(inspect(root / 'campaign.json', campaign))
             status = json.loads((root / 'monitoring/status.json').read_text())
@@ -66,7 +66,7 @@ class FullSuiteTest(unittest.TestCase):
                 job['phase'] = 'full'
             submission['jobs'][0]['reused'] = True
             (root / 'submission_full.json').write_text(json.dumps(submission))
-            with patch('multilingual_megatron.experiments.thesis.stage1_benchmarking.full_suite_monitor.subprocess.check_output',
+            with patch('multilingual_megatron.experiments.studies.stage1_benchmarking.full_suite_monitor.subprocess.check_output',
                        side_effect=[accounting, '']):
                 self.assertTrue(inspect(root / 'campaign.json', campaign))
             status = json.loads((root / 'monitoring/status.json').read_text())
@@ -88,8 +88,8 @@ class FullSuiteTest(unittest.TestCase):
                 return '\n'.join(str(i) for i in range(1000, 1492))
             return str(1000 + sum(c[0].endswith('/sbatch') for c in calls) - 1)
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {'SLURM_JOB_ID': ''}), \
-             patch('multilingual_megatron.experiments.thesis.stage1_benchmarking.full_suite_campaign.validate'), \
-             patch('multilingual_megatron.experiments.thesis.stage1_benchmarking.full_suite_campaign.subprocess.check_output', side_effect=fake_slurm):
+             patch('multilingual_megatron.experiments.studies.stage1_benchmarking.full_suite_campaign.validate'), \
+             patch('multilingual_megatron.experiments.studies.stage1_benchmarking.full_suite_campaign.subprocess.check_output', side_effect=fake_slurm):
             campaign = {'jobs': jobs, 'profile_payload': {'slurm': {'bin': '/mock'}}, 'collection_job': {'path': '/prepared/collect.sbatch'}}
             result = submit(Path(temp) / 'campaign.json', campaign)
             self.assertEqual(result['submitted_gpu_jobs'], 492)
@@ -113,7 +113,7 @@ class FullSuiteTest(unittest.TestCase):
                         full_documents=2, approved_exclusions=[dict(doc_id=1, reason='empty or invalid option', document_sha256=canonical_json_sha256(bad))])
             token = dict(model='unused', sha256='a' * 64, context_token_id=2)
             with patch('sentencepiece.SentencePieceProcessor', return_value=SimpleNamespace(encode=lambda text: [4 + ord(x) % 30 for x in text])), \
-                 patch('multilingual_megatron.experiments.thesis.stage1_benchmarking.full_suite_data.load_xcopa', return_value=None):
+                 patch('multilingual_megatron.experiments.studies.stage1_benchmarking.full_suite_data.load_xcopa', return_value=None):
                 receipt = freeze_language((item, str(root / 'output'), '.', token, 2048))
             self.assertEqual((receipt['documents'], receipt['requests'], len(receipt['exclusions'])), (1, 2, 1))
             self.assertEqual(canonical_json_sha256(receipt), canonical_json_sha256(json.loads(json.dumps(receipt))))

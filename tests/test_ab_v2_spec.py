@@ -13,7 +13,7 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from multilingual_megatron.experiments.thesis.ab_v2.spec import (  # noqa: E402
+from multilingual_megatron.experiments.studies.ab_v2.spec import (  # noqa: E402
     SpecValidationError,
     language_set_sha256,
     validate_ab_v2_spec,

@@ -15,11 +15,11 @@ if str(REPO_ROOT) not in sys.path:
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.production import PhysicalCheckpointSelectionError
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.production import build_plan_from_profile
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.production import load_production_profile
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.production import main
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.production import select_500_h100_hour_checkpoint
+from multilingual_megatron.experiments.studies.stage1_l26_e32.production import PhysicalCheckpointSelectionError
+from multilingual_megatron.experiments.studies.stage1_l26_e32.production import build_plan_from_profile
+from multilingual_megatron.experiments.studies.stage1_l26_e32.production import load_production_profile
+from multilingual_megatron.experiments.studies.stage1_l26_e32.production import main
+from multilingual_megatron.experiments.studies.stage1_l26_e32.production import select_500_h100_hour_checkpoint
 
 
 PROFILES_PATH = REPO_ROOT / "configs/pipeline/profiles/stage1_l26_e32_k200_production.json"

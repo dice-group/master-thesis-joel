@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from multilingual_megatron.experiments.thesis.language_composition.common import (
+from multilingual_megatron.experiments.studies.language_composition.common import (
     PRIMARY_AXES,
     SelectionError,
     language_set_sha256,
@@ -21,14 +21,14 @@ from multilingual_megatron.experiments.thesis.language_composition.common import
     verify_receipt,
     write_immutable,
 )
-from multilingual_megatron.experiments.thesis.language_composition.distances import (
+from multilingual_megatron.experiments.studies.language_composition.distances import (
     DistanceBundle,
     angular_distance_matrix,
     equal_weight_composite,
     mean_pairwise_distance,
     normalize_distance_matrix,
 )
-from multilingual_megatron.experiments.thesis.language_composition.optimization import (
+from multilingual_megatron.experiments.studies.language_composition.optimization import (
     SolverSettings,
     select_language_sets,
 )
@@ -361,7 +361,7 @@ class CheckedInContractTests(unittest.TestCase):
         self.assertFalse(
             (
                 REPO_ROOT
-                / "src/multilingual_megatron/experiments/thesis/"
+                / "src/multilingual_megatron/experiments/studies/"
                 "select_language_composition_v2.py"
             ).exists()
         )
@@ -369,7 +369,7 @@ class CheckedInContractTests(unittest.TestCase):
     def test_checked_in_receipt_is_sealed_and_points_to_both_groupings(self) -> None:
         manifest_path = (
             REPO_ROOT
-            / "result_analysis/language_composition_selection_v2/"
+            / "data/language_composition_selection_v2/"
             "selection_manifest.json"
         )
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))

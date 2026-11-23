@@ -1,8 +1,0 @@
-{
-  "description": "Historical source identities moved unchanged from matched_exposure.py; recorded provenance, not checked by ordinary analysis loaders.",
-  "release_manifest_path": "result_analysis/stage1_abcd_jointmoe_x1_v1/release_manifest.json",
-  "release_manifest_sha256": "807b2476ff15c71f1164b92b4c8c12136c7ca9f610ce85acc24ea4a99723e806",
-  "release_integrity_id": "50a54525dae4f3102d0ff6811c52b38b74a82d9c5d5759c8891f1bf9c63ffc81",
-  "seed_sidecar_path": "external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/tables/matched_exposure_robustness_v1/seed_attenuation_by_seed.csv",
-  "seed_sidecar_sha256": "20da102777a37095b572786094f7fa20f9774ee35b631356edd7a2ffe28c1000"
-}

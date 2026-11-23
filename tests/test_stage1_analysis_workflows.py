@@ -4,11 +4,11 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from result_analysis.capacity_response import analysis as capacity
-from result_analysis.scaling_law_fit import analysis as laws
-from result_analysis.compute_allocation import analysis as allocation
-from result_analysis.language_preservation import analysis as preservation
-from result_analysis.downstream_evaluations import analysis as downstream
+from analysis.capacity_response import analysis as capacity
+from analysis.scaling_law_fit import analysis as laws
+from analysis.compute_allocation import analysis as allocation
+from analysis.language_preservation import analysis as preservation
+from analysis.downstream_evaluations import analysis as downstream
 
 
 def observations(gap=.1):

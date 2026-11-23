@@ -37,7 +37,7 @@
     "fp8_block_scaling_blocker": "Transformer Engine requires a PyTorch/runtime stack built against CUDA 12.9 or newer; the observed PyTorch build is cu126."
   },
   "preflight": {
-    "script": "scripts/qwen3_deepep_runtime_preflight.py",
+    "script": "scripts/preflight/qwen3_deepep_runtime_preflight.py",
     "required_world_size": 4,
     "required_compute_capability_major": 9,
     "required_zero_drop_training_gate_after_preflight": true,

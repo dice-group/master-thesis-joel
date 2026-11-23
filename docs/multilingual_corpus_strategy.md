@@ -27,7 +27,7 @@ and the tokenizer's training-only inputs. Realized target-language exposure
 is reconstructed from training-mixture indices; total tokens divided by
 language count is not an adequate substitute for this nonuniform sampler.
 The release evidence is recorded under
-`result_analysis/stage1_abcd_jointmoe_x1_v1/`.
+`data/stage1_abcd_jointmoe_x1_v1/`.
 
 K16 was a predecessor corpus tier, not a tier in the final paper grid.
 Retiring its launch profiles does not remove the need to retain K16-to-K12

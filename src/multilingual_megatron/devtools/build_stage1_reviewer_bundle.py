@@ -507,13 +507,13 @@ def _copy_current(source: Path, destination: Path, provenance_columns: list[str]
 
 
 def _build_current(repo_root, config, output, inputs, paper_assets):
-    from result_analysis.evidence import Evidence
-    from result_analysis.reproduce import validate_inputs, verify_assets
+    from analysis.evidence import Evidence
+    from analysis.reproduce import validate_inputs, verify_assets
 
     evidence = Evidence(inputs)
     if output == evidence.root or output.is_relative_to(evidence.root) or evidence.root.is_relative_to(output):
         raise ValueError("reviewer output must be separate from immutable inputs")
-    contract = json.loads((repo_root / "configs/result_analysis/paper_reproduction.json").read_text())
+    contract = json.loads((repo_root / "configs/analysis/paper_reproduction.json").read_text())
     validate_inputs(evidence, contract)
     paper_assets = paper_assets or repo_root / contract["asset_source"]
     asset_root = paper_assets.resolve()
@@ -560,7 +560,7 @@ def _build_current(repo_root, config, output, inputs, paper_assets):
               "paper_commit": contract["paper_commit"], "analysis": contract["analysis"],
               "verification": {"command": "sha256sum --strict --check SHA256SUMS",
                   "scientific_columns": "All numeric and categorical columns except explicitly listed provenance fields are unchanged.",
-                  "replay": "PYTHONPATH=src:. python -m result_analysis.reproduce --inputs inputs --output ../paper-results --mode full"},
+                  "replay": "PYTHONPATH=src:. python -m analysis.reproduce --inputs inputs --output ../paper-results --mode full"},
               "files": sorted(records, key=lambda record: record["path"])}
     manifest_path = output / "BUNDLE_MANIFEST.json"
     manifest_path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")

@@ -5,15 +5,15 @@ import unittest
 from pathlib import Path
 from types import ModuleType
 
-from multilingual_megatron.experiments.thesis.stage1_fit import (
+from multilingual_megatron.experiments.studies.stage1_fit import (
     m5_m6,
 )
-from multilingual_megatron.experiments.thesis.stage1_fit.m5_m6_workflow import (
+from multilingual_megatron.experiments.studies.stage1_fit.m5_m6_workflow import (
     analysis as m5_m6_analysis,
     campaign as m5_m6_campaign,
     contracts as m5_m6_contracts,
 )
-from multilingual_megatron.experiments.thesis.stage1_fit.workflow_source import (
+from multilingual_megatron.experiments.studies.stage1_fit.workflow_source import (
     bind_source_bundle,
 )
 

@@ -2,7 +2,7 @@
   "source": {
     "release_name": "stage1_abcd_jointmoe_x1_v1",
     "release_status": "analysis_ready",
-    "release_manifest": "../../result_analysis/stage1_abcd_jointmoe_x1_v1/release_manifest.json",
+    "release_manifest": "../../data/stage1_abcd_jointmoe_x1_v1/release_manifest.json",
     "release_manifest_sha256": "807b2476ff15c71f1164b92b4c8c12136c7ca9f610ce85acc24ea4a99723e806"
   },
   "selection": {

@@ -4,9 +4,9 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from result_analysis.checks import Checks
-from result_analysis.downstream_evaluations import accounting, analysis, contrasts
-from result_analysis.downstream_evaluations.reproduce import compare
+from analysis.checks import Checks
+from analysis.downstream_evaluations import accounting, analysis, contrasts
+from analysis.downstream_evaluations.reproduce import compare
 
 
 class DownstreamEvaluationsTest(unittest.TestCase):

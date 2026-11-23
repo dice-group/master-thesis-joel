@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import unittest
 
-from multilingual_megatron.experiments.thesis.stage1_release.contracts import (
+from multilingual_megatron.experiments.studies.stage1_release.contracts import (
     Stage1ReleaseError,
 )
-from multilingual_megatron.experiments.thesis.stage1_release.provenance import append_analysis_protocol_states
+from multilingual_megatron.experiments.studies.stage1_release.provenance import append_analysis_protocol_states
 
 
 class Stage1ADReleaseProvenanceTest(unittest.TestCase):

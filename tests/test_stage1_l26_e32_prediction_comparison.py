@@ -3,10 +3,10 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from result_analysis.stage1_l26_e32.prediction_comparison import endpoint_packet
-from result_analysis.stage1_l26_e32.prediction_comparison import shared_predict
-from result_analysis.stage1_l26_e32.prediction_comparison import summarize
-from multilingual_megatron.experiments.thesis.stage1_fit.fit import SharedParameters
+from analysis.stage1_l26_e32.prediction_comparison import endpoint_packet
+from analysis.stage1_l26_e32.prediction_comparison import shared_predict
+from analysis.stage1_l26_e32.prediction_comparison import summarize
+from multilingual_megatron.experiments.studies.stage1_fit.fit import SharedParameters
 from dataclasses import asdict
 
 

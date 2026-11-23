@@ -6,11 +6,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_routing_repair.matched_reporting import (
+from multilingual_megatron.experiments.studies.stage1_routing_repair.matched_reporting import (
     COMPARISON_METRICS, METRICS, initialize_output, paired_difference, prepare_cache, within_panel,
 )
-from multilingual_megatron.experiments.thesis.stage1_routing_repair.campaign import identity, write
-from multilingual_megatron.experiments.thesis.stage1_routing_repair.reporting import report
+from multilingual_megatron.experiments.studies.stage1_routing_repair.campaign import identity, write
+from multilingual_megatron.experiments.studies.stage1_routing_repair.reporting import report
 
 
 def point(**changes):

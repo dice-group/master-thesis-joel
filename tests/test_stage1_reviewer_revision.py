@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from result_analysis.scaling_law_fit.diagnostics import (
+from analysis.scaling_law_fit.diagnostics import (
     KEYS, composition_diagnostics, matched_rows,
 )
 

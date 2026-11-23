@@ -8,13 +8,13 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from result_analysis.capacity_response import matched_exposure, response, supporting
-from result_analysis.capacity_response import tables as derive
+from analysis.capacity_response import matched_exposure, response, supporting
+from analysis.capacity_response import tables as derive
 
 
 class CapacityResponseTests(unittest.TestCase):
     def test_legacy_import_is_the_canonical_implementation(self):
-        from result_analysis.capacity_response import tables as derive
+        from analysis.capacity_response import tables as derive
         self.assertIs(derive.matched_exposure, matched_exposure)
 
     def test_response_curve_never_extrapolates(self):

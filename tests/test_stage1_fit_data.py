@@ -9,8 +9,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = REPO_ROOT / 'src'
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
-from multilingual_megatron.experiments.thesis.stage1_fit.data import EXPECTED_RELEASE_MANIFEST_FILE_SHA256, EXPECTED_RELEASE_MANIFEST_INTEGRITY_SHA256, FitRow, fit_rows_content_sha256, sha256_file
-from multilingual_megatron.experiments.thesis.stage1_fit.data import (DEFAULT_ARCHIVED_MANIFEST_PATH,
+from multilingual_megatron.experiments.studies.stage1_fit.data import EXPECTED_RELEASE_MANIFEST_FILE_SHA256, EXPECTED_RELEASE_MANIFEST_INTEGRITY_SHA256, FitRow, fit_rows_content_sha256, sha256_file
+from multilingual_megatron.experiments.studies.stage1_fit.data import (DEFAULT_ARCHIVED_MANIFEST_PATH,
     DEFAULT_RELEASE_ROOT, Stage1FitDataError, assemble_fit_frame, build_release_contract,
     load_canonical_fit_data, load_release_contract, write_fit_data_snapshot,
     write_release_contract)

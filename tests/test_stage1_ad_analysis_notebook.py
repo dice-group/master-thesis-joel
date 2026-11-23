@@ -7,7 +7,7 @@ import unittest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-GENERATOR_PATH = REPO_ROOT / "scripts/build_stage1_ad_analysis_notebook.py"
+GENERATOR_PATH = REPO_ROOT / "analysis/study_setup/build_stage1_ad_analysis_notebook.py"
 
 
 def _load_generator():

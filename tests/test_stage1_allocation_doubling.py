@@ -2,7 +2,7 @@
 import unittest
 import numpy as np
 import pandas as pd
-from result_analysis.compute_allocation import doubling as d
+from analysis.compute_allocation import doubling as d
 
 
 class DoublingTest(unittest.TestCase):

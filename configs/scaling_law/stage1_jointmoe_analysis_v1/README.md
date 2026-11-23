@@ -31,8 +31,8 @@ per-cell, seed-general, compute-optimal, or universally optimal learning rates.
 ## Bound artifacts
 
 - Release build contract: `release_spec.json`
-- Canonical release: `result_analysis/stage1_abcd_jointmoe_x1_v1`
-- Fit output: `result_analysis/stage1_scaling_fit_jointmoe_x1_v1`
+- Canonical release: `data/stage1_abcd_jointmoe_x1_v1`
+- Fit output: `data/stage1_scaling_fit_jointmoe_x1_v1`
 - Ordinary CPU profile: `configs/stage1_fit/slurm_cpu_otus_jointmoe_x1_v1.json`
 - Parallel M1 profile: `configs/stage1_fit/slurm_cpu_otus_jointmoe_x1_m1_parallel_v1.json`
 - Heavy M2 profile: `configs/stage1_fit/slurm_cpu_otus_jointmoe_x1_m2_heavy_v1.json`

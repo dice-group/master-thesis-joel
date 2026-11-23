@@ -1,0 +1,74 @@
+{
+  "as_of": "2026-09-12",
+  "observations": 26300,
+  "ratio_method": "D_total(high K)/D_total(low K) at matched D_t approximated by mean realized share(low K)/mean realized share(high K), per incumbent language. Mean shares pool available observed horizons and architectures.",
+  "total_token_ratios": [
+    {
+      "K_low": 12,
+      "K_high": 50,
+      "languages": 12,
+      "median": 1.9485577823088138,
+      "min": 1.9485178724849626,
+      "max": 1.9485785181404287
+    },
+    {
+      "K_low": 12,
+      "K_high": 200,
+      "languages": 12,
+      "median": 3.409253149185663,
+      "min": 3.409182788199186,
+      "max": 3.4093679156843173
+    },
+    {
+      "K_low": 50,
+      "K_high": 200,
+      "languages": 50,
+      "median": 1.7496245232417276,
+      "min": 1.7494056887231069,
+      "max": 1.7501908986340704
+    }
+  ],
+  "compact_model_mean_metrics": [
+    {
+      "model": "S8",
+      "complete": true,
+      "mean_rmse": 0.0438141370004383,
+      "numerically_audited": true
+    },
+    {
+      "model": "S7-no-EK",
+      "complete": true,
+      "mean_rmse": 0.0436903282887017,
+      "numerically_audited": true
+    },
+    {
+      "model": "S7-no-ND",
+      "complete": true,
+      "mean_rmse": 0.0551400205199725,
+      "numerically_audited": true
+    },
+    {
+      "model": "M5-ND",
+      "complete": true,
+      "mean_rmse": 0.0369616447777203,
+      "numerically_audited": true
+    },
+    {
+      "model": "M6-ND",
+      "complete": true,
+      "mean_rmse": 0.036309281052382,
+      "numerically_audited": true
+    }
+  ],
+  "remove_explicit_EK_mean_rmse_change_percent": -0.28257708633028233,
+  "source_sha256": {
+    "data/stage1_multilingual_pressure/derive.py": "f3b4788dfd0eca4e206fdbbb2c4e892f93e02aa73ef88ff61b9748f06e0ee6ac",
+    "analysis/stage1_joint_capacity_response_20260912/verification.json": "df45725e323f6c90e065eaf12bb2197d9cec608913781577e1d0166a87c8855a",
+    "analysis/stage1_simplification_v1/report/mean_metrics.csv": "e9dda63954237460b5b974b8d5df9c2571ea1e1e1f7dd87c994f0cdeba1fc7f0",
+    "analysis/stage1_simplification_v1/report/metrics.csv": "a50ebc32bac2e40c03ffbce0498dc6ac93b2fce8859085b03a48ce6b8861c02d",
+    "docs/records/stage1_law_simplification_v1.md": "67080f7a13a9d8782cf2ff8d23a3125d1ab9d4618cd707ddbd3eeec1233b0acf",
+    "src/multilingual_megatron/experiments/studies/stage1_fit/fit.py": "2e0c3c91e1614dbb2cdac2600b7c99ad4d2f0b6318b5e11a2c852860dc759583",
+    "external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/my_content.tex": "ce4b00c28bc436da3dcf7618bdbd57f6826c42a3645db1edfc6ae702696a18d2"
+  },
+  "scope": "Read-only recomputation and literature synthesis. No predictor refits, training or manuscript edits."
+}

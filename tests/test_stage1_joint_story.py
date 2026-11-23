@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from result_analysis.compute_allocation.policy_validation import interpolate_exposure
+from analysis.compute_allocation.policy_validation import interpolate_exposure
 
 
 class JointStoryTest(unittest.TestCase):

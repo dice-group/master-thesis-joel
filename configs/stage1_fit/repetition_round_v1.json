@@ -1,7 +1,7 @@
 {
-  "output_root": "result_analysis/stage1_repetition_round_v1",
-  "comparison": "result_analysis/stage1_l26_e32_prediction_comparison_v2",
-  "parent_plan": "result_analysis/stage1_m6_size_duration_v3/plan.json",
+  "output_root": "analysis/stage1_repetition_round_v1",
+  "comparison": "data/stage1_l26_e32_prediction_comparison_v2",
+  "parent_plan": "analysis/stage1_m6_size_duration_v3/plan.json",
   "shared_fits": "external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/joint_story_supplement_final/evidence/fits",
   "literature": "external/research/master_thesis/stage1_paper_naacl2027_scaling_laws/build/evidence/literature_v10",
   "python_executable": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",

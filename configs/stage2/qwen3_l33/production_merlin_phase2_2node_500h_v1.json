@@ -29,7 +29,7 @@
     }
   },
   "authority": {
-    "endpoint_reconciliation": "docs/stage2_qwen3_500h_endpoint_reconciliation_2026-08-16.md",
+    "endpoint_reconciliation": "docs/records/stage2_qwen3_500h_endpoint_reconciliation_2026-08-16.md",
     "stage1_5_decision": "external/research/master_thesis/docs/stage1.5_experimetnal_design_decision.tex",
     "stage2_decision": "external/research/master_thesis/docs/stage2_experimental_design_decisions.tex"
   },

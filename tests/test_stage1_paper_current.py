@@ -6,19 +6,19 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from result_analysis.checks import Checks
-from result_analysis.scaling_law_fit.analysis import manuscript_scores, endpoint_scores, grid_scores
-from result_analysis.scaling_law_fit.composition import arm_contrasts
-from result_analysis.compute_allocation.observed import policy_scores
-from result_analysis.compute_allocation.fitted import optimum
-from result_analysis.downstream_evaluations import contrasts
-from result_analysis.downstream_evaluations.analysis import compare
+from analysis.checks import Checks
+from analysis.scaling_law_fit.analysis import manuscript_scores, endpoint_scores, grid_scores
+from analysis.scaling_law_fit.composition import arm_contrasts
+from analysis.compute_allocation.observed import policy_scores
+from analysis.compute_allocation.fitted import optimum
+from analysis.downstream_evaluations import contrasts
+from analysis.downstream_evaluations.analysis import compare
 
 
 class CurrentEvidence(unittest.TestCase):
     def test_profile_preserves_current_and_historical_roles(self):
         root = Path(__file__).resolve().parents[1]
-        profile = json.loads((root / "configs/result_analysis/stage1_paper_v2.json").read_text())
+        profile = json.loads((root / "configs/analysis/stage1_paper_v2.json").read_text())
         self.assertEqual(profile["analysis"]["main_law"], "RN14-stored-reuse")
         self.assertEqual(profile["analysis"]["historical_inner_selected"], "RN13-psi-tied")
         self.assertEqual(profile["analysis"]["allocation_predictor"], "M6-ND")

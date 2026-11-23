@@ -273,7 +273,7 @@
       "throughput_evidence": false,
       "requires_stable_plateau": false,
       "requires_drop_evidence": true,
-      "manual_preflight": "scripts/te_ep4_128_single_grouped_weight_preflight.py must pass on one allocated H100 immediately before this phase",
+      "manual_preflight": "scripts/preflight/te_ep4_128_single_grouped_weight_preflight.py must pass on one allocated H100 immediately before this phase",
       "proven_orphan_step_ids": [],
       "orphan_evidence": "Fresh inventory must show job 2384747 running on gpu1001 with all four H100s idle.",
       "timeout_seconds": 1200,

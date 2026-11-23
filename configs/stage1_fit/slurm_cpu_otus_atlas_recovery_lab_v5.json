@@ -1,6 +1,6 @@
 {
-  "output_root": "result_analysis/stage1_atlas_recovery_lab_v5",
-  "parent_plan": "result_analysis/stage1_atlas_comparison_v9_recovery/plan.json",
+  "output_root": "analysis/stage1_atlas_recovery_lab_v5",
+  "parent_plan": "analysis/stage1_atlas_comparison_v9_recovery/plan.json",
   "mode": "analytic",
   "tasks": [
     925,

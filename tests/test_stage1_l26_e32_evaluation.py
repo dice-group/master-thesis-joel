@@ -6,20 +6,20 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation import cooled
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation import collect
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation import execution_env
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation import identity
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation import read
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation import verify_files
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation import write
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation import PROFILE
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import allocation
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import attempt_logs
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import render_script
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import submission_command
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import step_command
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.evaluation_launch import worker_command
+from multilingual_megatron.experiments.studies.stage1_l26_e32.evaluation import cooled
+from multilingual_megatron.experiments.studies.stage1_l26_e32.evaluation import collect
+from multilingual_megatron.experiments.studies.stage1_l26_e32.evaluation import execution_env
+from multilingual_megatron.experiments.studies.stage1_l26_e32.evaluation import identity
+from multilingual_megatron.experiments.studies.stage1_l26_e32.evaluation import read
+from multilingual_megatron.experiments.studies.stage1_l26_e32.evaluation import verify_files
+from multilingual_megatron.experiments.studies.stage1_l26_e32.evaluation import write
+from multilingual_megatron.experiments.studies.stage1_l26_e32.evaluation import PROFILE
+from multilingual_megatron.experiments.studies.stage1_l26_e32.evaluation_launch import allocation
+from multilingual_megatron.experiments.studies.stage1_l26_e32.evaluation_launch import attempt_logs
+from multilingual_megatron.experiments.studies.stage1_l26_e32.evaluation_launch import render_script
+from multilingual_megatron.experiments.studies.stage1_l26_e32.evaluation_launch import submission_command
+from multilingual_megatron.experiments.studies.stage1_l26_e32.evaluation_launch import step_command
+from multilingual_megatron.experiments.studies.stage1_l26_e32.evaluation_launch import worker_command
 
 
 class EvaluationTest(unittest.TestCase):

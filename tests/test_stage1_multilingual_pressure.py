@@ -8,12 +8,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from result_analysis.compute_allocation.matched_compute import (
+from analysis.compute_allocation.matched_compute import (
     allocation_contrasts,
     interpolate_fixed_compute,
     select_allocation_pairs,
 )
-from result_analysis.capacity_response.tables import (
+from analysis.capacity_response.tables import (
     load_primary,
     matched_pressure,
     summarize,
@@ -22,7 +22,7 @@ from result_analysis.capacity_response.tables import (
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE = ROOT / "result_analysis/stage1_abcd_jointmoe_x1_v1/release_manifest.json"
+RELEASE = ROOT / "data/stage1_abcd_jointmoe_x1_v1/release_manifest.json"
 
 
 class MatchedPressureUnitTests(unittest.TestCase):

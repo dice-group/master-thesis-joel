@@ -30,87 +30,87 @@
       "sha256": "ecb55f037bcfc0d6aace6f5e068a0671df78e4058d3f7ff7267979169be136d5"
     },
     {
-      "path": "result_analysis/fit_input_validation_loss_joined.csv",
+      "path": "analysis/fit_input_validation_loss_joined.csv",
       "bytes": 70377,
       "sha256": "1ee7c0657a38d8236762d89860d17ff62b7fc31cf73242386a16430bd834b89b"
     },
     {
-      "path": "result_analysis/stage1_abcd_deep_analysis_outputs/tables/language_count_exposure_matched.parquet",
+      "path": "data/stage1_abcd_deep_analysis_outputs/tables/language_count_exposure_matched.parquet",
       "bytes": 245168,
       "sha256": "90e472e57a5f67d72ac5c5eb90347d3bb6d189074ef145eb0fe5d8bef906d745"
     },
     {
-      "path": "result_analysis/stage1_abcd_v1/tables/data_exposure.parquet",
+      "path": "data/stage1_abcd_v1/tables/data_exposure.parquet",
       "bytes": 71227,
       "sha256": "cbc014c93d7c129cfe68a16879a1d81a0c59cdfc50b66aea1e965808d91d5b7f"
     },
     {
-      "path": "result_analysis/stage1_abcd_v1/tables/model_configs.parquet",
+      "path": "data/stage1_abcd_v1/tables/model_configs.parquet",
       "bytes": 65720,
       "sha256": "bd7c9f4c4b588bf7fd1d5d2c58cdaf5ab1860d1ac69acbb82714f6411242cd68"
     },
     {
-      "path": "result_analysis/stage1_abcd_v1/tables/validation_language.parquet",
+      "path": "data/stage1_abcd_v1/tables/validation_language.parquet",
       "bytes": 6761384,
       "sha256": "4d11ba21677899e638ff44d4933bccf2b821f5dd82861f798a58db47676b9b21"
     },
     {
-      "path": "result_analysis/stage1_atlas_comparison_v10_consolidated/reports/model_status.csv",
+      "path": "analysis/stage1_atlas_comparison_v10_consolidated/reports/model_status.csv",
       "bytes": 2537,
       "sha256": "0083c19db42a90634e947435fd397aa5c678c27a0b6ac7f0fee3a641b50fdf37"
     },
     {
-      "path": "result_analysis/stage1_checkpoint_registry_20260730/checkpoint_root_catalog.csv",
+      "path": "analysis/stage1_checkpoint_registry_20260730/checkpoint_root_catalog.csv",
       "bytes": 6900,
       "sha256": "5a7148095a1c85d54d9e91c70b02a782db3b616674e835ae9e9ff0a67409c503"
     },
     {
-      "path": "result_analysis/stage1_checkpoint_registry_20260730/current_ab_surviving_checkpoints.csv",
+      "path": "analysis/stage1_checkpoint_registry_20260730/current_ab_surviving_checkpoints.csv",
       "bytes": 19905,
       "sha256": "efefaa76b16a6e0ebcd2023e32b848633249610a35ade37b767fe1e4084a2d72"
     },
     {
-      "path": "result_analysis/stage1_checkpoint_registry_20260730/physical_checkpoint_inventory.csv",
+      "path": "analysis/stage1_checkpoint_registry_20260730/physical_checkpoint_inventory.csv",
       "bytes": 834376,
       "sha256": "7c04f97917c220f13b6aa32fb0f1c000437ed8792912c4006760ba7a7420c80c"
     },
     {
-      "path": "result_analysis/stage1_checkpoint_registry_20260730/readout_checkpoints.csv",
+      "path": "analysis/stage1_checkpoint_registry_20260730/readout_checkpoints.csv",
       "bytes": 345878,
       "sha256": "46336d057cce11b59a67c24f2d3926b15807004616741809d0dab4ca11f6f988"
     },
     {
-      "path": "result_analysis/stage1_checkpoint_registry_20260730/training_job_final_checkpoints.csv",
+      "path": "analysis/stage1_checkpoint_registry_20260730/training_job_final_checkpoints.csv",
       "bytes": 449113,
       "sha256": "6fe66f5c8aae9a1364e15eaa6498d19d2770faff7fac08cb93e335a08b8e20b8"
     },
     {
-      "path": "result_analysis/stage1_lr_confirmation_h100_v1/boundary_e1_k1_diagnostics.csv",
+      "path": "data/stage1_lr_confirmation_h100_v1/boundary_e1_k1_diagnostics.csv",
       "bytes": 2088,
       "sha256": "96782b0f7ee2f7b4dc962088a06d629c068b8b439a6e29ee4cf3fcb4fa28363f"
     },
     {
-      "path": "result_analysis/stage1_lr_confirmation_h100_v1/candidate_summary.csv",
+      "path": "data/stage1_lr_confirmation_h100_v1/candidate_summary.csv",
       "bytes": 1565,
       "sha256": "f9f3f6828b4eaca5ba4ea81cc0d7107f6c4c2344d09e613121a14016cf8af752"
     },
     {
-      "path": "result_analysis/stage1_lr_confirmation_h100_v1/cell_winners.csv",
+      "path": "data/stage1_lr_confirmation_h100_v1/cell_winners.csv",
       "bytes": 726,
       "sha256": "51711be5866c9f402dd2c1df6ea40d1b611f3ef4a1b409652b8ecfad468e637a"
     },
     {
-      "path": "result_analysis/stage1_lr_confirmation_h100_v1/cross_cluster_comparison.csv",
+      "path": "data/stage1_lr_confirmation_h100_v1/cross_cluster_comparison.csv",
       "bytes": 7243,
       "sha256": "3c0cf2d11e4c3b2d3b7f8a0024ff64231fc22f866054d2f93d3d12ea5b36de24"
     },
     {
-      "path": "result_analysis/stage1_lr_confirmation_h100_v1/h100_results.csv",
+      "path": "data/stage1_lr_confirmation_h100_v1/h100_results.csv",
       "bytes": 25957,
       "sha256": "655eb743dce12ac1b6784d508ef439e9b07655874307df544614d40fd5cb44d6"
     },
     {
-      "path": "result_analysis/stage1_lr_confirmation_h100_v1/noctua2_reference.csv",
+      "path": "data/stage1_lr_confirmation_h100_v1/noctua2_reference.csv",
       "bytes": 12755,
       "sha256": "1888c6e1ac2e85eb9ccfbe1d2c21353fb8b8d7a08aa46ed7bcd87b7985377883"
     }

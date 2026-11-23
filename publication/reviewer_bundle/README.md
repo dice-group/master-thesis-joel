@@ -20,9 +20,9 @@ export PYTHONDONTWRITEBYTECODE=1
 export PYTHONPATH=src:.
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 export MPLCONFIGDIR="$(mktemp -d)"
-../paper-cpu/bin/python -m result_analysis.reproduce \
+../paper-cpu/bin/python -m analysis.reproduce \
   --inputs inputs --output ../paper-smoke --mode smoke
-../paper-cpu/bin/python -m result_analysis.reproduce \
+../paper-cpu/bin/python -m analysis.reproduce \
   --inputs inputs --output ../paper-full --mode full
 ```
 
@@ -36,8 +36,8 @@ inputs, source hashes, software versions and output hashes.
 The main law is **RN14-stored-reuse**. The fitted allocation illustration uses
 **M6-ND**. Observed allocation and language-preservation estimates come from
 measured curves. These are distinct results, not interchangeable predictors.
-See [the claim map](result_analysis/coverage.md) and
-`configs/result_analysis/paper_reproduction.json` for result and asset ownership.
+See [the claim map](../../analysis/coverage.md) and
+`configs/analysis/paper_reproduction.json` for result and asset ownership.
 
 ## Scope and provenance
 

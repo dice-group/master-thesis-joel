@@ -7,8 +7,8 @@ from pathlib import Path
 from multilingual_megatron.contracts import ab_v2
 from multilingual_megatron.contracts.hashing import canonical_json_sha256
 from multilingual_megatron.contracts.language_sets import K12_CODES
-from multilingual_megatron.experiments.thesis.ab_v2 import spec as ab_v2_spec
-from multilingual_megatron.experiments.thesis.k12_migration import constants
+from multilingual_megatron.experiments.studies.ab_v2 import spec as ab_v2_spec
+from multilingual_megatron.experiments.studies.k12_migration import constants
 from multilingual_megatron.pipeline.stages.sampling import fineweb_v2_policy
 from multilingual_megatron.pipeline.stages.sampling.tools import multilingual_moe_scaling
 

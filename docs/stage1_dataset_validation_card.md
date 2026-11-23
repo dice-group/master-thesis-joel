@@ -23,7 +23,7 @@ observed release records.
 The frozen policy is defined by
 `configs/scaling_law/multilingual_moe_ab_v2/study_spec.json` and its registered
 JointMoE-x1 overlay. Release-level evidence is documented under
-`result_analysis/stage1_abcd_jointmoe_x1_v1/`.
+`data/stage1_abcd_jointmoe_x1_v1/`.
 
 ## Independence and reuse boundaries
 

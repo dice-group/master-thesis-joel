@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from multilingual_megatron.experiments.thesis.stage1_training.c_v1.performance_report import CPerformanceReportError
-from multilingual_megatron.experiments.thesis.stage1_training.c_v1.performance_report import build_report
+from multilingual_megatron.experiments.studies.stage1_training.c_v1.performance_report import CPerformanceReportError
+from multilingual_megatron.experiments.studies.stage1_training.c_v1.performance_report import build_report
 
 
 class CPerformanceReportTests(unittest.TestCase):

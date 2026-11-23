@@ -8,9 +8,9 @@ performance-stability gate; production is not authorized**
 This is the canonical decision and handoff for the language-composition arm of
 the multilingual MoE scaling study. It replaces the provisional K50/V1
 selector and the exploratory approach notes. The sealed evidence is
-`result_analysis/language_composition_selection_v2/selection_manifest.json`.
+`data/language_composition_selection_v2/selection_manifest.json`.
 The downstream data, training, evaluation, and authorization contract is
-`docs/stage1_language_composition_protocol.md`.
+`docs/records/stage1_language_composition_protocol.md`.
 
 The selection is not the current blocker. Its receipt, both grouping files,
 and all seven recorded selector-source hashes still match. The active blocker
@@ -170,7 +170,7 @@ Selection:
 
 ```bash
 PYTHONPATH=src:. conda run -n bridge-train python -m \
-  multilingual_megatron.experiments.thesis.language_composition select \
+  multilingual_megatron.experiments.studies.language_composition select \
   --artifact-dir /path/to/hash-pinned-artifacts \
   --arm-workers 2 \
   --solver-threads 1
@@ -180,14 +180,14 @@ Independent verification:
 
 ```bash
 PYTHONPATH=src:. conda run -n bridge-train python -m \
-  multilingual_megatron.experiments.thesis.language_composition verify \
+  multilingual_megatron.experiments.studies.language_composition verify \
   --artifact-dir /path/to/hash-pinned-artifacts \
   --arm-workers 2 \
   --solver-threads 1
 ```
 
 The package under
-`src/multilingual_megatron/experiments/thesis/language_composition/` owns input
+`src/multilingual_megatron/experiments/studies/language_composition/` owns input
 validation, distance construction, optimization, receipts, and the CLI. It
 does not modify the stable pipeline or Megatron Bridge. Runtime locations are
 explicit CLI arguments; scientific defaults live only in the versioned

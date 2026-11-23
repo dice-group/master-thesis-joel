@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from result_analysis.downstream_evaluations.stage2 import compare, language_rows
+from analysis.downstream_evaluations.stage2 import compare, language_rows
 
 
 class Stage2EndpointComparisonTests(unittest.TestCase):

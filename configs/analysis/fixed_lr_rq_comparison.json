@@ -1,0 +1,14 @@
+{
+  "releases": {
+    "expert_aware": "data/stage1_abcd_jointmoe_x1_v1",
+    "fixed_lr": "data/stage1_abcd_v1"
+  },
+  "primary_data": "data/stage1_data_v1",
+  "reference_outputs": "outputs/repository_cleanup/integration_20260925",
+  "output": "outputs/fixed_lr_rq_comparison_20260930",
+  "penalty": 5.62341325190349e-7,
+  "allocation_caps": [400000000, 700000000, 2200000000],
+  "preservation_cap": 2200000000,
+  "reference_EFLOPs": 2.0,
+  "methods": ["smooth", "linear_log", "pchip_log"]
+}

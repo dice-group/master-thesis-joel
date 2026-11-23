@@ -4,8 +4,8 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from result_analysis.scaling_law_fit.composition_baselines import identify
-from multilingual_megatron.experiments.thesis.stage1_fit.law_search.data import donor_covariates
+from analysis.scaling_law_fit.composition_baselines import identify
+from multilingual_megatron.experiments.studies.stage1_fit.law_search.data import donor_covariates
 
 
 class CompositionBaselineTests(unittest.TestCase):

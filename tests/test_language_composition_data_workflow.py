@@ -5,13 +5,13 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from multilingual_megatron.experiments.thesis.language_composition.data import (
+from multilingual_megatron.experiments.studies.language_composition.data import (
     data_artifacts,
     data_plan,
     data_workflow,
 )
-from multilingual_megatron.experiments.thesis.k12_migration import workflow as k12_migration_workflow
-from multilingual_megatron.experiments.thesis.k12_migration import (
+from multilingual_megatron.experiments.studies.k12_migration import workflow as k12_migration_workflow
+from multilingual_megatron.experiments.studies.k12_migration import (
     release as migration_release,
 )
 from multilingual_megatron.pipeline.backends.megatron_bridge.run_megatron_bridge_training import (
@@ -183,7 +183,7 @@ class LanguageCompositionDataWorkflowTest(unittest.TestCase):
         fixed = set(data_workflow._fixed_additions(runtime))
         migration_package = (
             data_workflow.REPO_ROOT
-            / "src/multilingual_megatron/experiments/thesis/k12_migration"
+            / "src/multilingual_megatron/experiments/studies/k12_migration"
         )
         expected = set(migration_package.glob("*.py"))
         self.assertTrue(expected)
@@ -209,14 +209,14 @@ class LanguageCompositionDataWorkflowTest(unittest.TestCase):
         self.assertIn(
             (
                 data_workflow.REPO_ROOT
-                / "src/multilingual_megatron/experiments/thesis/ab_v2/artifact_data.py"
+                / "src/multilingual_megatron/experiments/studies/ab_v2/artifact_data.py"
             ).resolve(),
             fixed,
         )
         self.assertIn(
             (
                 data_workflow.REPO_ROOT
-                / "src/multilingual_megatron/experiments/thesis/k12_migration/data_smoke.py"
+                / "src/multilingual_megatron/experiments/studies/k12_migration/data_smoke.py"
             ).resolve(),
             fixed,
         )

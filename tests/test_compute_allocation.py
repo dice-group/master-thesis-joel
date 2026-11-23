@@ -4,10 +4,10 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from result_analysis.compute_allocation.analysis import analyze
-from result_analysis.compute_allocation.fitted import optimum
-from result_analysis.compute_allocation.observed import policy_scores
-from result_analysis.learning_curves import LearningCurve
+from analysis.compute_allocation.analysis import analyze
+from analysis.compute_allocation.fitted import optimum
+from analysis.compute_allocation.observed import policy_scores
+from analysis.learning_curves import LearningCurve
 
 
 class ComputeAllocationTest(unittest.TestCase):

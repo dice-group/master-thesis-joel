@@ -3,9 +3,9 @@ import copy
 from pathlib import Path
 import unittest
 
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.parity import budget_hours
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.parity import loss_comparison
-from multilingual_megatron.experiments.thesis.stage1_l26_e32.parity import mode_spec
+from multilingual_megatron.experiments.studies.stage1_l26_e32.parity import budget_hours
+from multilingual_megatron.experiments.studies.stage1_l26_e32.parity import loss_comparison
+from multilingual_megatron.experiments.studies.stage1_l26_e32.parity import mode_spec
 
 
 class ParityTest(unittest.TestCase):

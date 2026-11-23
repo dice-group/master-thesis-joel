@@ -6,24 +6,24 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
-from multilingual_megatron.experiments.thesis.stage2_training.lr_calibration import collect_parallel
-from multilingual_megatron.experiments.thesis.stage2_training.lr_calibration import digest
-from multilingual_megatron.experiments.thesis.stage2_training.lr_calibration import followup_candidates
-from multilingual_megatron.experiments.thesis.stage2_training.lr_calibration import ordered_candidates
-from multilingual_megatron.experiments.thesis.stage2_training.lr_calibration import overrides
-from multilingual_megatron.experiments.thesis.stage2_training.lr_calibration import select_rate
-from multilingual_megatron.experiments.thesis.stage2_training.lr_calibration import sha256_file
-from multilingual_megatron.experiments.thesis.stage2_training.lr_calibration import write
+from multilingual_megatron.experiments.studies.stage2_training.lr_calibration import collect_parallel
+from multilingual_megatron.experiments.studies.stage2_training.lr_calibration import digest
+from multilingual_megatron.experiments.studies.stage2_training.lr_calibration import followup_candidates
+from multilingual_megatron.experiments.studies.stage2_training.lr_calibration import ordered_candidates
+from multilingual_megatron.experiments.studies.stage2_training.lr_calibration import overrides
+from multilingual_megatron.experiments.studies.stage2_training.lr_calibration import select_rate
+from multilingual_megatron.experiments.studies.stage2_training.lr_calibration import sha256_file
+from multilingual_megatron.experiments.studies.stage2_training.lr_calibration import write
 
 
 class NativeCalibrationTest(unittest.TestCase):
     def test_launcher_uses_embedded_site_settings_without_changing_training_arguments(self):
         import tempfile
         from unittest.mock import patch
-        from multilingual_megatron.experiments.thesis.stage2_training.lr_calibration import _execute
-        from multilingual_megatron.experiments.thesis.stage2_training.lr_calibration import load_launcher_profile
+        from multilingual_megatron.experiments.studies.stage2_training.lr_calibration import _execute
+        from multilingual_megatron.experiments.studies.stage2_training.lr_calibration import load_launcher_profile
 
-        module = "multilingual_megatron.experiments.thesis.stage2_training.lr_calibration"
+        module = "multilingual_megatron.experiments.studies.stage2_training.lr_calibration"
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             path = root / "launcher.json"
@@ -70,7 +70,7 @@ class NativeCalibrationTest(unittest.TestCase):
     def test_tensor_ipc_uses_the_short_temporary_directory(self):
         import tempfile
         from unittest.mock import patch
-        from multilingual_megatron.experiments.thesis.stage2_training.lr_runtime import _dataloader_ipc_check
+        from multilingual_megatron.experiments.studies.stage2_training.lr_runtime import _dataloader_ipc_check
         with tempfile.TemporaryDirectory(prefix="s2_ipc_", dir="/tmp") as directory:
             with patch.object(tempfile, "tempdir", directory):
                 result = _dataloader_ipc_check()
@@ -88,7 +88,7 @@ class NativeCalibrationTest(unittest.TestCase):
             from multilingual_megatron.pipeline.backends.megatron_bridge import run_study_bridge_recipe  # noqa: F401
             from megatron.core.optimizer.optimizer import ChainedOptimizer
             import torch
-            from multilingual_megatron.experiments.thesis.stage2_training.lr_runtime import _moment_dtypes
+            from multilingual_megatron.experiments.studies.stage2_training.lr_runtime import _moment_dtypes
 
             children = []
             for dtype in (torch.float32, torch.bfloat16):
@@ -146,7 +146,7 @@ class NativeCalibrationTest(unittest.TestCase):
         from copy import deepcopy
         import tempfile
         from unittest.mock import patch
-        module = "multilingual_megatron.experiments.thesis.stage2_training.lr_calibration"
+        module = "multilingual_megatron.experiments.studies.stage2_training.lr_calibration"
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             base = {"root": str(root / "base"), "source": str(root / "old_source"),

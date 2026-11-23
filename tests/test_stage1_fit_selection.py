@@ -6,9 +6,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = REPO_ROOT / 'src'
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
-from multilingual_megatron.experiments.thesis.stage1_fit.data import FitRow, canonical_json_sha256
-from multilingual_megatron.experiments.thesis.stage1_fit.selection import Stage1FitSelectionError, aggregate_equal_fold_rmse, build_generalization_holdout_manifest, build_holdout_manifest, select_model_paired_one_standard_error, trajectory_balanced_r2, trajectory_balanced_rmse
-from multilingual_megatron.experiments.thesis.stage1_fit.selection import Stage1FitUncertaintyError, build_resampling_manifest, generate_uncertainty_subsets
+from multilingual_megatron.experiments.studies.stage1_fit.data import FitRow, canonical_json_sha256
+from multilingual_megatron.experiments.studies.stage1_fit.selection import Stage1FitSelectionError, aggregate_equal_fold_rmse, build_generalization_holdout_manifest, build_holdout_manifest, select_model_paired_one_standard_error, trajectory_balanced_r2, trajectory_balanced_rmse
+from multilingual_megatron.experiments.studies.stage1_fit.selection import Stage1FitUncertaintyError, build_resampling_manifest, generate_uncertainty_subsets
 
 def _row(trajectory_id: str, readout: int, *, n_act: float, experts: int, language_count: int, language: str, loss: float) -> FitRow:
     return FitRow(trajectory_id=trajectory_id, readout_id=f'{trajectory_id}:r{readout}', language=language, N_act=n_act, N_act_nonembedding=0.8 * n_act, E=experts, K=language_count, D_total=float(readout * 1000), D_t=float(readout * 100), adjusted_loss=loss, raw_nll=loss + 7.0, validation_token_count=10, unigram_nll=7.0, ladder='A' if n_act == 100.0 else 'B', model_seed=1234)

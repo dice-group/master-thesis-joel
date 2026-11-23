@@ -9,7 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from multilingual_megatron.experiments.thesis.ab_v2.artifacts import (
+from multilingual_megatron.experiments.studies.ab_v2.artifacts import (
     _declared_output_hashes,
     _quarantine_retry_owned_outputs,
     _record_source_drift_advisory,
@@ -17,13 +17,13 @@ from multilingual_megatron.experiments.thesis.ab_v2.artifacts import (
     _verified_receipt_evidence,
     _write_receipt,
 )
-from multilingual_megatron.experiments.thesis.ab_v2.artifact_data import (
+from multilingual_megatron.experiments.studies.ab_v2.artifact_data import (
     _guard_sealed_corpus_retry,
     _run_megatron_data_smoke,
     _verify_data_artifact_seal,
     _write_data_artifact_seal,
 )
-from multilingual_megatron.experiments.thesis.ab_v2.common import (
+from multilingual_megatron.experiments.studies.ab_v2.common import (
     RECOVERY_AUTHORIZATION_ENV,
     RECOVERY_AUTHORIZATION_SHA256_ENV,
     WorkflowError,
@@ -34,59 +34,59 @@ from multilingual_megatron.experiments.thesis.ab_v2.common import (
     _recovery_authorization,
     _validate_recovery_job_authorization,
 )
-from multilingual_megatron.experiments.thesis.ab_v2.estimates import (
+from multilingual_megatron.experiments.studies.ab_v2.estimates import (
     _expected_wsd_branch_endpoint,
     _training_work_segments_for_job,
 )
-from multilingual_megatron.experiments.thesis.ab_v2.gate_evaluation import _metric_from_eval
-from multilingual_megatron.experiments.thesis.ab_v2.gate_lr_diagnostics import (
+from multilingual_megatron.experiments.studies.ab_v2.gate_evaluation import _metric_from_eval
+from multilingual_megatron.experiments.studies.ab_v2.gate_lr_diagnostics import (
     _analyze_lr_diagnostic_rows,
 )
-from multilingual_megatron.experiments.thesis.ab_v2.gate_lr_schedule import (
+from multilingual_megatron.experiments.studies.ab_v2.gate_lr_schedule import (
     _run_prescribed_lr_schedule_gate,
 )
-from multilingual_megatron.experiments.thesis.ab_v2.gate_retention import (
+from multilingual_megatron.experiments.studies.ab_v2.gate_retention import (
     _run_checkpoint_prune,
 )
-from multilingual_megatron.experiments.thesis.ab_v2.gate_sentinel import (
+from multilingual_megatron.experiments.studies.ab_v2.gate_sentinel import (
     _measured_sentinel_projection,
     _run_sentinel_gate,
 )
-from multilingual_megatron.experiments.thesis.ab_v2.jobs import (
+from multilingual_megatron.experiments.studies.ab_v2.jobs import (
     _training_contract_arguments,
 )
-from multilingual_megatron.experiments.thesis.ab_v2.policy import AB_VARIANT
-from multilingual_megatron.experiments.thesis.ab_v2.runner import (
+from multilingual_megatron.experiments.studies.ab_v2.policy import AB_VARIANT
+from multilingual_megatron.experiments.studies.ab_v2.runner import (
     _direct_command,
     _run_presplit_tokenization,
 )
-from multilingual_megatron.experiments.thesis.ab_v2.scheduler import (
+from multilingual_megatron.experiments.studies.ab_v2.scheduler import (
     _job_env,
 )
-from multilingual_megatron.experiments.thesis.ab_v2.scheduler_accounting import (
+from multilingual_megatron.experiments.studies.ab_v2.scheduler_accounting import (
     _array_accounting_rollup,
     _parse_sacct_output,
     _query_states,
 )
-from multilingual_megatron.experiments.thesis.ab_v2.scheduler_replan import (
+from multilingual_megatron.experiments.studies.ab_v2.scheduler_replan import (
     _archive_terminal_pre_gpu_attempt_for_replan,
     _archive_terminal_sentinel_startup_attempt_for_replan,
 )
-from multilingual_megatron.experiments.thesis.ab_v2.training import (
+from multilingual_megatron.experiments.studies.ab_v2.training import (
     _branch_parent_for_horizon,
     _execute_sentinel_profile,
     build_workflow_evaluation_spec,
 )
-from multilingual_megatron.experiments.thesis.ab_v2.training_health import (
+from multilingual_megatron.experiments.studies.ab_v2.training_health import (
     _parse_sentinel_health,
     _resolve_segment_plan_path,
 )
-from multilingual_megatron.experiments.thesis.ab_v2.training_profile import (
+from multilingual_megatron.experiments.studies.ab_v2.training_profile import (
     _peak_lr_for_job,
     _profile_payload,
 )
-from multilingual_megatron.experiments.thesis.ab_v2.variant import variant_scope
-from multilingual_megatron.experiments.thesis.ab_v2.workflow import (
+from multilingual_megatron.experiments.studies.ab_v2.variant import variant_scope
+from multilingual_megatron.experiments.studies.ab_v2.workflow import (
     DEFAULT_RUNTIME,
     DEFAULT_SPEC,
     Paths,
@@ -182,7 +182,7 @@ class AbV2WorkflowTest(unittest.TestCase):
                 validation["source_drift_advisories"][0]["path"], source_path
             )
             with patch(
-                "multilingual_megatron.experiments.thesis.ab_v2.artifacts._git_provenance",
+                "multilingual_megatron.experiments.studies.ab_v2.artifacts._git_provenance",
                 return_value={"status": "test"},
             ):
                 receipt = _record_source_drift_advisory(
@@ -205,7 +205,7 @@ class AbV2WorkflowTest(unittest.TestCase):
             runtime_path=REPO_ROOT / DEFAULT_RUNTIME,
             output_root=root / "workflow",
         )
-        workflow_path = "src/multilingual_megatron/experiments/thesis/ab_v2/workflow.py"
+        workflow_path = "src/multilingual_megatron/experiments/studies/ab_v2/workflow.py"
         launch_sha = "1" * 64
         execution_sha = _sha(REPO_ROOT / workflow_path)
         manifest["fixed_input_sha256"][workflow_path] = launch_sha
@@ -269,11 +269,11 @@ class AbV2WorkflowTest(unittest.TestCase):
             with (
                 patch.dict(os.environ, env, clear=False),
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2.common._git_provenance",
+                    "multilingual_megatron.experiments.studies.ab_v2.common._git_provenance",
                     return_value=expected["execution_provenance"],
                 ),
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2.common._git_diff_identity",
+                    "multilingual_megatron.experiments.studies.ab_v2.common._git_diff_identity",
                     return_value=expected["diff_identity"],
                 ),
             ):
@@ -303,11 +303,11 @@ class AbV2WorkflowTest(unittest.TestCase):
             with (
                 patch.dict(os.environ, env, clear=False),
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2.common._git_provenance",
+                    "multilingual_megatron.experiments.studies.ab_v2.common._git_provenance",
                     return_value=expected["execution_provenance"],
                 ),
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2.common._git_diff_identity",
+                    "multilingual_megatron.experiments.studies.ab_v2.common._git_diff_identity",
                     return_value=expected["diff_identity"],
                 ),
             ):
@@ -342,11 +342,11 @@ class AbV2WorkflowTest(unittest.TestCase):
             with (
                 patch.dict(os.environ, env, clear=False),
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2.common._git_provenance",
+                    "multilingual_megatron.experiments.studies.ab_v2.common._git_provenance",
                     return_value=expected["execution_provenance"],
                 ),
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2.common._git_diff_identity",
+                    "multilingual_megatron.experiments.studies.ab_v2.common._git_diff_identity",
                     return_value=expected["diff_identity"],
                 ),
             ):
@@ -390,11 +390,11 @@ class AbV2WorkflowTest(unittest.TestCase):
             calls: list[list[str]] = []
             with (
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2.training._profile_payload",
+                    "multilingual_megatron.experiments.studies.ab_v2.training._profile_payload",
                     return_value=(config, "sentinel_probe"),
                 ),
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2.training._run",
+                    "multilingual_megatron.experiments.studies.ab_v2.training._run",
                     side_effect=lambda command: calls.append(list(command)),
                 ),
             ):
@@ -441,7 +441,7 @@ class AbV2WorkflowTest(unittest.TestCase):
                 '{"status":"failed"}\n', encoding="utf-8"
             )
             with patch(
-                "multilingual_megatron.experiments.thesis.ab_v2.scheduler_replan._query_states",
+                "multilingual_megatron.experiments.studies.ab_v2.scheduler_replan._query_states",
                 return_value={"123": {"state": "FAILED", "exit_code": "2:0"}},
             ):
                 archive = _archive_terminal_pre_gpu_attempt_for_replan(
@@ -534,7 +534,7 @@ class AbV2WorkflowTest(unittest.TestCase):
             (root / "logs").mkdir(parents=True)
             (root / "logs" / "sentinel_train.log").write_text("NameError\n", encoding="utf-8")
             with patch(
-                "multilingual_megatron.experiments.thesis.ab_v2.scheduler_replan._query_states",
+                "multilingual_megatron.experiments.studies.ab_v2.scheduler_replan._query_states",
                 return_value={
                     "111": {"state": "COMPLETED", "exit_code": "0:0"},
                     "222": {"state": "COMPLETED", "exit_code": "0:0"},
@@ -597,7 +597,7 @@ class AbV2WorkflowTest(unittest.TestCase):
             (control / "data_audit.json").write_text("{}\n", encoding="utf-8")
             (control / "data_artifact_seal.json").write_text("{}\n", encoding="utf-8")
             with patch(
-                "multilingual_megatron.experiments.thesis.ab_v2.scheduler_replan._query_states",
+                "multilingual_megatron.experiments.studies.ab_v2.scheduler_replan._query_states",
                 return_value={
                     "111": {"state": "COMPLETED", "exit_code": "0:0"},
                     "222": {"state": "COMPLETED", "exit_code": "0:0"},
@@ -646,7 +646,7 @@ class AbV2WorkflowTest(unittest.TestCase):
             (receipts / "data_reuse_gate.json").write_text("{}\n", encoding="utf-8")
             (control / "data_reuse_evidence.json").write_text("{}\n", encoding="utf-8")
             with patch(
-                "multilingual_megatron.experiments.thesis.ab_v2.scheduler_replan._query_states",
+                "multilingual_megatron.experiments.studies.ab_v2.scheduler_replan._query_states",
                 return_value={
                     "111": {"state": "COMPLETED", "exit_code": "0:0"},
                     "222": {"state": "COMPLETED", "exit_code": "0:0"},
@@ -976,17 +976,17 @@ class AbV2WorkflowTest(unittest.TestCase):
             manifest_path.write_text(json.dumps(manifest) + "\n", encoding="utf-8")
             with (
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2.workflow.validate_manifest"
+                    "multilingual_megatron.experiments.studies.ab_v2.workflow.validate_manifest"
                 ),
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2.runner._run_storage_preflight"
+                    "multilingual_megatron.experiments.studies.ab_v2.runner._run_storage_preflight"
                 ),
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2.runner._direct_command",
+                    "multilingual_megatron.experiments.studies.ab_v2.runner._direct_command",
                     return_value=None,
                 ),
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2.artifact_data._verify_data_artifact_seal"
+                    "multilingual_megatron.experiments.studies.ab_v2.artifact_data._verify_data_artifact_seal"
                 ) as verify,
             ):
                 execute_job(manifest_path, "probe")
@@ -1010,11 +1010,11 @@ class AbV2WorkflowTest(unittest.TestCase):
 
             with (
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2.artifact_data._run",
+                    "multilingual_megatron.experiments.studies.ab_v2.artifact_data._run",
                     side_effect=fake_run,
                 ),
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2.artifact_data._verify_workflow_data"
+                    "multilingual_megatron.experiments.studies.ab_v2.artifact_data._verify_workflow_data"
                 ) as verify,
             ):
                 _run_megatron_data_smoke(
@@ -1629,7 +1629,7 @@ class AbV2WorkflowTest(unittest.TestCase):
                 json.dumps(completion) + "\n", encoding="utf-8"
             )
             with patch(
-                "multilingual_megatron.experiments.thesis.k12_migration.workflow.status",
+                "multilingual_megatron.experiments.studies.k12_migration.workflow.status",
                 return_value={
                     "complete": True,
                     "manifest_sha256": migration_manifest_sha,
@@ -1830,7 +1830,7 @@ class AbV2WorkflowTest(unittest.TestCase):
             runtime = _load_object(REPO_ROOT / DEFAULT_RUNTIME)
             commands: list[list[str]] = []
             with patch(
-                "multilingual_megatron.experiments.thesis.ab_v2.runner._run",
+                "multilingual_megatron.experiments.studies.ab_v2.runner._run",
                 side_effect=lambda command: commands.append(list(command)),
             ):
                 _run_presplit_tokenization(
@@ -1944,7 +1944,7 @@ class AbV2WorkflowTest(unittest.TestCase):
 
     def test_query_states_requests_canonical_and_raw_slurm_ids(self) -> None:
         with patch(
-            "multilingual_megatron.experiments.thesis.ab_v2.scheduler.subprocess.run"
+            "multilingual_megatron.experiments.studies.ab_v2.scheduler.subprocess.run"
         ) as run:
             run.return_value.returncode = 0
             run.return_value.stdout = (
@@ -2106,10 +2106,10 @@ class AbV2WorkflowTest(unittest.TestCase):
             )
             with (
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2.workflow.validate_manifest"
+                    "multilingual_megatron.experiments.studies.ab_v2.workflow.validate_manifest"
                 ),
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2.scheduler._query_states",
+                    "multilingual_megatron.experiments.studies.ab_v2.scheduler._query_states",
                     return_value=accounting,
                 ),
             ):
@@ -3019,7 +3019,7 @@ class AbV2WorkflowTest(unittest.TestCase):
             )
             with (
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2.workflow.validate_manifest"
+                    "multilingual_megatron.experiments.studies.ab_v2.workflow.validate_manifest"
                 ),
                 self.assertRaisesRegex(Exception, "prior phase lacks complete"),
             ):
@@ -3120,10 +3120,10 @@ class AbV2WorkflowTest(unittest.TestCase):
             fake = FakeExecutor()
             with (
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2.workflow.validate_manifest"
+                    "multilingual_megatron.experiments.studies.ab_v2.workflow.validate_manifest"
                 ),
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2.scheduler._resource_executor",
+                    "multilingual_megatron.experiments.studies.ab_v2.scheduler._resource_executor",
                     return_value=fake,
                 ),
             ):
@@ -3230,10 +3230,10 @@ class AbV2WorkflowTest(unittest.TestCase):
             fake = FakeExecutor()
             with (
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2.workflow.validate_manifest"
+                    "multilingual_megatron.experiments.studies.ab_v2.workflow.validate_manifest"
                 ),
                 patch(
-                    "multilingual_megatron.experiments.thesis.ab_v2.scheduler._resource_executor",
+                    "multilingual_megatron.experiments.studies.ab_v2.scheduler._resource_executor",
                     return_value=fake,
                 ),
             ):

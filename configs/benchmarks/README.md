@@ -1,8 +1,6 @@
 # Benchmark configuration inventory
 
-Reviewed individually on 25 September 2026. Current result authority:
-[Stage 2 final benchmarks](../../docs/stage2_extended_benchmarks.md) and
-[Stage 1 analyses](../../docs/stage1_analysis_index.md).
+Reviewed individually on 25 September 2026.
 Historical profiles preserve experiment definitions; their presence does not
 authorize a launch or indicate current readiness. Accepted execution snapshots
 and scoring receipts take precedence over provisional settings in a profile.
@@ -29,7 +27,7 @@ and scoring receipts take precedence over provisional settings in a profile.
 
 ## Launcher review
 
-All module names below are under `multilingual_megatron.experiments.thesis`.
+All module names below are under `multilingual_megatron.experiments.studies`.
 
 | Module | Dependency decision |
 | --- | --- |

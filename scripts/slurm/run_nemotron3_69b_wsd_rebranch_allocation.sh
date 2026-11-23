@@ -139,7 +139,7 @@ run_bridge "${common_args[@]}" \
   --expected-consumed-samples 3004160 \
   --require-full-state-checkpoint
 
-"${runtime_env}/bin/python" "${repo_root}/scripts/validate_nemotron_continuation_health.py" \
+"${runtime_env}/bin/python" "${repo_root}/scripts/preflight/validate_nemotron_continuation_health.py" \
   --log "${slurm_log}" \
   --output "${gate_dir}/health_receipt.json" \
   --expected-end-step 93880 \

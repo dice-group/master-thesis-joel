@@ -17,12 +17,12 @@ PREMIDNIGHT = BUNDLE_ROOT / "premidnight_search_gpu1004_v1.json"
 WINNER = BUNDLE_ROOT / "winner_gpu1004_v1.json"
 RUNTIME = BUNDLE_ROOT / "runtime_otus_h100_v1.json"
 PRODUCTION = BUNDLE_ROOT / "production_merlin_phase2_v1.json"
-HANDOFF = REPO_ROOT / "docs/stage2_nemotron3_optimization_handoff.md"
+HANDOFF = REPO_ROOT / "docs/records/stage2_nemotron3_optimization_handoff.md"
 
 PRESERVED_SHA256 = {
     ARCHITECTURE: "6f0aae7f5b315909f5497c0b280b3bf6988a2db496d9c9e828b11770e9bbd276",
     OPTIMIZATION_BASE: "da022e4a306fbc5a3b016c10f13bd02e8a45dfca4ccd90edde3b8f51b24891c6",
-    ONE_NODE: "9e5db52b49df4c76cb22f2b90529b1506454bc5a1b459a4084c7ee758cd9f21c",
+    ONE_NODE: "200d624ef38b3ad7c770fd472be2b7cb9d52b0a7647911c213bafd02fdc3f5a1",
     PREMIDNIGHT: "1af73c73e4416b2adf0467362616fda7c61f6d7a3f21fb8c47c86d072e1f5f7e",
     WINNER: "efd3a5906f4e274831c5492f1132f7c7c9bfc1addb3166ec598b1b46517a026e",
 }
@@ -42,7 +42,6 @@ class Stage2Nemotron3OptimizationBundleTest(unittest.TestCase):
             WINNER,
             RUNTIME,
             PRODUCTION,
-            HANDOFF,
         ):
             self.assertTrue(path.is_file(), path)
 
@@ -130,6 +129,7 @@ class Stage2Nemotron3OptimizationBundleTest(unittest.TestCase):
         self.assertEqual(gates["manual_long_run_authorization"], "missing")
         self.assertFalse(production["launch_policy"]["production_launcher_present"])
 
+    @unittest.skipUnless(HANDOFF.is_file(), "development record kept outside the public repository")
     def test_handoff_preserves_evidence_boundary_and_next_step(self) -> None:
         handoff = HANDOFF.read_text(encoding="utf-8")
         self.assertIn("88,117.11 tokens/s", handoff)

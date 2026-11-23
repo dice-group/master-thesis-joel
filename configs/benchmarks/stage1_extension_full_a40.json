@@ -163,7 +163,7 @@
       "sha256": "4ffb120fb52ef81798899f060ed8e825d5df7e0e01ea7dec0e546de1e0f2bd28"
     },
     "validation_release": {
-      "path": "result_analysis/stage1_abcd_jointmoe_x1_v1/release_manifest.json",
+      "path": "data/stage1_abcd_jointmoe_x1_v1/release_manifest.json",
       "sha256": "807b2476ff15c71f1164b92b4c8c12136c7ca9f610ce85acc24ea4a99723e806"
     },
     "taxi_archive": {
@@ -189,7 +189,7 @@
     "sha256": "4ffb120fb52ef81798899f060ed8e825d5df7e0e01ea7dec0e546de1e0f2bd28"
   },
   "validation_loss_table": {
-    "path": "result_analysis/stage1_abcd_jointmoe_x1_v1/tables/validation_language.parquet",
+    "path": "data/stage1_abcd_jointmoe_x1_v1/tables/validation_language.parquet",
     "sha256": "43c7e13f56f400ae055666127f47295bd95359014387adcd4dfbef9b33ef6b81"
   },
   "smoke_languages_per_family": 8

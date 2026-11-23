@@ -9,22 +9,22 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_fit.campaign import (CampaignError, _equivalent_to_retained,
+from multilingual_megatron.experiments.studies.stage1_fit.campaign import (CampaignError, _equivalent_to_retained,
     audit_grid, audit_path, plan_candidate_campaign, plan_d16_refits, plan_generalization_comparison, plan_literature_comparison,
     plan_secondary_diagnostic, scientific_result)
-from multilingual_megatron.experiments.thesis.stage1_fit.cli import _prepare, parser as cli_parser
-from multilingual_megatron.experiments.thesis.stage1_fit.data import (INPUT_RECEIPT_SCHEMA_VERSION, FitRow,
+from multilingual_megatron.experiments.studies.stage1_fit.cli import _prepare, parser as cli_parser
+from multilingual_megatron.experiments.studies.stage1_fit.data import (INPUT_RECEIPT_SCHEMA_VERSION, FitRow,
     canonical_json_sha256, fit_rows_content_sha256, sha256_file)
-from multilingual_megatron.experiments.thesis.stage1_fit.execution import (
+from multilingual_megatron.experiments.studies.stage1_fit.execution import (
     ExecutionError, bind_membership, build_manifest, load_manifest, load_problem, result_path,
     read_json, run_serial, source_sha256, validate_manifest, write_json_once, write_manifest,
 )
-from multilingual_megatron.experiments.thesis.stage1_fit.fit import OuterBound, d16_adaptive_starts, initial_bounds
-from multilingual_megatron.experiments.thesis.stage1_fit.report import (ReportError, build_candidate_report,
+from multilingual_megatron.experiments.studies.stage1_fit.fit import OuterBound, d16_adaptive_starts, initial_bounds
+from multilingual_megatron.experiments.studies.stage1_fit.report import (ReportError, build_candidate_report,
     LOGICAL_COMPUTE_CONTRACT_SCHEMA, _d16_adaptive_history, build_d16_report, build_final_report,
     build_generalization_report, build_literature_comparison_report,
     build_secondary_diagnostics_report, write_final_report, write_secondary_diagnostics_report)
-from multilingual_megatron.experiments.thesis.stage1_fit.selection import (LARGEST_COMPUTE_VIEW,
+from multilingual_megatron.experiments.studies.stage1_fit.selection import (LARGEST_COMPUTE_VIEW,
     build_generalization_holdout_manifest, build_holdout_manifest, build_resampling_manifest)
 
 
@@ -42,10 +42,10 @@ def _rows() -> list[FitRow]:
 
 class Stage1FitCampaignTest(unittest.TestCase):
     def setUp(self) -> None:
-        clean = patch("multilingual_megatron.experiments.thesis.stage1_fit.execution._repository_provenance",
+        clean = patch("multilingual_megatron.experiments.studies.stage1_fit.execution._repository_provenance",
             return_value=("f" * 40, False))
         committed = patch(
-            "multilingual_megatron.experiments.thesis.stage1_fit.execution.source_sha256_at_commit",
+            "multilingual_megatron.experiments.studies.stage1_fit.execution.source_sha256_at_commit",
             return_value=source_sha256(),
         )
         clean.start(); committed.start()
@@ -266,13 +266,13 @@ class Stage1FitCampaignTest(unittest.TestCase):
             self.assertEqual(first_d16["fit"]["start_mode"], "explicit")
             self.assertEqual(first_d16["fit"]["start_count"], 32)
             self.assertEqual(first_d16["fit"]["action"], "d16_adaptive")
-            with patch("multilingual_megatron.experiments.thesis.stage1_fit.campaign._plan_stage", return_value={}) as planner:
+            with patch("multilingual_megatron.experiments.studies.stage1_fit.campaign._plan_stage", return_value={}) as planner:
                 plan_secondary_diagnostic(diagnostic="lowest", candidate_report_path=candidate,
                     input_receipt_path=Path(str(receipt["path"])), holdouts_path=holdouts,
                     profile=profile)
             self.assertEqual(planner.call_args.kwargs["target_stage"], "m2_huber")
 
-    @patch('multilingual_megatron.experiments.thesis.stage1_fit.selection.EXPECTED_READOUTS', 20)
+    @patch('multilingual_megatron.experiments.studies.stage1_fit.selection.EXPECTED_READOUTS', 20)
     def test_generalization_planner_waves_and_nonselecting_report(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary); fit_rows, holdouts, receipt, profile = self._fixture(root)
@@ -535,7 +535,7 @@ class Stage1FitCampaignTest(unittest.TestCase):
             self.assertIn("adaptive_parent", {item["kind"] for item in followup["parents"]})
             followup_result = self._write_reduced(followup, selected={"objective": 1.0,
                 "coordinates": [.25, .25, 0.0, 0.0], "boundary_contacts": []})
-            with patch("multilingual_megatron.experiments.thesis.stage1_fit.campaign._d16_numerical_checks",
+            with patch("multilingual_megatron.experiments.studies.stage1_fit.campaign._d16_numerical_checks",
                     return_value=(True, [], None)):
                 self.assertEqual(audit_grid(Path(followup_result).parent.parent / "manifests" /
                     f"{followup['phase']}-{followup['manifest_sha256'][:20]}.json")["status"], "complete")
@@ -575,31 +575,31 @@ class Stage1FitCampaignTest(unittest.TestCase):
             basin = grid("basin")
             self._write_reduced(basin, selected={"objective": 1.0, "coordinates": [.25, .25, 0.0, 0.0], "boundary_contacts": []})
             records = [{"success": True, "objective": 1.0, "start_id": f"grid:{i:06d}", "coordinates": [.25, .25, 0.0, 0.0]} for i in range(3)]
-            with patch("multilingual_megatron.experiments.thesis.stage1_fit.campaign._records", return_value=records), \
-                 patch("multilingual_megatron.experiments.thesis.stage1_fit.campaign._derived", return_value=(root / "out" / "manifests" / f"basin-{basin['manifest_sha256'][:20]}.json", {})), \
-                 patch("multilingual_megatron.experiments.thesis.stage1_fit.campaign._equivalent_to_retained", return_value=False):
+            with patch("multilingual_megatron.experiments.studies.stage1_fit.campaign._records", return_value=records), \
+                 patch("multilingual_megatron.experiments.studies.stage1_fit.campaign._derived", return_value=(root / "out" / "manifests" / f"basin-{basin['manifest_sha256'][:20]}.json", {})), \
+                 patch("multilingual_megatron.experiments.studies.stage1_fit.campaign._equivalent_to_retained", return_value=False):
                 self.assertEqual(audit_grid(root / "out" / "manifests" / f"basin-{basin['manifest_sha256'][:20]}.json")["status"], "failed")
             direct = grid("direct")
             self._write_reduced(direct, selected={"objective": 1.0, "coordinates": [.25, .25, 0.0, 0.0], "boundary_contacts": []})
             direct_path = root / "out" / "manifests" / f"direct-{direct['manifest_sha256'][:20]}.json"
             def derived(**kwargs):
                 return direct_path, {"selected": {"direct_equivalence": {"resolved": kwargs["action"] != "direct"}}}
-            with patch("multilingual_megatron.experiments.thesis.stage1_fit.campaign._records", return_value=records), \
-                 patch("multilingual_megatron.experiments.thesis.stage1_fit.campaign._derived", side_effect=derived), \
-                 patch("multilingual_megatron.experiments.thesis.stage1_fit.campaign._equivalent_to_retained", return_value=True):
+            with patch("multilingual_megatron.experiments.studies.stage1_fit.campaign._records", return_value=records), \
+                 patch("multilingual_megatron.experiments.studies.stage1_fit.campaign._derived", side_effect=derived), \
+                 patch("multilingual_megatron.experiments.studies.stage1_fit.campaign._equivalent_to_retained", return_value=True):
                 self.assertEqual(audit_grid(direct_path)["status"], "failed")
             parent = self._fake_scientific_m0(root=root, fit_rows=fit_rows, receipt=receipt, profile=profile,
                 membership=membership, fold_id="largest_N_act")
             warm = grid("warm", model="M1", objective="huber", delta=.1999097, parents={"scale_m0_ols": parent, "warm": parent})
             self._write_reduced(warm, selected={"objective": 1.0, "coordinates": [.25, .25, .25, .25, 0.0, 0.0, 0.0, 0.0], "boundary_contacts": []})
             warm_path = root / "out" / "manifests" / f"warm-{warm['manifest_sha256'][:20]}.json"
-            with patch("multilingual_megatron.experiments.thesis.stage1_fit.campaign._derived", return_value=(warm_path, {"selected": {"objective": 2.0}})):
+            with patch("multilingual_megatron.experiments.studies.stage1_fit.campaign._derived", return_value=(warm_path, {"selected": {"objective": 2.0}})):
                 self.assertEqual(audit_grid(warm_path)["status"], "failed")
 
     def test_local_basin_must_match_retained_grid_optimum_and_huber_repeat_can_expand(self) -> None:
         retained = {"success": True, "objective": 1.0, "start_id": "grid:000000"}
         local = [{"success": True, "objective": .5, "start_id": f"local:{index}"} for index in range(3)]
-        with patch("multilingual_megatron.experiments.thesis.stage1_fit.campaign._record_prediction", return_value=[1.0]):
+        with patch("multilingual_megatron.experiments.studies.stage1_fit.campaign._record_prediction", return_value=[1.0]):
             self.assertFalse(_equivalent_to_retained(local, manifest={}, retained=retained, retained_manifest={}))
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary); fit_rows, holdouts, receipt, profile = self._fixture(root)
@@ -776,10 +776,10 @@ class Stage1FitCampaignTest(unittest.TestCase):
             args = SimpleNamespace(release_root=root, archive_manifest=root / "archive.json", output_root=root, dry_run=False)
             holdout = SimpleNamespace(to_dict=lambda: {"kind": "holdouts"})
             resampling = SimpleNamespace(to_dict=lambda: {"kind": "resampling"})
-            with patch("multilingual_megatron.experiments.thesis.stage1_fit.cli.prepare_fit_data",
+            with patch("multilingual_megatron.experiments.studies.stage1_fit.cli.prepare_fit_data",
                     return_value=(prepared, object())), \
-                 patch("multilingual_megatron.experiments.thesis.stage1_fit.cli.build_holdout_manifest", return_value=holdout), \
-                 patch("multilingual_megatron.experiments.thesis.stage1_fit.cli.build_resampling_manifest", return_value=resampling):
+                 patch("multilingual_megatron.experiments.studies.stage1_fit.cli.build_holdout_manifest", return_value=holdout), \
+                 patch("multilingual_megatron.experiments.studies.stage1_fit.cli.build_resampling_manifest", return_value=resampling):
                 result = _prepare(args)
             self.assertTrue(result["written"])
             self.assertEqual(read_json(root / "input" / "holdouts.json")["kind"], "holdouts")

@@ -7,8 +7,8 @@ import sys
 import tempfile
 import unittest
 
-from result_analysis.evidence import Evidence, sha256
-from result_analysis.reproduce import validate_inputs
+from analysis.evidence import Evidence, sha256
+from analysis.reproduce import validate_inputs
 
 
 class PaperReproductionTest(unittest.TestCase):
@@ -41,13 +41,13 @@ for name in ('torch', 'transformers', 'megatron', 'megatron.bridge'):
     sys.modules[name] = None
 for topic in ('capacity_response', 'scaling_law_fit', 'compute_allocation',
               'language_preservation', 'downstream_evaluations', 'routing_analysis'):
-    importlib.import_module('result_analysis.' + topic + '.reproduce')
+    importlib.import_module('analysis.' + topic + '.reproduce')
 """
         subprocess.run([sys.executable, "-c", script], check=True, capture_output=True)
 
     @unittest.skipUnless(os.environ.get("MMS_PAPER_INPUTS"), "requires the released paper input bundle")
     def test_real_input_smoke_and_create_only_outputs(self):
-        from result_analysis.reproduce import run
+        from analysis.reproduce import run
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "smoke"
             summary = run(Path(os.environ["MMS_PAPER_INPUTS"]), output)

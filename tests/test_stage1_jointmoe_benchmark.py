@@ -25,7 +25,7 @@ SLURM_PATH = (
 class Stage1JointMoEBenchmarkTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        from multilingual_megatron.experiments.thesis.stage1_benchmarking.campaign_profile import (
+        from multilingual_megatron.experiments.studies.stage1_benchmarking.campaign_profile import (
             load_campaign_profile,
         )
 
@@ -114,7 +114,7 @@ class Stage1JointMoEBenchmarkTest(unittest.TestCase):
         )
 
     def test_runtime_estimate_weights_all_82_models_without_queue_claims(self) -> None:
-        from multilingual_megatron.experiments.thesis.stage1_benchmarking.runtime_estimate import (
+        from multilingual_megatron.experiments.studies.stage1_benchmarking.runtime_estimate import (
             RUNTIME_RECEIPT_SCHEMA,
             build_runtime_estimate,
         )
@@ -174,7 +174,7 @@ class Stage1JointMoEBenchmarkTest(unittest.TestCase):
         self.assertFalse(estimate["method"]["queue_time_included"])
 
     def test_request_and_a40_slurm_contracts_are_consistent(self) -> None:
-        from multilingual_megatron.experiments.thesis.stage1_benchmarking.jointmoe import (
+        from multilingual_megatron.experiments.studies.stage1_benchmarking.jointmoe import (
             _pilot_profile,
         )
 
@@ -311,7 +311,7 @@ class Stage1JointMoEBenchmarkTest(unittest.TestCase):
         )
 
     def test_split_benchmark_modules_bind_runtime_dependencies(self) -> None:
-        from multilingual_megatron.experiments.thesis.stage1_benchmarking import (
+        from multilingual_megatron.experiments.studies.stage1_benchmarking import (
             contracts,
             replay,
         )

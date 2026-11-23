@@ -9,8 +9,8 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from result_analysis.evidence import Evidence, read_result, sha256
-from result_analysis.compute_allocation.inventory import run
+from analysis.evidence import Evidence, read_result, sha256
+from analysis.compute_allocation.inventory import run
 
 
 def fixture_tables():
@@ -130,11 +130,11 @@ class StudyInventoryTests(unittest.TestCase):
 
     def test_profile_and_cpu_command_are_standalone(self):
         root = Path(__file__).resolve().parents[1]
-        profile = json.loads((root / "configs/result_analysis/stage1_paper_v2.json").read_text())
+        profile = json.loads((root / "configs/analysis/stage1_paper_v2.json").read_text())
         self.assertEqual(profile["analysis"]["version"], "stage1-paper-v2")
         for name in fixture_tables():
             self.assertRegex(profile["files"][name]["sha256"], r"^[0-9a-f]{64}$")
-        result = subprocess.run([sys.executable, "-m", "result_analysis.compute_allocation.inventory", "--help"],
+        result = subprocess.run([sys.executable, "-m", "analysis.compute_allocation.inventory", "--help"],
                                 cwd=root, check=True, text=True, capture_output=True)
         self.assertIn("--inputs", result.stdout)
         self.assertIn("--output", result.stdout)

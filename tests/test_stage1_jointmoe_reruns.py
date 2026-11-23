@@ -5,18 +5,18 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from multilingual_megatron.experiments.thesis.ab_v2.common import Paths, _load_object
-from multilingual_megatron.experiments.thesis.ab_v2.gate_production_lr_evidence import (
+from multilingual_megatron.experiments.studies.ab_v2.common import Paths, _load_object
+from multilingual_megatron.experiments.studies.ab_v2.gate_production_lr_evidence import (
     _run_production_lr_evidence_gate,
 )
-from multilingual_megatron.experiments.thesis.stage1_training.ab_production import DEFAULT_RUNTIME as PRODUCTION_RUNTIME
-from multilingual_megatron.experiments.thesis.stage1_training.ab_production import DEFAULT_SPEC as PRODUCTION_SPEC
-from multilingual_megatron.experiments.thesis.stage1_training.ab_production import build_manifest as build_production_manifest
-from multilingual_megatron.experiments.thesis.stage1_training.ab_production import validate_manifest as validate_production_manifest
-from multilingual_megatron.experiments.thesis.stage1_training.lr_confirmation_a import DEFAULT_RUNTIME as CONFIRMATION_RUNTIME
-from multilingual_megatron.experiments.thesis.stage1_training.lr_confirmation_a import DEFAULT_SPEC as CONFIRMATION_SPEC
-from multilingual_megatron.experiments.thesis.stage1_training.lr_confirmation_a import build_manifest as build_confirmation_manifest
-from multilingual_megatron.experiments.thesis.stage1_training.lr_confirmation_a import validate_manifest as validate_confirmation_manifest
+from multilingual_megatron.experiments.studies.stage1_training.ab_production import DEFAULT_RUNTIME as PRODUCTION_RUNTIME
+from multilingual_megatron.experiments.studies.stage1_training.ab_production import DEFAULT_SPEC as PRODUCTION_SPEC
+from multilingual_megatron.experiments.studies.stage1_training.ab_production import build_manifest as build_production_manifest
+from multilingual_megatron.experiments.studies.stage1_training.ab_production import validate_manifest as validate_production_manifest
+from multilingual_megatron.experiments.studies.stage1_training.lr_confirmation_a import DEFAULT_RUNTIME as CONFIRMATION_RUNTIME
+from multilingual_megatron.experiments.studies.stage1_training.lr_confirmation_a import DEFAULT_SPEC as CONFIRMATION_SPEC
+from multilingual_megatron.experiments.studies.stage1_training.lr_confirmation_a import build_manifest as build_confirmation_manifest
+from multilingual_megatron.experiments.studies.stage1_training.lr_confirmation_a import validate_manifest as validate_confirmation_manifest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]

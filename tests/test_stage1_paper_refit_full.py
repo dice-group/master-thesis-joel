@@ -8,13 +8,13 @@ from types import SimpleNamespace
 import numpy as np
 from scipy.optimize._numdiff import approx_derivative
 
-from multilingual_megatron.experiments.thesis.stage1_fit import fit
-from multilingual_megatron.experiments.thesis.stage1_fit.law_search import model as legacy
-from multilingual_megatron.experiments.thesis.stage1_fit.repetition_model import Bound
-from multilingual_megatron.experiments.thesis.stage1_fit.nd_coupling.model import Reduction
-from multilingual_megatron.experiments.thesis.stage1_fit.paper_refit_workflow import inputs, numerics, protocol, runner
-from multilingual_megatron.experiments.thesis.stage1_fit.paper_refit_workflow import full_report, seal
-from multilingual_megatron.experiments.thesis.stage1_fit import execution as io
+from multilingual_megatron.experiments.studies.stage1_fit import fit
+from multilingual_megatron.experiments.studies.stage1_fit.law_search import model as legacy
+from multilingual_megatron.experiments.studies.stage1_fit.repetition_model import Bound
+from multilingual_megatron.experiments.studies.stage1_fit.nd_coupling.model import Reduction
+from multilingual_megatron.experiments.studies.stage1_fit.paper_refit_workflow import inputs, numerics, protocol, runner
+from multilingual_megatron.experiments.studies.stage1_fit.paper_refit_workflow import full_report, seal
+from multilingual_megatron.experiments.studies.stage1_fit import execution as io
 from tests.test_stage1_paper_refit import fixture
 from tests.test_stage1_paper_refit_execution import runtime_profile
 
@@ -134,7 +134,7 @@ class FullRefitTest(unittest.TestCase):
 
     def test_allocation_replays_refit_regularization_serialization(self):
         from dataclasses import asdict
-        from result_analysis.compute_allocation.doubling import refit_predictions
+        from analysis.compute_allocation.doubling import refit_predictions
         model = self.model(); x = numerics.starts(model, self.cal)[0]
         record = dict(coordinates=x.tolist(), language_coefficients=[
             dict(language=l, L_inf=-4., A=.3, B=.4) for l in sorted(self.rows.language.unique())])

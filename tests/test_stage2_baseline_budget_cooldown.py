@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from multilingual_megatron.experiments.thesis.stage2_training import baseline_cooldown as bc
+from multilingual_megatron.experiments.studies.stage2_training import baseline_cooldown as bc
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / 'configs/stage2/production/baseline_l26_500h_cooled_v1.json'

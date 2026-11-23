@@ -16,19 +16,19 @@ if str(SRC) not in sys.path:
 
 class Qwen3500hProductionTest(unittest.TestCase):
     def test_materialized_contract_keeps_the_calibrated_segment_sequence(self) -> None:
-        from multilingual_megatron.experiments.thesis.qwen3.budget_production import RECOVERY_GATE_SCHEMA
-        from multilingual_megatron.experiments.thesis.qwen3.budget_production import materialize_contract
-        from multilingual_megatron.experiments.thesis.qwen3.budget_production import load_contract
-        from multilingual_megatron.experiments.thesis.qwen3.budget_production import write_next_segment_spec
-        from multilingual_megatron.experiments.thesis.qwen3.budget_trajectory import OverheadModel
-        from multilingual_megatron.experiments.thesis.qwen3.budget_trajectory import derive_trajectory
-        from multilingual_megatron.experiments.thesis.qwen3.budget_overhead import SCHEMA as OVERHEAD_SCHEMA
-        from multilingual_megatron.experiments.thesis.qwen3.calibration_accounting import SCHEMA as BUDGET_SCHEMA
-        from multilingual_megatron.experiments.thesis.qwen3.production import LR_RECEIPT_SCHEMA
-        from multilingual_megatron.experiments.thesis.qwen3.production import THROUGHPUT_GATE_SCHEMA
-        from multilingual_megatron.experiments.thesis.qwen3.production import load_contract as load_calibration_contract
-        from multilingual_megatron.experiments.thesis.qwen3.production import payload_sha256
-        from multilingual_megatron.experiments.thesis.qwen3.production import sha256_file
+        from multilingual_megatron.experiments.studies.qwen3.budget_production import RECOVERY_GATE_SCHEMA
+        from multilingual_megatron.experiments.studies.qwen3.budget_production import materialize_contract
+        from multilingual_megatron.experiments.studies.qwen3.budget_production import load_contract
+        from multilingual_megatron.experiments.studies.qwen3.budget_production import write_next_segment_spec
+        from multilingual_megatron.experiments.studies.qwen3.budget_trajectory import OverheadModel
+        from multilingual_megatron.experiments.studies.qwen3.budget_trajectory import derive_trajectory
+        from multilingual_megatron.experiments.studies.qwen3.budget_overhead import SCHEMA as OVERHEAD_SCHEMA
+        from multilingual_megatron.experiments.studies.qwen3.calibration_accounting import SCHEMA as BUDGET_SCHEMA
+        from multilingual_megatron.experiments.studies.qwen3.production import LR_RECEIPT_SCHEMA
+        from multilingual_megatron.experiments.studies.qwen3.production import THROUGHPUT_GATE_SCHEMA
+        from multilingual_megatron.experiments.studies.qwen3.production import load_contract as load_calibration_contract
+        from multilingual_megatron.experiments.studies.qwen3.production import payload_sha256
+        from multilingual_megatron.experiments.studies.qwen3.production import sha256_file
 
         source = load_calibration_contract(
             ROOT / "configs/stage2/qwen3_l33/production_merlin_phase2_2node_69b_v1.json"

@@ -1590,7 +1590,7 @@
         "2349063.32873"
       ],
       "orphan_evidence": "All three srun client PIDs were absent on login1, all three Slurm steps were absent on gpu1001 and gpu1202, both nodes reported zero NVIDIA compute processes, and exact scancel plus KILL acknowledgements failed to retire the controller records. Any non-allowlisted step still blocks this phase.",
-      "script": "scripts/stage2_deepep_subgroup_preflight.py",
+      "script": "scripts/preflight/stage2_deepep_subgroup_preflight.py",
       "modules": [
         "toolchain/foss/2024a",
         "system/CUDA/12.9.1"
@@ -1635,7 +1635,7 @@
         "2349063.32873"
       ],
       "orphan_evidence": "All three srun client PIDs were absent on login1, all three Slurm steps were absent on gpu1001 and gpu1202, both nodes reported zero NVIDIA compute processes, and exact scancel plus KILL acknowledgements failed to retire the controller records. Any non-allowlisted step still blocks this phase.",
-      "script": "scripts/stage2_deepep_subgroup_preflight.py",
+      "script": "scripts/preflight/stage2_deepep_subgroup_preflight.py",
       "modules": [
         "toolchain/foss/2024a",
         "system/CUDA/12.9.1"

@@ -3,14 +3,14 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from multilingual_megatron.experiments.thesis.ab_v2 import workflow as ab_v2_workflow
-from multilingual_megatron.experiments.thesis.ab_v2 import common, common_provenance
-from multilingual_megatron.experiments.thesis.ab_v2.policy import AB_VARIANT
-from multilingual_megatron.experiments.thesis.ab_v2.variant import active_variant
+from multilingual_megatron.experiments.studies.ab_v2 import workflow as ab_v2_workflow
+from multilingual_megatron.experiments.studies.ab_v2 import common, common_provenance
+from multilingual_megatron.experiments.studies.ab_v2.policy import AB_VARIANT
+from multilingual_megatron.experiments.studies.ab_v2.variant import active_variant
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-THESIS_ROOT = REPO_ROOT / "src/multilingual_megatron/experiments/thesis"
+THESIS_ROOT = REPO_ROOT / "src/multilingual_megatron/experiments/studies"
 
 
 class AbV2WorkflowStructureTest(unittest.TestCase):
@@ -61,14 +61,14 @@ class AbV2WorkflowStructureTest(unittest.TestCase):
     def test_c_and_d_imports_do_not_change_the_active_ab_variant(self) -> None:
         expected = AB_VARIANT
 
-        from multilingual_megatron.experiments.thesis.stage1_training.c_v1 import workflow as c_v1_workflow
-        from multilingual_megatron.experiments.thesis.stage1_training.d_v1 import workflow as d_v1_workflow
+        from multilingual_megatron.experiments.studies.stage1_training.c_v1 import workflow as c_v1_workflow
+        from multilingual_megatron.experiments.studies.stage1_training.d_v1 import workflow as d_v1_workflow
 
         self.assertIs(active_variant(), expected)
 
     def test_c_and_d_expose_immutable_variant_contracts(self) -> None:
-        from multilingual_megatron.experiments.thesis.stage1_training.c_v1 import workflow as c_v1_workflow
-        from multilingual_megatron.experiments.thesis.stage1_training.d_v1 import workflow as d_v1_workflow
+        from multilingual_megatron.experiments.studies.stage1_training.c_v1 import workflow as c_v1_workflow
+        from multilingual_megatron.experiments.studies.stage1_training.d_v1 import workflow as d_v1_workflow
 
         self.assertEqual(c_v1_workflow.C_VARIANT.policy.ladders, ("C",))
         self.assertEqual(d_v1_workflow.D_VARIANT.policy.ladders, ("D",))

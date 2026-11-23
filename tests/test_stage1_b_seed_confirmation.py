@@ -4,21 +4,21 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from multilingual_megatron.experiments.thesis.ab_v2.common import _load_object
-from multilingual_megatron.experiments.thesis.ab_v2.training_profile import (
+from multilingual_megatron.experiments.studies.ab_v2.common import _load_object
+from multilingual_megatron.experiments.studies.ab_v2.training_profile import (
     _training_overrides,
 )
-from multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation import BASELINE_MANIFEST
-from multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation import COMPLETE_SEEDS
-from multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation import DEFAULT_RUNTIME
-from multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation import DEFAULT_SPEC
-from multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation import HORIZONS
-from multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation import NEW_SEEDS
-from multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation import SELECTED_EXPERTS
-from multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation import SELECTED_LANGUAGE_COUNTS
-from multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation import build_manifest
-from multilingual_megatron.experiments.thesis.stage1_training.seed_confirmation import validate_manifest
-from multilingual_megatron.experiments.thesis.ab_v2.job_validation import _topological
+from multilingual_megatron.experiments.studies.stage1_training.seed_confirmation import BASELINE_MANIFEST
+from multilingual_megatron.experiments.studies.stage1_training.seed_confirmation import COMPLETE_SEEDS
+from multilingual_megatron.experiments.studies.stage1_training.seed_confirmation import DEFAULT_RUNTIME
+from multilingual_megatron.experiments.studies.stage1_training.seed_confirmation import DEFAULT_SPEC
+from multilingual_megatron.experiments.studies.stage1_training.seed_confirmation import HORIZONS
+from multilingual_megatron.experiments.studies.stage1_training.seed_confirmation import NEW_SEEDS
+from multilingual_megatron.experiments.studies.stage1_training.seed_confirmation import SELECTED_EXPERTS
+from multilingual_megatron.experiments.studies.stage1_training.seed_confirmation import SELECTED_LANGUAGE_COUNTS
+from multilingual_megatron.experiments.studies.stage1_training.seed_confirmation import build_manifest
+from multilingual_megatron.experiments.studies.stage1_training.seed_confirmation import validate_manifest
+from multilingual_megatron.experiments.studies.ab_v2.job_validation import _topological
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]

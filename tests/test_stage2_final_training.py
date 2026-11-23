@@ -8,12 +8,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from multilingual_megatron.experiments.thesis.stage2_training.production import make_plan
-from multilingual_megatron.experiments.thesis.stage2_training.production import training_overrides
-from multilingual_megatron.experiments.thesis.stage2_training.production import prune_recovery_states
-from multilingual_megatron.experiments.thesis.stage2_training.production import allocation_costs
-from multilingual_megatron.experiments.thesis.stage2_training.production import run_allocation
-from multilingual_megatron.experiments.thesis.stage2_training.production import write
+from multilingual_megatron.experiments.studies.stage2_training.production import make_plan
+from multilingual_megatron.experiments.studies.stage2_training.production import training_overrides
+from multilingual_megatron.experiments.studies.stage2_training.production import prune_recovery_states
+from multilingual_megatron.experiments.studies.stage2_training.production import allocation_costs
+from multilingual_megatron.experiments.studies.stage2_training.production import run_allocation
+from multilingual_megatron.experiments.studies.stage2_training.production import write
 
 
 class FinalTrainingTest(unittest.TestCase):
@@ -102,7 +102,7 @@ class FinalTrainingTest(unittest.TestCase):
             self.assertEqual({n for n in segments if (root / n / "checkpoints").exists()}, {"s2", "s4", "s5"})
 
     def test_deepseek_startup_schedule_and_bias_recovery(self):
-        from multilingual_megatron.experiments.thesis.stage2_training.lr_runtime import _verify_production_bias
+        from multilingual_megatron.experiments.studies.stage2_training.lr_runtime import _verify_production_bias
         cfg = self.deepseek_cfg
         plan = make_plan(cfg, {"slow_step_seconds": 2.9634564453125, "median_step_seconds": 2.9605859375,
             "fast_step_seconds": 2.9577154296875, "initial_overhead_including_save_seconds": 244,
@@ -125,7 +125,7 @@ class FinalTrainingTest(unittest.TestCase):
 
     def test_checkpoint_callback_checks_the_live_training_scheduler(self):
         from megatron.bridge.training.callbacks import CallbackContext
-        from multilingual_megatron.experiments.thesis.stage2_training.lr_runtime import _verify_production_schedule
+        from multilingual_megatron.experiments.studies.stage2_training.lr_runtime import _verify_production_schedule
         # The real checkpoint callback supplies optimizer/model/state, but omits
         # scheduler. Exercise that exact context against the real scheduler API.
         optimizer = SimpleNamespace(param_groups=[{}])
@@ -181,7 +181,7 @@ class FinalTrainingTest(unittest.TestCase):
                 "allocations": {"a": {"parent": None, "segments": ["first", "second"]}}}}}
             path = Path(directory) / "bundle.json"
             write(path, bundle)
-            module = "multilingual_megatron.experiments.thesis.stage2_training.production"
+            module = "multilingual_megatron.experiments.studies.stage2_training.production"
             with patch(module + ".verify_bundle"), patch.dict(os.environ, SLURM_JOB_ID="123"), \
                     patch(module + ".run_segment", side_effect=RuntimeError("checkpoint check failed")) as segment:
                 with self.assertRaisesRegex(RuntimeError, "checkpoint check failed"):
@@ -198,7 +198,7 @@ if __name__ == "__main__":
 
 class GroupedOrchestrationSnapshotTest(unittest.TestCase):
     def test_refresh_preserves_calibrated_code_and_original_snapshot(self):
-        from multilingual_megatron.experiments.thesis.stage2_training.production import refresh_orchestration
+        from multilingual_megatron.experiments.studies.stage2_training.production import refresh_orchestration
         import shutil
         import tempfile
         repo = Path(__file__).resolve().parents[1]
@@ -215,10 +215,10 @@ class GroupedOrchestrationSnapshotTest(unittest.TestCase):
             shutil.copytree(original, copied)
             refresh_orchestration(repo, copied)
             self.assertEqual(runner.read_text(), text)
-            self.assertEqual((copied / relative).read_text(), text.replace("thesis.stage2_lr_runtime", "thesis.stage2_training.lr_runtime"))
+            self.assertEqual((copied / relative).read_text(), text.replace("thesis.stage2_lr_runtime", "studies.stage2_training.lr_runtime"))
             self.assertEqual((copied / relative.with_name("runtime_patches.py")).read_bytes(), kernel.read_bytes())
             for name in ("stage2_training/__init__.py", "stage2_training/production.py",
                          "stage2_training/lr_runtime.py", "stage2_training/lr_calibration.py",
                          "qwen3/__init__.py", "qwen3/production.py"):
-                path = Path("src/multilingual_megatron/experiments/thesis") / name
+                path = Path("src/multilingual_megatron/experiments/studies") / name
                 self.assertEqual((copied / path).read_bytes(), (repo / path).read_bytes())

@@ -35,8 +35,8 @@
       "kind": "experiment",
       "lifecycle": "active",
       "authority_paths": [
-        "configs/result_analysis/stage1_paper_v2.json",
-        "configs/result_analysis/paper_reproduction.json",
+        "configs/analysis/stage1_paper_v2.json",
+        "configs/analysis/paper_reproduction.json",
         "docs/paper_reproduction.md"
       ],
       "verification_suite": "stage1_science",
@@ -64,8 +64,7 @@
       "kind": "release",
       "lifecycle": "sealed",
       "authority_paths": [
-        "result_analysis/stage1_abcd_v1/README.md",
-        "result_analysis/stage1_abcd_analysis_status.md"
+        "data/stage1_abcd_v1/README.md"
       ],
       "verification_suite": "stage1_science",
       "summary": "Immutable analysis-ready release retained as historical evidence and sensitivity context."
@@ -105,7 +104,7 @@
         "configs/scaling_law/multilingual_moe_ab_v2/language_composition_selection_v2.json",
         "configs/language_groupings/thesis_fw2_v2_k012_compact.json",
         "configs/language_groupings/thesis_fw2_v2_k012_diverse.json",
-        "result_analysis/language_composition_selection_v2/selection_manifest.json",
+        "data/language_composition_selection_v2/selection_manifest.json",
         "docs/language_composition_selection_decisions.md"
       ],
       "verification_suite": "stage1_science",
@@ -121,8 +120,7 @@
         "configs/scaling_law/multilingual_moe_ab_v2/study_spec_language_composition_v1.json",
         "configs/scaling_law/multilingual_moe_ab_v2/workflow_runtime_language_composition_data_v1.json",
         "configs/scaling_law/multilingual_moe_ab_v2/workflow_runtime_language_composition_v1.json",
-        "docs/stage1_language_composition_protocol.md",
-        "result_analysis/stage1_composition_coverage_20260920/README.md"
+        "docs/records/stage1_language_composition_protocol.md"
       ],
       "verification_suite": "stage1_science",
       "summary": "Completed composition evidence is retained for matched-exposure and held-out prediction checks. Earlier failed-smoke records remain historical; they are not the final result authority."
@@ -136,8 +134,8 @@
       "authority_paths": [
         "configs/stage2/production/stage1_l26_e32_k200_jointmoe_lr_production_v1.json",
         "configs/stage2/production/stage1_l26_e32_k200_jointmoe_lr_cooldown_launch_v1.json",
-        "docs/stage2_status.md",
-        "docs/stage2_extended_benchmarks.md"
+        "docs/records/stage2_status.md",
+        "docs/records/stage2_extended_benchmarks.md"
       ],
       "verification_suite": "stage2_active",
       "summary": "Final-token training and fourteen-family evaluation complete; accepted baseline scoring uses the documented numerical correction. Compute-budget endpoint is a separate comparison with an unresolved cooldown."
@@ -150,8 +148,8 @@
       "lifecycle": "active",
       "authority_paths": [
         "configs/stage2/qwen3_l33/final_training_20260911.json",
-        "docs/stage2_status.md",
-        "docs/stage2_extended_benchmarks.md"
+        "docs/records/stage2_status.md",
+        "docs/records/stage2_extended_benchmarks.md"
       ],
       "verification_suite": "stage2_active",
       "summary": "Final approximately 69B-token training and fourteen-family evaluation complete. Earlier two-node production is historical. Budget-endpoint benchmark preparation is separate."
@@ -164,8 +162,8 @@
       "lifecycle": "active",
       "authority_paths": [
         "configs/stage2/nemotron3_super_l35/production_69b_wsd_rebranch_v1.json",
-        "docs/stage2_nemotron3_optimization_handoff.md",
-        "docs/stage2_extended_benchmarks.md"
+        "docs/records/stage2_nemotron3_optimization_handoff.md",
+        "docs/records/stage2_extended_benchmarks.md"
       ],
       "verification_suite": "stage2_active",
       "summary": "Final-token training and fourteen-family evaluation complete; accepted checkpoint and runtime receipts are recorded in the benchmark guide."
@@ -178,8 +176,8 @@
       "lifecycle": "active",
       "authority_paths": [
         "configs/stage2/deepseek_v3_mla_moe/final_training_20260911.json",
-        "docs/stage2_status.md",
-        "docs/stage2_extended_benchmarks.md"
+        "docs/records/stage2_status.md",
+        "docs/records/stage2_extended_benchmarks.md"
       ],
       "verification_suite": "stage2_active",
       "summary": "Final approximately 69B-token training and fourteen-family evaluation complete. Native tokenizer, LR calibration and production configurations are preserved."
@@ -192,7 +190,7 @@
       "lifecycle": "archived",
       "authority_paths": [
         "configs/stage2/qwen3_l33/production_merlin_phase2_2node_69b_v1.json",
-        "docs/stage2_qwen3_500h_endpoint_reconciliation_2026-08-16.md"
+        "docs/records/stage2_qwen3_500h_endpoint_reconciliation_2026-08-16.md"
       ],
       "verification_suite": null,
       "summary": "Superseded two-node planning endpoint retained for provenance. The current final-token authority is final_training_20260911.json, distinct from both this plan and compute-budget comparison."

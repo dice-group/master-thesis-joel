@@ -1,6 +1,6 @@
 {
   "reference_bundle": "../../outputs/paper_refit/full_20260926_inputs/manifest.json",
-  "release": "../../result_analysis/stage1_abcd_v1",
+  "release": "../../data/stage1_abcd_v1",
   "observations": "../../outputs/fixed_lr_rq_comparison_20260930/fixed_lr/main_grid.parquet",
   "output_root": "../../outputs/paper_refit/fixed_lr_main_20260930_preparation",
   "models": [
@@ -12,5 +12,5 @@
     "M5-ND",
     "RN14-stored-reuse"
   ],
-  "reference_release": "../../result_analysis/stage1_abcd_jointmoe_x1_v1"
+  "reference_release": "../../data/stage1_abcd_jointmoe_x1_v1"
 }

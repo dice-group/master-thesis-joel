@@ -1,114 +1,90 @@
-# Multilingual Megatron Study
+# Scaling Laws and Architecture Design for Massively Multilingual MoE Pretraining
 
-Reproducible multilingual pretraining experiments and analysis for the Stage 1
-scaling paper and Stage 2 architecture comparison.
+Code, data and analyses of the master's thesis *Scaling Laws and Architecture Design for
+Massively Multilingual Mixture-of-Experts Language Model Pretraining* and of the paper
+[*Scaling Multilingual Mixture-of-Experts: How Language Coverage Changes Capacity and Compute
+Allocation*](https://arxiv.org/abs/2610.20247).
 
-## Paper results: five-minute quickstart
+The study pretrains more than 100 language models with up to 200 languages on Megatron Bridge:
 
-Use a source checkout and Python 3.12 on Linux. Obtain the **195-file paper
-input bundle** from the maintainer; code alone does not contain the observations.
-The anonymous export includes these inputs. Installation/download time is
-separate from the replay time below. No GPU or training submodule is needed for
-the numerical smoke.
+- **Stage 1** crosses 4 model sizes (93M–590M active parameters), 4 numbers of experts
+  (1–32) and 4 language sets (1–200 languages) in a 64-configuration grid with 400 endpoints,
+  plus seed replicates, alternative language sets and a 1.15B model.
+- **Stage 2** compares a baseline selected by the Stage 1 scaling law with Qwen-,
+  DeepSeek- and Nemotron-style MoE architectures at about 1.15B active parameters.
+
+## Main results
+
+- A **repetition-aware joint scaling law** predicts the loss of each language from active
+  parameters, training tokens per language, number of experts and number of languages. Its
+  held-out error is 28% lower than the strongest adapted baseline and 65% lower than the
+  strongest baseline in its original form.
+- **Experts reduce the cost of adding languages.** With 32 experts, the loss increase from
+  expanding 12 to 200 languages is 83% smaller than in comparable dense models.
+- **Broader language coverage favors more experts** at a fixed total-parameter budget, up to
+  1.62 times larger compute budgets.
+- Restoring the mean loss after adding languages leaves many languages worse off.
+  **Preserving every language** costs about 15–25% more compute.
+- In Stage 2, all three modern architectures beat the scaling-law baseline on most of
+  14 multilingual benchmarks, but none is consistently best at equal cost.
+
+## Reproduce every figure, table and number
+
+All results are recomputed on a CPU from versioned data in [`data/`](data/) (about one minute):
 
 ```bash
-python3.12 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r envs/paper-cpu.txt
-python -m pip install --no-deps --no-build-isolation -e .
-export PYTHONPATH=src:.
-export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
-export MPLCONFIGDIR="$(mktemp -d)"
-mms-reproduce-paper --inputs PATH_TO_EVIDENCE --output outputs/paper-smoke --mode smoke
+conda run -n bridge-train env PYTHONPATH=src:. python -m analysis.multilingual_moe
 ```
 
-Choose a new output directory on every invocation. Smoke verifies all 195
-inputs and runs 30 checks on the matched-exposure and scaling-law results.
-For all six topics, study inventory and manuscript-asset verification:
+Figures, tables and numbers are written to `outputs/multilingual_moe/`. Each analysis prints
+its numbers next to the reported values. See [`analysis/multilingual_moe/`](analysis/multilingual_moe/README.md)
+for the modules and the mapping to the thesis chapters, and
+[`docs/onboarding.md`](docs/onboarding.md) for the environment.
 
-```bash
-mms-reproduce-paper --inputs PATH_TO_EVIDENCE --output outputs/paper-full --mode full \
-  --paper-assets PATH_TO_RETAINED_PAPER_ASSETS
-```
+## Repository layout
 
-Full replay runs **845 checks** and writes numerical tables, review figures,
-claims and provenance receipts. It also verifies/copies 11 retained manuscript
-figures and three tables; it does not claim pixel-identical figure regeneration.
-The asset root is optional when the pinned paper submodule or the anonymous
-export's `paper_assets/` is present.
-
-Start with [paper reproduction](docs/paper_reproduction.md), the
-[claim/asset map](result_analysis/coverage.md), and
-[analysis modules and notebooks](result_analysis/README.md).
-The main predictor is **RN14-stored-reuse**; **M6-ND** owns the fitted allocation
-illustration. Observed allocation and preservation use measured learning curves.
-Keep these results distinct.
-
-## Repository ownership
-
-| Location | Responsibility |
+| Folder | Contents |
 |---|---|
-| `result_analysis/` | Six topic-owned CPU analyses, numerical checks and notebooks |
-| `src/multilingual_megatron/pipeline/` | Stable pipeline contracts and stage-owned sampling, tokenization, training and evaluation |
-| `src/multilingual_megatron/experiments/` | Study recipes, campaign orchestration and scientific fitting |
-| `src/multilingual_megatron/contracts/` | Shared scientific contracts |
-| `configs/` | Scientific specifications, deployment profiles and experiment registry |
-| `tests/suites/` | Maintained pipeline, Stage 1 and Stage 2 suites; opt-in historical/cluster checks |
-| `envs/` | Pinned CPU reviewer dependencies and separate training environments |
-| `external/` | Pinned training engine, evaluation harness and private research submodules |
-| `outputs/`, `dist/` | Ignored results, execution packages and reviewer exports |
+| [`src/multilingual_megatron/`](src/multilingual_megatron/) | Training system: the staged data/training/evaluation `pipeline`, study `experiments` (Stage 1 and 2 recipes, scaling-law fitting, benchmarking) and `devtools` |
+| [`analysis/`](analysis/README.md) | CPU analyses: the full reproduction (`multilingual_moe`) and the paper's topic modules |
+| [`data/`](data/README.md) | Versioned result packages: Stage 1 losses, fits, benchmarks and routing; Stage 2 results |
+| [`configs/`](configs/) | Pipeline profiles, model and data specifications, benchmark and fitting configurations |
+| [`docs/`](docs/README.md) | Architecture, onboarding, data strategy and experiment designs |
+| [`scripts/`](scripts/README.md) | Environment setup, GPU preflight checks and SLURM launchers |
+| [`tests/`](tests/) | Unit and contract tests, grouped into maintained suites |
+| [`envs/`](envs/) | Pinned environments for analysis and training |
+| `external/` | Submodules: Megatron Bridge (training engine), LM Evaluation Harness, thesis sources |
 
-Follow [the engineering contract](docs/engineering_contract.md): experiment
-choices belong in configurations/experiment modules; reusable runtime behavior
-belongs to its pipeline stage. Preserve source-bound manifests and scientific
-semantics. The [cleanup record](docs/stage1_repository_cleanup.md) documents
-source retirement and recovery; it does not authorize deleting result artifacts.
+## Training pipeline
 
-## Full experiments and model fitting
-
-The separate [full-experiment path](docs/paper_reproduction.md#full-experiment-reproduction)
-covers corpus/tokenizer preparation, training, cooldown endpoints, evaluation
-and observation release. It requires licensed data, checkpoints, cluster
-profiles and GPU dependencies. The CPU reviewer path does not require it.
-For fresh machines, use [onboarding](docs/onboarding.md) and
-[environment setup](envs/README.md); submodule revisions come from Git links.
-
-The generic pipeline is:
-
-```text
-sample -> tokenizer_train -> tokenize -> audit -> train
--> checkpoint_conversion -> final_loss -> benchmark -> baseline_eval -> summary
-```
-
-[The smoke runbook](docs/pipeline_smoke_runbook.md) explains its dry-run and
-training checks. Stage artifacts stay under each profile's `output_root`;
-attempt logs stay under `logs/attempts/<attempt_id>/`. Separate experiments
-must use separate output roots.
-
-[Fixed-law refitting](docs/stage1_paper_refit.md) preserves the original
-32 model/fold fits and optimizer settings. It is an expensive optional path,
-distinct from replaying saved coefficients and predictions.
-[Stage 2 status](docs/stage2_status.md) records the four completed final-token
-benchmark collections; the approximately 500-GPU-hour comparison remains a
-separate prepared study.
-
-## Verification and distribution
-
-Run maintained suites in the full `bridge-train` environment:
+The pipeline runs `sample -> tokenizer_train -> tokenize -> audit -> train ->
+checkpoint_conversion -> final_loss -> benchmark -> baseline_eval -> summary`:
 
 ```bash
-conda run -n bridge-train env PYTHONPATH=src:. python -m \
-  multilingual_megatron.devtools.run_test_suite core_pipeline stage1_science stage2_active
-conda run -n bridge-train env PYTHONPATH=src:. python -m \
-  multilingual_megatron.devtools.validate_repo_config --scope full
+PYTHONPATH=src:. python -m multilingual_megatron.pipeline \
+  --config configs/pipeline --profile bridge_smoke --start-at tokenize --stop-after summary
 ```
 
-The [experiment registry](configs/experiments/registry.json) distinguishes
-maintained, completed and historical workflows. Successful replay is not new
-training, optimizer refitting, bootstrap resampling or independent replication.
-Known evidence boundaries are in the [claim map](result_analysis/coverage.md).
+Full training needs the FineWeb2 corpus, GPUs and a cluster profile. See
+[`docs/architecture.md`](docs/architecture.md), [`docs/onboarding.md`](docs/onboarding.md) and
+[`docs/pipeline_smoke_runbook.md`](docs/pipeline_smoke_runbook.md).
 
-Build a private anonymous reviewer export using the
-[documented packaging command](docs/paper_reproduction.md#anonymous-reviewer-export).
-The repository remains private; see [publication readiness](docs/publication_readiness.md).
-A durable public/anonymous download location is a separate distribution step.
+## Tests
+
+```bash
+conda run -n bridge-train env PYTHONPATH=src:. python -m multilingual_megatron.devtools.run_test_suite core_pipeline stage1_science stage2_active
+```
+
+## Citation
+
+```bibtex
+@misc{dag2026scaling,
+  title         = {Scaling Multilingual Mixture-of-Experts: How Language Coverage Changes Capacity and Compute Allocation},
+  author        = {Joel Dag and Nikit Srivastava and Hamada M. Zahera and Axel-Cyrille Ngonga Ngomo},
+  year          = {2026},
+  eprint        = {2610.20247},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.CL},
+  url           = {https://arxiv.org/abs/2610.20247}
+}
+```

@@ -15,11 +15,11 @@ if str(SRC) not in sys.path:
 
 class Qwen3500hTrajectoryTest(unittest.TestCase):
     def test_500h_plan_is_derated_and_has_exact_quarters(self) -> None:
-        from multilingual_megatron.experiments.thesis.qwen3.budget_trajectory import OverheadModel
-        from multilingual_megatron.experiments.thesis.qwen3.budget_trajectory import derive_trajectory
-        from multilingual_megatron.experiments.thesis.qwen3.production import THROUGHPUT_GATE_SCHEMA
-        from multilingual_megatron.experiments.thesis.qwen3.production import load_contract
-        from multilingual_megatron.experiments.thesis.qwen3.production import payload_sha256
+        from multilingual_megatron.experiments.studies.qwen3.budget_trajectory import OverheadModel
+        from multilingual_megatron.experiments.studies.qwen3.budget_trajectory import derive_trajectory
+        from multilingual_megatron.experiments.studies.qwen3.production import THROUGHPUT_GATE_SCHEMA
+        from multilingual_megatron.experiments.studies.qwen3.production import load_contract
+        from multilingual_megatron.experiments.studies.qwen3.production import payload_sha256
 
         contract = load_contract(
             ROOT / "configs/stage2/qwen3_l33/production_merlin_phase2_2node_69b_v1.json"

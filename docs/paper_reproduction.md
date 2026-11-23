@@ -6,17 +6,17 @@ The full experiment path is independent and substantially more expensive.
 
 ## Inputs and source authority
 
-`configs/result_analysis/stage1_paper_v2.json` inventories 195 hash-bound files:
+`configs/analysis/stage1_paper_v2.json` inventories 195 hash-bound files:
 observations, realized exposure components, membership metadata, coefficients,
 predictions, benchmark/routing summaries and manuscript inputs.
-`configs/result_analysis/paper_reproduction.json` records the paper revision,
+`configs/analysis/paper_reproduction.json` records the paper revision,
 model identities, replay modes and hashes of all 14 manuscript assets.
 Do not change expected hashes to admit different evidence.
 
 The main prediction result is RN14-stored-reuse. The fitted allocation
 illustration uses M6-ND. Observed allocation and preservation come from measured
 curves. RN13's original selection record remains historical evidence.
-[The claim map](../result_analysis/coverage.md) maps every main/appendix result
+[The claim map](../analysis/coverage.md) maps every main/appendix result
 and inline table to its required inputs and replay scope.
 
 The verified local author bundle is
@@ -33,7 +33,7 @@ are not included.
 From a source checkout, install Python 3.12 dependencies as in
 [the README](../README.md). `envs/paper-cpu.txt` pins direct and transitive
 packages; `pip install --no-deps --no-build-isolation -e .` installs the CLI.
-The root `result_analysis` modules are source-checkout code: an installed wheel
+The root `analysis` modules are source-checkout code: an installed wheel
 alone is insufficient. The anonymous export uses the equivalent module command.
 
 ```bash
@@ -51,7 +51,7 @@ Full mode finds assets automatically in the pinned paper directory or the
 reviewer export's `paper_assets/`.
 
 Each topic remains independently runnable with
-`python -m result_analysis.TOPIC --inputs PATH --output NEW_DIRECTORY`.
+`python -m analysis.TOPIC --inputs PATH --output NEW_DIRECTORY`.
 Use `PYTHONPATH=src:.` and one BLAS thread. The combined command simply calls
 these same owners and their unchanged estimators. Outputs cannot overlap
 inputs or overwrite prior results.
@@ -72,9 +72,9 @@ remain labeled as retained; replay does not rerun them.
 To prepare a new raw author bundle from the original source locations:
 
 ```bash
-PYTHONPATH=src:. python -m result_analysis.evidence prepare \
-  --profile configs/result_analysis/stage1_paper_v2.json --output NEW_EVIDENCE
-PYTHONPATH=src:. python -m result_analysis.evidence verify --inputs NEW_EVIDENCE
+PYTHONPATH=src:. python -m analysis.evidence prepare \
+  --profile configs/analysis/stage1_paper_v2.json --output NEW_EVIDENCE
+PYTHONPATH=src:. python -m analysis.evidence verify --inputs NEW_EVIDENCE
 ```
 
 Preparation needs the source paths recorded in the deployment profile;
@@ -127,15 +127,15 @@ execution packages must retain their original source snapshots.
 | Acquire/split/sample | [Corpus strategy](multilingual_corpus_strategy.md), `configs/data_sources/fineweb2_v2_1_1_source_lock.json`, pipeline sampling stage | Pinned corpus revisions, document-level train/validation split, availability and language manifests; tokenizer sees training documents only |
 | Tokenizer/tokenization | Pipeline `tokenizer_train`, `tokenize`, `audit`; [dataset card](stage1_dataset_validation_card.md) | Frozen shared tokenizer/hash; native bin/idx data; `megatron_data_manifest.json`; language membership and document/token counts |
 | Grid and cooldowns | `configs/scaling_law/multilingual_moe_ab_v2/study_spec_jointmoe_x1_production_v1.json` and paired runtime; `stage1_ab_jointmoe_x1_production_workflow`, `stage1_c_jointmoe_x1_production_workflow`, `stage1_d_jointmoe_x1_production_workflow` | 4 sizes × 4 expert counts × 4 mixtures; shared training prefixes and endpoint-specific final-20% decay; retain optimizer/scheduler/checkpoint identity and exact consumed tokens |
-| Seed/LR/composition controls | Original seed-confirmation and composition specs under that same directory; [composition protocol](stage1_language_composition_protocol.md) and [analysis index](stage1_analysis_index.md) | Preserve arm, seed, common languages, learning-rate rule and token stream; failed attempts remain distinct from accepted evidence |
+| Seed/LR/composition controls | Original seed-confirmation and composition specs under that same directory | Preserve arm, seed, common languages, learning-rate rule and token stream; failed attempts remain distinct from accepted evidence |
 | Validation and observation release | `stage1_release.contracts` / `stage1_release.builder`; `configs/scaling_law/stage1_jointmoe_analysis_v1/release_spec.json` | Exact blend-index exposure, raw/unigram-adjusted loss, language/configuration/endpoint IDs, architecture and physical-job accounting; verify 26,300 rows, 64 configurations and 400 dependent endpoints |
 | External benchmarks | [Benchmark inventory](../configs/benchmarks/README.md): original full, candidate and extension profiles | Frozen requests, native checkpoint/scoring parity, tokenizer and language mapping, accepted calibration; retain raw scoring and aggregation separately |
 | Routing diagnostics | `stage1_routing_repair`, `configs/benchmarks/stage1_routing_repair_final_v3.json` | Padding-corrected router counts, exact 60 sparse final checkpoints and fixed cohorts; preserve earlier failed diagnostics as history |
-| Fixed model refits | [32-fit reproduction workflow](stage1_paper_refit.md) | Original bounds, Huber calibration, weighting, starts, split membership, solver checks and row-level predictions |
+| Fixed model refits | 32-fit reproduction workflow | Original bounds, Huber calibration, weighting, starts, split membership, solver checks and row-level predictions |
 | Paper release | Versioned input profile followed by CPU replay above | New manifest and output namespace; compare with the submitted reference before making any scientific replacement |
 
 Module names in the table are under
-`multilingual_megatron.experiments.thesis`; their existing CLIs and campaign
+`multilingual_megatron.experiments.studies`; their existing CLIs and campaign
 runbooks provide preparation, dry-run, submission, status and collection steps.
 The generic stage contract can first be checked without training:
 
@@ -153,7 +153,7 @@ The inventory replay reports the recorded costs. Optional exhaustive refitting
 has a documented 50,687 core-hour reservation ceiling (not a runtime forecast).
 No new training, inference or fitting jobs are part of repository cleanup.
 
-For the separate four-architecture study, use [Stage 2 status](stage2_status.md),
+For the separate four-architecture study, use Stage 2 status,
 its final configurations and accepted benchmark receipts. Do not mix
 final-token results with the separately prepared compute-budget endpoints.
 
@@ -161,6 +161,6 @@ final-token results with the separately prepared compute-budget endpoints.
 
 `submission_external_assets.json` records the earlier untracking pass and its
 verified local archive. It is a recovery subset, not the complete paper bundle.
-[The cleanup record](stage1_repository_cleanup.md) provides baseline commits,
+The cleanup record provides baseline commits,
 retired-source recovery and verification status. All existing scientific
 artifacts remain untouched by the current source cleanup.

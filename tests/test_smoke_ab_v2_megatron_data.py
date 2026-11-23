@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from multilingual_megatron.experiments.thesis.k12_migration.data_smoke import (
+from multilingual_megatron.experiments.studies.k12_migration.data_smoke import (
     run_smoke,
 )
 

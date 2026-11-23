@@ -3,7 +3,7 @@ import unittest
 
 import pandas as pd
 
-from result_analysis.compute_allocation.diagnostics import allocation_margins
+from analysis.compute_allocation.diagnostics import allocation_margins
 
 
 class AllocationDiagnosticsTest(unittest.TestCase):

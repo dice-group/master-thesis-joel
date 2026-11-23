@@ -5,7 +5,7 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from multilingual_megatron.experiments.thesis.stage1_fit.law_search import atlas_followup as f
+from multilingual_megatron.experiments.studies.stage1_fit.law_search import atlas_followup as f
 
 
 class AtlasFollowupTest(unittest.TestCase):

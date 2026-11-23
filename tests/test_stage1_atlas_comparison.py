@@ -9,10 +9,10 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_fit import atlas_full_model as old
-from multilingual_megatron.experiments.thesis.stage1_fit import fit
-from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import model as m, numerics as n
-from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow.campaign import packets_for
+from multilingual_megatron.experiments.studies.stage1_fit import atlas_full_model as old
+from multilingual_megatron.experiments.studies.stage1_fit import fit
+from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow import model as m, numerics as n
+from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow.campaign import packets_for
 
 
 def fixture(count=40):
@@ -27,7 +27,7 @@ def fixture(count=40):
 
 class AtlasComparisonTests(unittest.TestCase):
     def test_extended_precision_equation_gradient_and_hessian_parity(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import precision_numerics as p, recovery_numerics as r
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow import precision_numerics as p, recovery_numerics as r
         packet=fixture(12); packet['y']=np.linspace(2.,4.,12); spec=m.Spec('test','full',signed=True)
         for rate in (0.,.0001,.1,10.):
             x=np.array([.3,.7,.4,.3,.4,rate,.2,-.001,.3,.2])
@@ -42,7 +42,7 @@ class AtlasComparisonTests(unittest.TestCase):
             np.testing.assert_allclose(high[1],np.asarray(extended[1],float),rtol=1e-11,atol=1e-12)
 
     def test_whitening_is_invertible_without_discarding_weak_directions(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import precision_numerics as p
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow import precision_numerics as p
         rng=np.random.default_rng(7); jac=rng.normal(size=(30,5)); jac[:,4]=jac[:,3]+1e-6*jac[:,4]
         transform=p.whitening(jac,np.ones(30)/30,np.arange(5))
         self.assertEqual(np.linalg.matrix_rank(transform),5)
@@ -50,7 +50,7 @@ class AtlasComparisonTests(unittest.TestCase):
         np.testing.assert_allclose(normalized.T@normalized,np.eye(5),atol=1e-8)
 
     def test_precision_newton_preserves_a_known_training_solution(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import precision_numerics as p
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow import precision_numerics as p
         packet=fixture(); spec=m.Spec('test','full',signed=True)
         x=np.array([.3,.7,.4,.3,.4,.1,.2,.1,.3,.2]); packet['y']=m.predict(spec,x,packet)[0]
         result=p.newton(spec,x,packet,packet)
@@ -59,7 +59,7 @@ class AtlasComparisonTests(unittest.TestCase):
 
     def test_recovery_requires_distinct_solvers_and_no_hidden_better_point(self):
         from unittest.mock import patch
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import recovery_numerics as r
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow import recovery_numerics as r
         spec=m.Spec("test","target")
         a=dict(success=True,objective=.001,kind="physical_newton_polish")
         b=dict(success=True,objective=.001,kind="joint_scaled_sqp")
@@ -72,7 +72,7 @@ class AtlasComparisonTests(unittest.TestCase):
         self.assertNotEqual(r.family(dict(kind="direct",solver="dogbox")),r.family(dict(kind="direct")))
 
     def test_recovery_polish_keeps_original_equation_and_physical_gradient(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import recovery_numerics as r
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow import recovery_numerics as r
         p=fixture(); spec=m.Spec("test","target")
         x=np.array([.3,.7,.4,.3,.4]); p["y"]=m.predict(spec,x,p)[0]
         result=r.polish(spec,x+np.array([1e-7,2e-7,-1e-7,1e-7,1e-7]),p,p)
@@ -82,14 +82,14 @@ class AtlasComparisonTests(unittest.TestCase):
         np.testing.assert_allclose(m.predict(spec,result["coordinates"],p)[0],p["y"],atol=1e-6)
 
     def test_recovery_seeds_ignore_outcome_scores_and_filter_invalid_records(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import recovery_numerics as r
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow import recovery_numerics as r
         rows=[dict(coordinates=[i],objective=float(i)) for i in (3,1,2)]
         value=dict(selected=rows[0],audit=rows[1],attempts=[rows[1],rows[2],{"error":"bad"}])
         self.assertEqual([v["objective"] for v in r.seed_points(value)], [1.,2.])
         self.assertEqual(r.seed_points(value),r.seed_points(value|{"heldout_rmse":-1e99}))
 
     def test_recovery_end_to_end_on_synthetic_training_packet(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import recovery_numerics as r
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow import recovery_numerics as r
         p=fixture(); spec=m.Spec("test","target"); x=np.array([.3,.7,.4,.3,.4])
         p["y"]=m.predict(spec,x,p)[0]
         old=n.record(spec,x,p,p,kind="start",index=0,flag=True,message="synthetic",runtime=0.)
@@ -102,7 +102,7 @@ class AtlasComparisonTests(unittest.TestCase):
         self.assertGreaterEqual(value["recovery"]["minimum_feasible_objective"],0.)
 
     def test_recovery_budget_and_scientific_contract_unchanged(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import campaign as c, recovery_campaign as r
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow import campaign as c, recovery_campaign as r
         amended=r.protocol(c.PROTOCOL)
         for key in ("panel","folds","numerics","signed_domain","data","loss","family","selection","evidence","bootstrap_seed","bootstrap_replicates"):
             self.assertEqual(amended[key],c.PROTOCOL[key])
@@ -112,7 +112,7 @@ class AtlasComparisonTests(unittest.TestCase):
         self.assertEqual(r.failure_class({"selected":None}),"no_selected")
 
     def test_full_atlas_analytic_hessian_matches_original_gradient(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import recovery_numerics as r
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow import recovery_numerics as r
         p=fixture(); p['y']=np.linspace(2.,4.,len(p['N'])); spec=m.Spec('test','full',signed=True)
         for rate in (0.,.0001,.1,3.):
             x=np.array([.3,.7,.4,.3,.4,rate,.2,.1,.3,.2])
@@ -126,7 +126,7 @@ class AtlasComparisonTests(unittest.TestCase):
 
     def test_consolidation_rechecks_all_feasible_points_and_does_not_fit(self):
         from unittest.mock import patch
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import recovery_merge as r
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow import recovery_merge as r
         p=fixture(); spec=m.Spec('test','target'); x=np.array([.3,.7,.4,.3,.4]); p['y']=m.predict(spec,x,p)[0]
         best=n.record(spec,x,p,p,kind='start',index=0,flag=True,message='fixture',runtime=0.)
         partner=best|dict(kind='direct',solver='dogbox')
@@ -144,7 +144,7 @@ class AtlasComparisonTests(unittest.TestCase):
         self.assertEqual({s.lambda_cap for s in panel}, {10., 100.})
 
     def test_native_panel_only_defers_constructed_extension(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import campaign as c
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow import campaign as c
         self.assertEqual(len(c.PANEL), 53)
         self.assertEqual(len(c.DEFERRED), 12)
         self.assertTrue(all(s.form == "moe" for s in c.DEFERRED))
@@ -155,9 +155,9 @@ class AtlasComparisonTests(unittest.TestCase):
         self.assertEqual(c.PROTOCOL["maximum_total_core_hours"], 250.)
 
     def test_total_budget_counts_prior_runs_and_final_audit(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import campaign as c
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow import campaign as c
         c.check_budget(4.555833333333333)
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import array_execution as arrays
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow import array_execution as arrays
         allocated = sum(arrays.allocated_core_hours(a) for a in c.PROTOCOL["allocations"].values())
         self.assertAlmostEqual(allocated, 1024*13/60+2)
         self.assertEqual(arrays.concurrent_cores(c.PROTOCOL["allocations"]["main"]), 1024)
@@ -167,7 +167,7 @@ class AtlasComparisonTests(unittest.TestCase):
         with self.assertRaises(ValueError): c.check_budget(float("nan"))
 
     def test_budget_amendment_rejects_scientific_changes(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import campaign as c, reuse
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow import campaign as c, reuse
         before = copy.deepcopy(c.PROTOCOL)
         before.update(version="atlas_comparison/v6_native", main_allocated_core_hours=44., maximum_total_core_hours=50.)
         reuse.budget_protocol_parity(before, c.PROTOCOL)
@@ -175,7 +175,7 @@ class AtlasComparisonTests(unittest.TestCase):
         with self.assertRaises(ValueError): reuse.budget_protocol_parity(before, c.PROTOCOL)
 
     def test_budget_inheritance_preserves_uncertified_receipts(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import reuse
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow import reuse
         value = dict(sha256="old receipt", plan_sha256="old plan", task=16,
             packet_sha256="packet", spec={"name": "signed"}, heldout_scores_computed=False,
             certified=False, selected={"objective": .001}, runtime_seconds=74.)
@@ -192,7 +192,7 @@ class AtlasComparisonTests(unittest.TestCase):
         with self.assertRaises(ValueError): reuse.budget_receipt(*args, certified=False)
 
     def test_array_shards_are_disjoint_complete_and_do_not_rerun_failures(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import array_execution as arrays
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow import array_execution as arrays
         panel = [m.Spec("fast", "target").payload(), m.Spec("slow", "full", signed=True).payload()]
         inherited = [dict(task=0, spec=panel[0], runtime_seconds=1., certified=True),
                      dict(task=1, spec=panel[1], runtime_seconds=100., certified=False)]
@@ -206,7 +206,7 @@ class AtlasComparisonTests(unittest.TestCase):
         with self.assertRaises(ValueError): arrays.partition(99, panel, inherited, 8)
 
     def test_array_requires_exact_runtime_dimensions_and_unique_index(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import array_execution as arrays
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow import array_execution as arrays
         allocation = dict(cores=8, jobs=128, parallel_jobs=128, minutes=13)
         environ = dict(SLURM_ARRAY_JOB_ID="123", SLURM_ARRAY_TASK_COUNT="128",
             SLURM_ARRAY_TASK_MIN="0", SLURM_ARRAY_TASK_MAX="127", SLURM_ARRAY_TASK_ID="9")
@@ -217,7 +217,7 @@ class AtlasComparisonTests(unittest.TestCase):
         self.assertIsNone(arrays.array_index({"cores": 1}, {}))
 
     def test_pilot_remapping_keeps_target_and_equation(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import campaign as c, reuse
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow import campaign as c, reuse
         old, new = [s.payload() for s in m.panel()], [s.payload() for s in c.PANEL]
         for packet in (0, 200, 449):
             for index, spec in enumerate(old):
@@ -232,21 +232,21 @@ class AtlasComparisonTests(unittest.TestCase):
         with self.assertRaises(ValueError): reuse.remap_task(0, old, new[1:])
 
     def test_pilot_packet_parity_rejects_byte_or_population_changes(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import reuse
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow import reuse
         old = [{"file_sha256": "a"}, {"file_sha256": "b"}]
         reuse.packet_parity(old, copy.deepcopy(old))
         with self.assertRaises(ValueError): reuse.packet_parity(old, old[:1])
         with self.assertRaises(ValueError): reuse.packet_parity(old, old[::-1])
 
     def test_reduced_panel_claim_explicitly_defers_moe(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow.reporting import manuscript
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow.reporting import manuscript
         text = manuscript({}, {"panel_complete": True, "robust_advantage": True}, 0)
         self.assertIn("defers the 12", text)
         self.assertIn("no comparison against them is claimed", text)
 
     def test_snapshot_survives_live_edit_but_rejects_frozen_drift(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import snapshot
-        from multilingual_megatron.experiments.thesis.stage1_fit import atlas_full_pilot as io
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow import snapshot
+        from multilingual_megatron.experiments.studies.stage1_fit import atlas_full_pilot as io
         with tempfile.TemporaryDirectory() as temporary:
             repo = Path(temporary); source = repo/"src/example.py"
             source.parent.mkdir(); source.write_text("value = 1\n")
@@ -261,7 +261,7 @@ class AtlasComparisonTests(unittest.TestCase):
             with self.assertRaises(ValueError): snapshot.require_frozen_module({"runtime_root": str(runtime)}, source)
 
     def test_budget_snapshot_reads_prior_private_scientific_sources(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import snapshot
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow import snapshot
         with tempfile.TemporaryDirectory() as temporary:
             repo = Path(temporary); source = repo/"science.py"; private = repo/"prior.py"
             source.write_text("unrelated newer edit\n"); private.write_text("frozen science\n")
@@ -378,7 +378,7 @@ class AtlasComparisonTests(unittest.TestCase):
         self.assertEqual(before[-1]["train"]["family_share"], [.25])
 
     def test_membership_overlap_rejected(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow.campaign import select
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow.campaign import select
         with self.assertRaises(ValueError):
             select(pd.DataFrame(), dict(train_trajectory_ids=["a"], test_trajectory_ids=["a"]), "train")
 
@@ -443,13 +443,13 @@ class AtlasComparisonTests(unittest.TestCase):
         self.assertLess(result["objective"], 1e-15)
 
     def test_incomplete_scoring_population_rejected(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow.reporting import assert_same_rows
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow.reporting import assert_same_rows
         reference = pd.DataFrame(dict(fold=["f", "f"], trajectory_id=["a", "b"], readout_id=["a1", "b1"], language=["en", "en"]))
         with self.assertRaises(ValueError): assert_same_rows(reference, reference.iloc[:1])
         with self.assertRaises(ValueError): assert_same_rows(reference, pd.concat((reference, reference)))
 
     def test_failed_baseline_never_generates_win_prose(self):
-        from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow.reporting import manuscript
+        from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow.reporting import manuscript
         text = manuscript({}, {"panel_complete": False, "robust_advantage": False}, 1)
         self.assertIn("make no claim", text)
         self.assertIn("previously inspected", text)

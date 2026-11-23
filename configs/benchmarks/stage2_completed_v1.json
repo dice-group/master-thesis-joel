@@ -2,7 +2,7 @@
   "schema": "stage2_benchmark_preparation/v1",
   "status": "all_pilots_passed_full_submission_pending",
   "harness_commit": "a5e45891a17dbd0d460090f25266b0e616bfad41",
-  "protocol": "docs/stage2_completed_benchmarks.md",
+  "protocol": "docs/records/stage2_completed_benchmarks.md",
   "request_sets": {
     "english": {
       "path": "outputs/stage1_benchmark_jointmoe/stage1_abcd_jointmoe_final_a40_v1/requests/english/frozen_requests.json",

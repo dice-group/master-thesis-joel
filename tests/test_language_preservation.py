@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from result_analysis.language_preservation.analysis import analyze
+from analysis.language_preservation.analysis import analyze
 
 
 class LanguagePreservationTest(unittest.TestCase):

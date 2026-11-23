@@ -9,8 +9,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from multilingual_megatron.experiments.thesis.k12_migration import corpus as migration
-from multilingual_megatron.experiments.thesis.k12_migration import (
+from multilingual_megatron.experiments.studies.k12_migration import corpus as migration
+from multilingual_megatron.experiments.studies.k12_migration import (
     planning as migration_planning,
 )
 from multilingual_megatron.pipeline.stages.sampling.tools import (

@@ -6,10 +6,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "src")]
 
-from result_analysis.multilingual_moe.capacity_allocation import measured_crossover  # noqa: E402
-from result_analysis.multilingual_moe.coverage_cost.matched_tokens import average_cost, matched_gaps  # noqa: E402
-from result_analysis.multilingual_moe.data import endpoint_means, trained_losses  # noqa: E402
-from result_analysis.multilingual_moe.loss_scaling import law_accuracy  # noqa: E402
+from analysis.multilingual_moe.capacity_allocation import measured_crossover  # noqa: E402
+from analysis.multilingual_moe.coverage_cost.matched_tokens import average_cost, matched_gaps  # noqa: E402
+from analysis.multilingual_moe.data import endpoint_means, trained_losses  # noqa: E402
+from analysis.multilingual_moe.loss_scaling import law_accuracy  # noqa: E402
 
 
 class HeadlineNumbers(unittest.TestCase):

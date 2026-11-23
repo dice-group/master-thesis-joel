@@ -1,6 +1,6 @@
 {
   "schema_version": "stage1_m5_m6_profile/v1",
-  "output_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/result_analysis/stage1_m5_m6_v1",
+  "output_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/data/stage1_m5_m6_v1",
   "mode": "slurm_array",
   "chunk_size": 2,
   "memory": "2G",
@@ -24,23 +24,23 @@
   },
   "inputs": {
     "input_receipt": {
-      "path": "result_analysis/stage1_scaling_fit_jointmoe_x1_v1/input/input_receipt.json",
+      "path": "data/stage1_scaling_fit_jointmoe_x1_v1/input/input_receipt.json",
       "sha256": "3ed3741996bc60e38d3497f33291113a6db0c7933bf944df2082957b2e273dd5"
     },
     "holdouts": {
-      "path": "result_analysis/stage1_scaling_fit_jointmoe_x1_v1/input/holdouts.json",
+      "path": "data/stage1_scaling_fit_jointmoe_x1_v1/input/holdouts.json",
       "sha256": "7d47e38745da6389ec16b0465577618ea184a688b07e0e0384a106311d995591"
     },
     "candidate_report": {
-      "path": "result_analysis/stage1_scaling_fit_jointmoe_x1_v1/reports/candidate_selection.json",
+      "path": "data/stage1_scaling_fit_jointmoe_x1_v1/reports/candidate_selection.json",
       "sha256": "a38336427e95ab6f9f6968677787b440123f840fddafbe6ecd1910bc59190d12"
     },
     "interaction_screen_index": {
-      "path": "result_analysis/stage1_m2_k_interaction_v1/interaction/screen_index.json",
+      "path": "analysis/stage1_m2_k_interaction_v1/interaction/screen_index.json",
       "sha256": "27c3a8fa6e594f1bf5e5afdc4d865f279febe984364941c66f6716f230df7570"
     },
     "interaction_screen_audit": {
-      "path": "result_analysis/stage1_m2_k_interaction_v1/reports/screen_numerical_audit.json",
+      "path": "analysis/stage1_m2_k_interaction_v1/reports/screen_numerical_audit.json",
       "sha256": "87292d342255742a2aaa01b3bdb0bc99927ef87be8573a6eb1979843e6996683"
     },
     "language_metadata": {

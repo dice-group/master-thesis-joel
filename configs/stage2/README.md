@@ -1,9 +1,7 @@
 # Stage 2 configuration guide
 
-The [Stage 2 status page](../../docs/stage2_status.md) is the maintained map of
-model configurations and outstanding work. The [final benchmark guide](../../docs/stage2_extended_benchmarks.md)
-is the authority for accepted inference settings and completed collections;
-[compute-budget evaluation](../../docs/stage2_compute_budget_benchmarks.md) is separate.
+The final benchmark profiles in `configs/benchmarks/` define the accepted inference settings;
+compute-budget evaluation is separate.
 
 Qwen and DeepSeek use their `final_training_20260911.json` configurations.
 Earlier two-node Qwen profiles and optimization ledgers describe historical

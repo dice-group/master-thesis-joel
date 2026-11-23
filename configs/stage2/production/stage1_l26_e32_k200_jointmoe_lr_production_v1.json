@@ -19,11 +19,11 @@
       "sha256": "16298630e3579671692dc0cf4f7555fc86673782b536fd799b055cbde21231f9"
     },
     "learning_rate_confirmation": {
-      "path": "result_analysis/stage1_lr_confirmation_h100_v1/comparison_summary.json",
+      "path": "data/stage1_lr_confirmation_h100_v1/comparison_summary.json",
       "sha256": "1888da0e2b0176b7e0293611485a31b9a1eb5ac0b2da51b4b20f1ee63199f154"
     },
     "learning_rate_protocol": {
-      "path": "docs/stage1_cd_jointmoe_x1_production_protocol.md",
+      "path": "docs/records/stage1_cd_jointmoe_x1_production_protocol.md",
       "sha256": "b8492a628e1aa9bc5bc0108418018103f9a99e25487faa0eea474b17ce228264"
     },
     "pipeline_profiles": [

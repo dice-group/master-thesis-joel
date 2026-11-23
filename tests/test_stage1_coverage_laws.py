@@ -11,10 +11,10 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_fit import execution as io
-from multilingual_megatron.experiments.thesis.stage1_fit.law_search import model as legacy
-from multilingual_megatron.experiments.thesis.stage1_fit.coverage_laws import campaign, contracts as c, numerics, replay, reporting
-from multilingual_megatron.experiments.thesis.stage1_fit.coverage_laws.model import Model, Reduction, starts, validate
+from multilingual_megatron.experiments.studies.stage1_fit import execution as io
+from multilingual_megatron.experiments.studies.stage1_fit.law_search import model as legacy
+from multilingual_megatron.experiments.studies.stage1_fit.coverage_laws import campaign, contracts as c, numerics, replay, reporting
+from multilingual_megatron.experiments.studies.stage1_fit.coverage_laws.model import Model, Reduction, starts, validate
 from tests.test_stage1_law_search import source_fixture
 
 
@@ -50,7 +50,7 @@ import importlib
 from pathlib import Path
 import sys
 sys.path[:0] = [sys.argv[1], str(Path(sys.argv[1]) / "src")]
-prefix = "multilingual_megatron.experiments.thesis.stage1_fit."
+prefix = "multilingual_megatron.experiments.studies.stage1_fit."
 sys.modules[prefix + "law_simplification"] = None
 for name in ("campaign", "numerics", "replay", "reporting", "inference", "diagnostics"):
     sys.modules[prefix + "nd_coupling." + name] = None

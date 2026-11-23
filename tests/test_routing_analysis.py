@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from result_analysis.routing_analysis.analysis import analyze, from_counts, summaries_from_counts
+from analysis.routing_analysis.analysis import analyze, from_counts, summaries_from_counts
 
 
 class RoutingAnalysisTest(unittest.TestCase):

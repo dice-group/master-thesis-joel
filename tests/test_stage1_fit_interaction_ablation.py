@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from multilingual_megatron.experiments.thesis.stage1_fit.fit import (
+from multilingual_megatron.experiments.studies.stage1_fit.fit import (
     EXPLORATORY_M1_ABLATION_MODELS,
     PRIMARY_MODELS,
     outer_from_shared,
@@ -14,7 +14,7 @@ from multilingual_megatron.experiments.thesis.stage1_fit.fit import (
     predictor_terms_and_jacobian,
     shared_from_outer,
 )
-from multilingual_megatron.experiments.thesis.stage1_fit.interaction_ablation import (
+from multilingual_megatron.experiments.studies.stage1_fit.interaction_ablation import (
     ablation_starts,
     parser,
 )
@@ -79,7 +79,7 @@ class Stage1FitInteractionAblationTest(unittest.TestCase):
 
     def test_start_sets_span_m1_and_m2_basins(self) -> None:
         manifests = {"M1.json": {"fit": {"model": "M1"}}, "M2.json": {"fit": {"model": "M2"}}}
-        with patch("multilingual_megatron.experiments.thesis.stage1_fit.interaction_ablation.load_manifest",
+        with patch("multilingual_megatron.experiments.studies.stage1_fit.interaction_ablation.load_manifest",
                 side_effect=lambda path, **_: manifests[str(path)]):
             for model in EXPLORATORY_M1_ABLATION_MODELS:
                 first = ablation_starts(model, _result("M1", M1_COORDINATES), _result("M2", M2_COORDINATES))

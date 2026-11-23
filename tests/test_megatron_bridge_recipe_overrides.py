@@ -241,7 +241,7 @@ class MegatronBridgeRecipeOverrideTest(unittest.TestCase):
             ),
             (33, 1280, 128, 8),
         )
-        from multilingual_megatron.experiments.thesis.stage2_training.lr_runtime import _qwen_guard_config
+        from multilingual_megatron.experiments.studies.stage2_training.lr_runtime import _qwen_guard_config
         from megatron.bridge.training.mixed_precision import MixedPrecisionConfig
         import torch
         precision = MixedPrecisionConfig(bf16=True, params_dtype=torch.bfloat16,

@@ -12,7 +12,7 @@ if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
 
-from result_analysis.downstream_evaluations.campaign.analysis_artifacts import (  # noqa: E402
+from analysis.downstream_evaluations.campaign.analysis_artifacts import (  # noqa: E402
     BenchmarkAnalysisError,
     COMMON_ENGLISH_SLICE,
     REPLICATED_B_EXPERTS,
@@ -20,25 +20,25 @@ from result_analysis.downstream_evaluations.campaign.analysis_artifacts import (
     REPLICATED_B_SEEDS,
     REPLICATED_B_TOKENS,
 )
-from result_analysis.downstream_evaluations.campaign.analysis_replication import (  # noqa: E402
+from analysis.downstream_evaluations.campaign.analysis_replication import (  # noqa: E402
     _build_b_seed_contrasts,
 )
-from result_analysis.downstream_evaluations.campaign.analysis_scores import (  # noqa: E402
+from analysis.downstream_evaluations.campaign.analysis_scores import (  # noqa: E402
     _build_threshold_crossings,
     _derive_chance_levels,
     _derive_common_english_slice,
     _sample_summary,
 )
-from result_analysis.downstream_evaluations.campaign.analysis_plots import (  # noqa: E402
+from analysis.downstream_evaluations.campaign.analysis_plots import (  # noqa: E402
     _build_scaling_plot_rows,
     _build_slope_summary_rows,
 )
-from result_analysis.downstream_evaluations.campaign.visualization_data import (  # noqa: E402
+from analysis.downstream_evaluations.campaign.visualization_data import (  # noqa: E402
     build_b_seed_task_curve_rows,
     build_task_endpoint_rows,
     build_task_slope_rows,
 )
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.campaign_profile import (  # noqa: E402
+from multilingual_megatron.experiments.studies.stage1_benchmarking.campaign_profile import (  # noqa: E402
     BENCHMARK_ORDER,
 )
 

@@ -80,7 +80,7 @@
     }
   },
   "module_init": "/etc/profile.d/z00_lmod.sh",
-  "protocol": "docs/stage2_extended_benchmarks.md",
+  "protocol": "docs/records/stage2_extended_benchmarks.md",
   "repo_root": "../..",
   "schema": "stage2_extended_final_profile/v1",
   "slurm": {

@@ -1,6 +1,6 @@
 # Stage 1 numerical data package
 
-The collaborator package is `result_analysis/stage1_data_v1/` (about 46 MiB).
+The collaborator package is `data/stage1_data_v1/` (about 46 MiB).
 The largest parquet is about 17 MiB. It contains ordinary
 Parquet files, a short README, and a checksum/schema manifest. Load files with
 `pandas.read_parquet`; the original experiment directories are not required.
@@ -58,7 +58,7 @@ not an independent repetition. The `evaluation_*` columns preserve this scope.
 Deduplicate `evaluation_job_id` before adding `evaluation_launcher_gpu_hours`;
 those hours cover successful jobs and exclude failed attempts.
 
-The [comparison report](../outputs/benchmark_review/stage1_h100_paper_comparison_20260926/report.md)
+The comparison report
 finds 83/84 unique primary interaction signs retained. Taxi1500 B/seed-1234 changes
 from +0.375375 to -0.525526 pp; its B-seed interactions are no longer uniformly
 positive. FLORES attenuation rounds to 22–57%, and some close expert rankings
@@ -83,7 +83,6 @@ revision `lbfgsb_20260926`, bound to
 `outputs/paper_refit/full_lbfgsb_20260926/paper_release_seal.json`.
 The final adoption seal and its review gates authorize these values; the
 earlier numerical report alone still says that paper adoption is pending.
-See [the refit review](stage1_full_paper_refit.md) for the method and claim changes.
 
 Only `fit_predictions`, `fit_parameters`, `fit_status` and `fit_membership`
 change. All 15 measured-data Parquets, including the H100 benchmarks, retain
@@ -103,7 +102,7 @@ and expose all 30 models. Explicit selectors allow control and historical
 comparisons without pooling their predictions:
 
 ```python
-from result_analysis.scaling_law_fit import analysis
+from analysis.scaling_law_fit import analysis
 predictions = analysis.load_predictions(data)
 controls = analysis.load_predictions(data, arm="slsqp_box")
 historical = analysis.load_predictions(data, revision="historical", campaign="final_law")
@@ -141,19 +140,19 @@ added to the numerical package.
 from pathlib import Path
 import pandas as pd
 
-data = Path("result_analysis/stage1_data_v1")  # Or the directory copied by a collaborator.
+data = Path("data/stage1_data_v1")  # Or the directory copied by a collaborator.
 grid = pd.read_parquet(data / "main_grid.parquet")
 trained = grid.query("metric_role == 'trained'")
 ```
 
-All six topic notebooks under `result_analysis/` now load these parquets.
+All six topic notebooks under `analysis/` now load these parquets.
 Change their `DATA` directory and analysis settings to run new comparisons.
 The existing topic commands also accept `--data`:
 
 ```bash
 conda run -n bridge-train env PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
-  python -m result_analysis.capacity_response \
-  --data result_analysis/stage1_data_v1 --output outputs/stage1_capacity_from_parquet
+  python -m analysis.capacity_response \
+  --data data/stage1_data_v1 --output outputs/stage1_capacity_from_parquet
 ```
 
 Substitute `scaling_law_fit`, `compute_allocation`, `language_preservation`,
@@ -190,15 +189,15 @@ apply both reviewed updates (use a fresh output directory):
 
 ```bash
 conda run -n bridge-train env PYTHONPATH=src:. \
-  python -m result_analysis.study_setup.data_package \
+  python -m analysis.study_setup.data_package \
   --compact-from outputs/stage1_data_v1 --output NEW_COMPACT_DIRECTORY
 conda run -n bridge-train env PYTHONPATH=src:. \
-  python -m result_analysis.study_setup.data_package \
-  --config configs/result_analysis/stage1_data_package.json \
+  python -m analysis.study_setup.data_package \
+  --config configs/analysis/stage1_data_package.json \
   --update-benchmarks NEW_COMPACT_DIRECTORY
 conda run -n bridge-train env PYTHONPATH=src:. \
-  python -m result_analysis.study_setup.data_package \
-  --config configs/result_analysis/stage1_data_package.json \
+  python -m analysis.study_setup.data_package \
+  --config configs/analysis/stage1_data_package.json \
   --update-fits NEW_COMPACT_DIRECTORY
 ```
 
@@ -212,8 +211,8 @@ To rebuild the full export:
 
 ```bash
 conda run -n bridge-train env PYTHONPATH=src:. \
-  python -m result_analysis.study_setup.data_package \
-  --config configs/result_analysis/stage1_data_package.json --output NEW_DIRECTORY
+  python -m analysis.study_setup.data_package \
+  --config configs/analysis/stage1_data_package.json --output NEW_DIRECTORY
 ```
 
 Source locations live in that profile. Exporting needs the original sources;

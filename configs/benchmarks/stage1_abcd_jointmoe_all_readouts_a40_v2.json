@@ -1,7 +1,7 @@
 {
   "schema": "stage1_jointmoe_benchmark_profile/v4",
   "base_profile": "stage1_abcd_jointmoe_final_a40.json",
-  "base_profile_sha256": "2abba67e000bbe03d0a0ba7432558420ac454f81d183192cac06fd91c48fa5b4",
+  "base_profile_sha256": "4d33f271962e8df872137c0fe254a2b89acd72f2284ade9208490e1e9b36125d",
   "campaign_id": "stage1_abcd_jointmoe_all_readouts_a40_v2",
   "output_root": "../../outputs/stage1_benchmark_jointmoe/stage1_abcd_jointmoe_all_readouts_a40_v2",
   "budget": {

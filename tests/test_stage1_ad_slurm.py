@@ -13,11 +13,11 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from multilingual_megatron.experiments.thesis.stage1_release.slurm import SlurmAccountingError
-from multilingual_megatron.experiments.thesis.stage1_release.slurm import collect_slurm_accounting
-from multilingual_megatron.experiments.thesis.stage1_release.slurm import discover_slurm_attempts
-from multilingual_megatron.experiments.thesis.stage1_release.slurm import normalize_sacct_record
-from multilingual_megatron.experiments.thesis.stage1_release.slurm import query_sacct_json
+from multilingual_megatron.experiments.studies.stage1_release.slurm import SlurmAccountingError
+from multilingual_megatron.experiments.studies.stage1_release.slurm import collect_slurm_accounting
+from multilingual_megatron.experiments.studies.stage1_release.slurm import discover_slurm_attempts
+from multilingual_megatron.experiments.studies.stage1_release.slurm import normalize_sacct_record
+from multilingual_megatron.experiments.studies.stage1_release.slurm import query_sacct_json
 
 
 def _sacct_job(

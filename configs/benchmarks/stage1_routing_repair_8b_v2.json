@@ -2,7 +2,7 @@
   "source": {
     "release_name": "stage1_abcd_jointmoe_x1_v1",
     "release_status": "analysis_ready",
-    "release_manifest": "../../result_analysis/stage1_abcd_jointmoe_x1_v1/release_manifest.json",
+    "release_manifest": "../../data/stage1_abcd_jointmoe_x1_v1/release_manifest.json",
     "release_manifest_sha256": "807b2476ff15c71f1164b92b4c8c12136c7ca9f610ce85acc24ea4a99723e806"
   },
   "selection": {
@@ -243,15 +243,15 @@
     },
     "wait_for_jobs": [],
     "source_overlays": [
-      "src/multilingual_megatron/experiments/thesis/stage1_routing_repair/__init__.py",
-      "src/multilingual_megatron/experiments/thesis/stage1_routing_repair/__main__.py",
-      "src/multilingual_megatron/experiments/thesis/stage1_routing_repair/analysis.py",
-      "src/multilingual_megatron/experiments/thesis/stage1_routing_repair/campaign.py",
-      "src/multilingual_megatron/experiments/thesis/stage1_routing_repair/execution.py",
-      "src/multilingual_megatron/experiments/thesis/stage1_routing_repair/recovery.py",
-      "src/multilingual_megatron/experiments/thesis/stage1_routing_repair/scheduler.py",
+      "src/multilingual_megatron/experiments/studies/stage1_routing_repair/__init__.py",
+      "src/multilingual_megatron/experiments/studies/stage1_routing_repair/__main__.py",
+      "src/multilingual_megatron/experiments/studies/stage1_routing_repair/analysis.py",
+      "src/multilingual_megatron/experiments/studies/stage1_routing_repair/campaign.py",
+      "src/multilingual_megatron/experiments/studies/stage1_routing_repair/execution.py",
+      "src/multilingual_megatron/experiments/studies/stage1_routing_repair/recovery.py",
+      "src/multilingual_megatron/experiments/studies/stage1_routing_repair/scheduler.py",
       "src/multilingual_megatron/pipeline/executor.py",
-      "src/multilingual_megatron/experiments/thesis/stage1_routing_repair/matched.py",
+      "src/multilingual_megatron/experiments/studies/stage1_routing_repair/matched.py",
       "configs/benchmarks/stage1_routing_repair_8b_v2.json"
     ],
     "policy": "Reuse the frozen V2 engine, evaluator and corrected collector, with explicit orchestration overlays. Revalidate the completed C/D controls from their immutable artifacts, without scheduler dependencies on expired job IDs. Require fresh B/C/D 8B pilots at original batch/topology before new evaluations."
@@ -276,7 +276,7 @@
   "supersedes_prepared_campaign": {
     "profile": {
       "path": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/configs/benchmarks/stage1_routing_repair_8b_v1.json",
-      "sha256": "399b69258027a9da8c7a903ff04316c6b11d75f26d2b9d9280da6090229d103a",
+      "sha256": "81d2d6d370a337139a7cabfba54b347cc279c5df6b9f02a5d8ce98061ba1efd4",
       "size_bytes": 9226
     },
     "campaign": {

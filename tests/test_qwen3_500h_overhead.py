@@ -15,13 +15,13 @@ if str(SRC) not in sys.path:
 
 class Qwen3500hOverheadTest(unittest.TestCase):
     def test_measured_save_resume_receipt_separates_checkpoint_cost(self) -> None:
-        from multilingual_megatron.experiments.thesis.qwen3.budget_overhead import build_overhead_receipt
-        from multilingual_megatron.experiments.thesis.qwen3.budget_overhead import gate_timing
-        from multilingual_megatron.experiments.thesis.qwen3.budget_overhead import parse_sacct_job
-        from multilingual_megatron.experiments.thesis.qwen3.production import TRAINING_HEALTH_SCHEMA
-        from multilingual_megatron.experiments.thesis.qwen3.production import load_contract
-        from multilingual_megatron.experiments.thesis.qwen3.production import payload_sha256
-        from multilingual_megatron.experiments.thesis.qwen3.production import sha256_file
+        from multilingual_megatron.experiments.studies.qwen3.budget_overhead import build_overhead_receipt
+        from multilingual_megatron.experiments.studies.qwen3.budget_overhead import gate_timing
+        from multilingual_megatron.experiments.studies.qwen3.budget_overhead import parse_sacct_job
+        from multilingual_megatron.experiments.studies.qwen3.production import TRAINING_HEALTH_SCHEMA
+        from multilingual_megatron.experiments.studies.qwen3.production import load_contract
+        from multilingual_megatron.experiments.studies.qwen3.production import payload_sha256
+        from multilingual_megatron.experiments.studies.qwen3.production import sha256_file
 
         contract = load_contract(
             ROOT / "configs/stage2/qwen3_l33/production_merlin_phase2_2node_69b_v1.json"

@@ -357,7 +357,7 @@ class OtusStage2MfuTests(unittest.TestCase):
         self.assertNotIn("reservation", joined.lower())
 
     def test_deepep_subgroup_script_recreates_distinct_megatron_group(self) -> None:
-        text = (REPO_ROOT / "scripts/stage2_deepep_subgroup_preflight.py").read_text(
+        text = (REPO_ROOT / "scripts/preflight/stage2_deepep_subgroup_preflight.py").read_text(
             encoding="utf-8"
         )
         self.assertIn("dist.new_group(ranks=list(range(world_size)), backend=\"nccl\")", text)

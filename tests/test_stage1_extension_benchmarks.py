@@ -9,10 +9,10 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.extension_data import aggregate, classification_metrics, classification_prompt
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.extension_sources import choose_demonstrations, dominant_script
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.candidate_campaign import cohort_summary
-from multilingual_megatron.experiments.thesis.stage1_benchmarking.candidate_queue import submit_all
+from multilingual_megatron.experiments.studies.stage1_benchmarking.extension_data import aggregate, classification_metrics, classification_prompt
+from multilingual_megatron.experiments.studies.stage1_benchmarking.extension_sources import choose_demonstrations, dominant_script
+from multilingual_megatron.experiments.studies.stage1_benchmarking.candidate_campaign import cohort_summary
+from multilingual_megatron.experiments.studies.stage1_benchmarking.candidate_queue import submit_all
 from multilingual_megatron.pipeline.stages.benchmarking.native_token_cache import document_windows, token_window_sha256, TokenCacheWriter, load_cached_sequences
 from multilingual_megatron.pipeline.stages.benchmarking.native_megatron_scoring import prepare_scored_sequence, build_score_batch
 
@@ -96,7 +96,7 @@ class ExtensionBenchmarksTest(unittest.TestCase):
         self.assertEqual(dominant_script('Ovo je srpski tekst')[0],'Latn')
 
     def test_one_submission_queues_gate_then_independent_cells_then_collection(self):
-        module='multilingual_megatron.experiments.thesis.stage1_benchmarking.'
+        module='multilingual_megatron.experiments.studies.stage1_benchmarking.'
         jobs=[dict(id=f's{i}',phase='smoke',E=i+1,sbatch_script={'path':f'/s{i}'}) for i in range(2)]
         jobs += [dict(id=f'e{i}',phase='full',E=1,requests=10,walltime_minutes=10,sbatch_script={'path':f'/e{i}'}) for i in range(2)]
         campaign=dict(profile_payload={'extension_protocol':True,'slurm':{'bin':'/mock'}},evaluation_phase='full',jobs=jobs,
@@ -119,7 +119,7 @@ class ExtensionBenchmarksTest(unittest.TestCase):
             with self.assertRaises(ValueError):submit_all(path,campaign)
 
     def test_completed_startup_is_reused_with_measured_limits_without_new_gpu_checks(self):
-        module='multilingual_megatron.experiments.thesis.stage1_benchmarking.'
+        module='multilingual_megatron.experiments.studies.stage1_benchmarking.'
         jobs=[dict(id='startup',phase='smoke',E=1,sbatch_script={'path':'/startup'}),
               dict(id='full',phase='full',E=1,requests=10,walltime_minutes=180,sbatch_script={'path':'/full'})]
         campaign=dict(profile_payload={'extension_protocol':True,'slurm':{'bin':'/mock'}},evaluation_phase='full',jobs=jobs,

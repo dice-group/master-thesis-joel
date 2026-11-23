@@ -1,6 +1,6 @@
 {
   "schema_version": "stage1_m3_m4_continuous_profile/v1",
-  "output_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/result_analysis/stage1_m3_m4_continuous_v1",
+  "output_root": "/scratch/hpc-prf-merlin/joel/megatron_bridge/main/multilingual-megatron-study/analysis/stage1_m3_m4_continuous_v1",
   "mode": "slurm_array",
   "chunk_size": 12,
   "memory": "2G",
@@ -15,39 +15,39 @@
   "adaptive_start_targets": [128, 512],
   "inputs": {
     "input_receipt": {
-      "path": "result_analysis/stage1_scaling_fit_jointmoe_x1_v1/input/input_receipt.json",
+      "path": "data/stage1_scaling_fit_jointmoe_x1_v1/input/input_receipt.json",
       "sha256": "3ed3741996bc60e38d3497f33291113a6db0c7933bf944df2082957b2e273dd5"
     },
     "holdouts": {
-      "path": "result_analysis/stage1_scaling_fit_jointmoe_x1_v1/input/holdouts.json",
+      "path": "data/stage1_scaling_fit_jointmoe_x1_v1/input/holdouts.json",
       "sha256": "7d47e38745da6389ec16b0465577618ea184a688b07e0e0384a106311d995591"
     },
     "candidate_report": {
-      "path": "result_analysis/stage1_scaling_fit_jointmoe_x1_v1/reports/candidate_selection.json",
+      "path": "data/stage1_scaling_fit_jointmoe_x1_v1/reports/candidate_selection.json",
       "sha256": "a38336427e95ab6f9f6968677787b440123f840fddafbe6ecd1910bc59190d12"
     },
     "interaction_screen": {
-      "path": "result_analysis/stage1_m2_k_interaction_v1/reports/screen_report.json",
+      "path": "analysis/stage1_m2_k_interaction_v1/reports/screen_report.json",
       "sha256": "2c03c8537ce1df81396dc9aa7355715eaba533a2cb35dbaf03627583f9f33464"
     },
     "interaction_nested": {
-      "path": "result_analysis/stage1_m2_k_interaction_v1/reports/nested_final_report.json",
+      "path": "analysis/stage1_m2_k_interaction_v1/reports/nested_final_report.json",
       "sha256": "05fc3b9a1d3d2223d2d2e0b6213bcf7bc84c7e104d3a8d8b543b3e736b779f7e"
     },
     "nested_memberships": {
-      "path": "result_analysis/stage1_m2_k_interaction_v1/input/nested_ladder_memberships.json",
+      "path": "analysis/stage1_m2_k_interaction_v1/input/nested_ladder_memberships.json",
       "sha256": "28a5c804daef4a08a4dcbc257f3d84ce42df178af24f5667a25369eb107fb8b2"
     },
     "nested_scale_index": {
-      "path": "result_analysis/stage1_m2_k_interaction_v1/interaction/nested_scale_index.json",
+      "path": "analysis/stage1_m2_k_interaction_v1/interaction/nested_scale_index.json",
       "sha256": "360a063ce4d0483afb1d87fa6e011dd2173f512865b6eb1796be4b1c8fc6d31e"
     },
     "nested_inner_index": {
-      "path": "result_analysis/stage1_m2_k_interaction_v1/interaction/nested_inner_index.json",
+      "path": "analysis/stage1_m2_k_interaction_v1/interaction/nested_inner_index.json",
       "sha256": "a6e087bdb0f01c63820b121290092727051ab8849b889c6c2854d69b03897c9f"
     },
     "nested_outer_index": {
-      "path": "result_analysis/stage1_m2_k_interaction_v1/interaction/nested_outer_index.json",
+      "path": "analysis/stage1_m2_k_interaction_v1/interaction/nested_outer_index.json",
       "sha256": "68eef6b3e0dcb530dc2efb53050f75bf9205911acac2c589416ee0847dc9297e"
     }
   }

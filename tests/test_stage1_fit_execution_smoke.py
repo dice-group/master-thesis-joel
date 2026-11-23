@@ -10,21 +10,21 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_fit.execution import (
+from multilingual_megatron.experiments.studies.stage1_fit.execution import (
     ExecutionError, build_manifest, chunk_path, execute_task, read_json, reduce,
     render_slurm, run_serial, source_sha256, validate_manifest, write_json_once, write_manifest,
 )
-from multilingual_megatron.experiments.thesis.stage1_fit.data import canonical_json_sha256
-from multilingual_megatron.experiments.thesis.stage1_fit.fit import (DirectCheckResult, DirectFitResult,
+from multilingual_megatron.experiments.studies.stage1_fit.data import canonical_json_sha256
+from multilingual_megatron.experiments.studies.stage1_fit.fit import (DirectCheckResult, DirectFitResult,
     EquivalenceResult, SharedParameters)
-from multilingual_megatron.experiments.thesis.stage1_fit.report import execution_summary
+from multilingual_megatron.experiments.studies.stage1_fit.report import execution_summary
 
 class Stage1FitExecutionSmokeTest(unittest.TestCase):
     def setUp(self) -> None:
-        clean = patch('multilingual_megatron.experiments.thesis.stage1_fit.execution._repository_provenance',
+        clean = patch('multilingual_megatron.experiments.studies.stage1_fit.execution._repository_provenance',
             return_value=('f' * 40, False))
         committed = patch(
-            'multilingual_megatron.experiments.thesis.stage1_fit.execution.source_sha256_at_commit',
+            'multilingual_megatron.experiments.studies.stage1_fit.execution.source_sha256_at_commit',
             return_value=source_sha256(),
         )
         clean.start(); committed.start(); self.addCleanup(clean.stop); self.addCleanup(committed.stop)
@@ -37,7 +37,7 @@ class Stage1FitExecutionSmokeTest(unittest.TestCase):
                 fit_rows_content_sha256='a' * 64, phase='definitive', model='M0',
                 fold_id='synthetic', objective='ols', chunk_size=81, membership={})
             dirty_provenance = {**clean_manifest['provenance'], 'git_dirty': True}
-            with patch('multilingual_megatron.experiments.thesis.stage1_fit.execution.runtime_provenance',
+            with patch('multilingual_megatron.experiments.studies.stage1_fit.execution.runtime_provenance',
                     return_value=dirty_provenance):
                 dirty_manifest = build_manifest(output_root=root / 'output', fit_rows_path=fit_rows,
                     fit_rows_content_sha256='a' * 64, phase='definitive', model='M0',
@@ -51,15 +51,15 @@ class Stage1FitExecutionSmokeTest(unittest.TestCase):
                 'git_dirty': False,
             }
             with patch(
-                'multilingual_megatron.experiments.thesis.stage1_fit.execution.runtime_provenance',
+                'multilingual_megatron.experiments.studies.stage1_fit.execution.runtime_provenance',
                 return_value=advanced_head,
             ):
                 validate_manifest(dirty_manifest, verify_files=False)
             with patch(
-                'multilingual_megatron.experiments.thesis.stage1_fit.execution.runtime_provenance',
+                'multilingual_megatron.experiments.studies.stage1_fit.execution.runtime_provenance',
                 return_value=dirty_provenance,
             ), patch(
-                'multilingual_megatron.experiments.thesis.stage1_fit.execution.source_sha256_at_commit',
+                'multilingual_megatron.experiments.studies.stage1_fit.execution.source_sha256_at_commit',
                 return_value='0' * 64,
             ), self.assertRaisesRegex(ExecutionError, 'fitter source bytes'):
                 build_manifest(output_root=root / 'drifted', fit_rows_path=fit_rows,
@@ -136,9 +136,9 @@ class Stage1FitExecutionSmokeTest(unittest.TestCase):
                 iterations=4,function_evaluations=5)
             check=DirectCheckResult(direct=direct,
                 equivalence=EquivalenceResult(True,0.0,0.0),retried=False,resolved=True)
-            with patch('multilingual_megatron.experiments.thesis.stage1_fit.execution.load_problem',return_value=object()), \
-                 patch('multilingual_megatron.experiments.thesis.stage1_fit.execution.run_projected_start',return_value=projected), \
-                 patch('multilingual_megatron.experiments.thesis.stage1_fit.execution.direct_joint_check',return_value=check):
+            with patch('multilingual_megatron.experiments.studies.stage1_fit.execution.load_problem',return_value=object()), \
+                 patch('multilingual_megatron.experiments.studies.stage1_fit.execution.run_projected_start',return_value=projected), \
+                 patch('multilingual_megatron.experiments.studies.stage1_fit.execution.direct_joint_check',return_value=check):
                 execute_task(manifest,0)
             record=read_json(chunk_path(manifest,0))['records'][0]
             self.assertTrue({'objective','outer_coordinates','shared_parameters','language_coefficients','predictions'}

@@ -6,10 +6,10 @@ from unittest.mock import patch
 
 import numpy as np
 
-from multilingual_megatron.experiments.thesis.stage1_fit.m5_m6_workflow import (
+from multilingual_megatron.experiments.studies.stage1_fit.m5_m6_workflow import (
     campaign as m5_m6_campaign,
 )
-from multilingual_megatron.experiments.thesis.stage1_fit.fit import (
+from multilingual_megatron.experiments.studies.stage1_fit.fit import (
     EXPLORATORY_COMPOSITION_MODELS,
     M5M6Regularization,
     PRIMARY_MODELS,
@@ -20,7 +20,7 @@ from multilingual_megatron.experiments.thesis.stage1_fit.fit import (
     regularization_objective_and_gradient,
     shared_from_outer,
 )
-from multilingual_megatron.experiments.thesis.stage1_fit.m5_m6 import (
+from multilingual_megatron.experiments.studies.stage1_fit.m5_m6 import (
     ANCHOR_COUNT,
     CHUNK_SIZE,
     EQUAL_FOLD_M2_GATE,

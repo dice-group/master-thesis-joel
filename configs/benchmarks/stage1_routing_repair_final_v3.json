@@ -2,7 +2,7 @@
   "source": {
     "release_name": "stage1_abcd_jointmoe_x1_v1",
     "release_status": "analysis_ready",
-    "release_manifest": "../../result_analysis/stage1_abcd_jointmoe_x1_v1/release_manifest.json",
+    "release_manifest": "../../data/stage1_abcd_jointmoe_x1_v1/release_manifest.json",
     "release_manifest_sha256": "807b2476ff15c71f1164b92b4c8c12136c7ca9f610ce85acc24ea4a99723e806"
   },
   "selection": {
@@ -200,13 +200,13 @@
       "2906397"
     ],
     "source_overlays": [
-      "src/multilingual_megatron/experiments/thesis/stage1_routing_repair/__init__.py",
-      "src/multilingual_megatron/experiments/thesis/stage1_routing_repair/__main__.py",
-      "src/multilingual_megatron/experiments/thesis/stage1_routing_repair/analysis.py",
-      "src/multilingual_megatron/experiments/thesis/stage1_routing_repair/campaign.py",
-      "src/multilingual_megatron/experiments/thesis/stage1_routing_repair/execution.py",
-      "src/multilingual_megatron/experiments/thesis/stage1_routing_repair/recovery.py",
-      "src/multilingual_megatron/experiments/thesis/stage1_routing_repair/scheduler.py",
+      "src/multilingual_megatron/experiments/studies/stage1_routing_repair/__init__.py",
+      "src/multilingual_megatron/experiments/studies/stage1_routing_repair/__main__.py",
+      "src/multilingual_megatron/experiments/studies/stage1_routing_repair/analysis.py",
+      "src/multilingual_megatron/experiments/studies/stage1_routing_repair/campaign.py",
+      "src/multilingual_megatron/experiments/studies/stage1_routing_repair/execution.py",
+      "src/multilingual_megatron/experiments/studies/stage1_routing_repair/recovery.py",
+      "src/multilingual_megatron/experiments/studies/stage1_routing_repair/scheduler.py",
       "src/multilingual_megatron/pipeline/executor.py",
       "configs/benchmarks/stage1_routing_repair_final_v3.json"
     ],

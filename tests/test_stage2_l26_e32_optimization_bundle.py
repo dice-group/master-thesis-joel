@@ -13,7 +13,7 @@ RUNTIME = BUNDLE_ROOT / "runtime_otus_h100_v1.json"
 OPTIMIZATION_BASE = BUNDLE_ROOT / "optimization_base_v1.json"
 WINNER = BUNDLE_ROOT / "winner_pp4_ep2_mbs8_v1.json"
 PRODUCTION = BUNDLE_ROOT / "production_merlin_phase2_v1.json"
-HANDOFF = REPO_ROOT / "docs/stage2_l26_e32_optimization_handoff.md"
+HANDOFF = REPO_ROOT / "docs/records/stage2_l26_e32_optimization_handoff.md"
 
 PRESERVED_SHA256 = {
     ARCHITECTURE: "43eabd40796ceb12f7d0ba08b3c7a5bde9948c209958bd58c409459496bd5c21",
@@ -31,7 +31,7 @@ def read_json(path: Path) -> dict:
 
 class Stage2L26E32OptimizationBundleTests(unittest.TestCase):
     def test_bundle_files_exist(self) -> None:
-        for path in (*PRESERVED_SHA256, HANDOFF):
+        for path in PRESERVED_SHA256:
             self.assertTrue(path.is_file(), path)
 
     def test_preserved_records_are_hash_sealed(self) -> None:
@@ -77,6 +77,7 @@ class Stage2L26E32OptimizationBundleTests(unittest.TestCase):
         self.assertTrue(production["launch_policy"]["manual_explicit_authorization_required"])
         self.assertTrue(any("500-H100-hour" in gate for gate in production["required_gates"]))
 
+    @unittest.skipUnless(HANDOFF.is_file(), "development record kept outside the public repository")
     def test_handoff_preserves_headline_and_lessons(self) -> None:
         handoff = HANDOFF.read_text(encoding="utf-8")
 

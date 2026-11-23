@@ -81,7 +81,7 @@
       },
       "architecture_sha256": "4b7881bf7e6b727c9ff2672f633a5469ff6b983bd78180d60d5c7ea53fc8b0f5",
       "campaign_config_sha256": "b7bfe80d47ddc7a80a4f1be1d24a896a050b1ae12ec717278f6fb8c094c25188",
-      "runtime_authority_sha256": "b9a0066a794dcbe462bd6a5dade488bf4be0a2feee744231e5d56fe555b3403b"
+      "runtime_authority_sha256": "1631597d0f74d55754663d63caab14a273bba246ff265baf8bf5a58a3d15f1af"
     }
   },
   "matched_unprofiled_comparison": {

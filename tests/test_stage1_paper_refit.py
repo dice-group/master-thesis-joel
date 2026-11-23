@@ -10,10 +10,10 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from multilingual_megatron.experiments.thesis.stage1_fit import execution as io
-from multilingual_megatron.experiments.thesis.stage1_fit.law_search import data
-from multilingual_megatron.experiments.thesis.stage1_fit.paper_refit_workflow import inputs as refit
-from multilingual_megatron.experiments.thesis.stage1_fit.atlas_comparison_workflow import numerics
+from multilingual_megatron.experiments.studies.stage1_fit import execution as io
+from multilingual_megatron.experiments.studies.stage1_fit.law_search import data
+from multilingual_megatron.experiments.studies.stage1_fit.paper_refit_workflow import inputs as refit
+from multilingual_megatron.experiments.studies.stage1_fit.atlas_comparison_workflow import numerics
 
 
 def fixture(root):

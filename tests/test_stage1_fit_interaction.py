@@ -4,7 +4,7 @@ import unittest
 
 import numpy as np
 
-from multilingual_megatron.experiments.thesis.stage1_fit.fit import (
+from multilingual_megatron.experiments.studies.stage1_fit.fit import (
     EXPLORATORY_INTERACTION_MODELS,
     PRIMARY_MODELS,
     SharedParameters,
@@ -14,7 +14,7 @@ from multilingual_megatron.experiments.thesis.stage1_fit.fit import (
     predictor_terms_and_jacobian,
     shared_from_outer,
 )
-from multilingual_megatron.experiments.thesis.stage1_fit.interaction import interaction_starts, parser
+from multilingual_megatron.experiments.studies.stage1_fit.interaction import interaction_starts, parser
 
 
 M2_COORDINATES = np.asarray([
@@ -88,7 +88,7 @@ class Stage1FitInteractionModelTest(unittest.TestCase):
     def test_start_sets_have_frozen_counts(self) -> None:
         from unittest.mock import patch
         fake_manifest = {"fit": {"model": "M2"}}
-        with patch("multilingual_megatron.experiments.thesis.stage1_fit.interaction.load_manifest", return_value=fake_manifest):
+        with patch("multilingual_megatron.experiments.studies.stage1_fit.interaction.load_manifest", return_value=fake_manifest):
             for wave, expected in (("smoke", {"M2-KN": 3, "M2-KD": 3, "M2-KND": 9}),
                     ("screen", {"M2-KN": 24, "M2-KD": 24, "M2-KND": 72})):
                 for model, count in expected.items():

@@ -9,7 +9,7 @@ import torch
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = REPO_ROOT / "scripts/qwen3_deepep_runtime_preflight.py"
+SCRIPT = REPO_ROOT / "scripts/preflight/qwen3_deepep_runtime_preflight.py"
 RUNTIME = REPO_ROOT / "configs/stage2/qwen3_l33/runtime_otus_h100_v1.json"
 
 

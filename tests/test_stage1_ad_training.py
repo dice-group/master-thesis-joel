@@ -13,11 +13,11 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from multilingual_megatron.experiments.thesis.stage1_release.training import aggregate_job_training
-from multilingual_megatron.experiments.thesis.stage1_release.training import parse_megatron_training_line
-from multilingual_megatron.experiments.thesis.stage1_release.training import parse_megatron_training_log
-from multilingual_megatron.experiments.thesis.stage1_release.training import parse_megatron_training_lines
-from multilingual_megatron.experiments.thesis.stage1_release.training import parse_nvidia_smi_csv
+from multilingual_megatron.experiments.studies.stage1_release.training import aggregate_job_training
+from multilingual_megatron.experiments.studies.stage1_release.training import parse_megatron_training_line
+from multilingual_megatron.experiments.studies.stage1_release.training import parse_megatron_training_log
+from multilingual_megatron.experiments.studies.stage1_release.training import parse_megatron_training_lines
+from multilingual_megatron.experiments.studies.stage1_release.training import parse_nvidia_smi_csv
 
 
 MOE_LINE = (

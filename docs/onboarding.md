@@ -71,12 +71,12 @@ A fresh clone currently cannot run the definitive Stage-1 fit. Its minimal
 portable bundle is about 7 MiB and must preserve these paths:
 
 ```text
-result_analysis/stage1_abcd_v1/tables/trajectories.parquet
-result_analysis/stage1_abcd_v1/tables/readouts.parquet
-result_analysis/stage1_abcd_v1/tables/model_configs.parquet
-result_analysis/stage1_abcd_v1/tables/validation_language.parquet
-result_analysis/stage1_abcd_v1/tables/data_exposure.parquet
-outputs/pipeline_runs/stage1_ad_poststudy_20260730/control/archived_result_records/result_analysis/stage1_abcd_v1/release_manifest.json
+data/stage1_abcd_v1/tables/trajectories.parquet
+data/stage1_abcd_v1/tables/readouts.parquet
+data/stage1_abcd_v1/tables/model_configs.parquet
+data/stage1_abcd_v1/tables/validation_language.parquet
+data/stage1_abcd_v1/tables/data_exposure.parquet
+outputs/pipeline_runs/stage1_ad_poststudy_20260730/control/archived_result_records/data/stage1_abcd_v1/release_manifest.json
 ```
 
 The complete analysis release is about 225 MiB and is optional for the core fit.
@@ -90,7 +90,7 @@ Until a durable artifact URL is registered, obtain the sealed bundle from the
 maintainer and verify it after restoration:
 
 ```bash
-conda run -n bridge-train env PYTHONPATH=src:. python -c "from multilingual_megatron.experiments.thesis.stage1_fit.data import load_canonical_fit_data; x=load_canonical_fit_data(); print(len(x.rows), x.trajectory_count, x.readout_count)"
+conda run -n bridge-train env PYTHONPATH=src:. python -c "from multilingual_megatron.experiments.studies.stage1_fit.data import load_canonical_fit_data; x=load_canonical_fit_data(); print(len(x.rows), x.trajectory_count, x.readout_count)"
 ```
 
 Expected output is `26300 64 400`; the loader also verifies the frozen

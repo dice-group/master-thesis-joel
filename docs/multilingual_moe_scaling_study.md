@@ -211,8 +211,8 @@ The early H100 candidate-selection sweep is complete; its standalone selector
 has been retired. This section records the original planning process. Current
 Stage 1 production uses the reviewed configurations under
 `configs/scaling_law/multilingual_moe_{ab_v2,c_v1,d_v1}/` and the launchers in
-`multilingual_megatron.experiments.thesis.stage1_training`.
-See `src/multilingual_megatron/experiments/thesis/README.md` for current owners
+`multilingual_megatron.experiments.studies.stage1_training`.
+See `src/multilingual_megatron/experiments/studies/README.md` for current owners
 and historical reproduction instructions.
 
 ## Evaluation Outputs

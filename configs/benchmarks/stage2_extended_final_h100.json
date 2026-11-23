@@ -1,7 +1,7 @@
 {
   "schema": "stage2_extended_final_profile/v1",
   "repo_root": "../..",
-  "protocol": "docs/stage2_extended_benchmarks.md",
+  "protocol": "docs/records/stage2_extended_benchmarks.md",
   "controller_python": "/scratch/hpc-prf-merlin/joel/conda/envs/bridge-train/bin/python",
   "bridge_root": "external/Megatron-Bridge",
   "harness_root": "external/lm-evaluation-harness",

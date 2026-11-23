@@ -15,9 +15,9 @@ if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
 
-from multilingual_megatron.experiments.thesis.stage1_release.validation import Stage1ValidationError
-from multilingual_megatron.experiments.thesis.stage1_release.validation import build_stage1_ad_validation
-from multilingual_megatron.experiments.thesis.stage1_release.validation import semantic_sufficient_statistics_sha256
+from multilingual_megatron.experiments.studies.stage1_release.validation import Stage1ValidationError
+from multilingual_megatron.experiments.studies.stage1_release.validation import build_stage1_ad_validation
+from multilingual_megatron.experiments.studies.stage1_release.validation import semantic_sufficient_statistics_sha256
 
 
 def _canonical_bytes(payload: Any) -> bytes:
