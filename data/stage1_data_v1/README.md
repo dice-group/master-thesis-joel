@@ -19,7 +19,7 @@ trained = grid.query("metric_role == 'trained'")
 | languages.parquet | 200 | one main-corpus language |
 | language_membership.parquet | 263 | one nested language-set membership |
 | hardware.parquet | 1 | recorded MFU denominator and hardware contract |
-| seed_comparison.parquet | 22,248 | one seed-study checkpoint x language; seed 1234 reuses main-grid observations |
+| seed_comparison.parquet | 38,360 | one seed-study checkpoint x language (190M: E 1/16/32 x K 1/12/200; 349M and 590M: E 1/32 x K 12/200); seed 1234 reuses main-grid observations |
 | language_composition.parquet | 31,752 | one composition arm x seed x checkpoint x evaluated language |
 | composition_normalization.parquet | 7 | recorded old/new unigram reference per common language |
 | large_model.parquet | 200 | one L26 endpoint x language |
@@ -63,4 +63,4 @@ Fitting revision: lbfgsb_20260926. The 160 certified cells cover 30 models. Sele
 
 fit_parameters now includes every refitted shared/native-language coordinate and local amplitude, with bounds, donor identities and native normalization metadata. fit_status carries the numerical protocol and certification; fit_membership includes all eight folds and exact readout membership.
 
-Total parquet bytes: 48,518,533.
+Total parquet bytes: 49,311,974.

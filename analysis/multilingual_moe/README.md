@@ -63,7 +63,7 @@ multilingual_moe/
 | Sec. 7.1 (opening) | Figures 7.1, 7.2, monotonicity counts | `loss_scaling.overview` |
 | Sec. 7.1.1 | Table 7.1, law comparisons, other language sets, Tables A.1, A.2 | `loss_scaling.law_accuracy` |
 | RQ1a, Sec. 7.1.2 | Figure 7.3, cost of adding languages, reduction with experts | `coverage_cost.expert_effect` |
-| RQ1a, Sec. 7.1.2 | Robustness: seeds, alternative sets, interpolation, all expansions | `coverage_cost.robustness` |
+| RQ1a, Sec. 7.1.2 | Robustness: seeds at 190M, 349M and 590M with a bootstrap over languages, alternative sets, interpolation, all expansions | `coverage_cost.robustness` |
 | RQ1b, Sec. 7.1.3 | Figure 7.4, measured crossover and its decomposition | `capacity_allocation.measured_crossover` |
 | RQ1b, Sec. 7.1.3 | Figure 7.5, predicted switches | `capacity_allocation.fitted_allocation` |
 | RQ1b, Sec. 7.1.3 | Law selection accuracy | `capacity_allocation.decision_accuracy` |
@@ -92,5 +92,5 @@ numbers quoted from the literature are not computed here.
 | Sec. 7.1.6: ρ = 0.17, p = 0.19 | Exact definition not recorded | 0.18 / 0.15 (mean distance, 93M, E=32) |
 | Tables 7.4, 7.5: significance markers | Wilcoxon tests need per-language Stage 2 scores | Tables without markers; scores identical |
 | Table 7.6: late-run throughput | Measurement window not recorded (differs by < 0.5%) | Median of the last 10% of tokens |
-| Sec. 5.5: 5,919 Stage 1 GPU-hours | Seed, composition, evaluation and routing jobs are not in the packages | 3,513 GPU-hours of the primary-grid training jobs |
+| Sec. 5.5: 6,876 Stage 1 GPU-hours | Seed, composition, evaluation and routing jobs are not in the packages | 3,513 GPU-hours of the primary-grid training jobs |
 | Sec. 7.1.4: low / high resource 0.218 / 0.196 | 20 languages lack a resource label in the package | 0.220 / 0.195 (p = 0.005) |

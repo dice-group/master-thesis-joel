@@ -52,11 +52,11 @@ def study_components(numbers):
     components = {"Primary grid": grid, "Additional seeds": seeds, "Alternative K=12 sets": alternative,
                   "Larger model": large}
     counts = {name: (t.trajectory_id.nunique(), t.readout_id.nunique()) for name, t in components.items()}
-    expected = {"Primary grid": "64 / 400", "Additional seeds": "18 / 108", "Alternative K=12 sets": "18 / 108",
+    expected = {"Primary grid": "64 / 400", "Additional seeds": "34 / 204", "Alternative K=12 sets": "18 / 108",
                 "Larger model": "1 / 1"}
     for name, (n_runs, n_endpoints) in counts.items():
         numbers.add(f"{name}: runs / endpoints", f"{n_runs} / {n_endpoints}", expected[name])
-    numbers.add("Total: runs / endpoints", " / ".join(str(sum(c[i] for c in counts.values())) for i in (0, 1)), "101 / 617")
+    numbers.add("Total: runs / endpoints", " / ".join(str(sum(c[i] for c in counts.values())) for i in (0, 1)), "117 / 713")
     numbers.add("Larger model: active parameters (B)", large.N_act.iloc[0] / 1e9, "1.15")
 
 

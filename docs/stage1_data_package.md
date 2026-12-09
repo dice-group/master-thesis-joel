@@ -15,7 +15,7 @@ against the current paper fitting inputs and retains all 46,200 validation rows.
 | `main_grid` | Checkpoint/language validation NLL, summed NLL and token count, adjusted loss, exact exposure, parameters, seed, MFU, throughput, attributed GPU-hours |
 | `training_steps` | Every recorded training LM loss, learning rate and consumed tokens; restart duplicates remain identifiable |
 | `training_runs` | 464 physical jobs, measured MFU, speed, memory, GPU-hours and energy coverage |
-| `seed_comparison` | Three B-size seeds, all 162 readouts; primary-seed reuse is marked |
+| `seed_comparison` | Three seeds at 190M (B, 162 readouts) and at 349M and 590M (C, D: E 1/32 x K 12/200, 0.5B-16B tokens, 96 new readouts); primary-seed reuse is marked |
 | `language_composition` | All 31,752 validation rows for reference/compact/diverse arms, including untrained languages |
 | `composition_normalization` | Old/new unigram normalization constants and identities |
 | `large_model` | L26 validation observations and fitting covariates |
@@ -199,6 +199,10 @@ conda run -n bridge-train env PYTHONPATH=src:. \
   python -m analysis.study_setup.data_package \
   --config configs/analysis/stage1_data_package.json \
   --update-fits NEW_COMPACT_DIRECTORY
+conda run -n bridge-train env PYTHONPATH=src:. \
+  python -m analysis.study_setup.data_package \
+  --config configs/analysis/stage1_data_package.json \
+  --update-seeds NEW_COMPACT_DIRECTORY
 ```
 
 This drops routing sequence-block counts and detailed step telemetry, retaining
@@ -223,8 +227,12 @@ The explicit `--update-benchmarks` command checks the reviewed baseline and all
 package hashes before replacing the benchmark table, manifest and README.
 `--update-fits` likewise verifies the pinned adoption seal, source hashes,
 certification, scoring populations and measured grid/endpoint parity before
-replacing the four fitting tables, manifest and README. Both commands can
-be repeated safely. Full exports use both pinned updates automatically.
+replacing the four fitting tables, manifest and README. `--update-seeds` appends
+the 349M and 590M seed runs to `seed_comparison`; it verifies all package hashes,
+the recorded model and data seeds, complete evaluations and exact per-language
+token exposures, and keeps every existing row unchanged. All three commands can
+be repeated safely. Full exports use the pinned updates and the larger seed runs
+automatically.
 
 The local check receipts are in `outputs/stage1_data_validation/`: executed
 notebooks and numerical parity, including coefficient replay, routing point

@@ -63,7 +63,7 @@ def main():
     equal_gpu_hours(data, numbers)
     runs = stage1("training_runs")
     numbers.add("Primary-grid training jobs: allocated GPU-hours incl. retries", runs.allocated_gpu_hours_including_retries.sum(),
-                "part of 5,919 (all Stage 1 work)")
+                "part of 6,876 (all Stage 1 work)")
     numbers.save()
 
 

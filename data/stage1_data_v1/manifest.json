@@ -327,10 +327,10 @@
       }
     },
     "seed_comparison": {
-      "rows": 22248,
-      "bytes": 1174389,
-      "sha256": "47172a5eceefcd87d9ff470d4ded3470259897d9759d1a1dd2c33ea914ab0be4",
-      "grain": "one seed-study checkpoint x language; seed 1234 reuses main-grid observations",
+      "rows": 38360,
+      "bytes": 1967830,
+      "sha256": "249fe8bc31c5dd672f45b8d6ed7532e570f6dcf324b3ef360ad8ad52607a9928",
+      "grain": "one seed-study checkpoint x language (190M: E 1/16/32 x K 1/12/200; 349M and 590M: E 1/32 x K 12/200); seed 1234 reuses main-grid observations",
       "keys": [
         "trajectory_id",
         "readout_id",
@@ -734,7 +734,7 @@
       }
     }
   },
-  "bytes": 48518533,
+  "bytes": 49311974,
   "variant": "compact",
   "parent_manifest_sha256": "d942708745bc43bdc34a47c9ec554f46d586a62c35259a7d2213083da0103290",
   "exporter_sha256": "768556f453ebb0eda7c1d886facded20a2d7a3d9689315dfe24c3fdb269efa3f",
@@ -798,7 +798,7 @@
     "previous_benchmarks_sha256": "d8d242bf1e75a3ea80927fb6e0c4f2e11f79707e545f6d098a836cd72fce2fa8",
     "exporter_sha256": "b326bce663e4b97db1fdd0deaf38245cf8f81dff0ef3defaf6b12f7def1e2ead"
   },
-  "previous_manifest_sha256": "a4084b0de98927b0fd66b28270b7752690cb3898b1547884f58a3a6737b3d587",
+  "previous_manifest_sha256": "be01cb8d0157df90a37dd40a20153f8f5ee8cff44f1d9e45404abf0093df51a3",
   "previous_fit_manifest_sha256": "0367fb5ce26bdccd8eabdc2502e47e3420d385d0137f990bd32fa51fe34bc7aa",
   "fit_revision": {
     "revision": "lbfgsb_20260926",
@@ -1055,5 +1055,10 @@
       "results/06293.json": "603fcbe80687cebd7cd45073f2c62c8fd241189a81e1710bb5afeb2eac068870"
     },
     "historical_selection": "RN13 remains the historical inner-selected form; refitting does not rerun selection."
+  },
+  "seed_study_large": {
+    "sources": 10756,
+    "source_sha256": "1295d698038b8285a8d69c4ef92f7e59bea70570471acd07a3b87e8987bf6bce",
+    "rows_added": 16112
   }
 }

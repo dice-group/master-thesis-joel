@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -191,7 +192,126 @@ def seed_study(export, main, geometry):
     result = pd.concat([original.reindex(columns=cols), extra], ignore_index=True)
     if result.readout_id.nunique() != 162:
         raise ValueError("Expected 162 seed-study readouts")
-    export.write("seed_comparison", result, "one seed-study checkpoint x language; seed 1234 reuses main-grid observations", KEYS)
+    if export.config.get("seed_study_large"):
+        result = pd.concat([result, large_seed_study(export, main, geometry).reindex(columns=cols)], ignore_index=True)
+    export.write("seed_comparison", result, SEED_GRAIN, KEYS)
+
+
+SEED_GRAIN = ("one seed-study checkpoint x language (190M: E 1/16/32 x K 1/12/200; 349M and 590M: "
+              "E 1/32 x K 12/200); seed 1234 reuses main-grid observations")
+LARGE_SEED_READOUT = re.compile(r"prod_eval_([cd])_e(\d+)_k(\d+)_d(\d+)")
+
+
+def large_seed_study(export, main, geometry):
+    """Seeds 5678 and 91011 at 349M (C) and 590M (D): E in {1, 32}, K in {12, 200}, 0.5B-16B tokens.
+
+    Rows mirror seed_study; seed 1234 reuses the main-grid observations of the same configurations."""
+    root = Path(export.config["seed_study_large"])
+    status = export.json(root / "control/queue_coordinator_status.json")
+    if status["status"] != "complete" or status["completed"] != status["expected"]:
+        raise ValueError("Incomplete large-model seed study")
+    rows = []
+    for seed in export.json(root / "control/manifest.json")["seeds"]:
+        readouts = sorted((root / str(seed) / "jobs").glob("prod_eval_*/evaluation_manifest.json"))
+        if len(readouts) != 48:
+            raise ValueError(f"Expected 48 readouts for seed {seed}, found {len(readouts)}")
+        for ep in readouts:
+            ladder, experts, K, nominal = LARGE_SEED_READOUT.fullmatch(ep.parent.name).groups()
+            experts, K, nominal = int(experts), int(K), int(nominal)
+            ev = export.json(ep)
+            if ev["status"] != "complete" or ev["coverage"]["missing_required_languages"]:
+                raise ValueError(f"Incomplete seed readout: {ep}")
+            tp, index, description, training = _resolve_training_inputs(ep)
+            export.source(tp)
+            command = export.source(Path(ev["checkpoint"]["root"]).parent / "bridge_command.json").read_text()
+            seeds = {int(s) for s in re.findall(r"(?<![a-z_])seed=(\d+)", command)}
+            data_seeds = {int(s) for s in re.findall(r"random_seed=(\d+)", command)}
+            if seeds != {int(seed)} or data_seeds != {int(seed)}:
+                raise ValueError(f"Seed mismatch: {ep}")
+            actual = training["metadata"]["segments"][-1]["actual_end_tokens"]
+            seq = training["metadata"]["seq_length"]
+            if actual % seq:
+                raise ValueError(f"Unaligned actual token count: {ep}")
+            tier = Path(export.json(tp.parent / "segment_plan.json")["segments"][0]["metadata"]["data_manifest"])
+            for path in (tier, index, description):
+                export.source(path)
+            exposures = _exact_exposures(index_path=index, description_path=description,
+                tier_manifest_path=tier, end_samples=actual//seq, sequence_length=seq)
+            if len(exposures) != K:
+                raise ValueError(f"Exposure count mismatch: {ep}")
+            for language, item in ev["languages"].items():
+                p = Path(item["path"])
+                if not p.is_absolute(): p = ep.parent / p
+                raw = export.json(p, item["sha256"])
+                rows.append(dict(experiment="seed_comparison", ladder=ladder.upper(), E=experts, K=K,
+                    model_seed=int(seed), dataset_shuffle_seed=int(seed),
+                    trajectory_id=f"seed_{ladder.upper()}_E{experts}_K{K}_s{seed}",
+                    readout_id=ev["run_id"], training_job_id=f"{tp.parents[2].name}_s{seed}",
+                    checkpoint_step=ev["checkpoint"]["step"], nominal_tokens=nominal, D_total=actual,
+                    language=language, metric_role="trained" if language in exposures else "zero_shot",
+                    D_t=exposures.get(language), token_count=raw["token_count"],
+                    validation_token_count=raw["token_count"], nll_sum=raw["nll_sum"], raw_nll=raw["raw_nll"],
+                    adjusted_loss=raw["atlas_tao_unigram_adjusted_loss"],
+                    unigram_nll=-raw["unigram_log_probability_sum"]/raw["token_count"],
+                    unigram_log_probability_sum=raw["unigram_log_probability_sum"],
+                    target_token_ids_sha256=raw["target_token_ids_sha256"],
+                    unigram_counts_sha256=raw["unigram_counts_sha256"], source_sha256=export.sources[str(p.resolve())]))
+        print(f"large-model seed {seed}: 48 readouts", flush=True)
+    extra = join_columns(pd.DataFrame(rows), geometry, ["ladder", "E"])
+    original = main[main.ladder.isin(["C", "D"]) & main.E.isin([1, 32]) & main.K.isin([12, 200])].copy()
+    original["experiment"] = "seed_comparison"
+    original["reused_main_grid"] = True
+    extra["reused_main_grid"] = False
+    if extra.readout_id.nunique() != 96 or extra.trajectory_id.nunique() != 16:
+        raise ValueError("Expected 16 large-model seed runs with 96 readouts")
+    return pd.concat([original.reindex(columns=extra.columns), extra], ignore_index=True)
+
+
+def refresh_seeds(config, output):
+    """Add the 349M and 590M seed runs to seed_comparison of an existing package.
+
+    Existing rows stay byte-for-byte identical; only rows are appended."""
+    output = Path(output)
+    manifest_path = output / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    for name, record in manifest["tables"].items():
+        if digest(output / f"{name}.parquet") != record["sha256"]:
+            raise ValueError(f"Package checksum mismatch: {name}")
+    current = pd.read_parquet(output / "seed_comparison.parquet")
+    if current.ladder.isin(["C", "D"]).any():
+        print("Large-model seeds are already in the package", flush=True)
+        return
+    main = pd.read_parquet(output / "main_grid.parquet")
+    geometry = main[["ladder", "E", "N_act", "N_act_nonembedding", "N_total"]].drop_duplicates()
+    # The reused seed-1234 rows must be reconstructible from main_grid exactly as in the original export.
+    reused = current[current.reused_main_grid].reset_index(drop=True)
+    rebuilt = main[main.ladder.eq("B") & main.E.isin([1, 16, 32]) & main.K.isin([1, 12, 200])].assign(
+        experiment="seed_comparison", reused_main_grid=True).reindex(columns=current.columns).reset_index(drop=True)
+    pd.testing.assert_frame_equal(rebuilt.astype(reused.dtypes), reused, check_exact=True)
+    with TemporaryDirectory(prefix=".seed-update-", dir=output.parent) as tmp:
+        export = Export({**config, "output": str(Path(tmp) / "tables")})
+        added = large_seed_study(export, main, geometry).reindex(columns=current.columns)
+        added = added.astype({c: t for c, t in current.dtypes.items() if c != "D_t"})
+        result = pd.concat([current, added], ignore_index=True)
+        export.write("seed_comparison", result, SEED_GRAIN, KEYS)
+        written = pd.read_parquet(export.output / "seed_comparison.parquet")
+        pd.testing.assert_frame_equal(written.iloc[:len(current)], current, check_exact=True)
+        previous_manifest = digest(manifest_path)
+        old_rows = manifest["tables"]["seed_comparison"]["rows"]
+        manifest["tables"]["seed_comparison"] = export.tables["seed_comparison"]
+        manifest["bytes"] = sum(t["bytes"] for t in manifest["tables"].values())
+        manifest["previous_manifest_sha256"] = previous_manifest
+        manifest["seed_study_large"] = {"sources": len(export.sources),
+            "source_sha256": canonical_json_sha256(export.sources), "rows_added": len(added)}
+        readme = (output / "README.md").read_text()
+        old_line = next(line for line in readme.splitlines() if line.startswith("| seed_comparison.parquet |"))
+        readme = readme.replace(old_line, f"| seed_comparison.parquet | {len(result):,} | {SEED_GRAIN} |")
+        readme = readme.split("Total parquet bytes:")[0] + f"Total parquet bytes: {manifest['bytes']:,}.\n"
+        (export.output / "manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False)+"\n")
+        (export.output / "README.md").write_text(readme)
+        for name in ("seed_comparison.parquet", "README.md", "manifest.json"):
+            (export.output / name).replace(output / name)
+    print(f"seed_comparison: {old_rows:,} -> {len(result):,} rows", flush=True)
 
 
 def composition(export, geometry):
@@ -575,12 +695,14 @@ def main():
                         help="refresh benchmark observations in this existing package using --config")
     updates.add_argument("--update-fits", type=Path,
                         help="refresh fitted observations in this existing package using --config")
+    updates.add_argument("--update-seeds", type=Path,
+                        help="add the 349M/590M seed runs to this existing package using --config")
     args = parser.parse_args()
-    if args.update_benchmarks or args.update_fits:
+    if args.update_benchmarks or args.update_fits or args.update_seeds:
         if not args.config or args.output:
             parser.error("updates require --config and cannot be combined with --output")
-        refresh = refresh_fits if args.update_fits else refresh_benchmarks
-        refresh(json.loads(args.config.read_text()), args.update_fits or args.update_benchmarks)
+        refresh = refresh_fits if args.update_fits else refresh_seeds if args.update_seeds else refresh_benchmarks
+        refresh(json.loads(args.config.read_text()), args.update_fits or args.update_seeds or args.update_benchmarks)
         return
     if args.compact_from:
         if not args.output:

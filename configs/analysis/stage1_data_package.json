@@ -2,6 +2,7 @@
   "release": "data/stage1_abcd_jointmoe_x1_v1",
   "evidence": "/scratch/hpc-prf-merlin/joel/megatron_bridge/simpler_law/master-thesis-joel/outputs/paper_results/stage1_v2/evidence",
   "seed_study": "outputs/pipeline_runs/stage1_b_seed_confirmation_v1",
+  "seed_study_large": "outputs/pipeline_runs/stage1_cd_seed_16b_20261125",
   "composition": "analysis/stage1_language_composition_v1/inputs",
   "routing": "outputs/pipeline_runs/stage1_routing_repair_final_v3/analysis/routing_languages.parquet",
   "lr_study": "data/stage1_lr_confirmation_h100_v1",
